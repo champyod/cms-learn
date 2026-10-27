@@ -2,6 +2,7 @@
   "name": "cms-learn",
   "private": true,
   "type": "module",
+  "workspaces": ["web"],
   "scripts": {
     "validate": "bun run tools/validate-content.ts",
     "validate:falsify": "bash tools/falsify-content-gate.sh",
@@ -11,9 +12,15 @@
     "check:deploy:falsify": "bash tools/falsify-deploy-gate.sh",
     "check:security": "bash tools/security-scan.sh",
     "check:security:falsify": "bash tools/falsify-security-gate.sh",
+    "web:typecheck": "cd web && bunx tsc --noEmit",
+    "web:test": "bun test web/tests",
+    "web:sweep": "bun web/src/lib/gate-sweep.ts",
+    "web:build": "cd web && bunx next build",
+    "gate:web": "bash tools/check-web.sh",
+    "gate:web:falsify": "bash tools/falsify-web-gate.sh",
     "gate": "bun run validate && bun run check:references && bun run validate:falsify && bun run check:references:falsify",
     "gate:deploy": "bun run check:deploy && bun run check:deploy:falsify",
-    "gate:all": "bun run gate && bun run gate:deploy && bun run check:security && bun run check:security:falsify"
+    "gate:all": "bun run gate && bun run gate:web && bun run gate:deploy && bun run check:security && bun run check:security:falsify"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

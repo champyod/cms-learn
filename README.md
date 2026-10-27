@@ -22,12 +22,14 @@ arm of the same family. It never reads or writes contest data.
 | Seed tasks | **2 drafts** with bilingual statements and reference solutions that reproduce their examples | `content/tasks/` |
 | Design tokens | **shipped** — `judge mono`; contrast 15.41:1 body; Thai-mono font verified by measurement | `web/tokens.css` |
 | Design previews | **shipped** — 12-direction gallery, plus the chosen direction with live TH/EN switching | `design/` |
-| API, judge, web app | **not built** — decisions recorded, no code yet | `docs/decisions/` |
+| Web app | **partly shipped** — task view and code-entry screen, TH/EN, five-step gate (unit → sweep → build → served pages) | `web/src/` |
+| API, judge | **not built** — decisions recorded, no code yet | `docs/decisions/` |
 | Deployment stack | **specified and gated** — 10-service compose, Caddy TLS, CrowdSec in-band CRS, Postgres 18.6, Prometheus/Grafana, encrypted backups with a drill; **verified** by `check:deploy` + 7/7 falsification | `deploy/`, `docs/infra/single-server.md` |
 | Auth, pipeline | **not built** — specified in the epic and ADRs | `../epics/003-cms-learn.md` |
 
-Honest summary: the **data layer, design foundation and deployment contract** are real and gated; the
-**services are decisions, not code**. Any document implying otherwise is wrong.
+Honest summary: the **data layer, design foundation, task view and deployment contract** are real and
+gated; the **API and judge are decisions, not code**, so nothing can be submitted or graded yet and
+the submission screen says so. Any document implying otherwise is wrong.
 [`FEATURES.md`](FEATURES.md) is the per-feature registry.
 
 ---
@@ -41,7 +43,7 @@ and [`0002-theme-and-auth.md`](docs/decisions/0002-theme-and-auth.md):
   student (TH/EN)
         │
         ▼
-  ┌───────────────────────┐   web/    Next.js, tokens from web/tokens.css   (planned)
+  ┌───────────────────────┐   web/    Next.js, tokens from web/tokens.css  (task view + code entry)
   └───────────┬───────────┘
               │ session cookie over HTTP
   ┌───────────▼───────────┐   api/    Rust + axum 0.8: auth, progress,
@@ -84,7 +86,7 @@ only, no host scripts" rule.
 ```
 api/        Rust service — HTTP API, auth, progress, task serving            (planned)
 judge/      C++ core — sandbox launcher (isolate), checker (testlib)        (planned)
-web/        TypeScript UI — Next.js; tokens.css is the design source        (tokens only)
+web/        TypeScript UI — Next.js; tokens.css is the design source        (task view, code entry)
 content/    topics · modules · tracks · tasks — data, not code              (shipped)
 tools/      repo gates                                                      (shipped)
 design/     static previews: chosen direction, twelve-row gallery           (shipped)
@@ -107,12 +109,20 @@ cd cms-learn
 bun install
 ```
 
-There is no dev server yet — the app does not exist. What runs today is the content gate:
-
 ```bash
 bun run validate           # schemas, references, cycles, reachability, verification status
 bun run validate:falsify   # proves the gate can fail (11 deliberate defects)
+bun run gate:web           # typecheck → tests → bank sweep → build → served pages
 ```
+
+The web app runs on two screens today — the task view and the code-entry screen:
+
+```bash
+cd web && bun run dev      # then open /th/tasks/<id> and /th/tasks/<id>/submit
+```
+
+The bank has two **draft** tasks, so the task view shows them labelled *unverified* and the submit
+screen refuses: the judge (003.4) is not built. Nothing is graded and no verdict exists.
 
 Expected output:
 
@@ -139,6 +149,8 @@ Static previews open directly in a browser, no server needed:
 | Deploy gate falsifiability | `bun run check:deploy:falsify` | the deploy gate rejects **7** broken stacks, each with its own reason (public database port, judge with egress, unpinned image, dropped `no-new-privileges`, leaked network gateway, unordered Caddy directive, wrong proxy port) |
 | Security scan | `bun run check:security` | no secret in the tree, no dependency with a **fixed** CVE, and no deployment misconfiguration at MEDIUM+ (root user, missing healthcheck) — Trivy pinned at 0.66.0 |
 | Security scan falsifiability | `bun run check:security:falsify` | a planted GitHub token, a planted private key and a root-user Dockerfile are each caught, and a clean Dockerfile stays green — a scanner that always failed would not pass |
+| Web app | `bun run gate:web` | typecheck · unit tests · every task × locale builds and rendering loses no word · production build · the served pages answer in the right language with the tokens applied |
+| Web gate falsifiability | `bun run gate:web:falsify` | the bank sweep exits non-zero on six broken banks (missing statement, missing `.out`, missing limits, unknown topic, subset violation, empty bank) |
 
 All of them, in order: `bun run gate:all`. The first four (`bun run gate`) need no docker; the
 deployment contract does.
@@ -156,6 +168,7 @@ falsification harnesses work on a throwaway copy and never mutate the working tr
 | `references` | builds every reference solution and runs it against its own examples, then falsifies the gate |
 | `deployment contract` | asserts the compose contract (exposure, isolation, pinning) and validates the real Caddyfile and Prometheus config, then falsifies the gate with 7 broken stacks |
 | `security scan` | Trivy for secrets, fixable dependency CVEs and deployment hardening; then plants three defects and one clean file to prove the scan bites |
+| `web app` | `bun install`, then typecheck, unit tests, bank sweep, production `next build` and a real server smoke, then falsifies the sweep |
 | `deployment` | reports that **no deploy target exists yet** (the three service images are not built) rather than implying a pipeline |
 | `discord` | on failure of any gate job, posts one message with the branch, short SHA, actor and run URL |
 
@@ -196,8 +209,14 @@ task.json            # id == directory name; topics; difficulty 800–3500 (step
                      # limits; checker; origin; verification
 statement.en.md
 statement.th.md      # one file per locale claimed in task.json
+examples/1.in        # samples a student reads, and the reference is diffed against
+examples/1.out
 solutions/main.cpp   # the reference the verifier runs
 ```
+
+Statements are markdown from a closed subset — `#`/`##` headings, paragraphs, fenced code, `-` lists and
+inline code — because the web app renders them with one parser that refuses anything else
+([ADR 0005](docs/decisions/0005-statement-markdown-and-web-shell.md)).
 
 Then run the gate. A task may sit at `status: draft` indefinitely; it becomes servable only at
 `published`, which the gate refuses unless verification records all three methods
@@ -225,7 +244,9 @@ Each of these cost a release the first time it was missed, so they live in the t
 ## Decisions and status
 
 - ADRs: [`0001`](docs/decisions/0001-scope-stack-sandbox.md) scope, stack, sandbox ·
-  [`0002`](docs/decisions/0002-theme-and-auth.md) theme and account model
+  [`0002`](docs/decisions/0002-theme-and-auth.md) theme and account model ·
+  [`0003`](docs/decisions/0003-infrastructure-and-security.md) infrastructure and security ·
+  [`0005`](docs/decisions/0005-statement-markdown-and-web-shell.md) statement markdown and the web shell
 - Epic and step ledger: `../epics/003-cms-learn.md` (hub root)
 - Feature registry: [`FEATURES.md`](FEATURES.md)
 - Agent rules for this repo: `AGENTS.md`

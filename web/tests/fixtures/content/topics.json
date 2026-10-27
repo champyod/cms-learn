@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "topics": [
+    { "id": "fixture-topic", "en": "Fixture topic", "th": "หัวข้อตัวอย่าง" },
+    { "id": "second-topic", "en": "Second topic", "th": "หัวข้อที่สอง" }
+  ]
+}

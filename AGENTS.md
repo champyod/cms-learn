@@ -22,9 +22,17 @@ bun run check:references   # every reference builds under -Werror and passes its
 bun run check:references:falsify
 bun run check:deploy       # compose contract: exposure, isolation, pinning, Caddyfile, Prometheus
 bun run check:deploy:falsify
+bun run gate:web           # web app: typecheck, tests, bank sweep, next build, served pages
+bun run gate:web:falsify   # proves the bank sweep reddens on six broken banks
 bun run gate               # content + references, in that order — this is what CI runs
-bun run gate:all           # the above plus the deployment contract (needs docker)
+bun run gate:all           # the above plus the web app and the deployment contract (needs docker)
 ```
+
+A change to the web app owes `bun run gate:web`, not only `bun run gate`: `tsc` cannot see a page that
+serves the wrong locale, and the content gate cannot see a renderer that drops a construct. Both are
+in the web gate. The statement subset is one parser (`web/src/lib/markdown.ts`); do not add a second
+markdown path — extend the subset there, and the content gate follows because it imports the same
+parser.
 
 A green `validate` with no falsification run is half the evidence. If you teach a gate a new defect
 class, add its falsification case in the same commit — the harness is what proves the rule bites.
@@ -87,6 +95,10 @@ and no examples fails the gate.
 | `deploy/` | single-server compose, Caddyfile, CrowdSec, backup + restore drill, runbook |
 | `docs/infra/single-server.md` | sizing, threat table, operator checklist |
 | `web/tokens.css` | design tokens (`judge mono`) |
+| `web/src/lib/bank.ts` | the only reader of `content/` — page model, samples, locale resolution |
+| `web/src/lib/markdown.ts` | the statement markdown subset: parser, renderer, text-preservation helper |
+| `web/src/lib/i18n.ts` | the TH/EN dictionary — a missing key is a `tsc` error |
+| `web/src/components/` | the shared surfaces both screens render |
 | `design/` | static previews: chosen direction, twelve-row gallery |
 | `docs/decisions/` | ADRs |
 | `docs/content-model.md` | the model, the cache key, the serving policy |

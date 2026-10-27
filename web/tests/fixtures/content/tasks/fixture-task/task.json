@@ -1,0 +1,13 @@
+{
+  "id": "fixture-task",
+  "version": 1,
+  "status": "draft",
+  "title": { "en": "Fixture Task", "th": "โจทย์ตัวอย่าง" },
+  "topics": ["fixture-topic", "second-topic"],
+  "difficulty": 900,
+  "locales": ["en", "th"],
+  "limits": { "time_ms": 1000, "memory_mb": 256 },
+  "checker": { "kind": "token" },
+  "origin": { "kind": "original" },
+  "verification": { "status": "pending", "reference_solution": "solutions/main.cpp", "methods": [] }
+}

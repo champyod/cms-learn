@@ -11,7 +11,7 @@ an agent can be held to; marking one ● without evidence is the failure this fi
 IDs are allocated by area and never reused, so gaps are reserved, not lost: `F-001–019` content,
 `F-020–029` judge, `F-030–049` web, `F-050–059` accounts and security, `F-060–079` operations.
 
-Counts at last update: **21 shipped · 4 partial · 26 planned** (51 features).
+Counts at last update: **23 shipped · 6 partial · 22 planned** (51 features).
 
 ---
 
@@ -54,13 +54,13 @@ Counts at last update: **21 shipped · 4 partial · 26 planned** (51 features).
 | F-031 | Thai-coverage monospace font, shipped with licence, verified by advance-width measurement | ● | `web/public/fonts/` |
 | F-032 | Twelve-direction theme gallery over one markup | ● | `design/theme-gallery.html` |
 | F-033 | Chosen direction preview with working TH/EN switching and font self-check | ● | `design/judge-mono.html` |
-| F-034 | Next.js app shell reading the tokens | ○ | — |
+| F-034 | Next.js app shell reading the tokens | ● | `web/src/app/[locale]/layout.tsx`; one root layout, `lang` = the page's locale |
 | F-035 | Path home: stage rail, current module, next task | ○ | designed in `design/judge-mono.html` |
-| F-036 | Task view: statement render, samples, limits, topics | ○ | designed; statements are markdown |
-| F-037 | Code entry: in-page editor + file upload (`.cpp/.rs/.py`) | ○ | ADR 0001 / decision 7 |
+| F-036 | Task view: statement render, samples, limits, topics | ● | `web/src/lib/bank.ts` + `web/src/lib/markdown.ts`; sweep builds every task × locale, rendering preserves every word |
+| F-037 | Code entry: in-page editor + file upload (`.cpp/.rs/.py`) | ◐ | `web/src/components/code-entry.tsx`: editor, upload, extension + language + 64 KiB validation all work; nothing accepts yet — 003.4 has no judge |
 | F-038 | Submission result: verdict, per-test cost, diff of first failure | ○ | — |
 | F-039 | Progress and weak-topic view | ○ | designed in `design/judge-mono.html` |
-| F-040 | Dictionary wiring for TH/EN across every surface | ○ | preview proves the pattern |
+| F-040 | Dictionary wiring for TH/EN across every surface | ◐ | `web/src/lib/i18n.ts`: typed dictionary, TH≠EN per key, both locales render their own copy; the home and progress screens are not built |
 
 ## Accounts and security
 

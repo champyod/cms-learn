@@ -9,3 +9,7 @@ target/
 .env.*
 !.env.example
 !deploy/.env.example
+
+# Next.js build output and incremental type-check state — derived from src/, never committed
+web/.next/
+*.tsbuildinfo
