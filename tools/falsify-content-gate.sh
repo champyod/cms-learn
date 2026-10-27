@@ -13,6 +13,8 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 cp -a "$src/content" "$src/tools" "$src/package.json" "$work/"
+mkdir -p "$work/web/src"
+cp -a "$src/web/src/lib" "$work/web/src/"
 ln -s "$src/node_modules" "$work/node_modules"
 
 run_gate() { ( cd "$work" && bun run tools/validate-content.ts >/dev/null 2>"$work/err" ); }
@@ -103,6 +105,12 @@ expect "inverted difficulty band" 1
 reset_bank
 edit_json "$work/content/tasks/grid-shortest-path/task.json" 'task["difficulty"] = 3500'
 expect "task unreachable by every stage" 1
+
+# 12. a statement using markdown outside the subset the web app renders — content the student would
+#     never see, because the renderer refuses rather than dropping the construct.
+reset_bank
+printf '\n| a | b |\n' >>"$work/content/tasks/range-sum-query/statement.en.md"
+expect "statement outside the markdown subset" 1
 
 printf '\n%s case(s) behaved, %s did not\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

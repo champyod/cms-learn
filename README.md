@@ -18,7 +18,7 @@ arm of the same family. It never reads or writes contest data.
 | Area | State | Evidence |
 |---|---|---|
 | Content model | **shipped** — 33 topics, 11 areas, 28 modules, 2 tracks, 8 stages, TH+EN labels | `content/` |
-| Content gate | **shipped** — schema + reference integrity, **11/11** falsification cases | `tools/validate-content.ts` |
+| Content gate | **shipped** — schema + reference integrity + the statement markdown subset, **12/12** falsification cases | `tools/validate-content.ts` |
 | Seed tasks | **2 drafts** with bilingual statements and reference solutions that reproduce their examples | `content/tasks/` |
 | Design tokens | **shipped** — `judge mono`; contrast 15.41:1 body; Thai-mono font verified by measurement | `web/tokens.css` |
 | Design previews | **shipped** — 12-direction gallery, plus the chosen direction with live TH/EN switching | `design/` |
@@ -111,7 +111,7 @@ bun install
 
 ```bash
 bun run validate           # schemas, references, cycles, reachability, verification status
-bun run validate:falsify   # proves the gate can fail (11 deliberate defects)
+bun run validate:falsify   # proves the gate can fail (12 deliberate defects)
 bun run gate:web           # typecheck → tests → bank sweep → build → served pages
 ```
 
@@ -142,7 +142,7 @@ Static previews open directly in a browser, no server needed:
 | Gate | Command | Proves |
 |---|---|---|
 | Content integrity | `bun run validate` | every reference resolves; no prerequisite cycle; no published task without machine evidence; every task reachable by a track stage |
-| Content gate falsifiability | `bun run validate:falsify` | the gate exits non-zero on 11 real defects, including an empty bank |
+| Content gate falsifiability | `bun run validate:falsify` | the gate exits non-zero on 12 real defects, including an empty bank and a statement outside the markdown subset |
 | Reference solutions | `bun run check:references` | every reference builds under `-Werror` and reproduces its task's own examples |
 | Reference gate falsifiability | `bun run check:references:falsify` | the reference gate exits non-zero on a wrong expected output, a missing example set, a non-compiling reference, and an empty bank |
 | Deployment contract | `bun run check:deploy` | only the proxy is public, the database and dashboards are loopback-only, the `internal` network has no gateway, the judge cannot reach the internet, every image is pinned, and the Caddyfile + Prometheus config are valid **for the exact versions in compose** |
@@ -216,7 +216,8 @@ solutions/main.cpp   # the reference the verifier runs
 
 Statements are markdown from a closed subset — `#`/`##` headings, paragraphs, fenced code, `-` lists and
 inline code — because the web app renders them with one parser that refuses anything else
-([ADR 0005](docs/decisions/0005-statement-markdown-and-web-shell.md)).
+([ADR 0005](docs/decisions/0005-statement-markdown-and-web-shell.md)). The content gate names the file
+and line of a construct outside it.
 
 Then run the gate. A task may sit at `status: draft` indefinitely; it becomes servable only at
 `published`, which the gate refuses unless verification records all three methods

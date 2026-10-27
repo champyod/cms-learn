@@ -9,6 +9,9 @@
 import Ajv, { type ErrorObject } from "ajv";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+// The renderer owns the markdown subset; the gate reads its problem list rather than re-implementing
+// the rule, so "supported" cannot mean two different things in the gate and on the page.
+import { parseStatement } from "../web/src/lib/markdown";
 
 const repoRoot = join(import.meta.dir, "..");
 const contentDir = join(repoRoot, "content");
@@ -213,6 +216,14 @@ if (existsSync(tasksDir)) {
     for (const locale of task.locales ?? []) {
       const statement = join(dir, `statement.${locale}.md`);
       if (!existsSync(statement)) violations.push(`${rel(taskPath)}: missing ${rel(statement)}`);
+      else {
+        // The web app renders statements with a closed markdown subset (web/src/lib/markdown.ts).
+        // A construct outside it is not "rendered differently" — it is content the student would not
+        // see, so the gate refuses it here and the falsification harness proves this case bites.
+        for (const problem of parseStatement(readFileSync(statement, "utf8")).problems) {
+          violations.push(`${rel(statement)}:${problem.line}: ${problem.construct}`);
+        }
+      }
     }
 
     const solution = join(dir, task.verification?.reference_solution ?? "");
