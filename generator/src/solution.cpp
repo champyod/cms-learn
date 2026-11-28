@@ -59,7 +59,12 @@ auto partial_prompt(const Specification& specification, const SubtaskConstraint&
          "Do not write the strong solution. The program that solves the whole task earns every subtask and is the\n"
          "wrong answer here: it is refused for passing a case outside this group. Write the naive, slower or more\n"
          "limited program that only holds inside the constraint, so that its failure beyond it is a fact about the\n"
-         "program and not about the case.\n\n" +
+         "program and not about the case.\n\n"
+         "Read the constraint and find the one thing that makes it narrower than the task, then assume that thing is\n"
+         "always true. If the group admits only non-negative values, adding every value and printing the total is\n"
+         "right inside the group and wrong outside it. If the group admits only small counts, the slow answer that\n"
+         "loops over every slice is right inside it and too slow outside. That assumption is the weakness asked for:\n"
+         "state it nowhere, just build the program on it.\n\n" +
          *bounds + "\n\n" + *constraint + "\n\n" + *oracle + "\n\nAnswer with the program and nothing else: no code fence, no backtick block, no explanation before or after, just the C++ source.\n";
 }
 
