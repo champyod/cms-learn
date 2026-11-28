@@ -14,7 +14,7 @@ namespace cms::generate {
 namespace {
 
 constexpr long CONNECT_TIMEOUT_SECONDS = 10;
-constexpr long CALL_TIMEOUT_SECONDS = 120;
+constexpr long CALL_TIMEOUT_SECONDS = 300;
 
 struct CurlDeleter {
   void operator()(CURL* handle) const { curl_easy_cleanup(handle); }

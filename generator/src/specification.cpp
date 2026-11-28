@@ -216,7 +216,7 @@ auto specify_step3(ModelClient& client, const CandidatePlan& chosen) -> Result<S
   if (!prompt) {
     return std::unexpected(prompt.error());
   }
-  const auto completion = client.complete(*prompt);
+  const auto completion = ask_again(client, *prompt);
   if (!completion) {
     return std::unexpected(completion.error());
   }

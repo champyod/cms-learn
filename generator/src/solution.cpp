@@ -97,7 +97,7 @@ auto write_solutions(ModelClient& client, const Specification& specification, st
   if (!reference_request) {
     return std::unexpected(reference_request.error());
   }
-  const auto reference = client.complete(*reference_request);
+  const auto reference = ask_again(client, *reference_request);
   if (!reference) {
     return std::unexpected(reference.error());
   }
@@ -110,7 +110,7 @@ auto write_solutions(ModelClient& client, const Specification& specification, st
     if (!request) {
       return std::unexpected(request.error());
     }
-    const auto completion = client.complete(*request);
+    const auto completion = ask_again(client, *request);
     if (!completion) {
       return std::unexpected(completion.error());
     }

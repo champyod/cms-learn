@@ -42,6 +42,16 @@ class ModelClient {
   [[nodiscard]] virtual Result<Completion> complete(std::string_view prompt) = 0;
 };
 
+/// How many times a call is sent before its failure is reported. A timeout or a dropped connection is a fault of
+/// that attempt, and asking the identical question again is the recovery; the answer is never repaired or guessed.
+inline constexpr std::size_t MAX_CALL_ATTEMPTS = 3;
+
+/// @brief Sends @p prompt and asks again on a failed attempt, up to MAX_CALL_ATTEMPTS.
+/// @param client The client the step was handed.
+/// @param prompt The text this step sends.
+/// @return The first successful completion, or the last failure once every attempt failed.
+[[nodiscard]] auto ask_again(ModelClient& client, std::string_view prompt) -> Result<Completion>;
+
 /// @brief The model record an operator added and picked (ADR 0055): the endpoint, the protocol shape, the model id and the
 /// sealed key, read from the database rather than from the process environment.
 struct ModelRecord {

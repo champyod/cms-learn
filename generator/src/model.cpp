@@ -85,4 +85,12 @@ auto RecordBackedClient::complete(std::string_view prompt) -> Result<Completion>
   return adapter_->complete(prompt);
 }
 
+auto ask_again(ModelClient& client, std::string_view prompt) -> Result<Completion> {
+  auto last = client.complete(prompt);
+  for (std::size_t attempt = 1; !last && attempt < MAX_CALL_ATTEMPTS; ++attempt) {
+    last = client.complete(prompt);
+  }
+  return last;
+}
+
 }  // namespace cms::generate

@@ -207,7 +207,7 @@ auto write_test_plan(ModelClient& client, const Specification& specification, st
   if (!generator_request) {
     return std::unexpected(generator_request.error());
   }
-  const auto generator = client.complete(*generator_request);
+  const auto generator = ask_again(client, *generator_request);
   if (!generator) {
     return std::unexpected(generator.error());
   }
@@ -222,7 +222,7 @@ auto write_test_plan(ModelClient& client, const Specification& specification, st
   if (!checker_request) {
     return std::unexpected(checker_request.error());
   }
-  const auto checker = client.complete(*checker_request);
+  const auto checker = ask_again(client, *checker_request);
   if (!checker) {
     return std::unexpected(checker.error());
   }
@@ -236,7 +236,7 @@ auto write_test_plan(ModelClient& client, const Specification& specification, st
   if (!validator_request) {
     return std::unexpected(validator_request.error());
   }
-  const auto validator = client.complete(*validator_request);
+  const auto validator = ask_again(client, *validator_request);
   if (!validator) {
     return std::unexpected(validator.error());
   }

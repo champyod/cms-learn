@@ -174,7 +174,7 @@ auto judge_candidates(ModelClient& client, const std::vector<CandidatePlan>& can
   if (!prompt) {
     return std::unexpected(prompt.error());
   }
-  auto completion = client.complete(*prompt);
+  auto completion = ask_again(client, *prompt);
   if (!completion) {
     return std::unexpected(completion.error());
   }
