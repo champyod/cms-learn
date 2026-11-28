@@ -16,6 +16,26 @@ namespace cms::generate::detail {
   return text.substr(first, last - first + 1);
 }
 
+/// @brief @p text as the program it plainly is, with a code fence removed when the answer was wrapped in one.
+///
+/// A model asked for "the program and nothing else" sometimes still wraps it in a fence. The fence is formatting,
+/// not part of what was written — it carries no instruction and no content — so removing it is not a guess about
+/// what the answer meant, while leaving it in makes correct source fail to compile on its first line.
+[[nodiscard]] inline auto unfenced(std::string_view text) -> std::string {
+  auto body = std::string{trimmed(text)};
+  const auto opens_fence = body.starts_with("```");
+  if (!opens_fence) {
+    return body;
+  }
+  const auto first_newline = body.find('\n');
+  body = first_newline == std::string::npos ? std::string{} : body.substr(first_newline + 1);
+  const auto closing = body.rfind("```");
+  if (closing != std::string::npos) {
+    body.erase(closing);
+  }
+  return std::string{trimmed(body)};
+}
+
 /// @return @p text lowercased with every run of whitespace collapsed, so two spellings of one approach compare
 /// equal. The comparison decides whether four candidates are four plans or one plan written four times.
 [[nodiscard]] inline auto normalised(std::string_view text) -> std::string {

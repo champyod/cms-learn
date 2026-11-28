@@ -9,6 +9,7 @@
 #include <string_view>
 #include <system_error>
 #include <vector>
+#include "text.hpp"
 
 #include <fcntl.h>
 #include <sys/wait.h>
@@ -81,7 +82,7 @@ auto parse_test_program(std::string_view answer, std::string_view role, const Mo
   if (answer.find("int main") == std::string_view::npos) {
     return std::unexpected(refuse("the " + std::string{role} + " is not a complete program: it has no int main"));
   }
-  return TestProgram{.role = std::string{role}, .source = std::string{answer}, .call = call};
+  return TestProgram{.role = std::string{role}, .source = detail::unfenced(answer), .call = call};
 }
 
 auto generator_prompt(const Specification& specification) -> Result<std::string> {
@@ -94,9 +95,11 @@ auto generator_prompt(const Specification& specification) -> Result<std::string>
     return std::unexpected(bounds.error());
   }
   return "You are step 6 of a task-generation pipeline. Write the test-case generator: a complete C++17 program\n"
-         "that reads two integers from standard input, a seed and n, and prints one case of exactly n integers in\n"
-         "the declared bounds. The same seed and n must always print the same bytes.\n\n" +
-         *bounds + "\n\nAnswer with the program and nothing else.\n";
+         "that reads two integers from standard input, a seed and n, and prints one case in the declared bounds.\n"
+         "The first number it prints is that same n, unchanged — never a different count, and never a value it\n"
+         "chose — and exactly n integers follow it, each inside the declared value bounds. The same seed and n\n"
+         "must always print the same bytes.\n\n" +
+         *bounds + "\n\nAnswer with the program and nothing else: no code fence, no backtick block, no explanation before or after, just the C++ source.\n";
 }
 
 auto validator_prompt(const Specification& specification) -> Result<std::string> {
@@ -118,7 +121,7 @@ auto validator_prompt(const Specification& specification) -> Result<std::string>
          "every violation quitf(_fail, ...) with a message naming the value and the rule it broke. It must accept\n"
          "every case the generator prints, and it must refuse a case that is one value short, one value over, or\n"
          "empty: a validator that accepts everything proves nothing about the inputs stored later.\n\n" +
-         *input + "\n\n" + *bounds + "\n\nAnswer with the program and nothing else.\n";
+         *input + "\n\n" + *bounds + "\n\nAnswer with the program and nothing else: no code fence, no backtick block, no explanation before or after, just the C++ source.\n";
 }
 
 auto checker_prompt(const Specification& specification) -> Result<std::string> {
@@ -130,7 +133,7 @@ auto checker_prompt(const Specification& specification) -> Result<std::string> {
          "two file paths from its arguments, the expected answer and the contestant's answer, and exits 0 when\n"
          "they agree as answers and 1 when they do not. It must compare the answers the way the output says, not\n"
          "compare whole files: a checker that accepts everything makes every later proof meaningless.\n\n" +
-         *output + "\n\nAnswer with the program and nothing else.\n";
+         *output + "\n\nAnswer with the program and nothing else: no code fence, no backtick block, no explanation before or after, just the C++ source.\n";
 }
 
 auto validate_generated(const Specification& specification, std::int64_t seed, std::int64_t n,
