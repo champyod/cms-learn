@@ -19,7 +19,7 @@ namespace cms::generate::detail {
 /// @brief @p text as the program it plainly is, with a code fence removed when the answer was wrapped in one.
 ///
 /// A model asked for "the program and nothing else" sometimes still wraps it in a fence. The fence is formatting,
-/// not part of what was written — it carries no instruction and no content — so removing it is not a guess about
+/// not part of what was written: it carries no instruction and no content, so removing it is not a guess about
 /// what the answer meant, while leaving it in makes correct source fail to compile on its first line.
 [[nodiscard]] inline auto unfenced(std::string_view text) -> std::string {
   auto body = std::string{trimmed(text)};

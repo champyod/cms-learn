@@ -96,8 +96,8 @@ auto generator_prompt(const Specification& specification) -> Result<std::string>
   }
   return "You are step 6 of a task-generation pipeline. Write the test-case generator: a complete C++17 program\n"
          "that reads two integers from standard input, a seed and n, and prints one case in the declared bounds.\n"
-         "The first number it prints is that same n, unchanged — never a different count, and never a value it\n"
-         "chose — and exactly n integers follow it, each inside the declared value bounds. The same seed and n\n"
+         "The first number it prints is that same n, unchanged, never a different count, and never a value it\n"
+         "chose, and exactly n integers follow it, each inside the declared value bounds. The same seed and n\n"
          "must always print the same bytes.\n\n" +
          *bounds + "\n\nAnswer with the program and nothing else: no code fence, no backtick block, no explanation before or after, just the C++ source.\n";
 }
