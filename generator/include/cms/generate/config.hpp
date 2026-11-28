@@ -9,12 +9,15 @@
 namespace cms::generate {
 
 /// @brief The deployer's configuration (ADR 0028): the database the record is written to; the certifier's own connection;
-/// the object store every artefact's bytes go to; the content root the vocabulary is read from; and the commit the
-/// evidence is produced from, which the certificate records.
+/// the object store every artefact's bytes go to; the content root the vocabulary is read from; the commit the
+/// evidence is produced from, which the certificate records; and the deployment's key, which is what opens a model's
+/// sealed key.
 ///
 /// The model itself is not here: its endpoint, model id, protocol and key are the operator's record in the database
-/// (ADR 0055), so nothing in the environment can override or be required alongside it. No member has a default, because
-/// a default chosen in our environment is a product that works where we work.
+/// (ADR 0055), so nothing in the environment can override or be required alongside it. A model record's key is stored
+/// sealed (ADR 0054 §4), so the sealer has to hold the deployment's key before the record can be used at all — without
+/// it every job would fail at its first step while the record looked correct. No member has a default, because a
+/// default chosen in our environment is a product that works where we work.
 struct ModelConfig {
   std::string database_url;
   /// The certifier's own role: the grants that decide a verification are its, not the generator's (ADR 0046).
@@ -26,6 +29,7 @@ struct ModelConfig {
   std::string store_secret_access_key;
   std::string content_root;
   std::string commit_id;
+  std::string seal_key;
 };
 
 /// @brief Reads the worker's configuration from the environment.

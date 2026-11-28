@@ -68,6 +68,9 @@ TEST_CASE("the worker's configuration names every missing key and no value", "[g
   CHECK(message.find("CMSLEARN_CERTIFIER_DATABASE_URL") != std::string::npos);
   CHECK(message.find("CMSLEARN_CONTENT_ROOT") != std::string::npos);
   CHECK(message.find("CMSLEARN_COMMIT") != std::string::npos);
+  // A model record's key is stored sealed, so the deployment's key is what opens it: without this one every job ends at
+  // its first step while the record it read looked correct.
+  CHECK(message.find("CMSLEARN_SEAL_KEY") != std::string::npos);
 
   const auto partial = cms::generate::read_model_config(
       lookup_from({{"CMSLEARN_DATABASE_URL", "postgres://x"},
@@ -85,7 +88,8 @@ TEST_CASE("the worker's configuration names every missing key and no value", "[g
                    {"CMSLEARN_S3_ACCESS_KEY_ID", "a"},
                    {"CMSLEARN_S3_SECRET_ACCESS_KEY", "s"},
                    {"CMSLEARN_CONTENT_ROOT", "/content"},
-                   {"CMSLEARN_COMMIT", "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"}}));
+                   {"CMSLEARN_COMMIT", "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"},
+                   {"CMSLEARN_SEAL_KEY", "0123456789abcdef0123456789abcdef"}}));
   REQUIRE(complete.has_value());
   CHECK(complete->store_bucket == "b");
   CHECK(complete->content_root == "/content");

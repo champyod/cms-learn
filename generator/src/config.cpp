@@ -24,6 +24,7 @@ constexpr auto REQUIRED_KEYS = std::array{
     RequiredKey{"CMSLEARN_S3_SECRET_ACCESS_KEY", &ModelConfig::store_secret_access_key},
     RequiredKey{"CMSLEARN_CONTENT_ROOT", &ModelConfig::content_root},
     RequiredKey{"CMSLEARN_COMMIT", &ModelConfig::commit_id},
+    RequiredKey{"CMSLEARN_SEAL_KEY", &ModelConfig::seal_key},
 };
 
 }  // namespace

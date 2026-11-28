@@ -22,6 +22,7 @@
 
 #include <cms/db/connection.hpp>
 #include <cms/object_store.hpp>
+#include <cms/seal.hpp>
 
 namespace {
 
@@ -176,6 +177,13 @@ auto worker(int argc, char** argv) -> int {
   const auto config = cms::generate::read_model_config(cms::generate::environment_lookup());
   if (!config) {
     std::fprintf(stderr, "cms-generate: %s\n", config.error().message.c_str());
+    return CONFIG_REFUSED;
+  }
+  // Configured here, once, before any work: every model record's key is stored sealed, so without the deployment's key
+  // the first job would fail at its first step while the record it read looked correct.
+  const auto sealed = cms::seal::configure(config->seal_key);
+  if (!sealed) {
+    std::fprintf(stderr, "cms-generate: %s\n", sealed.error().message.c_str());
     return CONFIG_REFUSED;
   }
   if (check_only) {
