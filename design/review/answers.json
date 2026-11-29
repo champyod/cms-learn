@@ -70,5 +70,8 @@
   ],
   "code-face": [
     "distinct"
+  ],
+  "shell": [
+    "split"
   ]
 }

@@ -102,7 +102,8 @@ page with real content**, changing with the answer.
 | 23 | hierarchy | **Size + weight + ink + space** for text rank; the section rule stays with #15, and muted ink is flagged as the channel forced colours removes |
 | 24 | numerals | **Mono digits, slashed zero**: verdict numbers set in Commit Mono, which draws the slash, after the feature route was measured to be impossible |
 | 25 | code-face | **Distinct mono on a tint** for inline code; the code family is spent inside sentences, with the chip-noise cost on record |
-| 26 | shell | **unanswered — this is where the track resumes** |
+| 26 | shell | **Split pane** — statement beside the editor, chosen over the recommendation because the left pane lands within 3% of an A4 text column (624 px against 642 px); it contradicts the full-width measure and leaves no global map, both on record |
+| 27 | width | **unanswered — this is where the track resumes** |
 | — | layer note | **The type layer is closed** (16-25). Colour closed at 14, hierarchy at 15. What remains is layout, shape, components, the task page, motion, access and information. |
 
 

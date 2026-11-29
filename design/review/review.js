@@ -272,13 +272,13 @@ function taskPage(opts = {}) {
   const fonts = opts.fonts || fontsFromRecord();
   const pairAttr = ' data-pair="fonts"';
   const scaleAttr = ' data-scale="sizes"';
-  const measureAttr = opts.measure ? ' data-measure="width"' : "";
+  const measureAttr = ' data-measure="width"';
   const numAttr = opts.num ? ' data-num="digits"' : "";
   const codeAttr = opts.codeStyle ? ` data-code="${opts.codeStyle}"` : "";
   const fontVars = ["ui", "prose", "code", "title", "thai"].filter((k) => fonts[k]).map((k) => `--f-${k}:${fonts[k]}`).join(";");
   const scaleSource = opts.scale || recordedScale(Number((answers["base-size"] && answers["base-size"].sel[0]) || 14) || 14);
   const scaleVars = Object.entries(scaleSource).map(([k, v]) => `--${k}:${v}`).join(";");
-  const measureVars = opts.measure ? `--measure:${opts.measure}` : "";
+  const measureVars = `--measure:${opts.measure || recordedMeasure()}`;
   const numVars = opts.num ? `--num:${opts.num}` : "";
   const extraVars = [fontVars, scaleVars, measureVars, numVars].filter(Boolean).join(";");
   const styleWithFonts = extraVars
@@ -398,6 +398,43 @@ function channels(dimId, optId) {
   return taskPage({ energy: levelFor("energy"), extraClass: ["hier", ...on.map((k) => `h-${k}`)].join(" ") });
 }
 
+/* The prose cap is a recorded decision too, so a page that is not deciding it has
+ * to carry it: full width means no cap at all. */
+function recordedMeasure() {
+  const chosen = (answers.measure && answers.measure.sel[0]) || "";
+  const option = demoFor("measure", chosen);
+  if (!option) return "68ch";
+  return option.ch >= 110 ? "none" : `${option.ch}ch`;
+}
+
+/* The shell is the frame every page sits in, so a later decision about the column
+ * is judged inside the frame the record already chose. */
+const SHELL_TYPES = { top: "top", "top-side": "top-side", "top-rail": "top-rail", "icon-rail": "icon-rail", dual: "dual", centered: "centered", full: "full", split: "split" };
+
+function shellFrame(type, extraVars, page = taskPage({ energy: levelFor("energy") })) {
+  const withNav = type === "top" || type === "centered" || type === "full";
+  const bar = `<div class="sh-bar"><b>CMS Learn</b>${withNav ? "<span>Curriculum</span><span>Tasks</span><span>Progress</span>" : ""}<span class="sh-spacer"></span><span>ไทย / EN</span><span>Sign in</span></div>`;
+  const side = `<aside class="sh-side"><b>Stage</b><span>1 · Basics</span><span>2 · Graphs</span><span>3 · Dynamic programming</span><span>4 · Geometry</span></aside>`;
+  const rail = `<aside class="sh-rail"><b>On this page</b><span>Statement</span><span>Limits</span><span>Submit</span><b>Limits</b><span>1 s · 256 MB</span></aside>`;
+  const icons = `<aside class="sh-icons"><span>▤</span><span>◫</span><span>⌸</span><span>⌂</span></aside>`;
+  const main = `<main class="sh-main">${page}</main>`;
+  const body = {
+    top: main,
+    "top-side": side + main,
+    "top-rail": main + rail,
+    "icon-rail": icons + main,
+    dual: icons + side + main,
+    centered: main,
+    full: main,
+    split: `<div class="sh-main">${page}</div><div class="sh-pane-right"><div class="sh-pane-h">Editor</div></div>`,
+  }[type];
+  const style = extraVars ? ` style="${extraVars}"` : "";
+  const inner = type === "centered"
+    ? `<div class="sh-centered"><div class="sh-card"><div class="sh-body">${body}</div></div></div>`
+    : `<div class="sh-body">${body}</div>`;
+  return `<div class="sh sh-${type}"${style}>${bar}${inner}</div>`;
+}
+
 /* Each decision knows how to apply one of its options to the preview, keyed by the decision id.
  * A decision with no entry shows today's page, and the strip says so rather than pretending. */
 const APPLY = {
@@ -501,27 +538,17 @@ const APPLY = {
   },
   "colour-hierarchy": (optId) => channels("colour-hierarchy", optId),
   shell: (optId) => {
-    const TYPES = { top: "top", "top-side": "top-side", "top-rail": "top-rail", "icon-rail": "icon-rail", dual: "dual", centered: "centered", full: "full", split: "split" };
-    const type = TYPES[optId];
+    const type = SHELL_TYPES[optId];
     if (!type) return taskPage({ energy: levelFor("energy") });
-    const bar = (withNav) => `<div class="sh-bar"><b>CMS Learn</b>${withNav ? "<span>Curriculum</span><span>Tasks</span><span>Progress</span>" : ""}<span class="sh-spacer"></span><span>ไทย / EN</span><span>Sign in</span></div>`;
-    const side = `<aside class="sh-side"><b>Stage</b><span>1 · Basics</span><span>2 · Graphs</span><span>3 · Dynamic programming</span><span>4 · Geometry</span></aside>`;
-    const rail = `<aside class="sh-rail"><b>On this page</b><span>Statement</span><span>Limits</span><span>Submit</span><b>Limits</b><span>1 s · 256 MB</span></aside>`;
-    const icons = `<aside class="sh-icons"><span>▤</span><span>◫</span><span>⌸</span><span>⌂</span></aside>`;
-    const page = taskPage({ energy: levelFor("energy") });
-    const main = `<main class="sh-main">${page}</main>`;
-    const body = {
-      top: main,
-      "top-side": side + main,
-      "top-rail": main + rail,
-      "icon-rail": icons + main,
-      dual: icons + side + main,
-      centered: main,
-      full: main,
-      split: `<div class="sh-main">${page}</div><div class="sh-pane-right"><div class="sh-pane-h">Editor</div></div>`,
-    }[type];
-    const withNav = type === "top" || type === "centered" || type === "full";
-    return `<div class="sh sh-${type}">${bar(withNav)}${type === "centered" ? `<div class="sh-centered"><div class="sh-card"><div class="sh-body">${body}</div></div></div>` : `<div class="sh-body">${body}</div>`}</div>`;
+    return shellFrame(type);
+  },
+  width: (optId) => {
+    const d = demoFor("width", optId);
+    if (!d) return taskPage({ energy: levelFor("energy") });
+    if (optId === "fluid") {
+      return shellFrame("split", "--ppw:none", taskPage({ energy: levelFor("energy"), measure: "70ch" }));
+    }
+    return shellFrame("split", `--ppw:${Number(optId)}px`);
   },
   "code-face": (optId) => {
     const STYLE = { same: "same", smaller: "smaller", distinct: "distinct", "block-only": "block" };
@@ -598,6 +625,7 @@ function render() {
       ? (chosen ? "" : "Nothing chosen yet — the page shows the product as it is today.")
       : "No live preview for this decision yet; the page below is today's product."}</div>`;
 
+  document.body.toggleAttribute("data-wide", ["shell", "width", "grid", "density"].includes(d.id));
   stage.innerHTML = viewFor(d, chosen);
   if (d.id === "shell" && chosen === "split") {
     const editor = stage.querySelector(".sh-main .pp-ed");

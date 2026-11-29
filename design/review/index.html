@@ -22,6 +22,9 @@ body {
 button { font: inherit; color: inherit; }
 
 .wrap { max-width: 1120px; margin: 0 auto; padding: 18px 20px 60px; }
+/* A layout decision is judged on the screen it describes, so the review chrome stops
+   capping the width it is asking about. */
+body[data-wide] .wrap { max-width: 1840px; }
 @media (max-width: 640px) { .wrap { padding: 12px 10px 40px; } }
 
 /* ---- the strip: the only chrome on the page ---- */
@@ -258,7 +261,7 @@ button { font: inherit; color: inherit; }
 .sh-bar .sh-spacer { margin-left: auto; }
 .sh-body { display: grid; align-items: stretch; }
 .sh-main { padding: 12px; min-width: 0; }
-.sh-main .pp { border-radius: 3px; }
+.sh-main .pp { border-radius: 3px; max-width: var(--ppw, none); margin-inline: auto; }
 .sh-side, .sh-rail, .sh-icons { padding: 12px 10px; color: #a3988a; font-size: 11.5px; display: flex; flex-direction: column; gap: 7px; }
 .sh-side, .sh-icons { border-right: 1px solid #322c25; }
 .sh-rail { border-left: 1px solid #322c25; }
