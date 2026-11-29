@@ -240,6 +240,26 @@ muted values. The ground demo gives #a3988a; the scheme demos give an ink whose 
 darkens, or the floor is restated for secondary text — that is a decision for the operator, and it
 is recorded here rather than patched silently.
 
+## Closing work this record already owes
+
+Listed now, while the evidence is fresh, so the last commit is mechanical rather than remembered:
+
+1. **An ADR superseding `docs/decisions/0002-theme-and-auth.md:7-10`.** That paragraph records one
+   monospace family, a near-black olive ground, a single status-green accent, a 2px radius and no
+   shadows. The record now says three families (16-19), warm black `#141210` (7), emerald `#10b981` (8),
+   and the radius and elevation decisions are still open — so the ADR is contradicted on every clause and
+   must be replaced, not edited around.
+2. **An ADR for the credit economy** (dimension 72). It is a product rule, not a visual one: what a task
+   costs and what earns credits cannot live in `web/tokens.css`.
+3. **An ADR for printed and saved output** (dimension 70). Paper is a new output surface, and the
+   measurement is the reason: 1024 px is 271 mm at 96 dpi against an A4 sheet's 210 mm.
+4. **The rebuild**: run `gen-tokens.mjs` once the record is green, read the diff against
+   `web/tokens.css`, and commit it with the ADRs above in the same commit.
+5. **Two things only the operator can settle**: the missing `metaphor` record and the muted tone that
+   measures 6.60:1 against a 7:1 floor.
+6. **The full gate** where a scratch PostgreSQL cluster can start, and the commit message must say which
+   gate was proven and which was not.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
