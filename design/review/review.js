@@ -610,6 +610,46 @@ const APPLY = {
     if (!SM.includes(optId)) return taskPage({ energy: levelFor("energy") });
     return taskPage({ energy: levelFor("energy"), sm: optId, paragraph: STATEMENT });
   },
+  gamification: (optId) => {
+    const G = {
+      none: ["No mechanic", "Progress is the work itself: a task is solved or it is not."],
+      tokens: ["Credits", "15 ◈ · earned by solving, spent on a random or a new task."],
+      rungs: ["Rungs", "Stage 2 · rung 3 of 5."],
+      badges: ["Badges", "First graph solve · ten in a row · night owl."],
+      streak: ["Streak", "6 days in a row."],
+      leaderboard: ["Leaderboard", "12th of 40 in your cohort, up 3 this week."],
+      xp: ["Experience", "Level 7 · 340 of 500 to level 8."],
+      daily: ["Daily challenge", "One task a day, chosen by the calendar."],
+      unlock: ["Unlocks", "Stage 3 opens at 60% of stage 2."],
+    }[optId];
+    if (!G) return taskPage({ energy: levelFor("energy") });
+    const body = `<div class="gm"><b>${G[0]}</b><span>${G[1]}</span><div class="gm-note">One mechanic as a learner would meet it. The decision is which of these the product carries.</div></div>`;
+    const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`).replace(
+      /<main class="tl-main">.*<\/main>/s,
+      `<main class="tl-main"><h1 class="hm-h">Mechanic</h1>${body}</main>`,
+    );
+    return shellFrame("top", "--ppw:1024px", page);
+  },
+  "stage-card": (optId) => {
+    const C = {
+      title: ["Title", "Graphs"],
+      description: ["Description", "Traversal, shortest paths, and the shapes they live in."],
+      band: ["Difficulty band", "1000 to 1500"],
+      tags: ["Topic tags", "bfs · dfs · dijkstra"],
+      count: ["Done / total", "7 of 19"],
+      next: ["The next task", "Shortest Path in a Grid"],
+      bar: ["Progress bar", "37% · a bar under the count"],
+      empty: ["Honest empty state", "No task in the bank serves this stage yet."],
+      unlock: ["Lock state", "Locked until stage 1 is finished."],
+    }[optId];
+    if (!C) return taskPage({ energy: levelFor("energy") });
+    const body = `<div class="sc"><b>${C[0]}</b><span>${C[1]}</span><div class="sc-note">One stage-card field as it would read. The decision is which of these a stage card carries.</div></div>`;
+    const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`).replace(
+      /<main class="tl-main">.*<\/main>/s,
+      `<main class="tl-main"><h1 class="hm-h">Stage card field</h1>${body}</main>`,
+    );
+    return shellFrame("top", "--ppw:1024px", page);
+  },
   "statement-sections": (optId) => {
     const S = {
       statement: ["The statement", "You are given a grid of n rows and m columns."],
