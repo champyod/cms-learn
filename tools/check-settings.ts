@@ -5,8 +5,13 @@
 // code reads — can actually be stored under deploy/schema/settings.sql. The last question is E2.2: a setting
 // declared in code but absent from the schema has no row the service could ever read, and before this check
 // nothing noticed. Asking them in separate processes re-read the same 108-entry file each time.
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+//
+// The declarations moved to core/include/cms/settings_defaults.hpp when the judge began reading the same
+// list, and the api header became a re-export. A scan of the path a caller names therefore finds nothing and
+// would report that as a pass, so the scan follows the include into the core tree and every report states how
+// many declarations were actually read: a pass over nothing is not a pass.
+import { existsSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
 
 interface CatalogueEntry {
   key: string;
@@ -32,9 +37,42 @@ interface SchemaRules {
 const SECRET_TIER = "secret";
 const DECLARATION = /SettingDefault\{"([^"]+)"/g;
 const ISSUE = "deploy/schema/settings.sql";
+const REPOSITORY = join(import.meta.dir, "..");
+const CMS_INCLUDE = /#include\s+<cms\/([^>]+)>/g;
+
+interface DeclaredDefaults {
+  /// The file the declarations were read from, which is not the file a caller may have named.
+  source: string;
+  keys: string[];
+}
 
 function codeDefaultKeys(source: string): string[] {
   return [...source.matchAll(DECLARATION)].map((match) => match[1] ?? "").filter((key) => key !== "");
+}
+
+/// The header that actually declares the defaults, starting from the one named on the command line.
+///
+/// A header with no declaration is followed through its `#include <cms/...>` into the core tree, because that
+/// is where the one declaration lives now; the result names the file read, so a report can say what it
+/// inspected instead of saying nothing.
+function declaringHeader(startPath: string): DeclaredDefaults {
+  const visited = new Set<string>();
+  const pending = [startPath];
+  for (const path of pending) {
+    if (visited.has(path) || !existsSync(path)) {
+      continue;
+    }
+    visited.add(path);
+    const text = readFileSync(path, "utf8");
+    const keys = codeDefaultKeys(text);
+    if (keys.length > 0) {
+      return { source: path, keys };
+    }
+    for (const match of text.matchAll(CMS_INCLUDE)) {
+      pending.push(join(REPOSITORY, "core", "include", "cms", match[1] ?? ""));
+    }
+  }
+  return { source: startPath, keys: [] };
 }
 
 function secretDefaults(entries: CatalogueEntry[]): string[] {
@@ -161,8 +199,16 @@ function main(): void {
     }
   }
 
+  let declared: DeclaredDefaults | undefined;
   if (codeDefaultsPath !== undefined) {
-    const keys = codeDefaultKeys(readFileSync(codeDefaultsPath, "utf8"));
+    declared = declaringHeader(codeDefaultsPath);
+    const keys = declared.keys;
+    if (keys.length === 0) {
+      // No declaration was read, so the question below was answered by nothing; that is a red, not a pass.
+      failures.push(
+        `the code-defaults scan read no declaration: ${relative(REPOSITORY, declared.source)} declares no SettingDefault{"..."} and neither does anything it includes`,
+      );
+    }
     const missing = undeclaredKeys(catalogue.settings, keys);
     if (missing.length > 0) {
       failures.push(`a setting the code reads is not in the catalogue: ${missing.join(", ")}`);
@@ -185,8 +231,12 @@ function main(): void {
     process.exit(1);
   }
 
+  const codeSummary =
+    declared === undefined
+      ? ""
+      : `; the code reads ${declared.keys.length} declared setting(s) in ${relative(REPOSITORY, declared.source)}`;
   console.log(
-    `  ${catalogue.settings.length} setting(s) fit the catalogue, the code and ${ISSUE}`,
+    `  ${catalogue.settings.length} setting(s) fit the catalogue, the code and ${ISSUE}${codeSummary}`,
   );
 }
 
