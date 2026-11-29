@@ -106,7 +106,8 @@ page with real content**, changing with the answer.
 | 27 | width | **1024 px cap, page-proportioned**: the workspace grows with the screen and stops at 1024; the A4 sheet inside it is the grid and statement decisions, and the 4K "proper ratio" question is where the extra width is spent, not a bigger cap |
 | 28 | grid | **Single column, ASSUMED** — the operator said a heavier grid was "splitting for nothing" on a task page and did not pick; single column wins six of the nine rows and agrees with that reading. Reopen it if that is wrong. |
 | 29 | density | **Dense lists, airy statements**: two regimes, and the task-bank decision still has to name the list's own |
-| 30 | nav-ia | **unanswered — this is where the track resumes** |
+| 30 | nav-ia | **paused, not answered** — the operator asked whether the header's contents come first, and they do: `header-info` is pulled forward from 68 to here, and navigation follows it |
+| 68 | header-info | **asked now**, out of catalogue order, because the bar's contents decide the navigation shape |
 | — | gap: print | **No dimension covers print or saved output**, and the operator asked for A4 on save. Needs its own decision before the track can claim a build-ready record. |
 | — | gap: collapse | **No dimension covers the breakpoint** at which the split pane becomes a mobile view; the operator named 720 px. Needs its own decision. |
 | — | layer note | **The type layer is closed** (16-25). Colour closed at 14, hierarchy at 15. What remains is layout, shape, components, the task page, motion, access and information. |

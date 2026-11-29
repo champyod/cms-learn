@@ -544,6 +544,19 @@ const APPLY = {
     if (!type) return taskPage({ energy: levelFor("energy") });
     return shellFrame(type);
   },
+  "header-info": (optId) => {
+    const right = (search, account) =>
+      `${search ? '<span class="sh-search">Search or ⌘K</span>' : ""}<span class="sh-spacer"></span><span>ไทย / EN</span>${account ? '<span class="sh-account">A</span>' : ""}`;
+    const icon = (glyph, label) => `<span class="sh-ico"><span class="sh-ico-g">${glyph}</span>${label}</span>`;
+    const BAR = {
+      "set-route": `<div class="sh-bar"><b>CMS Learn</b>${icon("▤", "Tasks")}${icon("◫", "Topics")}${icon("⌸", "Tracks")}${right(true, true)}</div>`,
+      "set-lean": `<div class="sh-bar"><b>CMS Learn</b><span>Curriculum</span><span>Tasks</span>${right(true, true)}</div>`,
+      "set-classic": `<div class="sh-bar"><b>CMS Learn</b><span>Curriculum</span><span>Tasks</span><span>Progress</span>${right(false, true)}</div>`,
+      "set-minimal": `<div class="sh-bar"><b>CMS Learn</b>${right(false, true)}</div>`,
+    };
+    if (!BAR[optId]) return taskPage({ energy: levelFor("energy") });
+    return shellFrame("split", "--ppw:1024px", undefined, BAR[optId]);
+  },
   "nav-ia": (optId) => {
     const right = '<span class="sh-spacer"></span><span>ไทย / EN</span><span>Sign in</span>';
     const BAR = {
