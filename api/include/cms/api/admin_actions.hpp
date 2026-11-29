@@ -64,6 +64,24 @@ struct CreateGenerationJobRequest {
                                                           const ActingAccount& actor,
                                                           const CreateGenerationJobRequest& request);
 
+/// @brief One publish request: the task, its version, and the job whose record carries what was derived.
+struct PublishTaskRequest {
+  std::string task_id;
+  std::int64_t task_version{0};
+  std::int64_t job_id{0};
+};
+
+/// @brief Publishes a certified generation into its task, for an account allowed to publish.
+///
+/// The work is the publish step's; this only reads the request, holds the capability, and records the act.
+///
+/// @param database The connection; the caller owns the transaction.
+/// @param actor The account acting, produced by the surface.
+/// @param request The task and the job it was generated from.
+/// @return The task's id and one line a caller may show.
+[[nodiscard]] Result<ActionOutcome> publish_task(db::connection& database, const ActingAccount& actor,
+                                                  const PublishTaskRequest& request);
+
 /// @brief Creates an active administrator account and grants the roles the actor holds.
 ///
 /// @param database The connection; the caller owns the transaction.

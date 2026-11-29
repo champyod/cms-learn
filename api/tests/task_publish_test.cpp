@@ -9,6 +9,7 @@
 #include <sqlpp23/sqlpp23.h>
 
 #include <cms/api/authorize.hpp>
+#include <cms/api/admin_actions.hpp>
 #include <cms/api/task_publish.hpp>
 #include <cms/db/tables.hpp>
 
@@ -113,9 +114,12 @@ TEST_CASE("a certified generation is copied into its task and published", "[publ
     return values;
   }();
 
-  const auto published = cms::api::publish_generated_task(
-      database, cms::api::Actor{.kind = "admin", .id = std::string{PUBLISHER_ID}}, task, version, job);
+  // Through the operator's own action, so the capability check and the delegation are part of what passes.
+  const auto published = cms::api::publish_task(
+      database, cms::api::ActingAccount{.kind = "admin", .id = std::string{PUBLISHER_ID}},
+      cms::api::PublishTaskRequest{.task_id = task, .task_version = version, .job_id = job});
   REQUIRE(published.has_value());
+  CHECK(published->detail.find("published task") != std::string::npos);
 
   CHECK(count_rows(database, sqlpp::select(sqlpp::count(one).as(sqlpp::alias::a))
                                  .from(cms::db::tasks)
@@ -156,9 +160,10 @@ TEST_CASE("publishing is refused without the capability", "[publish][live]") {
   auto database = cms::test::live_database();
   seed_publisher(database);
 
-  const auto published = cms::api::publish_generated_task(
-      database, cms::api::Actor{.kind = "admin", .id = std::string{WRITER_ID}},
-      published_task(), std::int64_t{1}, generation_job());
+  const auto published = cms::api::publish_task(
+      database, cms::api::ActingAccount{.kind = "admin", .id = std::string{WRITER_ID}},
+      cms::api::PublishTaskRequest{.task_id = published_task(), .task_version = std::int64_t{1},
+                                   .job_id = generation_job()});
 
   REQUIRE(!published.has_value());
   CHECK(published.error().message.find("does not hold") != std::string::npos);

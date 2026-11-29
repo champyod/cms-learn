@@ -1,5 +1,7 @@
 #include <cms/api/admin_actions.hpp>
 
+#include <cms/api/task_publish.hpp>
+
 #include "admin_action_state.hpp"
 
 #include <exception>
@@ -45,6 +47,7 @@ constexpr std::string_view ACTION_REVOKE_ADMIN = "account.revoke_admin";
 constexpr std::string_view ACTION_GRANT_ROLE = "account.grant_role";
 constexpr std::string_view ACTION_CLOSE_ACCOUNT = "account.close";
 constexpr std::string_view ACTION_CREATE_GENERATION_JOB = "generation.create_job";
+constexpr std::string_view ACTION_PUBLISH_TASK = "generation.publish";
 
 auto insert_learner(db::connection& database, const std::string& learner_id,
                     const CreateLearnerRequest& request) -> void {
@@ -149,6 +152,34 @@ auto create_generation_job(db::connection& database, const ActingAccount& actor,
     }
     record_audit(database, actor.kind, actor.id, INVOKED_BY, ACTION_CREATE_GENERATION_JOB, job);
     return ActionOutcome{.subject = job, .detail = "queued generation job " + job};
+  } catch (const std::exception& failure) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
+  }
+}
+
+auto publish_task(db::connection& database, const ActingAccount& actor, const PublishTaskRequest& request)
+    -> Result<ActionOutcome> {
+  if (const auto refused = detail::unknown_actor(actor)) {
+    return std::unexpected(*refused);
+  }
+  if (request.task_id.empty()) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                       "publishing needs the task whose certified record is being published"));
+  }
+  if (request.job_id < 1) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                       "publishing needs the generation job the record came from"));
+  }
+  try {
+    const auto published = cms::api::publish_generated_task(
+        database, Actor{.kind = actor.kind, .id = actor.id}, request.task_id, request.task_version, request.job_id);
+    if (!published) {
+      return std::unexpected(published.error());
+    }
+    record_audit(database, actor.kind, actor.id, INVOKED_BY, ACTION_PUBLISH_TASK, request.task_id);
+    return ActionOutcome{.subject = request.task_id,
+                         .detail = "published task " + request.task_id + " from generation job " +
+                                   std::to_string(request.job_id)};
   } catch (const std::exception& failure) {
     return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
   }

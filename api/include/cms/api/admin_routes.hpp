@@ -77,6 +77,7 @@ enum class PanelAction : std::uint8_t {
   grant_role,
   save_task_draft,
   create_generation_job,
+  publish_task,
 };
 
 /// @brief Runs @p action as @p actor, reading only that action's own fields from @p body.
