@@ -109,6 +109,7 @@ page with real content**, changing with the answer.
 | 30 | nav-ia | **Three plain links, decided through the header**: the operator specified the bar itself — Curriculum, Tasks, Progress on the left, then the search at the right just before the language and the account |
 | 68 | header-info | **Three links plus search**, out of catalogue order, with two refinements the operator stated: the search sits on the right immediately before the language control, and the language switch is an icon dropdown that toggles while only two languages exist — the access layer's own language decision must adopt that |
 | 31 | home | **unanswered — this is where the track resumes** |
+| — | shell refinement | **The split applies to an opened task only**: every other page is the bar plus the working column, with no editor pane. Stated by the operator while the home page was being judged. |
 | — | gap: print | **No dimension covers print or saved output**, and the operator asked for A4 on save. Needs its own decision before the track can claim a build-ready record. |
 | — | gap: collapse | **No dimension covers the breakpoint** at which the split pane becomes a mobile view; the operator named 720 px. Needs its own decision. |
 | — | layer note | **The type layer is closed** (16-25). Colour closed at 14, hierarchy at 15. What remains is layout, shape, components, the task page, motion, access and information. |

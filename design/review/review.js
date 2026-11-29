@@ -568,7 +568,7 @@ const APPLY = {
       "search-first": head + search,
     }[optId];
     if (!BODY) return taskPage({ energy: levelFor("energy") });
-    return shellFrame("split", "--ppw:1024px", `<div class="pp"><div class="hm">${BODY}</div></div>`);
+    return shellFrame("top", "--ppw:1024px", `<div class="pp"><div class="hm">${BODY}</div></div>`);
   },
   "header-info": (optId) => {
     const right = (search, account) =>
