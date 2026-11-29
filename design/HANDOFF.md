@@ -109,7 +109,8 @@ page with real content**, changing with the answer.
 | 30 | nav-ia | **Three plain links, decided through the header**: the operator specified the bar itself — Curriculum, Tasks, Progress on the left, then the search at the right just before the language and the account |
 | 68 | header-info | **Three links plus search**, out of catalogue order, with two refinements the operator stated: the search sits on the right immediately before the language control, and the language switch is an icon dropdown that toggles while only two languages exist — the access layer's own language decision must adopt that |
 | 31 | home | **The map**, as a **relative graph of topics for choosing**, not a linear continue list — the operator rejected the continue pattern explicitly. Curriculum is the IOI-style listing; the tasks page is a separate surface |
-| 32 | task-list | **unanswered — this is where the track resumes** |
+| 32 | task-list | **Table** — the bank is tabular data and a header band names its columns, taken over the one-rule list; the extra rules are on record |
+| 33 | spacing | **unanswered — this is where the track resumes** |
 | — | page inventory | **Three surfaces, stated by the operator:** the map (home, USACO-style relative graph, choose topics), the curriculum (IOI-style listing), and the tasks page (list + topics multi-select on the side, plus a random task and a new task that cost credits, shown with a currency mark). |
 | — | shell refinement | **The split applies to an opened task only**: every other page is the bar plus the working column, with no editor pane. Stated by the operator while the home page was being judged. |
 | — | gap: print | **No dimension covers print or saved output**, and the operator asked for A4 on save. Needs its own decision before the track can claim a build-ready record. |

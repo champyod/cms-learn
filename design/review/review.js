@@ -277,16 +277,18 @@ function taskPage(opts = {}) {
   const codeAttr = opts.codeStyle ? ` data-code="${opts.codeStyle}"` : "";
   const gridAttr = opts.grid ? ` data-grid="${opts.grid}"` : "";
   const densityAttr = opts.density ? ` data-density="${opts.density}"` : "";
+  const spaceAttr = opts.space ? ' data-space="unit"' : "";
   const fontVars = ["ui", "prose", "code", "title", "thai"].filter((k) => fonts[k]).map((k) => `--f-${k}:${fonts[k]}`).join(";");
   const scaleSource = opts.scale || recordedScale(Number((answers["base-size"] && answers["base-size"].sel[0]) || 14) || 14);
   const scaleVars = Object.entries(scaleSource).map(([k, v]) => `--${k}:${v}`).join(";");
   const measureVars = `--measure:${opts.measure || recordedMeasure()}`;
   const numVars = opts.num ? `--num:${opts.num}` : "";
-  const extraVars = [fontVars, scaleVars, measureVars, numVars].filter(Boolean).join(";");
+  const spaceVars = opts.space ? `--sp-gap:${opts.space.gap};--sp-pad:${opts.space.pad}` : "";
+  const extraVars = [fontVars, scaleVars, measureVars, numVars, spaceVars].filter(Boolean).join(";");
   const styleWithFonts = extraVars
     ? (style ? style.replace(/ style="(.*)"$/, ` style="$1;${extraVars}"`) : ` style="${extraVars}"`)
     : style;
-  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${numAttr}${codeAttr}${gridAttr}${densityAttr}${styleWithFonts} data-lv="${energy}">
+  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${numAttr}${codeAttr}${gridAttr}${densityAttr}${spaceAttr}${styleWithFonts} data-lv="${energy}">
     <div class="pp-top">
       ${brand}
       <span class="pp-lang">ไทย / EN</span>
@@ -543,6 +545,18 @@ const APPLY = {
     const type = SHELL_TYPES[optId];
     if (!type) return taskPage({ energy: levelFor("energy") });
     return shellFrame(type);
+  },
+  spacing: (optId) => {
+    if (!demoFor("spacing", optId)) return taskPage({ energy: levelFor("energy") });
+    const SPACE = {
+      "4": { gap: "12px", pad: "16px" },
+      "6": { gap: "18px", pad: "24px" },
+      "8": { gap: "24px", pad: "32px" },
+      hybrid: { gap: "16px", pad: "24px" },
+      fluid: { gap: "clamp(10px, 0.6vw + 8px, 20px)", pad: "clamp(14px, 1vw + 10px, 28px)" },
+    }[optId];
+    if (!SPACE) return taskPage({ energy: levelFor("energy") });
+    return taskPage({ energy: levelFor("energy"), space: SPACE, paragraph: STATEMENT });
   },
   "task-list": (optId) => {
     if (!demoFor("task-list", optId)) return taskPage({ energy: levelFor("energy") });

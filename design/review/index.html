@@ -263,6 +263,11 @@ body[data-wide] .wrap { max-width: 1840px; }
 .grid-guide.baseline { display: block; background-image: repeating-linear-gradient(0deg, rgba(16, 185, 129, .18) 0 1px, transparent 1px 8px); border: 0; }
 .grid-guide.single { grid-template-columns: 1fr; }
 
+/* ---- spacing: one base unit, every gap a multiple of it ---- */
+.pp[data-space] .pp-body { gap: var(--sp-gap); padding: var(--sp-pad); }
+.pp[data-space] .pp-io { gap: var(--sp-gap); }
+.pp[data-space] .pp-meta { gap: var(--sp-gap); }
+
 /* ---- the tasks page: a list beside a topic filter ---- */
 .tl { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 0; color: #ece5da; font-family: "Inter", "Prompt", sans-serif; }
 .tl-side { border-right: 1px solid #322c25; padding: 16px 14px; display: grid; gap: 10px; align-content: start; }
