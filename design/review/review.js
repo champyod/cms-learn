@@ -326,6 +326,15 @@ const APPLY = {
     })}`;
     return `<div class="pair">${face(d.dark, "Dark")}${face(d.light, "Light")}</div>`;
   },
+  "display-face": (optId) => {
+    const d = demoFor("display-face", optId);
+    if (!d) return taskPage({ energy: levelFor("energy") });
+    const text = "'Inter', 'Prompt', sans-serif";
+    return taskPage({
+      energy: levelFor("energy"),
+      fonts: { ui: text, prose: text, title: d.title, thai: d.thai, code: "'JetBrains Mono', monospace" },
+    });
+  },
   "thai-face": (optId) => {
     const LATIN = "'Inter', sans-serif";
     const thaiStack = (face) => `'Inter', ${face}, sans-serif`;

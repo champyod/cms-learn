@@ -457,6 +457,26 @@ window.DESIGN_CATALOGUE = {
           ],
         },
         {
+          id: "display-face",
+          title: "The display family",
+          scope: "both",
+          question: "Which family sets the page titles, now that the text job is Inter and Prompt?",
+          why:
+            "Decision 16 recorded three families, and the display role was left open because it depends on the " +
+            "other two: a display face has to sit beside Inter and Prompt at title sizes, and it has to cover Thai " +
+            "or be paired with a Thai side. Titles are the one place a face can carry the product's voice without " +
+            "touching a single reading line, which is why this is a family of its own rather than a weight.",
+          current: "No display family exists: web/tokens.css sets headings in the same mono as body text.",
+          kind: "display",
+          mode: "single",
+          options: [
+            { id: "serif", name: "A serif for titles", desc: "Trirong sets titles in both scripts.", theory: "One serif family covers Thai and Latin, so the third family is one file pair used only above body size; a serif at title size carries editorial authority a grotesque cannot, and its heaviness stops mattering once the size is large.", flag: "Touches decision 4: a serif title departs from the terminal idiom at the one place the eye lands first", demo: { title: "'Trirong', serif", thai: "'Trirong', serif" } },
+            { id: "mono", name: "The mono for titles", desc: "Arundina Sans Mono sets titles in both scripts.", theory: "The shipped voice already has a display face and it is the mono: titles in the same family as the code read as terminal output, which matches the recorded era, and it costs no new file, but decision 16's three families then become two in practice.", flag: "One family would serve two roles: the display face and the code face would be the same file", demo: { title: "'Arundina Sans Mono', monospace", thai: "'Arundina Sans Mono', monospace" } },
+            { id: "condensed", name: "A narrow grotesque", desc: "Archivo Narrow sets Latin titles, Prompt sets Thai ones.", theory: "A condensed face fits a long title into one line, which is what a title is for; Thai cannot condense, because vowels and tone marks stack vertically, so the two scripts stop sharing a display voice.", flag: "Thai has no condensed companion: the two scripts would not share a display voice", demo: { title: "'Archivo Narrow', sans-serif", thai: "'Prompt', sans-serif" } },
+            { id: "no-third", name: "No third family", desc: "Inter and Prompt set titles at heading size.", theory: "Fewest files and fewest joins, and the title ranks by size and weight alone, which the recorded hierarchy decision already supports; it contradicts the three-family answer, which is the cost rather than a side effect.", flag: "Reopens decision 16: three families becomes two", demo: { title: "'Inter', sans-serif", thai: "'Prompt', sans-serif" } },
+          ],
+        },
+        {
           id: "scale",
           title: "Type scale ratio",
           scope: "both",
