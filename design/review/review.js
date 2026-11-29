@@ -501,25 +501,21 @@ const APPLY = {
   },
   "colour-hierarchy": (optId) => channels("colour-hierarchy", optId),
   numerals: (optId) => {
-    const NUM = {
-      tabular: "tabular-nums lining-nums",
-      proportional: "proportional-nums lining-nums",
-      oldstyle: "oldstyle-nums",
-      slashed: "tabular-nums lining-nums slashed-zero",
-    };
-    const num = NUM[optId];
-    if (!num) return taskPage({ energy: levelFor("energy") });
+    const d = demoFor("numerals", optId);
+    if (!d) return taskPage({ energy: levelFor("energy") });
     const rows = [
       ["Test", "Time", "Memory", "Score"],
       ["24", "0.04 s", "12 MB", "100"],
       ["100", "1.20 s", "256 MB", "88"],
       ["7", "0.00 s", "4 MB", "100"],
     ];
-    const table = `<div class="num-strip" style="font-variant-numeric:${num}"><div class="num-table">${rows
+    const digits = d.family === "inherit" ? "" : `font-family:${d.family};`;
+    const table = `<div class="num-strip" style="${digits}font-variant-numeric:${d.variant}"><div class="num-table">${rows
       .map((r, i) => `<div class="num-row${i === 0 ? " head" : ""}">${r.map((cell) => `<span class="pp-num">${cell}</span>`).join("")}</div>`)
       .join("")}</div></div>`;
-    return taskPage({ energy: levelFor("energy"), num, extraBody: table });
+    return taskPage({ energy: levelFor("energy"), num: d.variant, extraBody: table });
   },
+  "colour-hierarchy": (optId) => channels("colour-hierarchy", optId),
   hierarchy: (optId) => channels("hierarchy", optId),
   "light-set": (optId) => {
     const d = demoFor("light-set", optId);

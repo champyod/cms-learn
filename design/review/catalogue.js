@@ -564,17 +564,20 @@ window.DESIGN_CATALOGUE = {
           id: "numerals",
           title: "Number style",
           scope: "both",
-          question: "How are digits set in limits, tables and verdicts?",
+          question: "How are digits set in limits, tables and verdicts, given that the recorded face cannot slash a zero by feature?",
           why:
-            "Numbers appear in columns constantly: test id, time, memory, difficulty. Proportional digits " +
-            "make a column jump; tabular digits hold the grid, which is why a judge usually needs them.",
+            "Measured in the font files themselves, none of the candidate text faces carries a `zero` feature, so a slashed " +
+            "digit cannot be switched on in Inter. A mono does carry it as its own glyph: Commit Mono slashes its zero and " +
+            "JetBrains Mono dots its. That leaves four things that can actually be built, and the choice is between a seam " +
+            "inside a line and an ambiguous zero.",
+          current: "No numeric variant is set in the shipped tokens, so digits take the face default.",
           kind: "plain",
           mode: "single",
           options: [
-            { id: "tabular", name: "Tabular lining", desc: "Equal-width digits on the baseline.", theory: "Columns align and scanning down a cost table works. Slightly wider than proportional, and a mono face gives you this anyway." },
-            { id: "proportional", name: "Proportional lining", desc: "Digits sized to their shape.", theory: "Better in running prose (\"1 of 3\") and tighter in headlines; columns of numbers stop aligning, which is the exact defect a verdict table cannot afford." },
-            { id: "oldstyle", name: "Old-style figures", desc: "Digits with ascenders and descenders.", theory: "Elegant in editorial prose; unreadable in a table and unfamiliar to a competitive-programming audience." },
-            { id: "slashed", name: "Tabular + slashed zero", desc: "Tabular digits with a dotted or slashed 0.", theory: "Removes O/0 ambiguity in code and IDs; the slash is noise in ordinary prose numbers." },
+            { id: "mono-slashed", name: "Mono digits, slashed zero", desc: "Verdict numbers are set in Commit Mono, which slashes its zero.", theory: "Equal-width digits hold the column and the slash separates 0 from O where ids appear; the cost is a seam inside a line, because the words stay in Inter and the digits do not.", demo: { family: "'Commit Mono', monospace", variant: "tabular-nums lining-nums" } },
+            { id: "inter-plain", name: "Inter digits, plain zero", desc: "One face for words and numbers.", theory: "Nothing looks borrowed and every line is one texture; the O/0 ambiguity stays, so it has to be handled in the content and in the code face.", demo: { family: "inherit", variant: "tabular-nums lining-nums" } },
+            { id: "mono-dotted", name: "Mono digits, dotted zero", desc: "Verdict numbers are set in JetBrains Mono, which dots its zero.", theory: "The same column and the same seam, with a mark that is quieter than a slash and therefore less likely to read as a glyph in a time value.", demo: { family: "'JetBrains Mono', monospace", variant: "tabular-nums lining-nums" } },
+            { id: "none", name: "No numeric variant", desc: "Whatever the face does by default.", theory: "Nothing to set and nothing to maintain; digits go proportional in Inter, so a column of times stops aligning, which is the defect this dimension exists to prevent.", demo: { family: "inherit", variant: "normal" } },
           ],
         },
         {
