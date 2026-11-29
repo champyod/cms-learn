@@ -610,6 +610,38 @@ const APPLY = {
     if (!SM.includes(optId)) return taskPage({ energy: levelFor("energy") });
     return taskPage({ energy: levelFor("energy"), sm: optId, paragraph: STATEMENT });
   },
+  "lang-display": (optId) => {
+    const MISSING = optId === "fallback"
+      ? `<p class="pp-p" lang="th">กำหนดตารางขนาด n แถว m คอลัมน์</p><p class="pp-p ld-en" lang="en">You are given a grid of n rows and m columns. (Thai not available yet — showing English.)</p>`
+      : optId === "label"
+      ? `<div class="ld-label">Translation in progress · <span class="ld-en-inline">shown in English</span></div><p class="pp-p" lang="en">You are given a grid of n rows and m columns.</p>`
+      : optId === "block"
+      ? `<div class="ld-block"><b>Thai translation not ready</b><span>This statement is available in English only.</span><span class="tl-btn">Read in English</span></div>`
+      : optId === "parallel"
+      ? `<p class="pp-p" lang="th">กำหนดตารางขนาด n แถว m คอลัมน์ แต่ละช่องเป็นช่องว่าง</p><p class="pp-p ld-en" lang="en">You are given a grid of n rows and m columns.</p>`
+      : optId === "perfield"
+      ? `<div class="ld-field"><span class="ld-label">Input</span><p class="pp-p" lang="en">A grid of n rows and m columns.</p></div><div class="ld-field"><span class="ld-label">Output</span><p class="pp-p" lang="th">จำนวนก้าวที่น้อยที่สุด</p></div>`
+      : `<p class="pp-p" lang="th">ไม่พบฉบับแปลสำหรับภาษานี้ — <span class="ld-en-inline">only complete locales are offered</span></p>`;
+    const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`).replace(
+      /<main class="tl-main">.*<\/main>/s,
+      `<main class="tl-main"><h1 class="hm-h">Missing translation</h1>${MISSING}</main>`,
+    );
+    return shellFrame("top", "--ppw:1024px", page);
+  },
+  "reduced-motion": (optId) => {
+    const NOTE = {
+      always: "No motion anywhere, for everyone: the page is static by construction.",
+      "motion-only": "Motion only where it carries meaning, and never against a reduced-motion preference.",
+      optin: "Motion off by default; a setting turns it on and the preview shows the switch.",
+      ignore: "The preference is ignored: animation plays for everyone.",
+    }[optId];
+    if (!NOTE) return taskPage({ energy: levelFor("energy") });
+    const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`).replace(
+      /<main class="tl-main">.*<\/main>/s,
+      `<main class="tl-main"><h1 class="hm-h">Motion policy</h1><div class="tl-empty">${NOTE}</div>${optId === "optin" ? `<div class="ld-field"><span class="ld-label">Motion</span><span class="tl-btn">Off · turn on</span></div>` : ""}</main>`,
+    );
+    return shellFrame("top", "--ppw:1024px", page);
+  },
   "lang-switch": (optId) => {
     const C = {
       link: `<span class="ts">ไทย / EN</span>`,
