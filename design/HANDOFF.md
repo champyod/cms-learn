@@ -14,7 +14,7 @@ frontend's visual space, one decision per turn, each answered by the operator in
 then implementable. The instrument lives in `design/review/` and is throwaway scaffolding for that
 conversation — `web/tokens.css` stays the only token source, and nothing in `design/review/` ships.
 
-**Final goal:** a complete, recorded set of frontend design decisions (ten layers, 68 dimensions) that
+**Final goal:** a complete, recorded set of frontend design decisions (ten layers, 69 dimensions) that
 is unambiguous enough that a build session can implement it without asking a single visual question —
 plus the ADRs those decisions require, in the same commits as the code they justify.
 
@@ -94,7 +94,8 @@ page with real content**, changing with the answer.
 | 15 | colour-hierarchy | Type plus one rule: size, weight and space rank the sections, one hairline anchors each, the accent is never spent on rank |
 | 16 | pairing | **Three families**: display, text and code each get a face |
 | 17 | latin-face | **Inter** for the text job — a neutral UI sans with a tall x-height, and no Thai sibling, which makes the Thai face the next decision harder |
-| 18 | thai-face | **unanswered — this is where the track resumes** |
+| 18 | thai-face | **Prompt** for the Thai half — the closest height match to Inter at 1.02, taken over the recommendation; it carries both scripts, so the pairing has one geometric family on the Thai side |
+| 19 | display-face | **unanswered — this is where the track resumes** (the gap decision 16 created) |
 
 Recorded verbatim in `design/review/answers.json`. The operator added a new dimension mid-track
 (#10) when they asked for palettes that are **best-fit on each ground separately** rather than one
@@ -136,13 +137,14 @@ to screenshot a particular answer. **Delete it and its screenshots in the same t
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
    checkout of `main`: the branch is cut from `main` and its files must not land there by accident.
-2. Start the server, open the root, confirm it shows decision 18.
-3. Finish decision 18 (thai-face): the Latin side is Inter, which has no Thai sibling, so the Thai
-   face has to match a tall x-height by measurement rather than by family design. Faces are served
-   from a scratch directory outside the tree; nothing font-related is in the repo.
-4. **Gap created by decision 16, not yet a dimension:** three families leaves the display role
+2. Start the server, open the root, confirm it shows decision 19.
+3. Finish decision 19 (display-face): big titles only. It must sit beside Inter and Prompt, and it
+   has to cover Thai itself or the Thai side has to be named with it. Faces are served from a scratch
+   directory outside the tree; nothing font-related is in the repo.
+4. **The gap decision 16 created is now dimension 19:** three families leaves the display role
    unnamed, and the preview of that option showed a serif in it — a choice the renderer made, not the
-   operator. The display face is decided after the Thai face, where its dependencies exist.
+   operator. It is inserted right after the Thai face, which is where its dependencies exist: the
+   display face has to sit beside Inter and Prompt, and it has to cover Thai or name a Thai side.
 4. Then continue **one dimension per turn**, in `catalogue.js` order, for all 68.
 
 ## Repo rules that bite this track
