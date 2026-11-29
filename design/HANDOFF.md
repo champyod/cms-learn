@@ -231,7 +231,11 @@ B="/path/to/writable/tmp"; BUN_TMPDIR="$B" BUN_INSTALL="$B/install" TMPDIR="$B" 
   found`. This machine has **pgschema 1.15.0**, and `tools/pinned-pgschema.sh` refuses any version but the
   pin rather than reporting a false pass. So the gate needs pgschema 1.13.4 — an install, which is a host
   action — and until then six falsification cases fail on the wrong reason, which is exactly what the pin
-  exists to prevent.
+  exists to prevent. `tools/pinned-pgschema.sh` only *resolves* a binary — it reads the pin, searches for a
+  match and refuses otherwise; it never downloads one. So the last wall is an explicit act by the operator:
+  install pgschema 1.13.4 (or mount a binary that reports it, and point `CMSLEARN_PGSCHEMA_DOC` at the pin),
+  then rerun `bun run gate` from a space-free path with `HOME` writable. Do not let an agent install it
+  unasked: a prebuilt binary from the network is a supply-chain decision, not a convenience.
 - **The schema gate passes from a path without spaces — and its falsification step is what still
   blocks.** Copying the tree to `/tmp/g<epoch>/` and running `bun run gate` there gets past the step that
   always failed here:
