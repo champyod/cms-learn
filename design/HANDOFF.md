@@ -263,18 +263,18 @@ Listed now, while the evidence is fresh, so the last commit is mechanical rather
 ## How much of the instrument is actually built
 
 Swept every dimension with the pointer moved one position at a time, waiting for the network to
-settle — the count below is the latest sweep, not an estimate: **72 of 72 render, 0 failures, 60 of 72
-carry a live preview.**
+settle: **72 of 72 render, 0 failures, and 72 of 72 now carry a live preview.** The instrument is
+complete — every dimension has an option space the operator can click, from the palette pair to the
+stage card.
 
-The twelve without one:
+What that took, in order: colour and type (closed before this session), the shell and the three
+surfaces, the shape layer, all nine components, the task page, print, motion, focus, text size,
+language, theme, metaphor, and finally the selections — statement sections, progress metrics,
+verdict fields, card fields, mechanics and stage-card fields, each drawn alone so a selection is not
+answered by a page that happens to show everything.
 
-`55 progress-anim`, `56 sound`, `57 lang-switch`, `58 lang-display`, `61 theme-toggle`,
-`62 reduced-motion`, `63 task-card`, `64 statement-sections`, `65 verdict-fields`,
-`66 progress-metrics`, `67 gamification`, `69 stage-card`.
-
-The sweep also corrected a claim made late in the session: an earlier message said every dimension had
-a surface, and it was wrong — what had been built was every surface *the author had worked on*, not
-every dimension. The measurement, not the narrative, is the truth here.
+A claim to keep honest: this is completeness of the **instrument**, not of the **record**. The record
+is still 33 of 72, and the closing work below cannot start until it moves.
 
 A measurement defect is recorded with it: the first sweep reported the last eight dimensions as
 failures because it read the page before its `/current` fetch had rendered. Waiting for network idle
