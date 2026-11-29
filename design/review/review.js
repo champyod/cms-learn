@@ -326,6 +326,24 @@ const APPLY = {
     })}`;
     return `<div class="pair">${face(d.dark, "Dark")}${face(d.light, "Light")}</div>`;
   },
+  "latin-face": (optId) => {
+    const CODING = "'JetBrains Mono', ui-monospace, monospace";
+    const thai = (stack) => `${stack}, 'Noto Sans Thai', sans-serif`;
+    const FACES = {
+      arundina: "'Arundina Sans Mono', monospace",
+      jetbrains: "'JetBrains Mono', 'Noto Sans Thai', monospace",
+      "plex-mono": "'IBM Plex Mono', 'Noto Sans Thai', monospace",
+      commit: "'Commit Mono', 'Noto Sans Thai', monospace",
+      inter: thai("'Inter'"),
+      "plex-sans": thai("'IBM Plex Sans'"),
+      "source-sans": thai("'Source Sans 3'"),
+      atkinson: thai("'Atkinson Hyperlegible'"),
+      system: "system-ui, 'Noto Sans Thai', sans-serif",
+    };
+    const face = FACES[optId];
+    if (!face) return taskPage({ energy: levelFor("energy") });
+    return taskPage({ energy: levelFor("energy"), fonts: { ui: face, prose: face, title: face, code: CODING } });
+  },
   pairing: (optId) => {
     const MONO = "'Arundina Sans Mono', ui-monospace, monospace";
     const CODING = "'JetBrains Mono', 'JetBrainsMono NF', ui-monospace, monospace";
