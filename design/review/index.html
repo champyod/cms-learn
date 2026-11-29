@@ -401,6 +401,11 @@ body[data-wide] .wrap { max-width: 1840px; }
 .tl-empty { border: 1px dashed #322c25; border-radius: 4px; padding: 34px 20px; display: grid; gap: 10px; justify-items: start; color: #a3988a; font-size: 13.5px; margin-top: 12px; }
 .tl-empty b { color: #ece5da; font-weight: 600; }
 .tl-empty-icon { font-size: 22px; color: #6f685b; }
+/* ---- the text-size control ---- */
+.ts { display: inline-flex; gap: 6px; align-items: center; font-size: 11.5px; }
+.ts-range { width: 78px; accent-color: #10b981; }
+.sh-bar[data-ts="three"] { font-size: 12px; }
+.sh-bar[data-ts="compact"] .ts { border: 1px solid #322c25; border-radius: 3px; padding: 1px 7px; }
 /* ---- the focus indicator ---- */
 .pp[data-fo="ring"] .pp-submit:focus-visible, .pp[data-fo="ring"] .pp-run:focus-visible, .pp[data-fo="ring"] .pp-diff:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 .pp[data-fo="double"] .pp-submit:focus-visible, .pp[data-fo="double"] .pp-run:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 4px #000; }

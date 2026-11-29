@@ -610,6 +610,20 @@ const APPLY = {
     if (!SM.includes(optId)) return taskPage({ energy: levelFor("energy") });
     return taskPage({ energy: levelFor("energy"), sm: optId, paragraph: STATEMENT });
   },
+  "text-size": (optId) => {
+    const CTRL = {
+      none: "",
+      three: `<span class="ts">A− A A+</span>`,
+      slider: `<span class="ts"><input type="range" min="0" max="2" value="1" class="ts-range"></span>`,
+      account: `<span class="ts">Text size: 100% (in account)</span>`,
+      compact: `<span class="ts">Aa</span>`,
+    }[optId];
+    if (CTRL === undefined) return taskPage({ energy: levelFor("energy") });
+    let html = shellFrame("top", "--ppw:1024px", tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`));
+    html = html.replace('class="sh-bar"', `class="sh-bar" data-ts="${optId}"`);
+    html = html.replace('<span>ไทย / EN</span>', `${CTRL}<span>ไทย / EN</span>`);
+    return html;
+  },
   focus: (optId) => {
     const FO = ["default","ring","double","underline","hc"];
     if (!FO.includes(optId)) return taskPage({ energy: levelFor("energy") });
