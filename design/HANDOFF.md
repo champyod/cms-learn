@@ -263,16 +263,14 @@ Listed now, while the evidence is fresh, so the last commit is mechanical rather
 ## How much of the instrument is actually built
 
 Swept every dimension with the pointer moved one position at a time, waiting for the network to
-settle: **72 of 72 render, 0 failures, and 56 of 72 carry a live preview.** Built since that sweep:
-button form (38), table (41) and motion level (53), the last of them verified twice — once at the
-default preference and once under `prefers-reduced-motion`, where every level goes completely still.
+settle — the count below is the latest sweep, not an estimate: **72 of 72 render, 0 failures, 60 of 72
+carry a live preview.**
 
-The sixteen still without a preview:
+The twelve without one:
 
-`1 metaphor`, `54 motion-timing`, `55 progress-anim`, `56 sound`,
-`57 lang-switch`, `58 lang-display`, `59 focus`, `60 text-size`, `61 theme-toggle`, `62 reduced-motion`,
-`63 task-card`, `64 statement-sections`, `65 verdict-fields`, `66 progress-metrics`, `67 gamification`,
-`69 stage-card`.
+`55 progress-anim`, `56 sound`, `57 lang-switch`, `58 lang-display`, `61 theme-toggle`,
+`62 reduced-motion`, `63 task-card`, `64 statement-sections`, `65 verdict-fields`,
+`66 progress-metrics`, `67 gamification`, `69 stage-card`.
 
 The sweep also corrected a claim made late in the session: an earlier message said every dimension had
 a surface, and it was wrong — what had been built was every surface *the author had worked on*, not
