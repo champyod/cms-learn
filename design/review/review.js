@@ -610,6 +610,28 @@ const APPLY = {
     if (!SM.includes(optId)) return taskPage({ energy: levelFor("energy") });
     return taskPage({ energy: levelFor("energy"), sm: optId, paragraph: STATEMENT });
   },
+  "verdict-fields": (optId) => {
+    const F = {
+      state: ["Verdict", "Wrong answer"],
+      tests: ["Tests", "8 of 10 passed"],
+      "per-test": ["Each test", "1 AC · 2 WA · 3 AC · 4 TLE"],
+      "first-fail": ["First failure", "test 24, input 7 9"],
+      diff: ["Expected vs actual", "expected 5, got 4"],
+      compiler: ["Compiler", "main.cpp:12:5 error: expected ';'"],
+      limits: ["Resources", "1.02 s of 1 s · 240 of 256 MB"],
+      subtask: ["Subtasks", "subtask 2 failed, 30 points lost"],
+      history: ["History", "3rd attempt on this task"],
+      explain: ["Plain explanation", "Your route reaches the corner in 6 steps, not 5"],
+      queue: ["Queue", "judged 4 s ago, position 1"],
+    }[optId];
+    if (!F) return taskPage({ energy: levelFor("energy") });
+    const body = `<div class="vf"><div class="vf-row"><span class="vf-k">${F[0]}</span><span class="vf-v">${F[1]}</span></div><div class="vf-note">One verdict field rendered as it would read. The decision is which of these a verdict carries.</div></div>`;
+    const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`).replace(
+      /<main class="tl-main">.*<\/main>/s,
+      `<main class="tl-main"><h1 class="hm-h">Verdict field</h1>${body}</main>`,
+    );
+    return shellFrame("top", "--ppw:1024px", page);
+  },
   "lang-display": (optId) => {
     const MISSING = optId === "fallback"
       ? `<p class="pp-p" lang="th">กำหนดตารางขนาด n แถว m คอลัมน์</p><p class="pp-p ld-en" lang="en">You are given a grid of n rows and m columns. (Thai not available yet — showing English.)</p>`
