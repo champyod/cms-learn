@@ -43,6 +43,7 @@ constexpr std::string_view ACTION_CREATE_ADMIN = "account.create_admin";
 constexpr std::string_view ACTION_ISSUE_VERIFICATION = "account.issue_verification";
 constexpr std::string_view ACTION_REVOKE_ADMIN = "account.revoke_admin";
 constexpr std::string_view ACTION_GRANT_ROLE = "account.grant_role";
+constexpr std::string_view ACTION_CLOSE_ACCOUNT = "account.close";
 constexpr std::string_view ACTION_CREATE_GENERATION_JOB = "generation.create_job";
 
 auto insert_learner(db::connection& database, const std::string& learner_id,
@@ -329,6 +330,50 @@ auto revoke_admin(db::connection& database, const ActingAccount& actor, std::str
     return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));
   }
   return ActionOutcome{.subject = revoked_id, .detail = "revoked the administrator account"};
+}
+
+auto close_account(db::connection& database, const ActingAccount& actor, std::string_view learner_id)
+    -> Result<ActionOutcome> {
+  if (const auto refused = detail::unknown_actor(actor)) {
+    return std::unexpected(*refused);
+  }
+  const auto allowed = authorize(database, actor.kind, actor.id, Capability::user_write);
+  if (!allowed) {
+    return std::unexpected(allowed.error());
+  }
+
+  const auto learner = std::string{learner_id};
+  // The tombstone is the account's own id behind a prefix, so it satisfies the handle shape and reads back as
+  // no person; a row written before the prefix was reserved can still hold it, so the write names that refusal.
+  const auto tombstone = std::string{TOMBSTONE_HANDLE_PREFIX} + learner;
+  constexpr std::string_view CLOSE_SQL = R"(
+UPDATE learner_accounts
+   SET handle = $2, email = NULL, email_verified_at = NULL, password_hash = NULL, level_id = NULL,
+       status = 'closed'
+ WHERE id = $1::uuid AND status <> 'closed'
+)";
+
+  try {
+    if (detail::learner_handle_held_by_another(database, tombstone, learner)) {
+      return std::unexpected(Error::make(
+          ErrorCode::invalid_argument,
+          "the tombstone handle for this account is already taken: " + tombstone));
+    }
+    const auto changed =
+        database.execute_text(std::string{CLOSE_SQL}, {learner, tombstone});
+    if (changed == 0) {
+      if (!detail::learner_exists(database, learner_id)) {
+        return std::unexpected(Error::make(ErrorCode::not_found, "no such learner: " + learner));
+      }
+      return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                         "the learner account is already closed: " + learner));
+    }
+    record_audit(database, actor.kind, actor.id, INVOKED_BY, ACTION_CLOSE_ACCOUNT, learner);
+  } catch (const std::exception& error) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));
+  }
+  return ActionOutcome{.subject = learner,
+                       .detail = "closed the learner account and removed what identifies it"};
 }
 
 }  // namespace cms::api

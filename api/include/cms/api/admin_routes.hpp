@@ -72,6 +72,7 @@ enum class PanelAction : std::uint8_t {
   create_admin,
   approve,
   revoke_admin,
+  close_account,
   issue_verification,
   grant_role,
   save_task_draft,

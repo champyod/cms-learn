@@ -84,6 +84,8 @@ auto done_code(PanelAction action) -> std::string_view {
       return "learner-approved";
     case PanelAction::revoke_admin:
       return "admin-revoked";
+    case PanelAction::close_account:
+      return "account-closed";
     case PanelAction::issue_verification:
       return "verification-issued";
     case PanelAction::save_task_draft:
@@ -724,6 +726,7 @@ auto register_admin_routes(const std::shared_ptr<const db::connection_config>& d
   post("/admin/create-admin", PanelAction::create_admin);
   post("/admin/approve", PanelAction::approve);
   post("/admin/revoke-admin", PanelAction::revoke_admin);
+  post("/admin/close-account", PanelAction::close_account);
   post("/admin/issue-verification", PanelAction::issue_verification);
   post("/admin/grant-role", PanelAction::grant_role);
   post("/admin/tasks/new", PanelAction::save_task_draft);

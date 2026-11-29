@@ -14,6 +14,9 @@ namespace cms::api {
 /// The handle of the one system account bootstrap creates; the socket resolves its caller by it.
 constexpr std::string_view BOOTSTRAP_SYSTEM_HANDLE = "system:bootstrap";
 
+/// The prefix a closed account's handle carries; `sign_up` refuses it so nobody registers a tombstone.
+constexpr std::string_view TOMBSTONE_HANDLE_PREFIX = "closed-";
+
 /// @brief What a completed signup produced.
 struct SignupOutcome {
   std::string principal_id;
@@ -25,11 +28,13 @@ struct SignupOutcome {
 /// @param database The connection; the caller owns the transaction.
 /// @param settings The snapshot the registration policy is read from.
 /// @param email The address being registered.
-/// @param handle The account's handle, which the schema checks for shape.
+/// @param handle The account's handle, which the schema checks for shape and which may not begin with
+/// `closed-`.
 /// @return The new principal's id and whether the message went out.
 ///
 /// Emails the token when mail is enabled; when it is not — the default — the account still exists and
-/// an operator issues the link through the admin channel.
+/// an operator issues the link through the admin channel. A handle beginning with `closed-` is refused
+/// by name, because that prefix marks a closed account's tombstone.
 [[nodiscard]] Result<SignupOutcome> sign_up(db::connection& database, const SettingsSnapshot& settings,
                                            std::string_view email, std::string_view handle);
 

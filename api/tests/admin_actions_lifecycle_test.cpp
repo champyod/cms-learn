@@ -10,6 +10,7 @@
 
 #include <cms/api/admin_actions.hpp>
 #include <cms/api/admin_routes.hpp>
+#include <cms/api/accounts.hpp>
 #include <cms/db/tables.hpp>
 #include <cms/settings_snapshot.hpp>
 
@@ -37,6 +38,15 @@ constexpr std::string_view EMAILED_LEARNER_HANDLE = "actions_emailed";
 constexpr std::string_view EMAILED_LEARNER_EMAIL = "actions-emailed@example.org";
 constexpr std::string_view ADDRESSLESS_LEARNER_ID = "d0000003-1111-4111-8111-000000000003";
 constexpr std::string_view ADDRESSLESS_LEARNER_HANDLE = "actions_addressless";
+constexpr std::string_view CLOSED_LEARNER_ID = "d0000005-1111-4111-8111-000000000005";
+constexpr std::string_view CLOSED_LEARNER_HANDLE = "actions_close_target";
+constexpr std::string_view CLOSED_LEARNER_EMAIL = "actions-close@example.org";
+constexpr std::string_view TOMBSTONE_VICTIM_ID = "d0000007-1111-4111-8111-000000000007";
+constexpr std::string_view TOMBSTONE_VICTIM_HANDLE = "actions_tombstone_victim";
+constexpr std::string_view TOMBSTONE_VICTIM_EMAIL = "actions-tombstone@example.org";
+constexpr std::string_view TOMBSTONE_HOLDER_ID = "d0000006-1111-4111-8111-000000000006";
+constexpr std::string_view CLOSED_LEVEL_ID = "actions-close-level";
+constexpr std::string_view CLOSED_TASK_ID = "actions-close-probe";
 constexpr std::string_view INVOKED_BY = "admin_action";
 
 auto skip_without_database() -> void {
@@ -280,4 +290,144 @@ TEST_CASE("a role is granted only by an account that holds user:write", "[admin_
                                                                   .role_id = std::string{WRITER_ROLE_ID}});
   REQUIRE(again.has_value());
   CHECK(again->detail.find("already") != std::string::npos);
+}
+
+TEST_CASE("closing an account removes what identifies it and keeps the submissions",
+          "[admin_actions][live]") {
+  skip_without_database();
+  auto database = cms::test::live_database();
+  prepare_writer(database);
+  prepare_approver(database);
+
+  database.execute_text("DELETE FROM submissions WHERE account_id = $1::uuid",
+                        {std::string{CLOSED_LEARNER_ID}});
+  database.execute_text("DELETE FROM learner_accounts WHERE id = $1::uuid",
+                        {std::string{CLOSED_LEARNER_ID}});
+  database.execute_text("DELETE FROM tasks WHERE id = $1", {std::string{CLOSED_TASK_ID}});
+  database.execute_text("DELETE FROM levels WHERE id = $1", {std::string{CLOSED_LEVEL_ID}});
+  database.execute_text(
+      "INSERT INTO levels (id, position, difficulty_min, difficulty_max, icon) "
+      "VALUES ($1, 901, 800, 3500, 'close')",
+      {std::string{CLOSED_LEVEL_ID}});
+  database.execute_text(
+      "INSERT INTO tasks (id, version, status, title_en, title_th, difficulty, time_limit_ms, "
+      "memory_used_limit_mb, memory_reserved_limit_mb, checker, origin, verification, solution, content_hash) "
+      "VALUES ($1, 1, 'draft', 'Close probe', 'โพรบ', 900, 1000, 256, 512, 'token', 'original', 'pending', '', '')",
+      {std::string{CLOSED_TASK_ID}});
+  database.execute_text(
+      "INSERT INTO learner_accounts (id, handle, email, email_verified_at, password_hash, status, level_id) "
+      "VALUES ($1, $2, $3, now(), 'hashed', 'active', $4)",
+      {std::string{CLOSED_LEARNER_ID}, std::string{CLOSED_LEARNER_HANDLE},
+       std::string{CLOSED_LEARNER_EMAIL}, std::string{CLOSED_LEVEL_ID}});
+  database.execute_text(
+      "INSERT INTO submissions (account_id, task_id, task_version, source, verdict, judged_at) "
+      "VALUES ($1, $2, 1, 'print(1)', 'ok', now())",
+      {std::string{CLOSED_LEARNER_ID}, std::string{CLOSED_TASK_ID}});
+
+  const auto refused =
+      cms::api::close_account(database, acting("admin", APPROVER_ID), CLOSED_LEARNER_ID);
+  REQUIRE(!refused.has_value());
+  CHECK(refused.error().code == cms::ErrorCode::permission_denied);
+  CHECK(refused.error().message.find("user:write") != std::string::npos);
+
+  const auto closed =
+      cms::api::close_account(database, acting("admin", WRITER_ID), CLOSED_LEARNER_ID);
+  REQUIRE(closed.has_value());
+  CHECK(closed->subject == CLOSED_LEARNER_ID);
+
+  struct closed_row {
+    std::string handle;
+    bool has_email{true};
+    bool has_verified_at{true};
+    bool has_password{true};
+    bool has_level{true};
+    std::string status;
+  };
+  const auto one = sqlpp::value(1);
+  const auto tombstone = std::string{"closed-"} + std::string{CLOSED_LEARNER_ID};
+  auto after = closed_row{};
+  for (const auto& row :
+       database(sqlpp::select(cms::db::learnerAccounts.handle, cms::db::learnerAccounts.email,
+                             cms::db::learnerAccounts.emailVerifiedAt,
+                             cms::db::learnerAccounts.passwordHash, cms::db::learnerAccounts.levelId,
+                             cms::db::learnerAccounts.status)
+                     .from(cms::db::learnerAccounts)
+                     .where(cms::db::learnerAccounts.id == std::string{CLOSED_LEARNER_ID}))) {
+    after.handle = std::string{row.handle};
+    after.has_email = row.email.has_value();
+    after.has_verified_at = row.emailVerifiedAt.has_value();
+    after.has_password = row.passwordHash.has_value();
+    after.has_level = row.levelId.has_value();
+    after.status = std::string{row.status};
+  }
+  CHECK(after.handle == tombstone);
+  CHECK(!after.has_email);
+  CHECK(!after.has_verified_at);
+  CHECK(!after.has_password);
+  CHECK(!after.has_level);
+  CHECK(after.status == std::string{"closed"});
+  CHECK(audit_rows(database, CLOSED_LEARNER_ID, "account.close", INVOKED_BY) == 1);
+  CHECK(count_rows(database, sqlpp::select(sqlpp::count(one).as(row_count))
+                                 .from(cms::db::submissions)
+                                 .where(cms::db::submissions.accountId ==
+                                        std::string{CLOSED_LEARNER_ID})) == 1);
+
+  const auto again =
+      cms::api::close_account(database, acting("admin", WRITER_ID), CLOSED_LEARNER_ID);
+  REQUIRE(!again.has_value());
+  CHECK(again.error().code == cms::ErrorCode::invalid_argument);
+  CHECK(again.error().message.find("already closed") != std::string::npos);
+
+  // An account that does not exist is refused by name, not by an unavailable driver error.
+  const auto missing_id = std::string{"00000000-0000-4000-8000-000000000000"};
+  const auto missing = cms::api::close_account(database, acting("admin", WRITER_ID), missing_id);
+  REQUIRE(!missing.has_value());
+  CHECK(missing.error().code == cms::ErrorCode::not_found);
+  CHECK(missing.error().message.find("no such learner") != std::string::npos);
+  CHECK(missing.error().message.find(missing_id) != std::string::npos);
+}
+
+TEST_CASE("a tombstone handle is refused at sign-up and by name at close",
+          "[admin_actions][live]") {
+  skip_without_database();
+  auto database = cms::test::live_database();
+  prepare_writer(database);
+
+  const auto tombstone = std::string{"closed-"} + std::string{TOMBSTONE_VICTIM_ID};
+  auto settings = cms::SettingsSnapshot{1, {}};
+  settings.values.emplace("site.registration_open", true);
+  settings.values.emplace("site.registration_requires_email", false);
+  const auto signed_up = cms::api::sign_up(database, settings, "", tombstone);
+  REQUIRE(!signed_up.has_value());
+  CHECK(signed_up.error().code == cms::ErrorCode::invalid_argument);
+  CHECK(signed_up.error().message.find(tombstone) != std::string::npos);
+
+  for (const auto& id : {std::string{TOMBSTONE_VICTIM_ID}, std::string{TOMBSTONE_HOLDER_ID}}) {
+    database.execute_text("DELETE FROM learner_accounts WHERE id = $1::uuid", {id});
+  }
+  database.execute_text(
+      "INSERT INTO learner_accounts (id, handle, email, email_verified_at, password_hash, status) "
+      "VALUES ($1, $2, $3, now(), 'hashed', 'active')",
+      {std::string{TOMBSTONE_VICTIM_ID}, std::string{TOMBSTONE_VICTIM_HANDLE},
+       std::string{TOMBSTONE_VICTIM_EMAIL}});
+  database.execute_text(
+      "INSERT INTO learner_accounts (id, handle, status) VALUES ($1, $2, 'active')",
+      {std::string{TOMBSTONE_HOLDER_ID}, tombstone});
+
+  const auto collided =
+      cms::api::close_account(database, acting("admin", WRITER_ID), TOMBSTONE_VICTIM_ID);
+  REQUIRE(!collided.has_value());
+  CHECK(collided.error().code == cms::ErrorCode::invalid_argument);
+  CHECK(collided.error().message.find("already taken") != std::string::npos);
+  CHECK(collided.error().message.find(tombstone) != std::string::npos);
+
+  const auto one = sqlpp::value(1);
+  CHECK(count_rows(database, sqlpp::select(sqlpp::count(one).as(row_count))
+                                 .from(cms::db::learnerAccounts)
+                                 .where(cms::db::learnerAccounts.id ==
+                                            std::string{TOMBSTONE_VICTIM_ID} &&
+                                        cms::db::learnerAccounts.handle ==
+                                            std::string{TOMBSTONE_VICTIM_HANDLE} &&
+                                        cms::db::learnerAccounts.email.is_not_null() &&
+                                        cms::db::learnerAccounts.status == std::string{"active"})) == 1);
 }

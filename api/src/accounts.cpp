@@ -178,6 +178,13 @@ auto sign_up(db::connection& database, const SettingsSnapshot& settings, std::st
     return std::unexpected(Error::make(ErrorCode::permission_denied, "registration is closed"));
   }
 
+  if (handle.starts_with(TOMBSTONE_HANDLE_PREFIX)) {
+    return std::unexpected(Error::make(
+        ErrorCode::invalid_argument,
+        "the handle " + std::string{handle} + " cannot be registered: a handle beginning with '" +
+            std::string{TOMBSTONE_HANDLE_PREFIX} + "' is a closed account's tombstone"));
+  }
+
   const auto requires_email = setting_bool(settings, "site.registration_requires_email");
   if (requires_email) {
     const auto domain = domain_of(email);

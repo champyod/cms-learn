@@ -127,4 +127,24 @@ struct GrantRoleRequest {
                                                  const ActingAccount& actor,
                                                  std::string_view admin_id);
 
+/// @brief Closes a learner account by removing what identifies it, and keeps the submissions.
+///
+/// @param database The connection; the caller owns the transaction.
+/// @param actor The account acting, produced by the surface.
+/// @param learner_id The learner being closed.
+/// @return The closed account's id and one line a caller may show.
+///
+/// The acting account must hold `user:write`, and a refusal names that capability. The handle becomes a
+/// tombstone built from the account's own id, the e-mail, the verified moment, the password hash and the
+/// level are cleared, and the status becomes `closed`; the submissions stay attached to the account,
+/// because they are the record a school may still need to show. Closing an account that is already
+/// closed is refused by name rather than reported as a success. `sign_up` refuses any handle beginning
+/// with `closed-`, so a learner cannot register a tombstone; a row that holds this account's tombstone
+/// anyway — created by the admin path, by a fixture, or by hand — makes the close refuse by name, naming
+/// the taken handle, and leaves the account open with every fact it had. The unique constraint on the
+/// handle therefore guards only the instant between that check and the update.
+[[nodiscard]] Result<ActionOutcome> close_account(db::connection& database,
+                                                  const ActingAccount& actor,
+                                                  std::string_view learner_id);
+
 }  // namespace cms::api
