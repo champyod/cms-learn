@@ -597,6 +597,30 @@ const APPLY = {
     const frame = shellFrame("top", "--ppw:1024px", tasksPage(ACTS));
     return frame;
   },
+  verdict: (optId) => {
+    const CASE = [["1", "AC", "0.01", "4"], ["2", "WA", "0.02", "4"], ["3", "TLE", "2.00", "180"], ["4", "AC", "0.01", "4"]];
+    const pill = (v) => `<span class="vd-pill vd-${v.toLowerCase()}">${v}</span>`;
+    const BODY = {
+      "badge-table": `<div class="vd-table">${CASE.map(([i, v, t, m]) => `<div class="vd-row"><span class="tl-dim">#${i}</span>${pill(v)}<span class="tl-dim">${t} s</span><span class="tl-dim">${m} MB</span></div>`).join("")}</div>`,
+      grid: `<div class="vd-grid">${CASE.map(([i, v]) => `<div class="vd-cell vd-${v.toLowerCase()}"><b>${i}</b><span>${v}</span></div>`).join("")}</div>`,
+      diff: `<div class="vd-diff"><span class="vd-h">Expected</span><pre>5</pre><span class="vd-h">Your output</span><pre>4</pre></div>`,
+      log: `<pre class="vd-log">test 1  AC   0.01s   4MB
+test 2  WA   0.02s   4MB   expected 5, got 4
+test 3  TLE  2.00s  180MB   limit 1s
+test 4  AC   0.01s   4MB</pre>`,
+      timeline: `<div class="vd-time">${CASE.map(([i, v]) => `<span class="vd-node vd-${v.toLowerCase()}" title="${v}">${i}</span>`).join("")}</div>`,
+      celebrate: `<div class="vd-celebrate"><b>All 4 tests passed</b><span>0.05 s total · 12 MB peak</span></div>`,
+    }[optId];
+    if (!BODY) return taskPage({ energy: levelFor("energy") });
+    const acts = `<span class="tl-h">Get a task</span>
+      <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
+      <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`;
+    const page = tasksPage(acts).replace(
+      /<main class="tl-main">.*<\/main>/s,
+      `<main class="tl-main"><h1 class="hm-h">Verdict</h1>${BODY}</main>`,
+    );
+    return shellFrame("top", "--ppw:1024px", page);
+  },
   difficulty: (optId) => {
     const mark = (v) => {
       const n = Number(v);
