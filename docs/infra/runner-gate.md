@@ -104,6 +104,11 @@ a tree nobody can name is a verdict about nothing.
   with `apply-plan failed — the committed plan in deploy/plan was rendered by 1.13.4, and a different
   version renders a different plan`, and that message points at `docs/dependencies.md`. The digest to
   check against is the one `deploy/schema/Dockerfile` builds the deploy image from.
+- **Both phases name their user; the image's default is not a decision.** The container starts with
+  `--user 0`, the root phase proves `id -u` is 0 before it touches dpkg and creates uid 1000 when the
+  image has no such user, and the gate runs as 1000 (`docker exec -u 1000`, or the `setpriv` drop
+  below). An image tag that changes its default user then moves nothing: a phase that is root by
+  coincidence is the same defect class as a result decided by machine speed.
 - **`/src` must belong to 1000.** The root phase runs `apt-get` as root; anything it creates under the
   tree (a log directory, for instance) would be refused to the gate afterwards. Chown the tree after
   the install, in the same container.

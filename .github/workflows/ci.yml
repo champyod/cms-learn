@@ -302,15 +302,16 @@ jobs:
       # exactly as docs/infra/runner-gate.md's recipe does - minus the socket it used to grant.
       - name: gate container, no socket
         run: |
-          docker run -d --name cms-gate \
+          docker run -d --name cms-gate --user 0 \
             --add-host host.docker.internal:host-gateway \
             -v "$GITHUB_WORKSPACE:/src" \
             -v "$HOME/.cache/vcpkg/archives:/root/.cache/vcpkg/archives" \
             -e VCPKG_ROOT=/src/.vcpkg-root \
             -e CMSLEARN_S3_ENDPOINT="$CMSLEARN_S3_ENDPOINT" \
             -w /src gcc:16.2.0-trixie tail -f /dev/null
-          docker exec cms-gate bash -c '
+          docker exec -u 0 cms-gate bash -c '
             set -euo pipefail
+            [ "$(id -u)" = 0 ] || { echo "the root phase must run as root, not as $(id -un)" >&2; exit 1; }
             apt-get update -qq
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq '"${BUILD_TOOLS}"'
             # postgresql-common first: its pg_lsclusters is what the meta package's config script calls,
@@ -328,62 +329,64 @@ jobs:
             ln -sf /opt/bun/bun-linux-x64/bun /usr/local/bin/bun
             printf '#!/bin/sh\nexec /opt/bun/bun-linux-x64/bun x "$@"\n' > /usr/local/bin/bunx
             chmod 0755 /usr/local/bin/bunx
-            bun --version'
+            bun --version
+            id -u runner >/dev/null 2>&1 || useradd --create-home --uid 1000 runner
+            chown -R 1000:1000 /src'
 
       - name: pinned pgschema
         run: |
-          docker exec cms-gate bash -c 'cd /src && bash tools/pinned-pgschema.sh --install /usr/local/bin >/dev/null && pgschema --version'
+          docker exec -u 0 cms-gate bash -c 'cd /src && bash tools/pinned-pgschema.sh --install /usr/local/bin >/dev/null && pgschema --version'
 
       # web/public/app.css is generated and gitignored; api_render_e2e serves it, so this job builds it.
       - name: published stylesheet
         run: |
-          docker exec cms-gate bash -c 'cd /src && bun install --frozen-lockfile && bun run build:css'
+          docker exec -u 1000 -e HOME=/home/runner cms-gate bash -c 'cd /src && bun install --frozen-lockfile && bun run build:css'
 
       # A push runs the fast tier here: build, unit, live and end-to-end cases, and the fast gates. Its
       # last line names everything it left for the full proof.
       - name: fast tier (every push)
         if: github.event_name == 'push'
-        run: docker exec cms-gate bash -c 'cd /src && bun run gate:fast'
+        run: docker exec -u 1000 -e HOME=/home/runner cms-gate bash -c 'cd /src && bun run gate:fast'
 
       # The full proof runs nightly and on demand: the clang-tidy analysis and every falsification.
       - name: full tier — build, run and analyse
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: docker exec cms-gate bash -c 'cd /src && bun run check:cpp'
+        run: docker exec -u 1000 -e HOME=/home/runner cms-gate bash -c 'cd /src && bun run check:cpp'
 
       - name: full tier — safety gate falsifiability
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: docker exec cms-gate bash -c 'cd /src && bun run check:cpp:falsify'
+        run: docker exec -u 1000 -e HOME=/home/runner cms-gate bash -c 'cd /src && bun run check:cpp:falsify'
 
       # The barrier gate needs a binary this lane has just built and the postgres server installed above.
       # It runs before the live cases so a failure later in the job cannot hide it.
       - name: full tier — generation barrier gate
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: |
-          docker exec cms-gate bash -c 'cd /src && bun run check:pipeline && bun run check:pipeline:falsify'
+          docker exec -u 1000 -e HOME=/home/runner cms-gate bash -c 'cd /src && bun run check:pipeline && bun run check:pipeline:falsify'
 
       # The gates below read the binaries this lane just built, which is why they live here rather than in
       # the matrix job: a gate that skips for want of a binary is a gate that proves nothing.
       - name: full tier — database, content and query gates
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: |
-          docker exec cms-gate bash -c 'cd /src && bun run check:db && bun run check:content:db && bun run check:unseen && bun run check:visibility && bun run check:visibility:falsify'
+          docker exec -u 1000 -e HOME=/home/runner cms-gate bash -c 'cd /src && bun run check:db && bun run check:content:db && bun run check:unseen && bun run check:visibility && bun run check:visibility:falsify'
 
       - name: full tier — verifier, judge and render gates
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: |
-          docker exec cms-gate bash -c 'cd /src && bun run check:verify && bun run check:judge && bun run check:judge:falsify && bun run check:render'
+          docker exec -u 1000 -e HOME=/home/runner cms-gate bash -c 'cd /src && bun run check:verify && bun run check:judge && bun run check:judge:falsify && bun run check:render'
 
       - name: full tier — live database cases
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: docker exec cms-gate bash -c 'cd /src && bun run check:live'
+        run: docker exec -u 1000 -e HOME=/home/runner cms-gate bash -c 'cd /src && bun run check:live'
 
       - name: full tier — generation and publish gates
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: docker exec cms-gate bash -c 'cd /src && bun run check:generator && bun run check:publish'
+        run: docker exec -u 1000 -e HOME=/home/runner cms-gate bash -c 'cd /src && bun run check:generator && bun run check:publish'
 
       - name: full tier — workspace scaffold gate
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: docker exec cms-gate bash -c 'cd /src && bun run check:scaffold'
+        run: docker exec -u 1000 -e HOME=/home/runner cms-gate bash -c 'cd /src && bun run check:scaffold'
 
       - name: stop the containers
         if: always()
