@@ -127,7 +127,7 @@ after="$(psql_db "SELECT version FROM content_seed LIMIT 1")"
 
 printf 'int main() {}' >"$work/solution.cpp"
 curl -s -o /dev/null -X PUT --data-binary @"$work/solution.cpp" \
-  "http://127.0.0.1:$s3_port/$bucket/tasks/probe/absent.cpp"
+  "$endpoint/$bucket/tasks/probe/absent.cpp"
 # The object is there now and the field still holds a key: a seeder that read the column as a key would import.
 CMSLEARN_DATABASE_URL="host=$work port=$port dbname=objectprobe user=postgres" \
   "$seeder" --content "$repo/content" >"$work/seed3.log" 2>&1
@@ -169,7 +169,7 @@ printf '%s' "$refusal" | grep -q "artefact 999999 is not a stored object the fie
 psql_db "UPDATE task_field_values SET value = to_jsonb($artefact::bigint) WHERE task_id = 'probe-object' AND field_key = 'solution'" >/dev/null
 
 # An object removed under the row that names it is the same refusal: the field, the id, and nothing written.
-curl -s -o /dev/null -X DELETE "http://127.0.0.1:$s3_port/$bucket/tasks/probe/absent.cpp"
+curl -s -o /dev/null -X DELETE "$endpoint/$bucket/tasks/probe/absent.cpp"
 before="$(psql_db "SELECT version FROM content_seed LIMIT 1")"
 CMSLEARN_DATABASE_URL="host=$work port=$port dbname=objectprobe user=postgres" \
   "$seeder" --content "$repo/content" >"$work/seed5.log" 2>&1
@@ -181,7 +181,7 @@ after="$(psql_db "SELECT version FROM content_seed LIMIT 1")"
   || bad "the seeder refuses an artefact whose object is gone, naming the field and the id, and writes nothing" \
       "exit $status, version $before -> $after, $(tail -1 "$work/seed5.log")"
 curl -s -o /dev/null -X PUT --data-binary @"$work/solution.cpp" \
-  "http://127.0.0.1:$s3_port/$bucket/tasks/probe/absent.cpp"
+  "$endpoint/$bucket/tasks/probe/absent.cpp"
 
 # ── the api: serves the bytes, and names the key when the object is gone ──
 cat > "$work/host.env" <<ENV
@@ -225,7 +225,7 @@ code="$(serve_field solution)"
   && ok "the api resolves an artefact id to the object and serves its bytes" \
   || bad "the api resolves an artefact id to the object and serves its bytes" "HTTP $code"
 
-curl -s -o /dev/null -X DELETE "http://127.0.0.1:$s3_port/$bucket/tasks/probe/absent.cpp"
+curl -s -o /dev/null -X DELETE "$endpoint/$bucket/tasks/probe/absent.cpp"
 code="$(serve_field solution)"
 [ "$code" = "502" ] && grep -q "tasks/probe/absent.cpp" "$work/body" \
   && ok "a missing object is a 502 naming the key, never empty content" \
@@ -233,7 +233,7 @@ code="$(serve_field solution)"
 
 printf 'int main() { return 1; }' >"$work/tampered.cpp"
 curl -s -o /dev/null -X PUT --data-binary @"$work/tampered.cpp" \
-  "http://127.0.0.1:$s3_port/$bucket/tasks/probe/absent.cpp"
+  "$endpoint/$bucket/tasks/probe/absent.cpp"
 code="$(serve_field solution)"
 [ "$code" = "502" ] && grep -q "does not match the digest" "$work/body" \
   && ok "an object replaced under its row is refused, not served by the api" \
