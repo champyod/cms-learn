@@ -3,10 +3,20 @@
  * It never writes web/tokens.css itself: the rebuild is a reviewed step, and this
  * file exists to prove the record can produce it. */
 import { readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
+
+const allowInvalid = process.argv.includes("--allow-invalid");
+const check = spawnSync(process.execPath, [join(here, "check-record.mjs")], { encoding: "utf8" });
+if (check.status !== 0 && !allowInvalid) {
+  process.stdout.write(check.stdout || "");
+  console.error("refusing to derive tokens: the record breaks one of its own floors.");
+  console.error("settle the conflict, or pass --allow-invalid to look at the output anyway.");
+  process.exit(1);
+}
 const answers = JSON.parse(readFileSync(join(here, "answers.json"), "utf8"));
 const source = readFileSync(join(here, "catalogue.js"), "utf8");
 const window = {};
@@ -85,7 +95,7 @@ else unresolved.push("corner radius (radius)");
 unresolved.push("elevation, texture (their own decisions)", "component shapes, states, motion, access and information layers");
 
 const css = `/* Derived from design/review/answers.json by gen-tokens.mjs.\n * Not a replacement for web/tokens.css: this is what the record can produce today. */\n:root {\n${lines.join("\n")}\n}\n`;
-const out = process.argv[2];
+const out = process.argv.slice(2).find((a) => !a.startsWith("--"));
 if (out) writeFileSync(out, css);
 
 console.log(`answered ${Object.keys(answers).length} of ${dims.length} dimensions`);
