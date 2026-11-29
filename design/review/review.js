@@ -357,6 +357,27 @@ function fontsFromRecord() {
   };
 }
 
+/* The size ratio and the base size are two decisions, so a preview asks the record
+ * for whichever one it is not deciding. */
+const RATIO_STEPS = { "1.125": 1.125, "1.2": 1.2, "1.25": 1.25, "1.333": 1.333, "1.414": 1.414, "1.5": 1.5, "1.618": 1.618 };
+function ratioScale(ratio, basePx = 16) {
+  return {
+    "s-1": `${+(basePx / ratio).toFixed(1)}px`,
+    s0: `${basePx}px`,
+    s1: `${+(basePx * ratio).toFixed(1)}px`,
+    s3: `${+(basePx * ratio ** 3).toFixed(1)}px`,
+  };
+}
+function recordedScale(basePx) {
+  const ratio = RATIO_STEPS[(answers.scale && answers.scale.sel[0]) || ""] || 1.25;
+  return {
+    "s-1": `${+(basePx / ratio).toFixed(1)}px`,
+    s0: `${basePx}px`,
+    s1: `${+(basePx * ratio).toFixed(1)}px`,
+    s3: `${+(basePx * ratio ** 3).toFixed(1)}px`,
+  };
+}
+
 /* Each decision knows how to apply one of its options to the preview, keyed by the decision id.
  * A decision with no entry shows today's page, and the strip says so rather than pretending. */
 const APPLY = {
@@ -378,14 +399,30 @@ const APPLY = {
     })}`;
     return `<div class="pair">${face(d.dark, "Dark")}${face(d.light, "Light")}</div>`;
   },
+  "base-size": (optId) => {
+    const option = demoFor("base-size", optId);
+    if (!option && optId !== "fluid") return taskPage({ energy: levelFor("energy") });
+    if (optId === "fluid") {
+      const ratio = Number((answers.scale && answers.scale.sel[0]) || 1.25) || 1.25;
+      const fluid = "clamp(14px, 0.875rem + 0.4vw, 17px)";
+      return taskPage({
+        energy: levelFor("energy"),
+        scale: {
+          "s-1": `calc(${fluid} / ${ratio})`,
+          s0: fluid,
+          s1: `calc(${fluid} * ${ratio})`,
+          s3: `calc(${fluid} * ${+(ratio ** 3).toFixed(3)})`,
+        },
+      });
+    }
+    return taskPage({ energy: levelFor("energy"), scale: recordedScale(option.size) });
+  },
   scale: (optId) => {
     const d = demoFor("scale", optId);
     if (!d) return taskPage({ energy: levelFor("energy") });
-    const BASE = 16;
-    const level = (n) => `${+(BASE * d.ratio ** n).toFixed(1)}px`;
     const scale = optId === "fixed"
       ? { "s-1": "11px", s0: "14px", s1: "17px", s3: "22px" }
-      : { "s-1": level(-1), s0: level(0), s1: level(1), s3: level(3) };
+      : ratioScale(d.ratio);
     return taskPage({ energy: levelFor("energy"), scale });
   },
   "display-face": (optId) => {
