@@ -225,7 +225,16 @@ B="/path/to/writable/tmp"; BUN_TMPDIR="$B" BUN_INSTALL="$B/install" TMPDIR="$B" 
   every one rendered its strip with the expected chip count and no page error, and the pointer was
   restored to 34 afterwards. The sweep exercises the wiring, not each option — options were verified
   in their own rounds.
-- **The schema gate fails here because the checkout path contains a space.** Diagnosed, not guessed:
+- **The schema gate passes from a path without spaces — and its falsification step is what still
+  blocks.** Copying the tree to `/tmp/g<epoch>/` and running `bun run gate` there gets past the step that
+  always failed here:
+  `plan documents match` · `plan matches the source render, as cmslearn` · `plan applies cleanly; 42
+  table(s) in public; no residual changes` · `an existing schema upgrades: both memory columns restored`.
+  The next step, `check:schema:falsify`, then dies on a different limit:
+  `EROFS: read-only file system, open '/home/ccyod/.cache/cms-learn/falsify/tools/run.lock'` — it needs
+  write access under `$HOME/.cache`, which this sandbox refuses. So: schema **proven**, its falsification
+  **unproven here**, and neither is the branch's fault.
+- **The schema gate fails from a path containing a space.** Diagnosed, not guessed:
   `initdb` succeeds, the cluster starts and answers `select 'cluster ok'` from `/tmp/pgtest-nospace`, and
   fails from this workspace with `postgres: invalid argument: "Management"` — the workspace is
   `Contest Management System`, and the cluster is started with an unquoted `-k <socket dir>`, so the space
