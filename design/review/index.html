@@ -401,6 +401,14 @@ body[data-wide] .wrap { max-width: 1840px; }
 .tl-empty { border: 1px dashed #322c25; border-radius: 4px; padding: 34px 20px; display: grid; gap: 10px; justify-items: start; color: #a3988a; font-size: 13.5px; margin-top: 12px; }
 .tl-empty b { color: #ece5da; font-weight: 600; }
 .tl-empty-icon { font-size: 22px; color: #6f685b; }
+/* ---- how the statement reads ---- */
+.pp[data-sm="book"] .pp-p { font-size: calc(var(--s0, 16px) * 1.06) !important; line-height: 1.75 !important; max-width: none; }
+.pp[data-sm="spec"] .pp-p { counter-reset: none; max-width: none; }
+.pp[data-sm="spec"] .pp-p::first-line { font-weight: 600; }
+.pp[data-sm="terminal"] .pp-p { font-family: "Arundina Sans Mono", monospace !important; font-size: calc(var(--s0, 16px) * 0.94) !important; max-width: none; }
+.pp[data-sm="wiki"] .pp-p { font-size: calc(var(--s0, 16px) * 0.98) !important; max-width: none; }
+.pp[data-sm="conversation"] .pp-p { font-size: calc(var(--s0, 16px) * 1.02) !important; line-height: 1.8 !important; max-width: none; }
+.pp[data-sm="conversation"] .pp-p::before { content: "Q"; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: color-mix(in srgb, var(--acc) 20%, transparent); color: var(--acc); font-size: 10px; margin-right: 8px; }
 /* ---- the editor ---- */
 .pp[data-ed="light-cm"] .pp-ed { background: #fbfaf7; border-color: #ddd6c8; }
 .pp[data-ed="light-cm"] .pp-edbar { color: #6b665c; border-bottom-color: #e3ded2; }
