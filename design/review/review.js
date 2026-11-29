@@ -171,6 +171,10 @@ function voiceCases(id, energy) {
   </div>`;
 }
 
+/* A statement long enough that the line breaks are the thing under review, rather
+ * than a paragraph that fits on two lines whatever the column is. */
+const STATEMENT = "You are given a grid of <code>n</code> rows and <code>m</code> columns. Each cell is either free or blocked. Starting at the top-left cell you may move up, down, left or right into a free cell, and each move costs one step. Print the minimum number of steps needed to reach the bottom-right cell, or <code>-1</code> if no such route exists. The grid may be as large as 2000 by 2000 cells, so any solution that explores the same cell twice will exceed the time limit.";
+
 const OPTION = new Map();
 C.layers.forEach((l) => l.dimensions.forEach((d) => d.options.forEach((o) => OPTION.set(`${d.id}:${o.id}`, o))));
 
@@ -259,22 +263,26 @@ function taskPage(opts = {}) {
   const both = opts.lang === "th+en";
   const title = th ? "เส้นทางสั้นที่สุดในตาราง" : "Shortest Path in a Grid";
   const sub = th ? "" : `<div class="pp-th" lang="th">เส้นทางสั้นที่สุดในตาราง</div>`;
-  const para = th
+  const para = opts.paragraph
+    ? `<p class="pp-p">${opts.paragraph}</p>`
+    : th
     ? `<p class="pp-p" lang="th">กำหนดตารางขนาด <code>n</code> แถว <code>m</code> คอลัมน์ แต่ละช่องเป็นช่องว่างหรือช่องกีดขวาง จงหาจำนวนก้าวที่น้อยที่สุด หรือ <code>-1</code> ถ้าไปไม่ถึง</p>${both ? `<p class="pp-p">You are given a grid of <code>n</code> rows and <code>m</code> columns. Print the minimum number of steps, or <code>-1</code>.</p>` : ""}`
     : `<p class="pp-p">You are given a grid of <code>n</code> rows and <code>m</code> columns. Each cell is either free or blocked. Print the minimum number of steps, or <code>-1</code>.</p>`;
   const extra = opts.extraClass ? `${opts.extraClass} ` : "";
   const fonts = opts.fonts || fontsFromRecord();
   const pairAttr = ' data-pair="fonts"';
   const scaleAttr = opts.scale ? ' data-scale="sizes"' : "";
+  const measureAttr = opts.measure ? ' data-measure="width"' : "";
   const fontVars = ["ui", "prose", "code", "title", "thai"].filter((k) => fonts[k]).map((k) => `--f-${k}:${fonts[k]}`).join(";");
   const scaleVars = opts.scale
     ? Object.entries(opts.scale).map(([k, v]) => `--${k}:${v}`).join(";")
     : "";
-  const extraVars = [fontVars, scaleVars].filter(Boolean).join(";");
+  const measureVars = opts.measure ? `--measure:${opts.measure}` : "";
+  const extraVars = [fontVars, scaleVars, measureVars].filter(Boolean).join(";");
   const styleWithFonts = extraVars
     ? (style ? style.replace(/ style="(.*)"$/, ` style="$1;${extraVars}"`) : ` style="${extraVars}"`)
     : style;
-  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${styleWithFonts} data-lv="${energy}">
+  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${styleWithFonts} data-lv="${energy}">
     <div class="pp-top">
       ${brand}
       <span class="pp-lang">ไทย / EN</span>
@@ -398,6 +406,15 @@ const APPLY = {
       accent: { bg: set.acc, on: set.inkOn },
     })}`;
     return `<div class="pair">${face(d.dark, "Dark")}${face(d.light, "Light")}</div>`;
+  },
+  measure: (optId) => {
+    const d = demoFor("measure", optId);
+    if (!d) return taskPage({ energy: levelFor("energy") });
+    return taskPage({
+      energy: levelFor("energy"),
+      measure: d.ch >= 110 ? "none" : `${d.ch}ch`,
+      paragraph: STATEMENT,
+    });
   },
   "base-size": (optId) => {
     const option = demoFor("base-size", optId);

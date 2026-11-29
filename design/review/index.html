@@ -251,6 +251,9 @@ button { font: inherit; color: inherit; }
 /* Bad news keeps its own colour whatever the energy level tints behind it. */
 .pp .pp-verdict.bad { background: color-mix(in srgb, var(--bad) 8%, transparent); border-color: color-mix(in srgb, var(--bad) 40%, transparent); box-shadow: none; }
 
+/* ---- measure: how wide a statement paragraph may get ---- */
+.pp[data-measure] .pp-p { max-width: var(--measure, 68ch); }
+
 /* ---- type scale: one step per role ---- */
 /* The page asks for a size by role, so an option only has to answer what each
    role is worth, not where it appears. */
