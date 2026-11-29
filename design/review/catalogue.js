@@ -1569,5 +1569,34 @@ window.DESIGN_CATALOGUE = {
         },
       ],
     },
+    {
+      id: "output",
+      title: "11 · Output and print",
+      intro:
+        "A dimension added because the operator asked for A4 on save and the catalogue had nothing to answer it. " +
+        "It sits last because it depends on everything above it: a print rule can only say what leaves the screen " +
+        "once the screen has been decided.",
+      dimensions: [
+        {
+          id: "print",
+          title: "Printed and saved output",
+          scope: "both",
+          question: "What does a task look like when it is printed or saved to PDF?",
+          why:
+            "The operator asked for A4 on save. The screen page is not A4: at the recorded 16 px base its working " +
+            "column is 1024 px, which is 271 mm at 96 dpi against an A4 sheet's 210 mm. A print rule therefore has " +
+            "to say what leaves the screen rather than reformatting it, and that means deciding what belongs on paper.",
+          current: "No print stylesheet exists; the browser would print the dark interface as it stands.",
+          kind: "print",
+          mode: "single",
+          options: [
+            { id: "sheet", name: "A statement sheet", desc: "A4, 20 mm margins, black on white, statement and samples only.", theory: "One sheet that holds exactly what a teacher hands out: the statement and its samples, black on white at 20 mm, so it prints without a browser guessing; it drops the editor and the verdict, which are not paper content." },
+            { id: "page", name: "The page as it looks", desc: "The whole task page paginated, chrome dropped.", theory: "Nothing to design and nothing to maintain: the page prints as it looks with the chrome removed; it also prints the editor and the verdict, which are noise on paper, and two panes do not paginate well." },
+            { id: "none", name: "Print what you see", desc: "No print rules at all.", theory: "Zero rules and the browser's own defaults; the result is the recorded dark ground laid onto paper, which printers invert badly and no reader wants.", flag: "Breaks on paper: the recorded ground is dark and printers lay down ink for it" },
+            { id: "route", name: "A dedicated print view", desc: "A separate route renders the sheet, linked from the statement.", theory: "The cleanest sheet, and a second route to build, link, protect and keep in step with the statement; a learner who prints from the statement itself gets nothing unless the route is discoverable.", flag: "Adds a route the record has not budgeted" },
+          ],
+        },
+      ],
+    },
   ],
 };
