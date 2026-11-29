@@ -19,7 +19,7 @@ the wall time is the half nobody saw.
 | g++ 16.2.0, clang 23.1.6, clang-tidy 23.1.6, cmake, ninja, bun 1.3.14 | the image |
 | `pgschema` 1.13.4 — every `api_*_e2e` case applies `deploy/plan` through `tools/apply-plan.sh`, which refuses any other version | this recipe: the pinned release binary, digest checked, on `PATH` |
 | `initdb`, `pg_ctl`, `psql` for those same cases | this recipe: `apt-get install postgresql postgresql-client` in a root phase |
-| a Docker CLI and the daemon socket for the store proof (`api_object_readers_e2e`) | this recipe: the CLI from `docker:cli` in a volume, the socket bind-mounted, its group added |
+| a reachable object store for the store proof (`api_object_readers_e2e`) | this recipe: the store runs on the **host** (`docker run -d -p 8333:8333 chrislusf/seaweedfs:4.51 server -s3 -dir=/data`), and the gate reaches it by address through `CMSLEARN_S3_ENDPOINT=http://host.docker.internal:8333`. The gate container gets no docker CLI and no socket |
 | the published static asset `web/public/app.css` — `api_render_e2e` asserts `/static/app.css` is served with the published bytes, and that file is generated, not committed | this recipe: `bun install --frozen-lockfile && bun run build:css` before the gate, with `bunx` on `PATH` |
 | a vcpkg checkout (`VCPKG_ROOT`) and the installed package tree | cache volumes **this image** built, at `/home/runner/.vcpkg` and `<tree>/build/vcpkg_installed` |
 
@@ -29,12 +29,11 @@ Everything the verdict is a claim about — compiler, analyser, runtime — is t
 
 ## The recipe
 
-Prepare the two tools a volume can carry once, executable by the runner user:
+Start the object store on the host, and prepare the one tool a volume carries once:
 
 ```sh
-# the Docker CLI the store proof talks to the daemon with
-docker volume create cms-runner-tools
-docker run --rm --entrypoint cp -v cms-runner-tools:/out docker:cli /usr/local/bin/docker /out/docker
+# the store the proof reads and writes, on the host, serving S3 on a published port
+docker run -d --rm --name cms-store -p 8333:8333 chrislusf/seaweedfs:4.51 server -s3 -dir=/data
 
 # the pinned schema tool, digest-checked against deploy/schema/Dockerfile
 docker run --rm --network host -v cms-runner-tools:/out alpine sh -c '
@@ -44,7 +43,7 @@ docker run --rm --network host -v cms-runner-tools:/out alpine sh -c '
   echo "abce75a704ce411a8f9d1dcc786573d7e0e6dcc6b060a0e6b66a1550ed734bdb  /out/pgschema" | sha256sum -c -
   chmod 0555 /out/pgschema'
 
-docker run --rm -v cms-runner-tools:/out alpine chown 1000:1000 /out/docker /out/pgschema
+docker run --rm -v cms-runner-tools:/out alpine chown 1000:1000 /out/pgschema
 ```
 
 Then one container: a root phase that installs the rest, and the gate as `runner`:
@@ -56,7 +55,8 @@ docker run --rm --name cms-gate --network host --group-add 0 --user 0 \
   -v <vcpkg-checkout>:/home/runner/.vcpkg \
   -v <cache>:/home/runner/.cache \
   -v cms-runner-tools:/home/runner/bin \
-  -v /var/run/docker.sock:/var/run/docker.sock \
+  --add-host host.docker.internal:host-gateway \
+  -e CMSLEARN_S3_ENDPOINT=http://host.docker.internal:8333 \
   -w /src cms-runner:gcc16 bash -s <<'IN'
 apt-get update -qq && apt-get install -y -qq postgresql postgresql-client curl
 ln -sf /opt/bun-linux-x64/bun /usr/local/bin/bunx
@@ -75,9 +75,8 @@ IN
 
 `<tree>`, `<cache>`, `<vcpkg-checkout>` and `<vcpkg-installed>` are volumes or directories owned by
 uid/gid 1000. A fresh vcpkg cache builds the whole package tree inside the container on the first
-run; later runs reuse it. On a Windows runner the socket line is
-`-v //var/run/docker.sock:/var/run/docker.sock`: Docker Desktop reads the single-slash spelling as a
-host path under `C:\` and refuses it with `The system cannot find the path specified`.
+run; later runs reuse it. The store is started before the gate and reached at
+`host.docker.internal`, so the container needs no daemon access of any kind.
 
 Prove which tree the gate is about to judge. `<tree>` may be a volume with no `.git`, so compare
 hashes rather than trust the copy date: make a manifest from the commit on the side that has git, and
@@ -94,15 +93,13 @@ a tree nobody can name is a verdict about nothing.
 
 ## The traps, and why the shape is this shape
 
-- **`su runner` loses the socket's group.** `su` and `runuser` reset the supplementary groups to the
-  user's own, so the container's `--group-add` is gone by the time the gate runs and every Docker call
-  answers `permission denied while trying to connect to the docker API at unix:///var/run/docker.sock`
-  — while the same container, run as root, reaches the daemon fine. Drop with
-  `setpriv --groups=<socket gid>` instead: it changes the uid without resetting the added group, and
-  the gate then reports `groups=1000 0`.
-- **The socket's group is the engine's.** A Docker Desktop engine presents the socket as
-  `root:root 0660`, so the group is `0`. On a host whose socket is `root:docker`, use that numeric gid;
-  `stat -c %g /var/run/docker.sock` answers in both cases.
+- **The gate container never holds the docker socket, and the store is why.** A container handed
+  `/var/run/docker.sock` can start a privileged container and mount the host's filesystem, so a lane
+  that is otherwise isolated stops being isolated the moment it is given the socket. The endpoint
+  shape costs one host step and keeps that capability out of the container: the store runs on the
+  host, the case is given `CMSLEARN_S3_ENDPOINT`, and it starts its own store only when no endpoint
+  is set. A `permission denied while trying to connect to the docker API` message in this shape means
+  someone restored the socket, not that a group is missing.
 - **The schema tool is pinned too.** Without `pgschema` 1.13.4 on `PATH` every `api_*_e2e` case fails
   with `apply-plan failed — the committed plan in deploy/plan was rendered by 1.13.4, and a different
   version renders a different plan`, and that message points at `docs/dependencies.md`. The digest to
