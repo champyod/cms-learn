@@ -263,6 +263,30 @@ body[data-wide] .wrap { max-width: 1840px; }
 .grid-guide.baseline { display: block; background-image: repeating-linear-gradient(0deg, rgba(16, 185, 129, .18) 0 1px, transparent 1px 8px); border: 0; }
 .grid-guide.single { grid-template-columns: 1fr; }
 
+/* ---- page grid: the blocks actually snap to the lines ---- */
+.pp[data-grid] .pp-body { display: grid; gap: var(--grid-gap, 10px); align-items: start; }
+.pp[data-grid="single"] .pp-body { grid-template-columns: 1fr; }
+.pp[data-grid="12"] .pp-body { grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 16px; }
+.pp[data-grid="12"] .pp-crumb,
+.pp[data-grid="12"] .pp-title,
+.pp[data-grid="12"] .pp-th { grid-column: 1 / -1; }
+.pp[data-grid="12"] .pp-meta { grid-column: 1 / span 8; }
+.pp[data-grid="12"] .pp-p { grid-column: 1 / span 10; max-width: none; }
+.pp[data-grid="12"] .pp-io { grid-column: 1 / -1; }
+.pp[data-grid="12"] .pp-ed { grid-column: 1 / span 11; }
+.pp[data-grid="12"] .pp-verdict { grid-column: 1 / span 10; }
+.pp[data-grid="editorial"] .pp-body { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.pp[data-grid="editorial"] .pp-crumb,
+.pp[data-grid="editorial"] .pp-title,
+.pp[data-grid="editorial"] .pp-th,
+.pp[data-grid="editorial"] .pp-meta { grid-column: 1 / -1; }
+.pp[data-grid="editorial"] .pp-p { grid-column: 1; max-width: none; }
+.pp[data-grid="editorial"] .pp-io { grid-column: 2; grid-row: span 2; grid-template-columns: 1fr; }
+.pp[data-grid="editorial"] .pp-ed { grid-column: 1 / -1; }
+.pp[data-grid="editorial"] .pp-verdict { grid-column: 1; }
+.pp[data-grid="8pt"] .pp-body { --grid-gap: 24px; }
+.pp[data-grid="8pt"] .pp-p { line-height: 32px; }
+
 /* ---- the shell: what surrounds every page ---- */
 .sh { margin-top: 14px; background: #141210; color: #ece5da; border: 1px solid #322c25; border-radius: 5px; overflow: hidden; font-family: "Inter", "Prompt", sans-serif; font-size: 13px; }
 .sh-bar { display: flex; gap: 16px; align-items: center; padding: 9px 14px; border-bottom: 1px solid #322c25; color: #a3988a; font-size: 12px; }

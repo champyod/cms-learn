@@ -275,6 +275,7 @@ function taskPage(opts = {}) {
   const measureAttr = ' data-measure="width"';
   const numAttr = opts.num ? ' data-num="digits"' : "";
   const codeAttr = opts.codeStyle ? ` data-code="${opts.codeStyle}"` : "";
+  const gridAttr = opts.grid ? ` data-grid="${opts.grid}"` : "";
   const fontVars = ["ui", "prose", "code", "title", "thai"].filter((k) => fonts[k]).map((k) => `--f-${k}:${fonts[k]}`).join(";");
   const scaleSource = opts.scale || recordedScale(Number((answers["base-size"] && answers["base-size"].sel[0]) || 14) || 14);
   const scaleVars = Object.entries(scaleSource).map(([k, v]) => `--${k}:${v}`).join(";");
@@ -284,7 +285,7 @@ function taskPage(opts = {}) {
   const styleWithFonts = extraVars
     ? (style ? style.replace(/ style="(.*)"$/, ` style="$1;${extraVars}"`) : ` style="${extraVars}"`)
     : style;
-  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${numAttr}${codeAttr}${styleWithFonts} data-lv="${energy}">
+  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${numAttr}${codeAttr}${gridAttr}${styleWithFonts} data-lv="${energy}">
     <div class="pp-top">
       ${brand}
       <span class="pp-lang">ไทย / EN</span>
@@ -545,17 +546,20 @@ const APPLY = {
   grid: (optId) => {
     const d = demoFor("grid", optId);
     if (!d) return taskPage({ energy: levelFor("energy") });
+    const layout = { single: "single", "12": "12", "8pt": "8pt", editorial: "editorial" }[optId];
     const line = "rgba(16,185,129,.34)";
-    const guide = {
+    const guides = {
       single: `repeating-linear-gradient(90deg, ${line} 0 1px, transparent 1px 100%)`,
       "12": `repeating-linear-gradient(90deg, ${line} 0 1px, transparent 1px calc(100% / 12))`,
-      "8pt": "repeating-linear-gradient(0deg, rgba(16,185,129,.30) 0 1px, transparent 1px 8px)",
-      editorial: `linear-gradient(90deg, transparent 0 calc(100% / 3), ${line} calc(100% / 3) calc(100% / 3 + 1px), transparent calc(100% / 3 + 1px) calc(200% / 3), ${line} calc(200% / 3) calc(200% / 3 + 1px), transparent calc(200% / 3 + 1px))`,
       cards: `repeating-linear-gradient(90deg, ${line} 0 1px, transparent 1px calc(100% / 3))`,
       masonry: `repeating-linear-gradient(90deg, ${line} 0 1px, transparent 1px calc(100% / 4))`,
     }[optId];
-    const frame = shellFrame("split", "--ppw:1024px");
-    return frame.replace('class="sh-main"', `class="sh-main" style="--guide:${guide}"`);
+    if (!layout) {
+      const frame = shellFrame("split", "--ppw:1024px");
+      return guides ? frame.replace('class="sh-main"', `class="sh-main" style="--guide:${guides}"`) : frame;
+    }
+    const page = taskPage({ energy: levelFor("energy"), grid: layout });
+    return shellFrame("split", "--ppw:1024px", page);
   },
   width: (optId) => {
     const d = demoFor("width", optId);
