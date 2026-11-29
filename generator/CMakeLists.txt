@@ -13,7 +13,7 @@ add_library(cms_generate_model STATIC src/artefact.cpp src/brief.cpp src/candida
                                    src/solution_proof.cpp src/solution_sink.cpp
                                    src/specification.cpp
                                    src/specification_sink.cpp
-                                   src/test_plan.cpp src/test_plan_score.cpp src/test_plan_sink.cpp src/statement.cpp src/statement_leak.cpp)
+                                   src/test_plan.cpp src/test_plan_score.cpp src/test_plan_sink.cpp src/statement.cpp src/statement_leak.cpp src/proof.cpp)
 add_library(cms::generate_model ALIAS cms_generate_model)
 target_include_directories(cms_generate_model PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
