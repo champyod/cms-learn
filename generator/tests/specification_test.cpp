@@ -206,6 +206,19 @@ TEST_CASE("the smallest case comes from the bounds, and a shape this step cannot
   CHECK(refused.error().message.find("at least one value") != std::string::npos);
 }
 
+TEST_CASE("groups whose points do not add up to 100 are refused, naming the total", "[generate]") {
+  const auto answer = cms::generate::parse_specification_answer(
+      R"({"input": "n, then n integers", "output": "their sum", "input_shape": "n_then_values",)"
+      R"("bounds": {"min_n": 1, "max_n": 200000, "value_min": -1000000000, "value_max": 1000000000},)"
+      R"("subtasks": [{"position": 1, "points": 60, "max_n": 100},)"
+      R"({"position": 2, "points": 60, "min_n": 1000}], "oracle": "int main() { return 0; }"})",
+      call());
+
+  REQUIRE(!answer.has_value());
+  CHECK(answer.error().message.find("120") != std::string::npos);
+  CHECK(answer.error().message.find("100") != std::string::npos);
+}
+
 TEST_CASE("one model call produces the specification, the derived limit and the oracle", "[generate]") {
   auto client = cms::generate::RecordedClient{"proof", "spec-v1", 11, {answer_json()}};
 

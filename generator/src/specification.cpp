@@ -37,6 +37,8 @@ constexpr std::int16_t PROOF_STEP = 3;
 constexpr std::int64_t BYTES_PER_VALUE = 8;
 constexpr std::int64_t BYTES_PER_MB = 1024 * 1024;
 
+/// The whole of a task's score, which its groups divide between them.
+constexpr std::int64_t SUBTASK_POINTS_TOTAL = 100;
 /// @return @p names as one list, so a refusal can name every missing fact in one message.
 auto joined(const std::vector<std::string>& names) -> std::string {
   auto text = std::string{};
@@ -189,6 +191,17 @@ auto parse_specification_answer(std::string_view answer, const ModelCall& call) 
               refused.has_value()) {
             return std::unexpected(refuse("subtask " + std::to_string(subtask.position) + ": " + *refused));
           }
+        }
+        // A task scores by its groups, so their points are the whole of its 100: groups that add up to anything else
+        // describe a task nobody can be graded on, and the refusal names both numbers rather than only the difference.
+        auto points = std::int64_t{0};
+        for (const auto& subtask : parsed.specification.subtasks) {
+          points += subtask.points;
+        }
+        if (!parsed.specification.subtasks.empty() && points != SUBTASK_POINTS_TOTAL) {
+          return std::unexpected(refuse("the subtasks are worth " + std::to_string(points) + " points and a task is scored "
+                                        "out of " + std::to_string(SUBTASK_POINTS_TOTAL) +
+                                        ", so the groups do not describe a task anyone can be graded on"));
         }
         const auto oracle = detail::field_text(object, "oracle");
         if (!oracle || oracle->empty()) {
