@@ -138,3 +138,38 @@ TEST_CASE("the database spelling covers every verdict") {
   CHECK(cms::judge::database_verdict(SubmissionVerdict::checker_failed) == "check_failed");
   CHECK(cms::judge::database_verdict(SubmissionVerdict::failed) == "failed");
 }
+
+TEST_CASE("a task's standard wins over the site's and an unknown one is refused by name",
+          "[judge][standard]") {
+  // The task declares one, so the setting cannot change it, and the compiler receives exactly that argument.
+  const auto from_task = cms::judge::resolve_cpp_standard("gnu++20", "gnu++17");
+  REQUIRE(from_task.has_value());
+  CHECK(*from_task == "gnu++17");
+  auto task = cms::judge::TaskRun{};
+  task.cpp_standard = *from_task;
+  CHECK(cms::judge::compile_arguments(task).front() == "-std=gnu++17");
+
+  // The task declares none, so the site's value is what the compiler sees.
+  const auto from_site = cms::judge::resolve_cpp_standard("gnu++20", "");
+  REQUIRE(from_site.has_value());
+  task.cpp_standard = *from_site;
+  CHECK(cms::judge::compile_arguments(task).front() == "-std=gnu++20");
+
+  // A value outside the accepted list is refused by name, before any argument exists.
+  const auto unknown = cms::judge::resolve_cpp_standard("c++99", "");
+  REQUIRE(!unknown.has_value());
+  CHECK(unknown.error().code == cms::ErrorCode::invalid_argument);
+  CHECK(unknown.error().message.find("c++99") != std::string::npos);
+
+  // Neither level naming one is a damaged site, not a silent default: the message names the setting.
+  const auto missing = cms::judge::resolve_cpp_standard("", "");
+  REQUIRE(!missing.has_value());
+  CHECK(missing.error().message.find("judge.cpp_standard") != std::string::npos);
+
+  // The accepted list is one declaration, and every member compiles a task without a refusal.
+  for (const auto accepted : cms::judge::k_cpp_standards) {
+    const auto chosen = cms::judge::resolve_cpp_standard(std::string{accepted}, "");
+    REQUIRE(chosen.has_value());
+    CHECK(*chosen == accepted);
+  }
+}

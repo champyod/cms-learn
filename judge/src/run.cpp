@@ -1,5 +1,6 @@
 #include <cms/judge/run.hpp>
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstdlib>
@@ -106,8 +107,7 @@ auto compile_run(const RunSettings& settings, const TaskRun& task,
   spec.box_id = settings.box_id;
   spec.box_dir = box;
   spec.program = resolve_program(settings.compiler);
-  spec.arguments = {"-std=" + task.cpp_standard, "-O2", "-pipe", "-o", std::string{PROGRAM},
-                    std::string{SOURCE}};
+  spec.arguments = compile_arguments(task);
   spec.time_limit_ms = settings.compile_time_limit_ms;
   spec.wall_limit_ms = settings.compile_time_limit_ms + 10'000;
   spec.memory_reserved_limit_kb = settings.compile_memory_kb;
@@ -132,6 +132,35 @@ auto case_run(const RunSettings& settings, const TaskRun& task, const std::files
 }
 
 }  // namespace
+
+auto is_cpp_standard(std::string_view candidate) -> bool {
+  return std::ranges::any_of(k_cpp_standards,
+                             [candidate](std::string_view accepted) { return accepted == candidate; });
+}
+
+auto compile_arguments(const TaskRun& task) -> std::vector<std::string> {
+  return {"-std=" + task.cpp_standard, "-O2", "-pipe", "-o", std::string{PROGRAM},
+          std::string{SOURCE}};
+}
+
+auto resolve_cpp_standard(std::string_view site, std::string_view task) -> Result<std::string> {
+  const auto chosen = task.empty() ? site : task;
+  if (chosen.empty()) {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument,
+                    "no C++ standard is named: the task declares none and judge.cpp_standard is unset"));
+  }
+  if (!is_cpp_standard(chosen)) {
+    auto accepted = std::string{};
+    for (const auto candidate : k_cpp_standards) {
+      accepted += accepted.empty() ? std::string{candidate} : ", " + std::string{candidate};
+    }
+    return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                       "the C++ standard '" + std::string{chosen} +
+                                           "' is not one the judge accepts: " + accepted));
+  }
+  return std::string{chosen};
+}
 
 auto database_verdict(SubmissionVerdict verdict) -> std::string_view {
   switch (verdict) {

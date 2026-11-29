@@ -15,7 +15,7 @@ an agent can be held to; marking one ● without evidence is the failure this fi
 IDs are allocated by area and never reused, so gaps are reserved, not lost: `F-001–019` content,
 `F-020–029` judge, `F-030–049` web, `F-050–059` accounts and security, `F-060–079` operations.
 
-Counts at last update: **53 shipped · 7 partial · 7 planned** (67 features).
+Counts at last update: **54 shipped · 6 partial · 7 planned** (67 features).
 
 ---
 
@@ -48,7 +48,7 @@ Counts at last update: **53 shipped · 7 partial · 7 planned** (67 features).
 |---|---|---|---|---|
 | F-020 | `isolate` sandbox in a container with delegated cgroup v2 | A | ● | `judge/isolation/Dockerfile`, `deploy/docker-compose.yml` (`cgroup: host`, internal network with no gateway); the fork-bomb case `judge/tests/supervisor_test.cpp` skips on a host without `isolate` |
 | F-021 | C++ judge core with `testlib` checkers | A | ● | `judge/checkers/token.cpp`, vendored testlib 0.9.41 at `judge/third_party/testlib.h` with its licence and digest in `judge/third_party/README.md` |
-| F-022 | Language runtimes: C++ only, one baseline standard (`c++17`); a run can be pointed at another with `--standard`, but a task has no per-task choice | A | ◐ | `judge/include/cms/judge/run.hpp` (`DEFAULT_CPP_STANDARD`), `judge/src/run.cpp`; several standard versions are not shipped |
+| F-022 | Language runtimes: C++ only, with a site standard an operator changes at runtime and an optional per-task override — default `gnu++17`, the dialect IOI's published compile line uses; a manual run may name another with `--standard` | A | ● | `core/include/cms/settings_defaults.hpp` (the declared default), `docs/settings.md` (`judge.cpp_standard`, operator, hot), `deploy/catalogue/settings.json`, `content/task_types.json` (`cpp_standard` choice field), `judge/include/cms/judge/run.hpp` (`k_cpp_standards`, `resolve_cpp_standard`), `judge/src/worker.cpp` (the setting row and the task's field row), and the live case in `judge/tests/worker_test.cpp` asserting the `-std=` argument the compiler received for both levels |
 | F-023 | Interactive problem protocol: the pipeline generates a testlib interactor per task | C | ○ | not started: the schema already reserves `checker.kind: interactive`; a task still needs its interactor produced and a supervisor handshake |
 | F-024 | Submission queue with per-submission status | A | ● | `judge/src/worker.cpp` (claim + lease), `judge/src/run.cpp` (compile → run → check → one verdict), `tools/check-judge.sh`; the status is `submissions.verdict`/`judged_at` |
 | F-025 | Abuse controls: egress disabled, fork bomb, output cap, wall-clock kill | A | ● | `judge/src/supervisor.cpp` (memory/process limits, `CAPTURE_BYTES`, SIGTERM→SIGKILL escalation), `deploy/docker-compose.yml` judge on the gateway-less `internal` network (asserted by `tools/check-deploy.sh`), fork-bomb case in `judge/tests/supervisor_test.cpp` |

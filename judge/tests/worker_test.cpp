@@ -15,12 +15,16 @@
 
 #include <cms/db/connection.hpp>
 #include <cms/db/tables.hpp>
+#include <cms/db/transaction.hpp>
 
 namespace {
 
 constexpr std::string_view ACCOUNT = "11111111-1111-4111-8111-111111111100";
 constexpr std::string_view TASK_ID = "claim-worker-test";
 constexpr std::int64_t TASK_VERSION = 1;
+constexpr std::string_view STANDARD_TASK = "standard-probe-task";
+constexpr std::string_view STANDARD_SETTING = "judge.cpp_standard";
+constexpr std::string_view STANDARD_ACTOR = "a1111111-2222-4333-8444-555555555555";
 constexpr std::string_view WORKER = "worker-a";
 constexpr std::string_view OTHER_WORKER = "worker-b";
 
@@ -299,4 +303,147 @@ TEST_CASE("an acceptance records the solve, and a later rejection keeps it",
   read_progress();
   CHECK(status == "solved");
   CHECK(solved_at == first_solve);
+}
+
+namespace {
+
+/// The settings and field triggers refuse an unattributed write, so the fixture runs on one connection inside
+/// a transaction that names the administrator making it.
+template <typename Work>
+auto as_administrator(const std::shared_ptr<::drogon::orm::DbClient>& client, Work&& work) -> void {
+  auto transaction = cms::db::Transaction{*client};
+  transaction.connection().execute_text(
+      "SET LOCAL cms.actor_id = 'a1111111-2222-4333-8444-555555555555'", {});
+  transaction.connection().execute_text("SET LOCAL cms.actor_kind = 'admin'", {});
+  transaction.connection().execute_text("SET LOCAL cms.invoked_by = 'judge_test'", {});
+  work(transaction.connection());
+  transaction.commit();
+}
+
+auto seed_standard_fixtures(const std::shared_ptr<::drogon::orm::DbClient>& client) -> void {
+  as_administrator(client, [](cms::db::connection& tx) {
+    tx.execute_text("INSERT INTO task_types (id, title_en, position) VALUES ('batch', 'Batch', 1) "
+                    "ON CONFLICT (id) DO NOTHING",
+                    {});
+    tx.execute_text(
+        "INSERT INTO task_field_defs (task_type_id, key, kind, label_en, choices, position) "
+        "VALUES ('batch', 'cpp_standard', 'choice', 'C++ standard', "
+        "'[\"gnu++17\", \"c++17\", \"gnu++20\", \"c++20\"]'::jsonb, 70) "
+        "ON CONFLICT (task_type_id, key) DO NOTHING",
+        {});
+    tx.execute_text("DELETE FROM task_field_values WHERE task_id = $1",
+                    {std::string{STANDARD_TASK}});
+    tx.execute_text("DELETE FROM tasks WHERE id = $1", {std::string{STANDARD_TASK}});
+    tx.execute_text(
+        "INSERT INTO tasks (id, version, task_type, status, title_en, title_th, difficulty, time_limit_ms, "
+        "memory_used_limit_mb, memory_reserved_limit_mb, checker, origin, verification, solution, content_hash) "
+        "VALUES ($1, 1, 'batch', 'draft', 'Standard probe', 'probe', 800, 1000, 256, 512, 'token', 'original', "
+        "'pending', '', repeat('0', 64))",
+        {std::string{STANDARD_TASK}});
+    tx.execute_text("DELETE FROM settings WHERE key = $1", {std::string{STANDARD_SETTING}});
+  });
+}
+
+auto write_site_standard(const std::shared_ptr<::drogon::orm::DbClient>& client, std::string_view value)
+    -> void {
+  as_administrator(client, [value](cms::db::connection& tx) {
+    tx.execute_text("DELETE FROM settings WHERE key = $1", {std::string{STANDARD_SETTING}});
+    tx.execute_text(
+        "INSERT INTO settings (key, kind, value_text, description) "
+        "VALUES ($1, 'text', $2, 'the standard probe')",
+        {std::string{STANDARD_SETTING}, std::string{value}});
+  });
+}
+
+auto clear_site_standard(const std::shared_ptr<::drogon::orm::DbClient>& client) -> void {
+  as_administrator(client, [](cms::db::connection& tx) {
+    tx.execute_text("DELETE FROM settings WHERE key = $1", {std::string{STANDARD_SETTING}});
+  });
+}
+
+auto write_task_field(const std::shared_ptr<::drogon::orm::DbClient>& client, std::string_view jsonb)
+    -> void {
+  as_administrator(client, [jsonb](cms::db::connection& tx) {
+    tx.execute_text("DELETE FROM task_field_values WHERE task_id = $1 AND task_version = 1 AND "
+                    "field_key = 'cpp_standard'",
+                    {std::string{STANDARD_TASK}});
+    tx.execute_text(
+        "INSERT INTO task_field_values (task_id, task_version, field_key, value) "
+        "VALUES ($1, 1, 'cpp_standard', $2::jsonb)",
+        {std::string{STANDARD_TASK}, std::string{jsonb}});
+  });
+}
+
+}  // namespace
+
+TEST_CASE("the standard the compiler is handed is the task's, then the site's, both read from rows",
+          "[claim][standard][live]") {
+  if (!has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  auto database = live_database();
+  const auto client = live_client();
+  // The audited writes below name this administrator, and audit_events carries a foreign key to the row, so
+  // the account exists before anything it signs.
+  database.execute_text("INSERT INTO admin_accounts (id, handle, status) "
+                        "VALUES ($1::uuid, 'standard_probe', 'active') ON CONFLICT (id) DO NOTHING",
+                        {std::string{STANDARD_ACTOR}});
+  seed_standard_fixtures(client);
+
+  // Level one, with no row at all: the site's answer is the declared default shared with the api and the
+  // catalogue, and what the compiler is handed is read from the compile arguments, not from the value.
+  const auto defaulted = cms::judge::site_cpp_standard(database);
+  REQUIRE(defaulted.has_value());
+  CHECK(*defaulted == "gnu++17");
+  const auto silent_task = cms::judge::task_cpp_standard(database, STANDARD_TASK, TASK_VERSION);
+  REQUIRE(silent_task.has_value());
+  CHECK(!silent_task->has_value());
+  const auto defaulted_standard = cms::judge::resolve_cpp_standard(*defaulted, "");
+  REQUIRE(defaulted_standard.has_value());
+  auto task = cms::judge::TaskRun{};
+  task.cpp_standard = *defaulted_standard;
+  CHECK(cms::judge::compile_arguments(task).front() == "-std=gnu++17");
+
+  // Level one again, with the site setting written by a statement the settings triggers accept.
+  write_site_standard(client, "gnu++20");
+  const auto site = cms::judge::site_cpp_standard(database);
+  REQUIRE(site.has_value());
+  CHECK(*site == "gnu++20");
+  const auto from_site = cms::judge::resolve_cpp_standard(*site, "");
+  REQUIRE(from_site.has_value());
+  task.cpp_standard = *from_site;
+  CHECK(cms::judge::compile_arguments(task).front() == "-std=gnu++20");
+
+  // Level two: the task's own field wins over the site setting, and the argument says so.
+  write_task_field(client, "\"gnu++17\"");
+  const auto field = cms::judge::task_cpp_standard(database, STANDARD_TASK, TASK_VERSION);
+  REQUIRE(field.has_value());
+  REQUIRE(field->has_value());
+  CHECK(*field == "gnu++17");
+  const auto from_task = cms::judge::resolve_cpp_standard(*site, **field);
+  REQUIRE(from_task.has_value());
+  CHECK(*from_task == "gnu++17");
+  task.cpp_standard = *from_task;
+  CHECK(cms::judge::compile_arguments(task).front() == "-std=gnu++17");
+
+  // A bad row is refused by name at the boundary, so it never becomes an argument.
+  write_site_standard(client, "c++99");
+  const auto bad_site = cms::judge::site_cpp_standard(database);
+  REQUIRE(bad_site.has_value());
+  CHECK(*bad_site == "c++99");
+  const auto refused_site = cms::judge::resolve_cpp_standard(*bad_site, "");
+  REQUIRE(!refused_site.has_value());
+  CHECK(refused_site.error().code == cms::ErrorCode::invalid_argument);
+  CHECK(refused_site.error().message.find("c++99") != std::string::npos);
+
+  write_task_field(client, "\"c++2b\"");
+  const auto bad_field = cms::judge::task_cpp_standard(database, STANDARD_TASK, TASK_VERSION);
+  REQUIRE(bad_field.has_value());
+  REQUIRE(bad_field->has_value());
+  CHECK(*bad_field == "c++2b");
+  const auto refused_field = cms::judge::resolve_cpp_standard(*site, **bad_field);
+  REQUIRE(!refused_field.has_value());
+  CHECK(refused_field.error().message.find("c++2b") != std::string::npos);
+
+  clear_site_standard(client);
 }

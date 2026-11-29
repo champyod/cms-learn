@@ -24,6 +24,7 @@ inline const std::vector<std::string_view>& implemented_settings() {
       "identity.elevation_minutes",
       "identity.argon2_memory_kib",
       "identity.argon2_iterations",
+      "judge.cpp_standard",
       "mail.enabled",
       "mail.host",
       "mail.port",

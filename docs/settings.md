@@ -157,6 +157,7 @@ why it is not offered as a setting.
 
 | Key | Kind | Tier | Default | Reload |
 |---|---|---|---|---|
+| `judge.cpp_standard` | text | operator | `gnu++17` | hot |
 | `judge.enabled` | bool | operator | `true` | hot |
 | `judge.concurrency` | int | operator | `4` | restart |
 | `judge.time_limit_ms` | int | operator | `2000` | hot |

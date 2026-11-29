@@ -10,7 +10,9 @@
 #include <sqlpp23/sqlpp23.h>
 
 #include <cms/db/connection.hpp>
+#include <cms/db/settings_query.hpp>
 #include <cms/db/tables.hpp>
+#include <cms/settings_defaults.hpp>
 
 namespace cms::judge {
 namespace {
@@ -21,6 +23,19 @@ namespace {
 // `SKIP LOCKED` is the whole concurrency story: a row another worker is claiming at this instant is not a
 // row this one waits for, and the subquery's row lock holds until the update that names it has set the
 // claim, so the row cannot be handed out twice.
+/// The setting that decides the site's dialect, and the task field that may override it per task.
+constexpr std::string_view CPP_STANDARD_SETTING = "judge.cpp_standard";
+constexpr std::string_view CPP_STANDARD_FIELD = "cpp_standard";
+
+/// A jsonb column arrives as text, so a string value carries its quotes: a field's value is the text inside
+/// them. Anything that is not a quoted string is handed back as it is and refused by the resolver by name.
+auto unquoted(std::string_view jsonb) -> std::string {
+  if (jsonb.size() >= 2 && jsonb.front() == '"' && jsonb.back() == '"') {
+    return std::string{jsonb.substr(1, jsonb.size() - 2)};
+  }
+  return std::string{jsonb};
+}
+
 constexpr std::string_view CLAIM_SQL = R"claim(
 UPDATE submissions SET claimed_by = $1, claimed_at = now()
 WHERE id = (SELECT id FROM submissions
@@ -96,6 +111,38 @@ auto claim_submission(cms::db::connection& database, std::string_view worker_id)
   } catch (const std::exception& failure) {
     return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
   }
+}
+
+auto site_cpp_standard(db::connection& database) -> Result<std::string> {
+  try {
+    for (const auto& row : database(db::settings_snapshot_query())) {
+      if (std::string_view{row.key} == CPP_STANDARD_SETTING) {
+        return std::string{row.valueText};
+      }
+    }
+  } catch (const std::exception& failure) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
+  }
+  // The row is what an operator changed; when there is none the declared default is the site's answer, and
+  // it is the same declaration the api and the catalogue read (cms/settings_defaults.hpp).
+  return std::string{cms::setting_default_of(CPP_STANDARD_SETTING)};
+}
+
+auto task_cpp_standard(db::connection& database, std::string_view task_id, std::int64_t task_version)
+    -> Result<std::optional<std::string>> {
+  try {
+    for (const auto& row :
+         database(sqlpp::select(db::taskFieldValues.value)
+                      .from(db::taskFieldValues)
+                      .where(db::taskFieldValues.taskId == std::string{task_id} &&
+                             db::taskFieldValues.taskVersion == task_version &&
+                             db::taskFieldValues.fieldKey == std::string{CPP_STANDARD_FIELD}))) {
+      return std::optional<std::string>{unquoted(std::string_view{row.value})};
+    }
+  } catch (const std::exception& failure) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
+  }
+  return std::optional<std::string>{};
 }
 
 auto release_stale_claims(cms::db::connection& database, std::chrono::minutes age)

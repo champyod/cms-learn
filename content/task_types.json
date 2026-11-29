@@ -11,7 +11,8 @@
         { "key": "input_bounds", "kind": "collection", "label_en": "Input bounds", "label_th": "ขอบเขตข้อมูล", "members": ["statement_format"], "position": 3 },
         { "key": "score_mode", "kind": "choice", "label_en": "Score mode", "label_th": "วิธีให้คะแนน", "choices": ["per_case", "all_or_nothing", "subtasks"], "position": 4 },
         { "key": "case_count", "kind": "integer", "label_en": "Case count", "label_th": "จำนวนเคส", "minimum": 1, "maximum": 1000, "position": 5 },
-        { "key": "solution", "kind": "file", "label_en": "Reference solution", "label_th": "เฉลย", "position": 6 }
+        { "key": "solution", "kind": "file", "label_en": "Reference solution", "label_th": "เฉลย", "position": 6 },
+        { "key": "cpp_standard", "kind": "choice", "label_en": "C++ standard", "label_th": "มาตรฐาน C++", "choices": ["gnu++17", "c++17", "gnu++20", "c++20"], "position": 7 }
       ]
     }
   ]

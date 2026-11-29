@@ -360,6 +360,13 @@
       "reload": "hot"
     },
     {
+      "key": "judge.cpp_standard",
+      "kind": "text",
+      "tier": "operator",
+      "default": "gnu++17",
+      "reload": "hot"
+    },
+    {
       "key": "judge.enabled",
       "kind": "bool",
       "tier": "operator",

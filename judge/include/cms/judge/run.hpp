@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -12,11 +13,23 @@
 
 namespace cms::judge {
 
-/// @brief The C++ standard a submission is compiled with when its task declares none.
+/// @brief Every standard a compile line may name, and the one list the resolution below accepts.
 ///
-/// No task field declares a standard today; this is the named default the judge uses, and the same value
-/// the reference examples are built against.
-inline constexpr std::string_view DEFAULT_CPP_STANDARD = "c++17";
+/// The task field's choices mirror this list; the judge refuses anything outside it by name, so a setting or
+/// a field a reader typed by hand cannot reach the compiler as an argument. The values are the dialects
+/// g++ 16 compiles under, in the two spellings the compile line accepts — the plain one and the gnu one
+/// that permits GNU extensions (the dialect IOI's published compile line uses).
+inline constexpr std::array<std::string_view, 4> k_cpp_standards{"gnu++17", "c++17", "gnu++20", "c++20"};
+
+/// @brief Whether @p candidate is a standard the judge accepts.
+[[nodiscard]] auto is_cpp_standard(std::string_view candidate) -> bool;
+
+/// @brief The standard one submission compiles with: the task's value when it names one, else the site's.
+///
+/// @param site The site's setting, or the declared default when no row exists.
+/// @param task The value of the task's optional cpp_standard field, empty when it declares none.
+/// @return The chosen standard, or invalid_argument naming the value that is not accepted.
+[[nodiscard]] auto resolve_cpp_standard(std::string_view site, std::string_view task) -> Result<std::string>;
 
 /// @brief Every verdict a judged submission can reach, including the ones the database spells differently.
 enum class SubmissionVerdict : std::uint8_t {
@@ -82,9 +95,16 @@ struct TaskRun {
   /// The address space the program may map, passed to isolate as `--mem`.
   std::int64_t memory_reserved_limit_kb{262144};
   std::string checker;
-  std::string cpp_standard{std::string{DEFAULT_CPP_STANDARD}};
+  /// What the compile line names; it is resolved before a run (resolve_cpp_standard) and never defaulted here.
+  std::string cpp_standard;
   std::vector<Case> cases;
 };
+
+/// @brief The arguments a compile passes to the compiler, in order, for @p task's standard.
+///
+/// The judge builds its compile spec from this and nothing else names the standard, so a case reads the
+/// same list the sandbox receives rather than the value the caller resolved.
+[[nodiscard]] auto compile_arguments(const TaskRun& task) -> std::vector<std::string>;
 
 /// @brief Where and with what one submission is run.
 struct RunSettings {
