@@ -378,17 +378,17 @@ before calling the track build-ready: a sibling `conflicts.json` keyed by dimens
 decision it reopens and the sentence that was accepted. It is one more file, no change to `answers.json`,
 and it turns four spoken decisions into four written ones.
 
-## One enhancement attempted and reverted, on purpose
+## The docs are checked against the record
 
-The record checker should also assert that ADR 0065 quotes the recorded values, so a doc that drifts from
-the record fails a gate instead of being noticed by a reader. Two attempts broke the checker by using
-`ground`, `accent` and `light` above their declarations, and the third duplicated a block; the file was
-reverted rather than left half-working.
+`node design/review/check-docs.mjs` reads ADR 0065 and the record and asserts that the two say the same
+thing: every recorded hex the ADR restates is quoted, the base size is stated as recorded, and the ratio
+named is the recorded one. It is clean today over eight quoted values, the base and the ratio.
 
-The next session should add it after the `const light = option("light-set")` line in
-`check-record.mjs`, in one insertion, and assert three things: every hex the ADR quotes is a recorded
-value, the base size stated is the recorded one, and the ratio named is the recorded one. A green checker
-that skips its own doc is worse than a red one.
+It is a separate script rather than part of `check-record.mjs` on purpose. Two insertions into that file
+used values above their declarations and a third duplicated a block; the file was reverted, and the check
+was written where it cannot break the gate it belongs to. Both scripts should be run before the closing
+commit: `check-record` for the record's own floors and conflicts, `check-docs` for the agreement between
+the record and `docs/decisions/`.
 
 ## Resume here
 
