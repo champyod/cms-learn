@@ -166,6 +166,18 @@ credit actions, and the shell in eight shapes. Every preview stands on the recor
 grid, density, spacing — by reading `answers.json`, so a late decision is judged on the product as it is
 now recorded rather than on the shipped one.
 
+## The rebuild is derivable, not retyped
+
+`design/review/gen-tokens.mjs` reads `answers.json` and prints the tokens the record can
+produce, plus every role it cannot. Run `node design/review/gen-tokens.mjs <out.css>`.
+
+At 33 answers it derives 22 declarations — ground, muted ink, border, accent and its label,
+the whole light face, and the type scale from the base and the ratio. It refuses to invent
+the rest and names it: the status hues (the recorded option carries no hues of its own),
+the corner radius, elevation and texture, and every layer not yet decided. The final
+rebuild of `web/tokens.css` is still a reviewed step; this file exists so that step can be
+checked against the record instead of against memory.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a

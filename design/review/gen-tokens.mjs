@@ -1,0 +1,95 @@
+/* Reads the record and prints the tokens it can derive, plus every role it cannot.
+ * Run with: node design/review/gen-tokens.mjs [out.css]
+ * It never writes web/tokens.css itself: the rebuild is a reviewed step, and this
+ * file exists to prove the record can produce it. */
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const answers = JSON.parse(readFileSync(join(here, "answers.json"), "utf8"));
+const source = readFileSync(join(here, "catalogue.js"), "utf8");
+const window = {};
+new Function("window", source)(window);
+const dims = window.DESIGN_CATALOGUE.layers.flatMap((l) => l.dimensions);
+const find = (id) => dims.find((d) => d.id === id);
+const pick = (id) => {
+  const a = answers[id];
+  if (Array.isArray(a)) return a[0] || "";
+  return (a && a.sel && a.sel[0]) || "";
+};
+const option = (id) => {
+  const d = find(id);
+  const chosen = pick(id);
+  return d && chosen ? d.options.find((o) => o.id === chosen) : undefined;
+};
+
+const RATIO = { "1.125": 1.125, "1.2": 1.2, "1.25": 1.25, "1.333": 1.333, "1.414": 1.414, "1.5": 1.5, "1.618": 1.618 }[pick("scale")];
+const BASE = Number(pick("base-size")) || 16;
+
+const lightSet = option("light-set");
+const ground = option("ground");
+const accent = option("accent");
+const status = option("status");
+const light = option("scheme");
+const measure = option("measure");
+const radius = option("radius");
+const spacing = option("spacing");
+
+const unresolved = [];
+const lines = [];
+
+if (ground && ground.demo) {
+  lines.push(`  --bg: ${ground.demo.bg};`, `  --text: ${ground.demo.ink};`, `  --muted: ${ground.demo.muted};`, `  --border: ${ground.demo.line};`);
+} else unresolved.push("dark ground, muted ink and border tone (ground)");
+
+if (accent && accent.demo) {
+  lines.push(`  --accent: ${accent.demo.bg};`, `  --accent-ink: ${accent.demo.on};`);
+} else unresolved.push("accent and its label colour (accent)");
+
+if (status && status.demo && status.demo.colors) {
+  const [ok, warn, bad, info] = status.demo.colors;
+  lines.push(`  --ok: ${ok};`, `  --warn: ${warn};`, `  --bad: ${bad};`, `  --info: ${info};`);
+} else unresolved.push("status hues (status)");
+
+if (lightSet && lightSet.demo && lightSet.demo.light) {
+  const l = lightSet.demo.light;
+  lines.push("", "  /* light face, derived for its own ground */", `  --light-bg: ${l.bg};`, `  --light-text: ${l.ink};`, `  --light-accent: ${l.acc};`, `  --light-accent-ink: ${l.inkOn};`);
+  if (l.status) lines.push(`  --light-ok: ${l.status[0]};`, `  --light-warn: ${l.status[1]};`, `  --light-bad: ${l.status[2]};`, `  --light-info: ${l.status[3]};`);
+} else unresolved.push("light face values (light-set)");
+
+if (RATIO) {
+  const step = (n) => `${+(BASE * RATIO ** n).toFixed(1)}px`;
+  lines.push("", "  /* type scale from the recorded ratio */", `  --font-size: ${BASE}px;`, `  --font-size-sm: ${step(-1)};`, `  --font-size-lg: ${step(1)};`, `  --font-size-xl: ${step(3)};`);
+} else unresolved.push("type scale sizes (scale)");
+
+const latin = option("latin-face");
+const thai = option("thai-face");
+const display = option("display-face");
+if (latin && thai) {
+  const latinName = latin.name.replace(/ \(.*\)$/, "");
+  const thaiName = thai.name;
+  lines.push("", `  --font-text: "${latinName}", "${thaiName}", sans-serif;`);
+  if (display && display.name.toLowerCase().includes("serif")) lines.push(`  --font-display: "Trirong", "${thaiName}", serif;`);
+} else unresolved.push("font stacks (latin-face, thai-face)");
+
+if (measure) lines.push(`  --measure: ${measure.ch >= 110 ? "none" : `${measure.ch}ch`};`);
+else unresolved.push("prose measure (measure)");
+
+if (spacing) lines.push(`  --space: ${pick("spacing")}px;`);
+else unresolved.push("spacing base (spacing)");
+
+if (radius) lines.push(`  --radius: ${pick("radius") === "pill" ? "999px" : `${pick("radius")}px`};`);
+else unresolved.push("corner radius (radius)");
+
+unresolved.push("elevation, texture (their own decisions)", "component shapes, states, motion, access and information layers");
+
+const css = `/* Derived from design/review/answers.json by gen-tokens.mjs.\n * Not a replacement for web/tokens.css: this is what the record can produce today. */\n:root {\n${lines.join("\n")}\n}\n`;
+const out = process.argv[2];
+if (out) writeFileSync(out, css);
+
+console.log(`answered ${Object.keys(answers).length} of ${dims.length} dimensions`);
+console.log(`derived ${lines.filter((l) => l.includes(":")).length} declarations`);
+console.log("unresolved:");
+for (const u of unresolved) console.log(`  - ${u}`);
+if (out) console.log(`written to ${out}`);
