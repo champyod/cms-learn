@@ -106,11 +106,12 @@ recorded.
   nothing.
 - `design/review/answers.json`, `current.txt`, `README.md` — the record, the pointer, the protocol.
 
-Serve with `python3 -m http.server 8766` from the repo root and browse the server root. On this
-machine the previous session ran a small handler that mapped `/` to `design/review/index.html`,
-`/current` to `current.txt` and `/answers` to `answers.json` on `0.0.0.0:8766`, reached at
-`http://100.95.84.110:8766/` over Tailscale. Restart it by killing whatever holds the port
-(`ss -ltnp | grep 8766`) — a stale server makes a new bind fail silently.
+Serve the repo root on one port and browse that server's **root**: `/` must answer with
+`design/review/index.html`, `/current` with `current.txt` and `/answers` with `answers.json`, so the
+page keeps its one address and needs no query string. A plain static server does not do the three
+mappings — either add them or map them in a tiny handler. If the port is already taken, kill what
+holds it before starting another; a bind that fails because of a stale server exits quietly and the
+page then looks stale.
 
 Headless runs use a fresh profile, so localStorage does not persist between them: a temporary
 `design/review/__seed.html` that writes the state from `location.hash` and redirects to `/` is the way
@@ -118,7 +119,8 @@ to screenshot a particular answer. **Delete it and its screenshots in the same t
 
 ## Resume here
 
-1. `git pull`, then work only in this branch's worktree (`<hub>/.worktrees/learn-frontend-design`).
+1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
+   checkout of `main`: the branch is cut from `main` and its files must not land there by accident.
 2. Start the server, open the root, confirm it shows decision 10.
 3. Finish decision 10 (scheme): the five palette pairs are in `catalogue.js`; `APPLY.scheme` renders
    the dark face and the light face stacked with `Dark` / `Light` labels. A screenshot of one pair was
