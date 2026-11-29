@@ -271,20 +271,20 @@ function taskPage(opts = {}) {
   const extra = opts.extraClass ? `${opts.extraClass} ` : "";
   const fonts = opts.fonts || fontsFromRecord();
   const pairAttr = ' data-pair="fonts"';
-  const scaleAttr = opts.scale ? ' data-scale="sizes"' : "";
+  const scaleAttr = ' data-scale="sizes"';
   const measureAttr = opts.measure ? ' data-measure="width"' : "";
   const numAttr = opts.num ? ' data-num="digits"' : "";
+  const codeAttr = opts.codeStyle ? ` data-code="${opts.codeStyle}"` : "";
   const fontVars = ["ui", "prose", "code", "title", "thai"].filter((k) => fonts[k]).map((k) => `--f-${k}:${fonts[k]}`).join(";");
-  const scaleVars = opts.scale
-    ? Object.entries(opts.scale).map(([k, v]) => `--${k}:${v}`).join(";")
-    : "";
+  const scaleSource = opts.scale || recordedScale(Number((answers["base-size"] && answers["base-size"].sel[0]) || 14) || 14);
+  const scaleVars = Object.entries(scaleSource).map(([k, v]) => `--${k}:${v}`).join(";");
   const measureVars = opts.measure ? `--measure:${opts.measure}` : "";
   const numVars = opts.num ? `--num:${opts.num}` : "";
   const extraVars = [fontVars, scaleVars, measureVars, numVars].filter(Boolean).join(";");
   const styleWithFonts = extraVars
     ? (style ? style.replace(/ style="(.*)"$/, ` style="$1;${extraVars}"`) : ` style="${extraVars}"`)
     : style;
-  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${numAttr}${styleWithFonts} data-lv="${energy}">
+  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${numAttr}${codeAttr}${styleWithFonts} data-lv="${energy}">
     <div class="pp-top">
       ${brand}
       <span class="pp-lang">ไทย / EN</span>
@@ -500,6 +500,12 @@ const APPLY = {
     return taskPage({ energy: levelFor("energy"), fonts });
   },
   "colour-hierarchy": (optId) => channels("colour-hierarchy", optId),
+  "code-face": (optId) => {
+    const STYLE = { same: "same", smaller: "smaller", distinct: "distinct", "block-only": "block" };
+    const style = STYLE[optId];
+    if (!style) return taskPage({ energy: levelFor("energy") });
+    return taskPage({ energy: levelFor("energy"), codeStyle: style, paragraph: STATEMENT });
+  },
   numerals: (optId) => {
     const d = demoFor("numerals", optId);
     if (!d) return taskPage({ energy: levelFor("energy") });

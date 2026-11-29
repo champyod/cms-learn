@@ -251,6 +251,13 @@ button { font: inherit; color: inherit; }
 /* Bad news keeps its own colour whatever the energy level tints behind it. */
 .pp .pp-verdict.bad { background: color-mix(in srgb, var(--bad) 8%, transparent); border-color: color-mix(in srgb, var(--bad) 40%, transparent); box-shadow: none; }
 
+/* ---- code against prose: what tells an identifier from a sentence ---- */
+.pp[data-code="same"] code,
+.pp[data-code="block"] code { background: none; font: inherit; padding: 0; }
+.pp[data-code="smaller"] code { background: none; font: inherit; font-size: .9em; padding: 0; }
+.pp[data-code="distinct"] code { font-family: "Commit Mono", ui-monospace, monospace; font-size: .92em; background: color-mix(in srgb, currentColor 16%, transparent); padding: 0 3px; }
+.pp[data-code="block"] .pp-ed { border-width: 2px; border-color: color-mix(in srgb, currentColor 30%, transparent); }
+
 /* ---- number style: the digits, not the words ---- */
 .pp[data-num] .pp-diff,
 .pp[data-num] .pp-meta,
