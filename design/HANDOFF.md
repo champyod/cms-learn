@@ -225,7 +225,14 @@ B="/path/to/writable/tmp"; BUN_TMPDIR="$B" BUN_INSTALL="$B/install" TMPDIR="$B" 
   every one rendered its strip with the expected chip count and no page error, and the pointer was
   restored to 34 afterwards. The sweep exercises the wiring, not each option — options were verified
   in their own rounds.
-- **The schema gate cannot be diagnosed from outside.** PostgreSQL's binaries are installed
+- **The schema gate fails here because the checkout path contains a space.** Diagnosed, not guessed:
+  `initdb` succeeds, the cluster starts and answers `select 'cluster ok'` from `/tmp/pgtest-nospace`, and
+  fails from this workspace with `postgres: invalid argument: "Management"` — the workspace is
+  `Contest Management System`, and the cluster is started with an unquoted `-k <socket dir>`, so the space
+  splits the argument. The gate's own message ("the scratch cluster did not start") hides that, and its
+  work directory is deleted before anyone can read the log. **Run the full gate from a path without
+  spaces** — a copy of the tree under `/tmp` or a space-free worktree path — and it can prove itself.
+- **The schema gate's message points at a deleted log.** PostgreSQL's binaries are installed
   (`postgres`, `initdb`, `pg_ctl`, `psql` all present), and `tools/check-schema.sh` still dies at
   `schema gate FAILED: the scratch cluster did not start`. Its work directory is removed on failure, so
   the `initdb.log` it points at is gone by the time a reader looks — the message names a file that no
