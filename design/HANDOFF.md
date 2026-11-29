@@ -14,7 +14,7 @@ frontend's visual space, one decision per turn, each answered by the operator in
 then implementable. The instrument lives in `design/review/` and is throwaway scaffolding for that
 conversation — `web/tokens.css` stays the only token source, and nothing in `design/review/` ships.
 
-**Final goal:** a complete, recorded set of frontend design decisions (ten layers, 67 dimensions) that
+**Final goal:** a complete, recorded set of frontend design decisions (ten layers, 68 dimensions) that
 is unambiguous enough that a build session can implement it without asking a single visual question —
 plus the ADRs those decisions require, in the same commits as the code they justify.
 
@@ -86,15 +86,22 @@ page with real content**, changing with the answer.
 | 7 | ground | Warm black `#141210` |
 | 8 | accent | Emerald `#10b981` (switched by the operator from teal) |
 | 9 | accent-count | One accent + semantic |
-| 10 | scheme | **unanswered — this is where the track resumes** |
-| 11 | status | Conventional hue + glyph (✓ / ! / ✕ / i beside the colour) |
-| 12 | contrast | WCAG AAA (7:1 body / 4.5:1 UI) |
-| 13 | theme | Both themes, **follow the OS** by default; a user override is a later addition, not assumed |
+| 10 | scheme | Ink & emerald for the **dark set** (`#12140f` ground, `#10b981` accent); the operator asked for the light face to be its own set, so it moved to #11 |
+| 11 | light-set | **unanswered — this is where the track resumes** |
+| 12 | status | Conventional hue + glyph (✓ / ! / ✕ / i beside the colour) |
+| 13 | contrast | WCAG AAA (7:1 body / 4.5:1 UI) |
+| 14 | theme | Both themes, **follow the OS** by default; a user override is a later addition, not assumed |
 
 Recorded verbatim in `design/review/answers.json`. The operator added a new dimension mid-track
 (#10) when they asked for palettes that are **best-fit on each ground separately** rather than one
-accent inverted between dark and light — that is why the count is 67, not the 66 the earlier session
-recorded.
+accent inverted between dark and light, and added a second one (#11) on answering it: the pair
+settles the dark face, and the light face is **its own set**, not the dark accent darkened. That is
+why the count is 68, not the 66 the earlier session recorded.
+
+Measured when #10 was answered, and still open: on the light grounds in the pair demos the recorded
+status hues read 1.58:1 to 2.60:1 and the accents 4.72:1 to 5.65:1, both under the AAA floor; on the
+dark ground the failure hue reads 6.68:1, also under it. #11 exists to give the light face its own
+values; the dark status set is still measured under the floor and has no dimension of its own yet.
 
 ## Where the work is
 
@@ -121,12 +128,12 @@ to screenshot a particular answer. **Delete it and its screenshots in the same t
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
    checkout of `main`: the branch is cut from `main` and its files must not land there by accident.
-2. Start the server, open the root, confirm it shows decision 10.
-3. Finish decision 10 (scheme): the five palette pairs are in `catalogue.js`; `APPLY.scheme` renders
-   the dark face and the light face stacked with `Dark` / `Light` labels. A screenshot of one pair was
-   taken but not inspected before the handoff — inspect it first, then ask.
-4. Then continue the colour layer (colour-hierarchy) and onward, **one dimension per turn**, in
-   `catalogue.js` order, for all 67.
+2. Start the server, open the root, confirm it shows decision 11.
+3. Finish decision 11 (light-set): four sets are in `catalogue.js`, each value being the lightest step
+   of its own hue that clears 7.02:1 on its ground; `APPLY["light-set"]` renders the recorded dark face
+   above the candidate light face with `Dark — recorded` / `Light — this decision` labels.
+4. Then continue the colour layer (status and onward) **one dimension per turn**, in `catalogue.js`
+   order, for all 68.
 
 ## Repo rules that bite this track
 

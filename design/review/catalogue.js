@@ -281,6 +281,27 @@ window.DESIGN_CATALOGUE = {
           ],
         },
         {
+          id: "light-set",
+          title: "The light set: values authored for the light ground",
+          scope: "both",
+          question: "Which values carry the light face, now that it is not the dark set inverted?",
+          why:
+            "Measured on the light ground, the dark set's status hues fall to 1.58:1 - 2.60:1 and the accent to " +
+            "4.72:1, both under the recorded AAA floor of 7:1, so the light face needs its own accent and its own " +
+            "four status hues derived for that ground. Every value below is the lightest step of its own hue that " +
+            "still clears 7.02:1, so nothing here is picked by eye. A tonal-ramp derivation (tone 40 of one seed) was " +
+            "considered and is not a separate option: at the AAA ceiling it renders the same as the deepened hues.",
+          current: "No light set exists. web/tokens.css defines a dark ground only, and every pair demo carried the dark status hues onto the light ground unchanged.",
+          kind: "lightset",
+          mode: "single",
+          options: [
+            { id: "deepened", name: "Deepen the recorded hues", desc: "Emerald becomes #086043; the four status hues darken to the AAA ceiling.", theory: "One hue identity across themes, so the accent means the same thing at night and in daylight (Gestalt similarity); at the AAA ceiling the emerald has to become a deep forest green that reads heavier than the dark face's bright accent, and its hue sits beside the accepted status green.", demo: { dark: { bg: "#12140f", ink: "#e6ead9", acc: "#10b981", inkOn: "#04150e", status: ["#9ae600", "#e6c300", "#ff6b6b", "#6bb8ff"] }, light: { bg: "#f7f8f3", ink: "#161a12", acc: "#086043", inkOn: "#ffffff", status: ["#3e5d00", "#635400", "#ad0000", "#0054a2"] } } },
+            { id: "second-hue", name: "A second hue for paper", desc: "Indigo #3d34e2 on the light ground, emerald kept in dark.", theory: "Indigo is the one family the status set never uses, so act and status separate completely and the eye classifies faster (Hick); the cost is a different accent hue per theme, which is a second brand colour that the one-accent decision did not take.", flag: "Touches decision 9: one accent hue read across both themes", demo: { dark: { bg: "#12140f", ink: "#e6ead9", acc: "#10b981", inkOn: "#04150e", status: ["#9ae600", "#e6c300", "#ff6b6b", "#6bb8ff"] }, light: { bg: "#f7f8f3", ink: "#161a12", acc: "#3d34e2", inkOn: "#ffffff", status: ["#3e5d00", "#635400", "#ad0000", "#0054a2"] } } },
+            { id: "ink-actions", name: "Ink actions, colour for status only", desc: "The light face carries no accent: actions are ink, weight and rule.", theory: "The strongest contrast in the set (16.53:1) and nothing left for colour-blindness to lose (WCAG 1.4.1); finding an action becomes slower (Hick) and the product gives up its one memorable cue on the face that daylight reading uses.", flag: "Touches decision 8: an accent hue exists, so this face would carry none", demo: { dark: { bg: "#12140f", ink: "#e6ead9", acc: "#10b981", inkOn: "#04150e", status: ["#9ae600", "#e6c300", "#ff6b6b", "#6bb8ff"] }, light: { bg: "#f7f8f3", ink: "#161a12", acc: "#161a12", inkOn: "#ffffff", status: ["#3e5d00", "#635400", "#ad0000", "#0054a2"] } } },
+            { id: "warm-paper", name: "Warm paper and ochre", desc: "Ground shifts to warm cream #fbf7ef with a deep ochre accent.", theory: "The calmest daylight surface, and it keeps both faces at one temperature; the ochre then sits beside the warning hue, so the main action pre-attends as caution before it is read.", flag: "Reopens decision 10: the light ground becomes #fbf7ef, not #f7f8f3", demo: { dark: { bg: "#12140f", ink: "#e6ead9", acc: "#10b981", inkOn: "#04150e", status: ["#9ae600", "#e6c300", "#ff6b6b", "#6bb8ff"] }, light: { bg: "#fbf7ef", ink: "#161a12", acc: "#7a4800", inkOn: "#ffffff", status: ["#3e5d00", "#635400", "#ad0000", "#0054a2"] } } },
+          ],
+        },
+        {
           id: "status",
           title: "The status palette",
           scope: "both",

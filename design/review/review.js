@@ -318,6 +318,17 @@ const APPLY = {
     })}`;
     return `<div class="pair">${face(d.dark, "Dark")}${face(d.light, "Light")}</div>`;
   },
+  "light-set": (optId) => {
+    const d = demoFor("light-set", optId);
+    if (!d) return taskPage({ energy: levelFor("energy") });
+    const face = (label, set) => `<div class="pair-label">${label}</div>${taskPage({
+      energy: levelFor("energy"),
+      ground: { bg: set.bg, ink: set.ink },
+      accent: { bg: set.acc, on: set.inkOn },
+      status: set.status,
+    })}`;
+    return `<div class="pair">${face("Dark — recorded", d.dark)}${face("Light — this decision", d.light)}</div>`;
+  },
   theme: (optId) => taskPage({ energy: levelFor("energy"), themeId: optId }) + themeCases(optId),
   status: (optId) => {
     const d = demoFor("status", optId);
