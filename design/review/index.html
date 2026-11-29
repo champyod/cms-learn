@@ -401,6 +401,18 @@ body[data-wide] .wrap { max-width: 1840px; }
 .tl-empty { border: 1px dashed #322c25; border-radius: 4px; padding: 34px 20px; display: grid; gap: 10px; justify-items: start; color: #a3988a; font-size: 13.5px; margin-top: 12px; }
 .tl-empty b { color: #ece5da; font-weight: 600; }
 .tl-empty-icon { font-size: 22px; color: #6f685b; }
+/* ---- the table ---- */
+.tl-table[data-tb="hairline"] .tl-row { border-bottom: 1px solid #2a251e; }
+.tl-table[data-tb="zebra"] .tl-row:nth-child(even) { background: #171410; }
+.tl-table[data-tb="card-rows"] .tl-row { border: 1px solid #2a251e; border-radius: 3px; margin-bottom: 6px; padding: 10px; }
+.tl-table[data-tb="card-rows"] .tl-row.head { display: none; }
+.tl-table[data-tb="sticky"] .tl-row.head { position: sticky; top: 0; background: #14120f; z-index: 2; }
+.tl-table[data-tb="sticky"] { max-height: 210px; overflow: auto; display: block; }
+.tl-table[data-tb="borderless"] .tl-row { border-bottom: 0; }
+.tl-table[data-tb="borderless"] .tl-row.head { border-bottom: 1px solid #2a251e; }
+.tl-table[data-tb="matrix"] .tl-row { grid-template-columns: 54px repeat(4, minmax(0, 1fr)); border: 1px solid #2a251e; }
+.tl-table[data-tb="matrix"] .tl-row > span { border-right: 1px solid #2a251e; padding: 2px 6px; }
+.tl-table[data-tb="matrix"] .tl-row > span:last-child { border-right: 0; }
 /* ---- the shape of a control ---- */
 .pp[data-bf="rect"] .pp-submit, .pp[data-bf="rect"] .pp-run { border-radius: 3px; padding: 4px 12px; }
 .pp[data-bf="pill"] .pp-submit, .pp[data-bf="pill"] .pp-run { border-radius: 999px; padding: 4px 16px; }

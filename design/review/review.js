@@ -607,6 +607,15 @@ const APPLY = {
     if (!SM.includes(optId)) return taskPage({ energy: levelFor("energy") });
     return taskPage({ energy: levelFor("energy"), sm: optId, paragraph: STATEMENT });
   },
+  table: (optId) => {
+    const TB = ["hairline","zebra","card-rows","sticky","borderless","matrix"];
+    if (!TB.includes(optId)) return taskPage({ energy: levelFor("energy") });
+    const acts = `<span class="tl-h">Get a task</span>
+      <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
+      <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`;
+    const page = tasksPage(acts).replace('<div class="tl-table">', `<div class="tl-table" data-tb="${optId}">`);
+    return shellFrame("top", "--ppw:1024px", page);
+  },
   "button-form": (optId) => {
     const BF = ["rect","pill","square","block","prompt","split","segmented"];
     if (!BF.includes(optId)) return taskPage({ energy: levelFor("energy") });
