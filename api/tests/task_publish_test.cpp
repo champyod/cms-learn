@@ -126,6 +126,17 @@ TEST_CASE("a certified generation is copied into its task and published", "[publ
                                  .where(cms::db::taskSubtasks.taskId == task &&
                                         cms::db::taskSubtasks.points == 100)) == 1);
   CHECK(count_rows(database, sqlpp::select(sqlpp::count(one).as(sqlpp::alias::a))
+                                 .from(cms::db::taskStatements)
+                                 .where(cms::db::taskStatements.taskId == task)) == 2);
+  auto titled = std::string{};
+  for (const auto& row : database(sqlpp::select(cms::db::tasks.titleEn)
+                                      .from(cms::db::tasks)
+                                      .where(cms::db::tasks.id == task))) {
+    titled = std::string{row.titleEn};
+  }
+  CHECK(!titled.empty());
+
+  CHECK(count_rows(database, sqlpp::select(sqlpp::count(one).as(sqlpp::alias::a))
                                  .from(cms::db::taskVisibility)
                                  .where(cms::db::taskVisibility.taskId == task &&
                                         cms::db::taskVisibility.principalId == 0)) == 1);

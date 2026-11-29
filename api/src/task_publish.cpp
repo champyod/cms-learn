@@ -174,6 +174,58 @@ auto score_mode_of(db::connection& database, std::string_view task_id, std::int6
   return *chosen;
 }
 
+/// @brief The prose step 4 wrote, by kind and locale, or the refusal naming what the job did not write.
+struct Wrote {
+  std::vector<std::pair<std::string, std::string>> titles;
+  std::vector<std::pair<std::string, std::string>> statements;
+};
+
+auto read_prose(db::connection& database, std::int64_t job_id) -> Result<Wrote> {
+  auto wrote = Wrote{};
+  for (const auto& row : database(sqlpp::select(db::generationArtefacts.kind, db::generationArtefacts.locale,
+                                               db::generationArtefacts.inlineText)
+                                      .from(db::generationArtefacts)
+                                      .where(db::generationArtefacts.jobId == job_id &&
+                                             db::generationArtefacts.step == std::int16_t{4}))) {
+    if (!row.inlineText.has_value() || !row.locale.has_value()) {
+      continue;
+    }
+    const auto kind = std::string{row.kind};
+    const auto locale = std::string{*row.locale};
+    const auto text = std::string{*row.inlineText};
+    if (kind == "title") {
+      wrote.titles.emplace_back(locale, text);
+    }
+    if (kind == "statement") {
+      wrote.statements.emplace_back(locale, text);
+    }
+  }
+  if (wrote.statements.empty()) {
+    return refusal<Wrote>("generation job " + std::to_string(job_id) +
+                          " wrote no statement, so the task has nothing a student could read");
+  }
+  return wrote;
+}
+
+void write_prose(db::connection& database, std::string_view task_id, std::int64_t task_version,
+                 const Wrote& wrote) {
+  // A title is one row per locale, and the task has a column for each language it publishes in.
+  for (const auto& [locale, text] : wrote.titles) {
+    const auto column = std::string{locale == "en" ? "title_en" : (locale == "th" ? "title_th" : "")};
+    if (column.empty()) {
+      continue;
+    }
+    database.execute_text("UPDATE tasks SET " + column + " = $2 WHERE id = $1 AND version = $3",
+                          {std::string{task_id}, text, static_cast<std::int64_t>(task_version)});
+  }
+  for (const auto& [locale, text] : wrote.statements) {
+    database.execute_text(
+        "INSERT INTO task_statements (task_id, task_version, locale, body) VALUES ($1, $2, $3, $4) "
+        "ON CONFLICT (task_id, task_version, locale) DO UPDATE SET body = excluded.body",
+        {std::string{task_id}, static_cast<std::int64_t>(task_version), locale, text});
+  }
+}
+
 void write_task(db::connection& database, std::string_view task_id, std::int64_t task_version,
                 const Derived& derived) {
   database.execute_text(
@@ -230,8 +282,13 @@ auto publish_generated_task(db::connection& database, const Actor& actor, std::s
   if (!groups) {
     return std::unexpected(groups.error());
   }
+  const auto wrote = read_prose(database, job_id);
+  if (!wrote) {
+    return std::unexpected(wrote.error());
+  }
   write_task(database, task_id, task_version, *derived);
   write_groups(database, task_id, task_version, *groups);
+  write_prose(database, task_id, task_version, *wrote);
   database.execute_text(
       "INSERT INTO task_visibility (task_id, principal_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
       {std::string{task_id}, EVERYONE});
