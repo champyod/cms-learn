@@ -263,6 +263,13 @@ body[data-wide] .wrap { max-width: 1840px; }
 .grid-guide.baseline { display: block; background-image: repeating-linear-gradient(0deg, rgba(16, 185, 129, .18) 0 1px, transparent 1px 8px); border: 0; }
 .grid-guide.single { grid-template-columns: 1fr; }
 
+/* ---- density: how much air the page uses ---- */
+.pp[data-density="compact"] .pp-body { gap: 6px; padding: 12px 16px 14px; }
+.pp[data-density="comfortable"] .pp-body { gap: 10px; }
+.pp[data-density="spacious"] .pp-body { gap: 18px; padding: 26px 28px 28px; }
+.pp[data-density="statement-air"] .pp-body { gap: 16px; }
+.pp[data-density="toggle"] .pp-body { gap: 8px; }
+
 /* ---- page grid: the blocks actually snap to the lines ---- */
 .pp[data-grid] .pp-body { display: grid; gap: var(--grid-gap, 10px); align-items: start; }
 .pp[data-grid="single"] .pp-body { grid-template-columns: 1fr; }
