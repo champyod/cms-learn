@@ -322,7 +322,8 @@ jobs:
             echo "951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e848f  /tmp/bun.zip" | sha256sum -c -
             unzip -q -o /tmp/bun.zip -d /opt/bun
             ln -sf /opt/bun/bun-linux-x64/bun /usr/local/bin/bun
-            ln -sf /opt/bun/bun-linux-x64/bunx /usr/local/bin/bunx
+            printf '#!/bin/sh\nexec /opt/bun/bun-linux-x64/bun x "$@"\n' > /usr/local/bin/bunx
+            chmod 0755 /usr/local/bin/bunx
             bun --version'
 
       - name: pinned pgschema
