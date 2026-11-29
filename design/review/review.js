@@ -610,6 +610,35 @@ const APPLY = {
     if (!SM.includes(optId)) return taskPage({ energy: levelFor("energy") });
     return taskPage({ energy: levelFor("energy"), sm: optId, paragraph: STATEMENT });
   },
+  "lang-switch": (optId) => {
+    const C = {
+      link: `<span class="ts">ไทย / EN</span>`,
+      select: `<span class="ts"><select class="lng-sel"><option>ไทย</option><option>EN</option></select></span>`,
+      segmented: `<span class="ts lng-seg"><span class="on">ไทย</span><span>EN</span></span>`,
+      footer: `<span class="ts"></span>`,
+      inline: `<span class="ts">TH</span>`,
+      url: `<span class="ts">?lang=th</span>`,
+      auto: `<span class="ts">auto · th</span>`,
+    }[optId];
+    if (C === undefined) return taskPage({ energy: levelFor("energy") });
+    let html = shellFrame("top", "--ppw:1024px", tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`));
+    html = html.replace('<span>ไทย / EN</span>', C);
+    if (optId === "footer") html = html.replace('</div></div>', `</div><div class="lng-foot">ภาษาไทย / English</div></div>`);
+    if (optId === "inline") html = html.replace('<h1 class="hm-h">Tasks</h1>', '<h1 class="hm-h">Tasks</h1><span class="lng-inline">· ภาษาไทย</span>');
+    return html;
+  },
+  "theme-toggle": (optId) => {
+    const C = {
+      header: `<span class="ts">◐</span>`,
+      settings: `<span class="ts"></span>`,
+      menu: `<span class="ts">A ▾</span>`,
+      os: `<span class="ts">auto</span>`,
+      cycling: `<span class="ts">◐ ▾</span>`,
+    }[optId];
+    if (C === undefined) return taskPage({ energy: levelFor("energy") });
+    let html = shellFrame("top", "--ppw:1024px", tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`));
+    return html.replace('<span>ไทย / EN</span>', `${C}<span>ไทย / EN</span>`);
+  },
   "progress-anim": (optId) => {
     const BODY = {
       static: `<div class="pp-prog"><i style="width:62%"></i></div><div class="tl-empty">A bar that shows where you are, and nothing moves.</div>`,
