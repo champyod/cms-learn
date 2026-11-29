@@ -16,7 +16,7 @@ Every step ships a gate and a falsification case; a step with neither is not don
 | E5 judge | **built** | a submission judged inside the real sandbox, accepted and wrong-answer |
 | E6 web | **built** | the page cases, and the template gate that refuses drift |
 | E7 generation pipeline | **built** | a job driven to `done` through a certificate the certifier wrote |
-| E8 continuous integration | **partly built** | `.github/workflows/ci.yml` runs both tiers; the tag-gated deploy is not written (F-068) |
+| E8 continuous integration | **partly built** | `.github/workflows/ci.yml` runs both tiers; CI never deploys — a tag marks a version and an operator deploys from their own machine (F-068) |
 
 The numbers this plan quotes are the ones measured when it was written. The gate today reports
 **220 case(s) passed** and **147 unit(s) analysed** in **683 s** inside the pinned image; the falsification
@@ -129,8 +129,8 @@ split does not reduce the full set.
 
 | Step | Work | Gate | Falsification |
 |---|---|---|---|
-| E8.1 | two named commands: `bun run gate:fast` (schema, content, build, unit, live and end-to-end cases, and the fast gates) and `bun run gate:all` (the same plus every falsification, the clang-tidy analysis, the deploy contract, the security scan and isolation). The fast tier ends with one line naming what it did not run; on this machine it took 493 s (8.2 min, build tree warm) | both exit zero; the fast tier's line names the proof it skipped | remove a gate from `gate:all` and the full tier stops running it — no gate detects that yet |
-| E8.2 | `.github/workflows/ci.yml`: `content`, `references`, `deploy-contract`, `security`, `gates`, `cpp-fast` and `cpp-full` jobs. Every push runs the fast tier; the full tier runs nightly (daily 02:17 UTC, `schedule`) and on demand (`workflow_dispatch`) | `yq` parses the file and every `bun run` it names resolves to a `package.json` script | — no falsifier: a gate removed from the full tier is not detected by any gate today |
+| E8.1 | two named commands: `bun run gate:fast` (schema, content, build, unit, live and end-to-end cases, and the fast gates) and `bun run gate:all` (the same plus every falsification, the clang-tidy analysis, the deployment gate, the security scan and isolation). The fast tier ends with one line naming what it did not run; on this machine it took 493 s (8.2 min, build tree warm) | both exit zero; the fast tier's line names the proof it skipped | remove a gate from `gate:all` and the full tier stops running it — no gate detects that yet |
+| E8.2 | `.github/workflows/ci.yml`: `content`, `references`, `deployment-files`, `security`, `gates`, `cpp-fast` and `cpp-full` jobs. Every push runs the fast tier; the full tier runs nightly (daily 02:17 UTC, `schedule`) and on demand (`workflow_dispatch`) | `yq` parses the file and every `bun run` it names resolves to a `package.json` script | — no falsifier: a gate removed from the full tier is not detected by any gate today |
 
 ## Decisions that shaped this plan
 
