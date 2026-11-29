@@ -94,7 +94,7 @@ auto answer_json(std::string_view input_shape = "n_then_values", std::int64_t mi
   return "{\"input\": \"n, then n integers\", \"output\": \"their sum\", \"input_shape\": \"" +
          std::string{input_shape} + "\", \"bounds\": {\"min_n\": " + std::to_string(min_n) +
          ", \"max_n\": " + std::to_string(max_n) + ", \"value_min\": -1000000000, \"value_max\": 1000000000}, "
-         "\"subtasks\": [{\"position\": 1, \"max_n\": 100}], \"oracle\": " +
+         "\"subtasks\": [{\"position\": 1, \"points\": 100, \"max_n\": 100}], \"oracle\": " +
          json_string(oracle) + "}";
 }
 
@@ -186,7 +186,7 @@ TEST_CASE("a subtask bound that is not an integer is refused by name, never read
   const auto answer = cms::generate::parse_specification_answer(
       R"({"input": "n, then n integers", "output": "their sum", "input_shape": "n_then_values",)"
       R"("bounds": {"min_n": 1, "max_n": 200000, "value_min": -1000000000, "value_max": 1000000000},)"
-      R"("subtasks": [{"position": 1, "max_n": "200000"}], "oracle": "int main() { return 0; }"})",
+      R"("subtasks": [{"position": 1, "points": 100, "max_n": "200000"}], "oracle": "int main() { return 0; }"})",
       call());
 
   REQUIRE(!answer.has_value());
@@ -215,6 +215,7 @@ TEST_CASE("one model call produces the specification, the derived limit and the 
   CHECK(answer->specification.input == "n, then n integers");
   CHECK(answer->specification.subtasks.size() == 1);
   CHECK(answer->specification.subtasks[0].bounds.max_n == 100);
+  CHECK(answer->specification.subtasks[0].points == 100);
   CHECK(answer->limit.time_limit_ms == 100);
   CHECK(answer->oracle_source.find("int main") != std::string::npos);
   CHECK(answer->call.prompt_version == "spec-v1");

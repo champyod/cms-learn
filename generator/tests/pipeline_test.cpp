@@ -231,8 +231,8 @@ auto specification_answer() -> std::string {
   // the honest way to ask for a wider half-limit margin (see TASK_TIME_MS).
   return R"({"input": "n, then n integers", "output": "their sum", "input_shape": "n_then_values",)"
          R"("bounds": {"min_n": 1, "max_n": 5000000, "value_min": -1000000000, "value_max": 1000000000},)"
-         R"("subtasks": [{"position": 1, "max_n": 100}, )"
-         R"({"position": 2, "min_n": 1000, "max_n": 200000}], "oracle": )" +
+         R"("subtasks": [{"position": 1, "points": 70, "max_n": 100}, )"
+         R"({"position": 2, "points": 30, "min_n": 1000, "max_n": 200000}], "oracle": )" +
          json_string(SUM_ORACLE) + "}";
 }
 

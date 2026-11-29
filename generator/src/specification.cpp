@@ -121,6 +121,16 @@ auto read_subtasks(const simdjson::dom::object& object, std::vector<SubtaskConst
     if (!position) {
       return std::unexpected(refuse("a subtask names no position"));
     }
+    // The task's groups must add up to 100 points, and only the plan knows what each one is worth: a specification
+    // that leaves the number out gives a reader no way to score the task, and a default would decide it silently.
+    const auto points = detail::field_integer(subtask, "points");
+    if (!points) {
+      return std::unexpected(refuse("subtask " + std::to_string(*position) + " states no points"));
+    }
+    if (*points <= 0) {
+      return std::unexpected(refuse("subtask " + std::to_string(*position) + " is worth " +
+                                    std::to_string(*points) + " points, and a group must be worth more than none"));
+    }
     auto bounds = cms::SubtaskBounds{};
     for (const auto& [name, target] : {std::pair{"min_n", &bounds.min_n}, std::pair{"max_n", &bounds.max_n},
                                        std::pair{"value_min", &bounds.value_min},
@@ -131,7 +141,9 @@ auto read_subtasks(const simdjson::dom::object& object, std::vector<SubtaskConst
       }
       *target = *value;
     }
-    into.push_back(SubtaskConstraint{.position = static_cast<std::int32_t>(*position), .bounds = bounds});
+    into.push_back(SubtaskConstraint{.position = static_cast<std::int32_t>(*position),
+                                    .points = static_cast<std::int32_t>(*points),
+                                    .bounds = bounds});
   }
   return {};
 }
@@ -204,11 +216,15 @@ auto specification_prompt(const CandidatePlan& chosen) -> Result<std::string> {
          " \"output\": \"<what it writes, in words>\",\n"
          " \"input_shape\": \"n_then_values\",\n"
          " \"bounds\": {\"min_n\": <int>, \"max_n\": <int>, \"value_min\": <int>, \"value_max\": <int>},\n"
-         " \"subtasks\": [{\"position\": <int>, \"min_n\": <int?>, \"max_n\": <int?>, \"value_min\": <int?>,\n"
-         "               \"value_max\": <int?>}],\n"
+         " \"subtasks\": [{\"position\": <int>, \"points\": <int>, \"min_n\": <int?>, \"max_n\": <int?>,\n"
+         "               \"value_min\": <int?>, \"value_max\": <int?>}],\n"
          " \"oracle\": \"<a complete C++17 program: reads the input shape, prints the answer>\"}\n"
          "A subtask's bounds narrow the task's own: every field is optional, an absent field is the task's value, at\n"
-         "least one field must be present, and no field may leave the task's bound.\n";
+         "least one field must be present, and no field may leave the task's bound.\n"
+         "Leave out a bound the group does not narrow, instead of writing null or a string in its place: a null is\n"
+         "refused, because a reader cannot tell it from a bound the group never had.\n"
+         "Every subtask states the points it is worth, and the points of all subtasks together must add up to\n"
+         "exactly 100, because the task is scored by its groups.\n";
 }
 
 auto specify_step3(ModelClient& client, const CandidatePlan& chosen) -> Result<Step3Answer> {

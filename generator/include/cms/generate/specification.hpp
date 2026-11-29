@@ -27,6 +27,8 @@ using Bounds = cms::TaskBounds;
 /// @brief One subtask's typed constraint: what makes its group smaller than the whole task (ADR 0033, 0041).
 struct SubtaskConstraint {
   std::int32_t position{0};
+  /// @brief What the group is worth, as the plan states it. The groups must add up to 100.
+  std::int32_t points{0};
   cms::SubtaskBounds bounds;
 };
 

@@ -42,6 +42,7 @@ constexpr std::string_view KEY_VALUE_MIN = "value_min";
 constexpr std::string_view KEY_VALUE_MAX = "value_max";
 constexpr std::string_view KEY_SUBTASKS = "subtasks";
 constexpr std::string_view KEY_POSITION = "position";
+constexpr std::string_view KEY_POINTS = "points";
 
 /// One row per model call (ADR 0030), with the step's own step and kind.
 constexpr std::string_view RECORD_ARTEFACT = R"(
@@ -127,6 +128,7 @@ auto subtasks_json(const std::vector<SubtaskConstraint>& subtasks) -> std::strin
   for (std::size_t index = 0; index < subtasks.size(); ++index) {
     json += index == 0 ? "" : ",";
     json += "{" + integer_member(KEY_POSITION, subtasks[index].position) + "," +
+            integer_member(KEY_POINTS, subtasks[index].points) + "," +
             bounds_members(subtasks[index].bounds) + "}";
   }
   json += ']';
@@ -201,6 +203,10 @@ auto read_subtasks_json(const simdjson::dom::object& object, std::vector<Subtask
     if (!position) {
       return std::unexpected(refuse("a stored subtask names no " + std::string{KEY_POSITION}));
     }
+    const auto points = field_integer(subtask, KEY_POINTS);
+    if (!points) {
+      return std::unexpected(refuse("a stored subtask states no " + std::string{KEY_POINTS}));
+    }
     auto bounds = cms::SubtaskBounds{};
     for (const auto& [name, target] : {std::pair{KEY_MIN_N, &bounds.min_n}, std::pair{KEY_MAX_N, &bounds.max_n},
                                        std::pair{KEY_VALUE_MIN, &bounds.value_min},
@@ -209,7 +215,9 @@ auto read_subtasks_json(const simdjson::dom::object& object, std::vector<Subtask
         return read;
       }
     }
-    subtasks.push_back(SubtaskConstraint{.position = static_cast<std::int32_t>(*position), .bounds = bounds});
+    subtasks.push_back(SubtaskConstraint{.position = static_cast<std::int32_t>(*position),
+                                         .points = static_cast<std::int32_t>(*points),
+                                         .bounds = bounds});
   }
   return {};
 }
