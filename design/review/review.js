@@ -444,6 +444,24 @@ function shellFrame(type, extraVars, page = taskPage({ energy: levelFor("energy"
   return `<div class="sh sh-${type}"${style}>${bar}${afterBar || ""}${inner}</div>`;
 }
 
+/* The tasks page with the recorded treatments: a topic filter, the get-a-task
+ * block the caller supplies, and the table the record chose for the bank. */
+function tasksPage(actsHtml) {
+  const rows = [["Shortest Path in a Grid", "1200", "bfs", "solved"], ["Range Sum Queries", "1400", "graphs", "open"], ["Bracket Matching", "900", "strings", "open"], ["Area of a Polygon", "1600", "geometry", "locked"]];
+  const side = `<aside class="tl-side">
+      <span class="tl-h">Topics</span>
+      <span class="tl-topic"><span class="tl-box on">✓</span>bfs</span>
+      <span class="tl-topic"><span class="tl-box on">✓</span>graphs</span>
+      <span class="tl-topic"><span class="tl-box"></span>dynamic programming</span>
+      <span class="tl-topic"><span class="tl-box"></span>geometry</span>
+      <span class="tl-topic"><span class="tl-box"></span>strings</span>
+      ${actsHtml}
+    </aside>`;
+  const table = `<div class="tl-table"><div class="tl-row head"><span>Task</span><span>Difficulty</span><span>Topic</span><span>State</span></div>` +
+    rows.map((r) => `<div class="tl-row"><span>${r[0]}</span><span class="tl-dim">${r[1]}</span><span class="tl-dim">${r[2]}</span><span class="tl-dim">${r[3]}</span></div>`).join("") + `</div>`;
+  return `<div class="pp"><div class="tl">${side}<main class="tl-main"><h1 class="hm-h">Tasks</h1>${table}</main></div></div>`;
+}
+
 /* Each decision knows how to apply one of its options to the preview, keyed by the decision id.
  * A decision with no entry shows today's page, and the strip says so rather than pretending. */
 const APPLY = {
@@ -551,6 +569,33 @@ const APPLY = {
     if (!type) return taskPage({ energy: levelFor("energy") });
     return shellFrame(type);
   },
+  credits: (optId) => {
+    const ACTS = {
+      "earn-solve": `<span class="tl-h">Get a task</span>
+        <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
+        <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>
+        <span class="tl-note">Balance 15 ◈ · +10 for each task you solve</span>`,
+      "earn-daily": `<span class="tl-h">Get a task</span>
+        <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
+        <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>
+        <span class="tl-note">Today's allowance 20 ◈ · +5 for showing up</span>`,
+      "free-cooldown": `<span class="tl-h">Get a task</span>
+        <span class="tl-btn primary">Random task</span>
+        <span class="tl-btn">New task</span>
+        <span class="tl-note">Next random in 4 min</span>`,
+      "free-scoped": `<span class="tl-h">Get a task</span>
+        <span class="tl-btn primary">Random in bfs, graphs</span>
+        <span class="tl-btn">New in bfs, graphs</span>
+        <span class="tl-note">Widen the topics to reach the rest</span>`,
+      "priced-band": `<span class="tl-h">Get a task</span>
+        <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
+        <span class="tl-btn">Above your band <span class="tl-cost">−15 ◈</span></span>
+        <span class="tl-note">Band 1100 to 1400 · balance 15 ◈</span>`,
+    }[optId];
+    if (!ACTS) return taskPage({ energy: levelFor("energy") });
+    const frame = shellFrame("top", "--ppw:1024px", tasksPage(ACTS));
+    return frame;
+  },
   texture: (optId) => {
     const TEX = ["none", "noise", "grid", "dots", "scanlines", "paper", "gradient", "rules", "illustration"];
     if (!TEX.includes(optId)) return taskPage({ energy: levelFor("energy") });
@@ -598,6 +643,9 @@ const APPLY = {
   },
   "task-list": (optId) => {
     if (!demoFor("task-list", optId)) return taskPage({ energy: levelFor("energy") });
+    const acts = `<span class="tl-h">Get a task</span>
+      <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
+      <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`;
     const side = `<aside class="tl-side">
       <span class="tl-h">Topics</span>
       <span class="tl-topic"><span class="tl-box on">✓</span>bfs</span>
@@ -605,9 +653,7 @@ const APPLY = {
       <span class="tl-topic"><span class="tl-box"></span>dynamic programming</span>
       <span class="tl-topic"><span class="tl-box"></span>geometry</span>
       <span class="tl-topic"><span class="tl-box"></span>strings</span>
-      <span class="tl-h">Get a task</span>
-      <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
-      <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>
+      ${acts}
     </aside>`;
     const rows = [["Shortest Path in a Grid","1200","bfs","solved"],["Range Sum Queries","1400","graphs","open"],["Bracket Matching","900","strings","open"],["Area of a Polygon","1600","geometry","locked"]];
     const MAIN = {
