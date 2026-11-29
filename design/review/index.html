@@ -401,6 +401,18 @@ body[data-wide] .wrap { max-width: 1840px; }
 .tl-empty { border: 1px dashed #322c25; border-radius: 4px; padding: 34px 20px; display: grid; gap: 10px; justify-items: start; color: #a3988a; font-size: 13.5px; margin-top: 12px; }
 .tl-empty b { color: #ece5da; font-weight: 600; }
 .tl-empty-icon { font-size: 22px; color: #6f685b; }
+/* ---- the editor ---- */
+.pp[data-ed="light-cm"] .pp-ed { background: #fbfaf7; border-color: #ddd6c8; }
+.pp[data-ed="light-cm"] .pp-edbar { color: #6b665c; border-bottom-color: #e3ded2; }
+.pp[data-ed="light-cm"] .pp-code { color: #26221c; }
+.pp[data-ed="minimal"] .pp-ed { border: 0; background: transparent; }
+.pp[data-ed="minimal"] .pp-edbar { border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent); }
+.pp[data-ed="minimal"] .pp-code { padding-left: 0; color: color-mix(in srgb, currentColor 88%, transparent); }
+.pp[data-ed="textarea"] .pp-code { font-family: inherit; }
+.pp[data-ed="textarea"] .pp-ed { border-style: dashed; }
+.pp[data-ed="focus"] .pp-ed { box-shadow: 0 0 0 2px var(--acc); border-color: transparent; }
+.pp[data-ed="focus"] .pp-edbar::after { content: "focus mode · esc to leave"; font-size: 10px; color: color-mix(in srgb, currentColor 55%, transparent); margin-left: 10px; }
+.pp[data-ed="diff"] .pp-code::before { content: "− expected\A+ yours"; display: block; white-space: pre; color: color-mix(in srgb, currentColor 55%, transparent); font-size: 11px; margin-bottom: 6px; }
 /* ---- where the limits are read ---- */
 .pp[data-lim="badges"] .pp-meta { gap: 7px; }
 .pp[data-lim="table"] .pp-lim { display: grid; grid-template-columns: auto auto; gap: 2px 18px; font-size: 12px; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 3px; padding: 8px 12px; width: fit-content; }
