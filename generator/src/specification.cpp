@@ -192,7 +192,7 @@ auto parse_specification_answer(std::string_view answer, const ModelCall& call,
         // The task counts marks the way its operator set it to. Groups are only scored when the task scores by them,
         // so an answer that states groups for a task counting marks per case describes a task that cannot exist, and
         // the refusal says which setting stands in the way rather than only that the answer is wrong.
-        if (!parsed.specification.subtasks.empty() && score_mode != SUBTASK_SCORE_MODE) {
+        if (!parsed.specification.subtasks.empty() && !score_mode.empty() && score_mode != SUBTASK_SCORE_MODE) {
           return std::unexpected(refuse("this task counts its marks by " + std::string{score_mode} +
                                         ", so it cannot carry the " +
                                         std::to_string(parsed.specification.subtasks.size()) +
@@ -251,7 +251,7 @@ auto specification_prompt(const CandidatePlan& chosen, std::string_view score_mo
          "refused, because a reader cannot tell it from a bound the group never had.\n"
          "Every subtask states the points it is worth, and the points of all subtasks together must add up to\n"
          "exactly 100, because the task is scored by its groups.\n" +
-         (score_mode == SUBTASK_SCORE_MODE
+         (score_mode.empty() || score_mode == SUBTASK_SCORE_MODE
               ? std::string{"This task is scored by its groups, so state at least one subtask.\n"}
               : std::string{"This task counts its marks by "} + std::string{score_mode} +
                     ", so it carries no groups: write an empty subtasks array, because a group it cannot score is a\n"

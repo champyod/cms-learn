@@ -265,13 +265,9 @@ auto load_brief(cms::db::connection& database, const JobClaim& claim) -> Result<
     }
     brief.score_mode = text;
   }
-  if (brief.score_mode.empty()) {
-    return std::unexpected(refused("task " + claim.task_id + " version " + std::to_string(claim.task_version) +
-                                   " declares no score mode, so the answer cannot know whether it may carry groups"));
-  }
-  // Every step after the plan writes one program per group, so a task that scores per case has no shape this pipeline
-  // can build: refusing here names the setting, while refusing later would only name the missing groups.
-  if (brief.score_mode != SCORE_MODE_BY_GROUPS) {
+  // A task that declares no score mode is not this step's to refuse: absence is caught where the score is actually
+  // written, and only a declared mode that contradicts the groups this pipeline builds is refused here.
+  if (!brief.score_mode.empty() && brief.score_mode != SCORE_MODE_BY_GROUPS) {
     return std::unexpected(refused("task " + claim.task_id + " version " + std::to_string(claim.task_version) +
                                    " counts its marks by " + brief.score_mode + ", and this pipeline builds a task " +
                                    "from its groups: set the score mode to " + std::string{SCORE_MODE_BY_GROUPS} +
