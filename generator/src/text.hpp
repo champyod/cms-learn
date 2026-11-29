@@ -35,6 +35,13 @@ namespace cms::generate::detail {
   return std::string{trimmed(body)};
 }
 
+/// @return @p prompt carrying the reason the previous answer was refused, so the next ask states the same contract
+/// plus what broke. A retry that re-sends the identical prompt is a second guess, not a repair.
+[[nodiscard]] inline auto with_refusal(std::string_view prompt, std::string_view refusal) -> std::string {
+  return std::string{prompt} + "\n\nYour previous answer was refused: " + std::string{refusal} +
+         "\nAnswer the same question again, and fix exactly that.";
+}
+
 /// @return @p text lowercased with every run of whitespace collapsed, so two spellings of one approach compare
 /// equal. The comparison decides whether four candidates are four plans or one plan written four times.
 [[nodiscard]] inline auto normalised(std::string_view text) -> std::string {

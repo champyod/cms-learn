@@ -161,6 +161,23 @@ TEST_CASE("a malformed answer is asked again instead of ending the step", "[gene
   CHECK(client.prompts().size() == 5);
 }
 
+TEST_CASE("the retry carries the reason the previous answer was refused", "[generate]") {
+  auto answers = four_answers();
+  answers.push_back(answer("fenwick tree"));
+  answers[1] = "{\"approach\": \"\", \"fits_bounds\": true}";
+  auto client = planner_for(answers);
+
+  const auto planned = cms::generate::plan_candidates(client, brief());
+
+  REQUIRE(planned.has_value());
+  REQUIRE(client.prompts().size() == 5);
+  // The second ask for shard 2 restates the contract plus what broke. Re-sending the identical prompt would be a
+  // second guess that cannot know what the first one got wrong.
+  CHECK(client.prompts()[0].find("Your previous answer was refused") == std::string::npos);
+  CHECK(client.prompts()[2].find("Your previous answer was refused") != std::string::npos);
+  CHECK(client.prompts()[2].find("missing or has wrong") != std::string::npos);
+}
+
 TEST_CASE("an answer that stays prose names the call it arrived in", "[generate]") {
   auto answers = four_answers();
   answers[0] = "Here is a plan: use a segment tree.";

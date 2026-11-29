@@ -114,8 +114,9 @@ auto plan_candidates(ModelClient& client, const Brief& brief, std::size_t count)
     // question is asked again, up to a bounded count, and the refusal is only reported once every ask failed.
     // Nothing is repaired or guessed here, so a plan this returns is always one the model actually answered.
     auto candidate = Result<CandidatePlan>{std::unexpected(Error::make(ErrorCode::unavailable, "no answer yet"))};
+    auto asked = std::string{*prompt};
     for (std::size_t attempt = 1; attempt <= MAX_ANSWERS_PER_CANDIDATE; ++attempt) {
-      const auto completion = ask_again(client, *prompt);
+      const auto completion = ask_again(client, asked);
       if (!completion) {
         candidate = std::unexpected(completion.error());
         continue;
@@ -124,6 +125,7 @@ auto plan_candidates(ModelClient& client, const Brief& brief, std::size_t count)
       if (candidate) {
         break;
       }
+      asked = cms::generate::detail::with_refusal(*prompt, candidate.error().message);
     }
     if (!candidate) {
       return std::unexpected(candidate.error());
