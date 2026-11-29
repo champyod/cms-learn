@@ -263,7 +263,14 @@ function taskPage(opts = {}) {
     ? `<p class="pp-p" lang="th">กำหนดตารางขนาด <code>n</code> แถว <code>m</code> คอลัมน์ แต่ละช่องเป็นช่องว่างหรือช่องกีดขวาง จงหาจำนวนก้าวที่น้อยที่สุด หรือ <code>-1</code> ถ้าไปไม่ถึง</p>${both ? `<p class="pp-p">You are given a grid of <code>n</code> rows and <code>m</code> columns. Print the minimum number of steps, or <code>-1</code>.</p>` : ""}`
     : `<p class="pp-p">You are given a grid of <code>n</code> rows and <code>m</code> columns. Each cell is either free or blocked. Print the minimum number of steps, or <code>-1</code>.</p>`;
   const extra = opts.extraClass ? `${opts.extraClass} ` : "";
-  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${style} data-lv="${energy}">
+  const pairAttr = opts.fonts ? ' data-pair="fonts"' : "";
+  const fontVars = opts.fonts
+    ? ["ui", "prose", "code", "title"].filter((k) => opts.fonts[k]).map((k) => `--f-${k}:${opts.fonts[k]}`).join(";")
+    : "";
+  const styleWithFonts = fontVars
+    ? (style ? style.replace(/ style="(.*)"$/, ` style="$1;${fontVars}"`) : ` style="${fontVars}"`)
+    : style;
+  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${styleWithFonts} data-lv="${energy}">
     <div class="pp-top">
       ${brand}
       <span class="pp-lang">ไทย / EN</span>
@@ -318,6 +325,24 @@ const APPLY = {
       accent: { bg: set.acc, on: set.inkOn },
     })}`;
     return `<div class="pair">${face(d.dark, "Dark")}${face(d.light, "Light")}</div>`;
+  },
+  pairing: (optId) => {
+    const MONO = "'Arundina Sans Mono', ui-monospace, monospace";
+    const CODING = "'JetBrains Mono', 'JetBrainsMono NF', ui-monospace, monospace";
+    const SANS = "'Noto Sans Thai', 'Noto Sans', system-ui, sans-serif";
+    const SERIF = "'Noto Serif Thai', 'DejaVu Serif', Georgia, serif";
+    const FONTS = {
+      "one-mono": { ui: MONO, prose: MONO, code: MONO },
+      "mono-sans": { ui: SANS, prose: SANS, code: CODING },
+      "sans-only": { ui: SANS, prose: SANS, code: SANS },
+      "serif-sans": { ui: SANS, prose: SERIF, code: SANS },
+      "serif-mono": { ui: SERIF, prose: SERIF, code: CODING },
+      "mono-serif": { ui: MONO, prose: SERIF, code: MONO },
+      three: { ui: SANS, title: SERIF, prose: SANS, code: CODING },
+    };
+    const fonts = FONTS[optId];
+    if (!fonts) return taskPage({ energy: levelFor("energy") });
+    return taskPage({ energy: levelFor("energy"), fonts });
   },
   "colour-hierarchy": (optId) => {
     const d = demoFor("colour-hierarchy", optId);

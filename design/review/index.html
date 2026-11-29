@@ -251,6 +251,16 @@ button { font: inherit; color: inherit; }
 /* Bad news keeps its own colour whatever the energy level tints behind it. */
 .pp .pp-verdict.bad { background: color-mix(in srgb, var(--bad) 8%, transparent); border-color: color-mix(in srgb, var(--bad) 40%, transparent); box-shadow: none; }
 
+/* ---- type pairing: which family does which job ---- */
+/* One slot per job, so an option can move a job to another class of face and
+   nothing else on the page moves with it. */
+.pp[data-pair] { font-family: var(--f-ui); }
+.pp[data-pair] .pp-title { font-family: var(--f-title, var(--f-ui)); }
+.pp[data-pair] .pp-p,
+.pp[data-pair] .pp-th { font-family: var(--f-prose); }
+.pp[data-pair] .pp-code,
+.pp[data-pair] .pp-io pre { font-family: var(--f-code); }
+
 /* ---- what carries hierarchy: five channels, each on or off ---- */
 /* A channel that is off stops carrying any weight of its own, so the option's
    remaining channels are the only thing the eye can rank sections by. */
