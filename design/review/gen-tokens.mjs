@@ -80,10 +80,29 @@ if (latin && thai) {
   const latinName = latin.name.replace(/ \(.*\)$/, "");
   const thaiName = thai.name;
   lines.push("", `  --font-text: "${latinName}", "${thaiName}", sans-serif;`);
-  if (display && display.name.toLowerCase().includes("serif")) lines.push(`  --font-display: "Trirong", "${thaiName}", serif;`);
 } else unresolved.push("font stacks (latin-face, thai-face)");
 
-if (measure) lines.push(`  --measure: ${measure.ch >= 110 ? "none" : `${measure.ch}ch`};`);
+if (measure) {
+  const ch = Number(measure.demo && measure.demo.ch);
+  lines.push(`  --measure: ${Number.isFinite(ch) && ch < 110 ? `${ch}ch` : "none"};`);
+}
+
+/* Roles the record adds that the shipped token file could not reuse. */
+const displayFace = option("display-face");
+const codeFace = option("code-face");
+const pairing = option("pairing");
+if (displayFace && String(displayFace.name).toLowerCase().includes("serif")) {
+  lines.push(`  --font-display: ${displayFace.demo.title};`);
+}
+if (codeFace && pairing) {
+  lines.push(`  --font-code: "Commit Mono", ui-monospace, monospace;`);
+}
+if (pick("density")) {
+  lines.push("", "  /* two density regimes on the 4 px base */", "  --density-list: 8px;", "  --density-statement: 16px;");
+}
+if (pick("breakpoint")) {
+  lines.push(`  --collapse-at: ${option("breakpoint") && option("breakpoint").demo ? option("breakpoint").demo.at + "px" : "720px"};`);
+}
 else unresolved.push("prose measure (measure)");
 
 if (spacing) lines.push(`  --space: ${pick("spacing")}px;`);

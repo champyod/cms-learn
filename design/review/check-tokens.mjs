@@ -34,9 +34,11 @@ if (ground) { expected.push(["bg", ground.demo.bg], ["text", ground.demo.ink], [
 if (accent) expected.push(["accent", accent.demo.bg], ["accent-ink", accent.demo.on]);
 if (light) { expected.push(["light-bg", light.demo.light.bg], ["light-accent", light.demo.light.acc]); }
 if (base && ratio) expected.push(["font-size", `${base}px`], ["font-size-sm", `${+(base / ratio).toFixed(1)}px`]);
+if (option("code-face")) expected.push(["font-code", `"Commit Mono", ui-monospace, monospace`]);
+if (option("density")) expected.push(["density-list", "8px"], ["density-statement", "16px"]);
 
 const failures = expected.filter(([name, want]) => value(name) !== want).map(([name, want]) => `${name}: generator ${value(name)} vs record ${want}`);
 const missing = ["bg", "text", "accent", "font-size"].filter((n) => value(n) === null).map((n) => `${n}: missing from the candidate`);
-for (const [name, want] of expected.slice(0, 6)) console.log(`  ${failures.some((f) => f.startsWith(name + ":")) ? "FAIL" : "ok  "} ${name} = ${want}`);
+for (const [name, want] of expected) console.log(`  ${failures.some((f) => f.startsWith(name + ":")) ? "FAIL" : "ok  "} ${name} = ${want}`);
 console.log(failures.length + missing.length === 0 ? `round-trip clean over ${expected.length} values` : [...failures, ...missing].join("\n"));
 process.exit(failures.length + missing.length === 0 ? 0 : 1);
