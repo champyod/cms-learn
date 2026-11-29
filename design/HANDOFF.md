@@ -378,6 +378,18 @@ before calling the track build-ready: a sibling `conflicts.json` keyed by dimens
 decision it reopens and the sentence that was accepted. It is one more file, no change to `answers.json`,
 and it turns four spoken decisions into four written ones.
 
+## One enhancement attempted and reverted, on purpose
+
+The record checker should also assert that ADR 0065 quotes the recorded values, so a doc that drifts from
+the record fails a gate instead of being noticed by a reader. Two attempts broke the checker by using
+`ground`, `accent` and `light` above their declarations, and the third duplicated a block; the file was
+reverted rather than left half-working.
+
+The next session should add it after the `const light = option("light-set")` line in
+`check-record.mjs`, in one insertion, and assert three things: every hex the ADR quotes is a recorded
+value, the base size stated is the recorded one, and the ratio named is the recorded one. A green checker
+that skips its own doc is worse than a red one.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
