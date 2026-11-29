@@ -846,6 +846,11 @@ struct LearnerAccounts_ {
     using data_type = std::optional<::sqlpp::text>;
     using has_default = std::true_type;
   };
+  struct OrganisationId {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(organisation_id, organisationId);
+    using data_type = std::optional<::sqlpp::text>;
+    using has_default = std::true_type;
+  };
   struct CreatedAt {
     SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(created_at, createdAt);
     using data_type = ::sqlpp::timestamp;
@@ -854,7 +859,7 @@ struct LearnerAccounts_ {
   SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(learner_accounts, learnerAccounts);
   template <typename T>
   using _table_columns =
-      sqlpp::table_columns<T, Id, SerialId, Handle, Email, EmailVerifiedAt, PasswordHash, Status, LevelId, CreatedAt>;
+      sqlpp::table_columns<T, Id, SerialId, Handle, Email, EmailVerifiedAt, PasswordHash, Status, LevelId, OrganisationId, CreatedAt>;
   using _required_insert_columns = sqlpp::detail::type_set<Handle, Status>;
 };
 
@@ -960,6 +965,29 @@ struct Levels_ {
   using _table_columns =
       sqlpp::table_columns<T, Id, Position, DifficultyMin, DifficultyMax, Icon, DescriptionEn>;
   using _required_insert_columns = sqlpp::detail::type_set<Id, Position, DifficultyMin, DifficultyMax, Icon>;
+};
+
+struct Organisations_ {
+  struct Id {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(id, id);
+    using data_type = ::sqlpp::text;
+    using has_default = std::true_type;
+  };
+  struct Name {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(name, name);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct CreatedAt {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(created_at, createdAt);
+    using data_type = ::sqlpp::timestamp;
+    using has_default = std::true_type;
+  };
+  SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(organisations, organisations);
+  template <typename T>
+  using _table_columns =
+      sqlpp::table_columns<T, Id, Name, CreatedAt>;
+  using _required_insert_columns = sqlpp::detail::type_set<Name>;
 };
 
 struct Progress_ {
@@ -1968,6 +1996,7 @@ using LearnerAccounts = ::sqlpp::table_t<LearnerAccounts_>;
 using LearnerTokens = ::sqlpp::table_t<LearnerTokens_>;
 using LevelTitles = ::sqlpp::table_t<LevelTitles_>;
 using Levels = ::sqlpp::table_t<Levels_>;
+using Organisations = ::sqlpp::table_t<Organisations_>;
 using Progress = ::sqlpp::table_t<Progress_>;
 using RoleCapabilities = ::sqlpp::table_t<RoleCapabilities_>;
 using Roles = ::sqlpp::table_t<Roles_>;
@@ -2012,6 +2041,7 @@ inline const LearnerAccounts learnerAccounts{};
 inline const LearnerTokens learnerTokens{};
 inline const LevelTitles levelTitles{};
 inline const Levels levels{};
+inline const Organisations organisations{};
 inline const Progress progress{};
 inline const RoleCapabilities roleCapabilities{};
 inline const Roles roles{};

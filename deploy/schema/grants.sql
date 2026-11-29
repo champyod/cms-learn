@@ -4,6 +4,9 @@ GRANT USAGE ON SCHEMA public TO cmslearn_app, cmslearn_judge, cmslearn_generator
   cmslearn_migrate;
 
 GRANT SELECT, INSERT, UPDATE ON learner_accounts, admin_accounts, system_accounts, roles, sessions TO cmslearn_app;
+-- The administrator's own list of schools: the same pattern as the account tables above, so a school can be
+-- added without a rebuild and no new role is introduced (ADR 0065).
+GRANT SELECT, INSERT, UPDATE ON organisations TO cmslearn_app;
 -- DELETE as well, because a successful sign-in clears the row rather than storing a zero the check refuses.
 GRANT SELECT, INSERT, UPDATE, DELETE ON sign_in_failures TO cmslearn_app;
 GRANT SELECT, INSERT, DELETE ON admin_roles, role_capabilities TO cmslearn_app;

@@ -16,7 +16,7 @@ an agent can be held to; marking one ● without evidence is the failure this fi
 IDs are allocated by area and never reused, so gaps are reserved, not lost: `F-001–019` content,
 `F-020–029` judge, `F-030–049` web, `F-050–059` accounts and security, `F-060–079` operations.
 
-Counts at last update: **54 shipped · 5 partial · 8 planned** (67 features).
+Counts at last update: **54 shipped · 6 partial · 7 planned** (67 features).
 
 ---
 
@@ -83,7 +83,7 @@ Counts at last update: **54 shipped · 5 partial · 8 planned** (67 features).
 | ID | Feature | Class | State | Evidence |
 |---|---|---|---|---|
 | F-050 | Self-signup, open to anyone, gated by admin approval before the account becomes active | A | ● | `api/src/auth_routes.cpp` (`/signup`, `/verify`, `/signin`, `/signout`), `api/src/accounts.cpp` (`sign_up`, `verify_email`, `create_session` refuses a non-active account), `api/tests/auth_e2e.sh` |
-| F-051 | Organisation recorded at signup; an account outside a known organisation is marked external rather than refused | A | ○ | not started: decided in ADR 0002 §2; needs an organisations table and the signup field that records one |
+| F-051 | Organisation recorded at signup; an account outside a known organisation is marked external rather than refused | A | ◐ | storage exists: `organisations` (one row per school, `deploy/schema/authority.sql`) and the nullable `learner_accounts.organisation_id` whose absence is the external case, granted to `cmslearn_app` the way the account tables are — ADR 0065 supersedes ADR 0002 §2's "settings row, not a code constant". Still missing: the signup dropdown that records the choice, the administrator action and page that add a school, and the live cases proving the round trip |
 | F-052 | Admin approval before an account becomes active | A | ● | the rule: `api/src/accounts.cpp` (`approve_account` requires a verified address; `create_session` refuses a non-active one). The surface: `api/src/admin_actions.cpp` (`approve_learner`) reached from `cmsctl account approve` over the socket; `api/tests/admin_actions_lifecycle_test.cpp` |
 | F-053 | Account state machine recorded in an audit trail | A | ● | `api/src/audit.cpp` + `api/src/accounts.cpp` (`account.signup`, `account.verify`, `account.approve`, `session.create` rows), asserted by `api/tests/auth_e2e.sh` |
 | F-054 | Rate limiting and lockout | A | ◐ | edge limits shipped in `deploy/Caddyfile` (auth 20/min, submissions 60/min per IP); per-account lockout is app-side and not built |

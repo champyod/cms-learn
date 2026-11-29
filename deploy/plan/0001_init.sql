@@ -167,42 +167,6 @@ CREATE TABLE IF NOT EXISTS levels (
 
 CREATE UNIQUE INDEX IF NOT EXISTS levels_order_idx ON levels (difficulty_min, difficulty_max);
 
-CREATE TABLE IF NOT EXISTS learner_accounts (
-    id uuid DEFAULT gen_random_uuid(),
-    serial_id bigint GENERATED ALWAYS AS IDENTITY,
-    handle text NOT NULL,
-    email text,
-    email_verified_at timestamptz,
-    password_hash text,
-    status principal_status NOT NULL,
-    level_id text,
-    created_at timestamptz DEFAULT now() NOT NULL,
-    CONSTRAINT learner_accounts_pkey PRIMARY KEY (id),
-    CONSTRAINT learner_accounts_email_key UNIQUE (email),
-    CONSTRAINT learner_accounts_handle_key UNIQUE (handle),
-    CONSTRAINT learner_accounts_serial_id_key UNIQUE (serial_id),
-    CONSTRAINT learner_accounts_level_id_fkey FOREIGN KEY (level_id) REFERENCES levels (id),
-    CONSTRAINT learner_accounts_handle_shape CHECK (handle ~ '^[a-z0-9][a-z0-9_.-]{2,63}$'::text)
-);
-
-CREATE TABLE IF NOT EXISTS learner_tokens (
-    id uuid DEFAULT gen_random_uuid(),
-    learner_id uuid NOT NULL,
-    purpose token_purpose NOT NULL,
-    token_hash text NOT NULL,
-    created_at timestamptz DEFAULT now() NOT NULL,
-    expires_at timestamptz NOT NULL,
-    used_at timestamptz,
-    CONSTRAINT learner_tokens_pkey PRIMARY KEY (id),
-    CONSTRAINT learner_tokens_learner_id_fkey FOREIGN KEY (learner_id) REFERENCES learner_accounts (id) ON DELETE CASCADE,
-    CONSTRAINT learner_tokens_expiry_after_creation CHECK (expires_at > created_at),
-    CONSTRAINT learner_tokens_hash_shape CHECK (token_hash ~ '^[0-9a-f]{64}$'::text)
-);
-
-CREATE UNIQUE INDEX IF NOT EXISTS learner_tokens_hash_idx ON learner_tokens (token_hash);
-
-CREATE INDEX IF NOT EXISTS learner_tokens_live_idx ON learner_tokens (learner_id) WHERE (used_at IS NULL);
-
 CREATE TABLE IF NOT EXISTS level_titles (
     level_id text,
     language text,
@@ -229,6 +193,53 @@ CREATE TABLE IF NOT EXISTS models_audit (
     CONSTRAINT models_audit_pkey PRIMARY KEY (id),
     CONSTRAINT models_audit_key_sealed CHECK ((old_sealed_key IS NULL OR old_sealed_key LIKE 'sealed:v1:%') AND (new_sealed_key IS NULL OR new_sealed_key LIKE 'sealed:v1:%'))
 );
+
+CREATE TABLE IF NOT EXISTS organisations (
+    id uuid DEFAULT gen_random_uuid(),
+    name text NOT NULL,
+    created_at timestamptz DEFAULT now() NOT NULL,
+    CONSTRAINT organisations_pkey PRIMARY KEY (id),
+    CONSTRAINT organisations_name_key UNIQUE (name),
+    CONSTRAINT organisations_name_shape CHECK (length(btrim(name)) > 0)
+);
+
+CREATE TABLE IF NOT EXISTS learner_accounts (
+    id uuid DEFAULT gen_random_uuid(),
+    serial_id bigint GENERATED ALWAYS AS IDENTITY,
+    handle text NOT NULL,
+    email text,
+    email_verified_at timestamptz,
+    password_hash text,
+    status principal_status NOT NULL,
+    level_id text,
+    organisation_id uuid,
+    created_at timestamptz DEFAULT now() NOT NULL,
+    CONSTRAINT learner_accounts_pkey PRIMARY KEY (id),
+    CONSTRAINT learner_accounts_email_key UNIQUE (email),
+    CONSTRAINT learner_accounts_handle_key UNIQUE (handle),
+    CONSTRAINT learner_accounts_serial_id_key UNIQUE (serial_id),
+    CONSTRAINT learner_accounts_level_id_fkey FOREIGN KEY (level_id) REFERENCES levels (id),
+    CONSTRAINT learner_accounts_organisation_id_fkey FOREIGN KEY (organisation_id) REFERENCES organisations (id) ON DELETE SET NULL,
+    CONSTRAINT learner_accounts_handle_shape CHECK (handle ~ '^[a-z0-9][a-z0-9_.-]{2,63}$'::text)
+);
+
+CREATE TABLE IF NOT EXISTS learner_tokens (
+    id uuid DEFAULT gen_random_uuid(),
+    learner_id uuid NOT NULL,
+    purpose token_purpose NOT NULL,
+    token_hash text NOT NULL,
+    created_at timestamptz DEFAULT now() NOT NULL,
+    expires_at timestamptz NOT NULL,
+    used_at timestamptz,
+    CONSTRAINT learner_tokens_pkey PRIMARY KEY (id),
+    CONSTRAINT learner_tokens_learner_id_fkey FOREIGN KEY (learner_id) REFERENCES learner_accounts (id) ON DELETE CASCADE,
+    CONSTRAINT learner_tokens_expiry_after_creation CHECK (expires_at > created_at),
+    CONSTRAINT learner_tokens_hash_shape CHECK (token_hash ~ '^[0-9a-f]{64}$'::text)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS learner_tokens_hash_idx ON learner_tokens (token_hash);
+
+CREATE INDEX IF NOT EXISTS learner_tokens_live_idx ON learner_tokens (learner_id) WHERE (used_at IS NULL);
 
 CREATE TABLE IF NOT EXISTS roles (
     id uuid DEFAULT gen_random_uuid(),
@@ -1756,6 +1767,8 @@ GRANT INSERT, SELECT, UPDATE ON TABLE learner_tokens TO cmslearn_app;
 GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE level_titles TO cmslearn_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE levels TO cmslearn_app;
+
+GRANT INSERT, SELECT, UPDATE ON TABLE organisations TO cmslearn_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE progress TO cmslearn_app;
 

@@ -153,7 +153,25 @@
           "path": "public.levels.levels_order_idx"
         },
         {
-          "sql": "CREATE TABLE IF NOT EXISTS learner_accounts (\n    id uuid DEFAULT gen_random_uuid(),\n    serial_id bigint GENERATED ALWAYS AS IDENTITY,\n    handle text NOT NULL,\n    email text,\n    email_verified_at timestamptz,\n    password_hash text,\n    status principal_status NOT NULL,\n    level_id text,\n    created_at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT learner_accounts_pkey PRIMARY KEY (id),\n    CONSTRAINT learner_accounts_email_key UNIQUE (email),\n    CONSTRAINT learner_accounts_handle_key UNIQUE (handle),\n    CONSTRAINT learner_accounts_serial_id_key UNIQUE (serial_id),\n    CONSTRAINT learner_accounts_level_id_fkey FOREIGN KEY (level_id) REFERENCES levels (id),\n    CONSTRAINT learner_accounts_handle_shape CHECK (handle ~ '^[a-z0-9][a-z0-9_.-]{2,63}$'::text)\n);",
+          "sql": "CREATE TABLE IF NOT EXISTS level_titles (\n    level_id text,\n    language text,\n    title text NOT NULL,\n    CONSTRAINT level_titles_pkey PRIMARY KEY (level_id, language),\n    CONSTRAINT level_titles_level_id_fkey FOREIGN KEY (level_id) REFERENCES levels (id) ON DELETE CASCADE,\n    CONSTRAINT level_titles_language_shape CHECK (language ~ '^[a-z]{2}(-[A-Za-z0-9]{2,8})*$'::text),\n    CONSTRAINT level_titles_title_check CHECK (length(btrim(title)) > 0)\n);",
+          "type": "table",
+          "operation": "create",
+          "path": "public.level_titles"
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS models_audit (\n    id bigint GENERATED ALWAYS AS IDENTITY,\n    model_id uuid NOT NULL,\n    name text NOT NULL,\n    old_enabled boolean,\n    new_enabled boolean,\n    old_is_default boolean,\n    new_is_default boolean,\n    old_sealed_key text,\n    new_sealed_key text,\n    actor_kind account_kind NOT NULL,\n    actor_id uuid,\n    at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT models_audit_pkey PRIMARY KEY (id),\n    CONSTRAINT models_audit_key_sealed CHECK ((old_sealed_key IS NULL OR old_sealed_key LIKE 'sealed:v1:%') AND (new_sealed_key IS NULL OR new_sealed_key LIKE 'sealed:v1:%'))\n);",
+          "type": "table",
+          "operation": "create",
+          "path": "public.models_audit"
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS organisations (\n    id uuid DEFAULT gen_random_uuid(),\n    name text NOT NULL,\n    created_at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT organisations_pkey PRIMARY KEY (id),\n    CONSTRAINT organisations_name_key UNIQUE (name),\n    CONSTRAINT organisations_name_shape CHECK (length(btrim(name)) > 0)\n);",
+          "type": "table",
+          "operation": "create",
+          "path": "public.organisations"
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS learner_accounts (\n    id uuid DEFAULT gen_random_uuid(),\n    serial_id bigint GENERATED ALWAYS AS IDENTITY,\n    handle text NOT NULL,\n    email text,\n    email_verified_at timestamptz,\n    password_hash text,\n    status principal_status NOT NULL,\n    level_id text,\n    organisation_id uuid,\n    created_at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT learner_accounts_pkey PRIMARY KEY (id),\n    CONSTRAINT learner_accounts_email_key UNIQUE (email),\n    CONSTRAINT learner_accounts_handle_key UNIQUE (handle),\n    CONSTRAINT learner_accounts_serial_id_key UNIQUE (serial_id),\n    CONSTRAINT learner_accounts_level_id_fkey FOREIGN KEY (level_id) REFERENCES levels (id),\n    CONSTRAINT learner_accounts_organisation_id_fkey FOREIGN KEY (organisation_id) REFERENCES organisations (id) ON DELETE SET NULL,\n    CONSTRAINT learner_accounts_handle_shape CHECK (handle ~ '^[a-z0-9][a-z0-9_.-]{2,63}$'::text)\n);",
           "type": "table",
           "operation": "create",
           "path": "public.learner_accounts"
@@ -175,18 +193,6 @@
           "type": "table.index",
           "operation": "create",
           "path": "public.learner_tokens.learner_tokens_live_idx"
-        },
-        {
-          "sql": "CREATE TABLE IF NOT EXISTS level_titles (\n    level_id text,\n    language text,\n    title text NOT NULL,\n    CONSTRAINT level_titles_pkey PRIMARY KEY (level_id, language),\n    CONSTRAINT level_titles_level_id_fkey FOREIGN KEY (level_id) REFERENCES levels (id) ON DELETE CASCADE,\n    CONSTRAINT level_titles_language_shape CHECK (language ~ '^[a-z]{2}(-[A-Za-z0-9]{2,8})*$'::text),\n    CONSTRAINT level_titles_title_check CHECK (length(btrim(title)) > 0)\n);",
-          "type": "table",
-          "operation": "create",
-          "path": "public.level_titles"
-        },
-        {
-          "sql": "CREATE TABLE IF NOT EXISTS models_audit (\n    id bigint GENERATED ALWAYS AS IDENTITY,\n    model_id uuid NOT NULL,\n    name text NOT NULL,\n    old_enabled boolean,\n    new_enabled boolean,\n    old_is_default boolean,\n    new_is_default boolean,\n    old_sealed_key text,\n    new_sealed_key text,\n    actor_kind account_kind NOT NULL,\n    actor_id uuid,\n    at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT models_audit_pkey PRIMARY KEY (id),\n    CONSTRAINT models_audit_key_sealed CHECK ((old_sealed_key IS NULL OR old_sealed_key LIKE 'sealed:v1:%') AND (new_sealed_key IS NULL OR new_sealed_key LIKE 'sealed:v1:%'))\n);",
-          "type": "table",
-          "operation": "create",
-          "path": "public.models_audit"
         },
         {
           "sql": "CREATE TABLE IF NOT EXISTS roles (\n    id uuid DEFAULT gen_random_uuid(),\n    name text NOT NULL,\n    description text DEFAULT '' NOT NULL,\n    created_at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT roles_pkey PRIMARY KEY (id),\n    CONSTRAINT roles_name_key UNIQUE (name),\n    CONSTRAINT roles_name_check CHECK (name ~ '^[a-z][a-z0-9_]{1,62}$'::text)\n);",
@@ -1069,6 +1075,12 @@
           "type": "privilege",
           "operation": "create",
           "path": "privileges.TABLE.levels.cmslearn_app"
+        },
+        {
+          "sql": "GRANT INSERT, SELECT, UPDATE ON TABLE organisations TO cmslearn_app;",
+          "type": "privilege",
+          "operation": "create",
+          "path": "privileges.TABLE.organisations.cmslearn_app"
         },
         {
           "sql": "GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE progress TO cmslearn_app;",
