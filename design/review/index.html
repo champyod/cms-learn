@@ -263,6 +263,28 @@ body[data-wide] .wrap { max-width: 1840px; }
 .grid-guide.baseline { display: block; background-image: repeating-linear-gradient(0deg, rgba(16, 185, 129, .18) 0 1px, transparent 1px 8px); border: 0; }
 .grid-guide.single { grid-template-columns: 1fr; }
 
+/* ---- print: what leaves the screen ---- */
+@page { size: A4; margin: 20mm; }
+@media print {
+  html, body { background: #fff !important; color: #000 !important; }
+  .strip, .strip-note, .chips { display: none !important; }
+  .wrap { max-width: none !important; margin: 0 !important; padding: 0 !important; }
+  .stage { margin: 0 !important; }
+  .pp { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+  .pp[data-print="sheet"] { background: #fff !important; color: #000 !important; }
+  .pp[data-print="sheet"] .pp-top,
+  .pp[data-print="sheet"] .pp-ed,
+  .pp[data-print="sheet"] .pp-verdict,
+  .pp[data-print="sheet"] .pp-prog,
+  .pp[data-print="sheet"] .pp-strip,
+  .pp[data-print="sheet"] .pp-hint { display: none !important; }
+  .pp[data-print="sheet"] .pp-io pre { background: #fff !important; color: #000 !important; border-color: #999 !important; }
+  .pp[data-print="page"] { background: #fff !important; color: #000 !important; }
+  .pp[data-print="page"] .pp-top { display: none !important; }
+  .pp[data-print="page"] .pp-code,
+  .pp[data-print="page"] .pp-io pre { background: #f4f4f4 !important; color: #000 !important; border-color: #bbb !important; }
+}
+
 /* ---- when the split collapses ---- */
 /* Each option states its own threshold, so the preview can be taken at the width
    where the two panes stop fitting side by side. */
