@@ -597,6 +597,26 @@ const APPLY = {
     const frame = shellFrame("top", "--ppw:1024px", tasksPage(ACTS));
     return frame;
   },
+  input: (optId) => {
+    const FIELD = {
+      outline: `<label class="in-f"><span class="in-l">Search tasks</span><input class="in-i in-outline" value="shortest path" readonly></label>`,
+      underline: `<label class="in-f"><span class="in-l">Search tasks</span><input class="in-i in-underline" value="shortest path" readonly></label>`,
+      filled: `<label class="in-f"><span class="in-l">Search tasks</span><input class="in-i in-filled" value="shortest path" readonly></label>`,
+      floating: `<label class="in-f in-float"><input class="in-i in-outline" value="shortest path" readonly><span class="in-l">Search tasks</span></label>`,
+      inline: `<div class="in-row"><span class="in-l">Search tasks</span><input class="in-i in-outline in-short" value="shortest path" readonly></div>`,
+      prompt: `<div class="in-prompt"><span class="in-caret">›</span><input class="in-i in-bare" value="shortest path" readonly></div>`,
+      segmented: `<div class="in-seg"><span>Name</span><span class="on">Topic</span><span>Difficulty</span></div><input class="in-i in-outline" value="shortest path" readonly>`,
+    }[optId];
+    if (!FIELD) return taskPage({ energy: levelFor("energy") });
+    const acts = `<span class="tl-h">Get a task</span>
+      <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
+      <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`;
+    const page = tasksPage(acts).replace(
+      /<main class="tl-main">.*<\/main>/s,
+      `<main class="tl-main"><h1 class="hm-h">Tasks</h1>${FIELD}<div class="tl-empty">Pick a topic on the left to narrow the bank.</div></main>`,
+    );
+    return shellFrame("top", "--ppw:1024px", page);
+  },
   error: (optId) => {
     const MSG = "The task bank could not load. The server answered 503.";
     const BODY = {
