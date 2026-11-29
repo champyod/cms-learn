@@ -552,6 +552,7 @@ const APPLY = {
       "set-route": `<div class="sh-bar"><b>CMS Learn</b>${icon("▤", "Tasks")}${icon("◫", "Topics")}${icon("⌸", "Tracks")}${right(true, true)}</div>`,
       "set-lean": `<div class="sh-bar"><b>CMS Learn</b><span>Curriculum</span><span>Tasks</span>${right(true, true)}</div>`,
       "set-classic": `<div class="sh-bar"><b>CMS Learn</b><span>Curriculum</span><span>Tasks</span><span>Progress</span>${right(false, true)}</div>`,
+      "set-links-search": `<div class="sh-bar"><b>CMS Learn</b><span>Curriculum</span><span>Tasks</span><span>Progress</span>${right(true, true)}</div>`,
       "set-minimal": `<div class="sh-bar"><b>CMS Learn</b>${right(false, true)}</div>`,
     };
     if (!BAR[optId]) return taskPage({ energy: levelFor("energy") });
