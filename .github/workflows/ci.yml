@@ -332,7 +332,8 @@ jobs:
             chmod 0755 /usr/local/bin/bunx
             bun --version
             id -u runner >/dev/null 2>&1 || useradd --create-home --uid 1000 runner
-            chown -R 1000:1000 /src'
+            mkdir -p /home/runner/.cache/tmp /home/runner/.cache/ccache /home/runner/.cache/bun
+            chown -R 1000:1000 /home/runner/.cache /src'
 
       - name: pinned pgschema
         run: |
@@ -341,53 +342,53 @@ jobs:
       # web/public/app.css is generated and gitignored; api_render_e2e serves it, so this job builds it.
       - name: published stylesheet
         run: |
-          docker exec -u 1000 -e HOME=/home/runner cms-gate bash -c 'cd /src && bun install --frozen-lockfile && bun run build:css'
+          docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun install --frozen-lockfile && bun run build:css'
 
       # A push runs the fast tier here: build, unit, live and end-to-end cases, and the fast gates. Its
       # last line names everything it left for the full proof.
       - name: fast tier (every push)
         if: github.event_name == 'push'
-        run: docker exec -u 1000 -e HOME=/home/runner cms-gate bash -c 'cd /src && bun run gate:fast'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run gate:fast'
 
       # The full proof runs nightly and on demand: the clang-tidy analysis and every falsification.
       - name: full tier — build, run and analyse
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: docker exec -u 1000 -e HOME=/home/runner cms-gate bash -c 'cd /src && bun run check:cpp'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:cpp'
 
       - name: full tier — safety gate falsifiability
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: docker exec -u 1000 -e HOME=/home/runner cms-gate bash -c 'cd /src && bun run check:cpp:falsify'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:cpp:falsify'
 
       # The barrier gate needs a binary this lane has just built and the postgres server installed above.
       # It runs before the live cases so a failure later in the job cannot hide it.
       - name: full tier — generation barrier gate
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: |
-          docker exec -u 1000 -e HOME=/home/runner cms-gate bash -c 'cd /src && bun run check:pipeline && bun run check:pipeline:falsify'
+          docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:pipeline && bun run check:pipeline:falsify'
 
       # The gates below read the binaries this lane just built, which is why they live here rather than in
       # the matrix job: a gate that skips for want of a binary is a gate that proves nothing.
       - name: full tier — database, content and query gates
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: |
-          docker exec -u 1000 -e HOME=/home/runner cms-gate bash -c 'cd /src && bun run check:db && bun run check:content:db && bun run check:unseen && bun run check:visibility && bun run check:visibility:falsify'
+          docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:db && bun run check:content:db && bun run check:unseen && bun run check:visibility && bun run check:visibility:falsify'
 
       - name: full tier — verifier, judge and render gates
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: |
-          docker exec -u 1000 -e HOME=/home/runner cms-gate bash -c 'cd /src && bun run check:verify && bun run check:judge && bun run check:judge:falsify && bun run check:render'
+          docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:verify && bun run check:judge && bun run check:judge:falsify && bun run check:render'
 
       - name: full tier — live database cases
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: docker exec -u 1000 -e HOME=/home/runner cms-gate bash -c 'cd /src && bun run check:live'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:live'
 
       - name: full tier — generation and publish gates
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: docker exec -u 1000 -e HOME=/home/runner cms-gate bash -c 'cd /src && bun run check:generator && bun run check:publish'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:generator && bun run check:publish'
 
       - name: full tier — workspace scaffold gate
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: docker exec -u 1000 -e HOME=/home/runner cms-gate bash -c 'cd /src && bun run check:scaffold'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:scaffold'
 
       - name: stop the containers
         if: always()
