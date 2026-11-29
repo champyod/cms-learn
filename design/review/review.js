@@ -265,7 +265,7 @@ function taskPage(opts = {}) {
   const extra = opts.extraClass ? `${opts.extraClass} ` : "";
   const pairAttr = opts.fonts ? ' data-pair="fonts"' : "";
   const fontVars = opts.fonts
-    ? ["ui", "prose", "code", "title"].filter((k) => opts.fonts[k]).map((k) => `--f-${k}:${opts.fonts[k]}`).join(";")
+    ? ["ui", "prose", "code", "title", "thai"].filter((k) => opts.fonts[k]).map((k) => `--f-${k}:${opts.fonts[k]}`).join(";")
     : "";
   const styleWithFonts = fontVars
     ? (style ? style.replace(/ style="(.*)"$/, ` style="$1;${fontVars}"`) : ` style="${fontVars}"`)
@@ -325,6 +325,27 @@ const APPLY = {
       accent: { bg: set.acc, on: set.inkOn },
     })}`;
     return `<div class="pair">${face(d.dark, "Dark")}${face(d.light, "Light")}</div>`;
+  },
+  "thai-face": (optId) => {
+    const LATIN = "'Inter', sans-serif";
+    const thaiStack = (face) => `'Inter', ${face}, sans-serif`;
+    const THAI = {
+      arundina: thaiStack("'Arundina Sans Mono', monospace"),
+      noto: thaiStack("'Noto Sans Thai'"),
+      "plex-thai": thaiStack("'IBM Plex Sans Thai'"),
+      "plex-loop": thaiStack("'IBM Plex Sans Thai Looped'"),
+      sarabun: thaiStack("'Sarabun'"),
+      prompt: thaiStack("'Prompt'"),
+      trirong: thaiStack("'Trirong'"),
+      native: "'Inter', system-ui, sans-serif",
+    };
+    const thai = THAI[optId];
+    if (!thai) return taskPage({ energy: levelFor("energy") });
+    return taskPage({
+      energy: levelFor("energy"),
+      lang: "th",
+      fonts: { ui: LATIN, prose: LATIN, title: thai, code: "'JetBrains Mono', monospace", thai },
+    });
   },
   "latin-face": (optId) => {
     const CODING = "'JetBrains Mono', ui-monospace, monospace";
