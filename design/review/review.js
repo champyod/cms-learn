@@ -542,6 +542,21 @@ const APPLY = {
     if (!type) return taskPage({ energy: levelFor("energy") });
     return shellFrame(type);
   },
+  grid: (optId) => {
+    const d = demoFor("grid", optId);
+    if (!d) return taskPage({ energy: levelFor("energy") });
+    const line = "rgba(16,185,129,.34)";
+    const guide = {
+      single: `repeating-linear-gradient(90deg, ${line} 0 1px, transparent 1px 100%)`,
+      "12": `repeating-linear-gradient(90deg, ${line} 0 1px, transparent 1px calc(100% / 12))`,
+      "8pt": "repeating-linear-gradient(0deg, rgba(16,185,129,.30) 0 1px, transparent 1px 8px)",
+      editorial: `linear-gradient(90deg, transparent 0 calc(100% / 3), ${line} calc(100% / 3) calc(100% / 3 + 1px), transparent calc(100% / 3 + 1px) calc(200% / 3), ${line} calc(200% / 3) calc(200% / 3 + 1px), transparent calc(200% / 3 + 1px))`,
+      cards: `repeating-linear-gradient(90deg, ${line} 0 1px, transparent 1px calc(100% / 3))`,
+      masonry: `repeating-linear-gradient(90deg, ${line} 0 1px, transparent 1px calc(100% / 4))`,
+    }[optId];
+    const frame = shellFrame("split", "--ppw:1024px");
+    return frame.replace('class="sh-main"', `class="sh-main" style="--guide:${guide}"`);
+  },
   width: (optId) => {
     const d = demoFor("width", optId);
     if (!d) return taskPage({ energy: levelFor("energy") });

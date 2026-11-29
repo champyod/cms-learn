@@ -103,7 +103,10 @@ page with real content**, changing with the answer.
 | 24 | numerals | **Mono digits, slashed zero**: verdict numbers set in Commit Mono, which draws the slash, after the feature route was measured to be impossible |
 | 25 | code-face | **Distinct mono on a tint** for inline code; the code family is spent inside sentences, with the chip-noise cost on record |
 | 26 | shell | **Split pane** — statement beside the editor, chosen over the recommendation because the left pane lands within 3% of an A4 text column (624 px against 642 px); it contradicts the full-width measure and leaves no global map, both on record |
-| 27 | width | **unanswered — this is where the track resumes** |
+| 27 | width | **1024 px cap, page-proportioned**: the workspace grows with the screen and stops at 1024; the A4 sheet inside it is the grid and statement decisions, and the 4K "proper ratio" question is where the extra width is spent, not a bigger cap |
+| 28 | grid | **unanswered — this is where the track resumes** |
+| — | gap: print | **No dimension covers print or saved output**, and the operator asked for A4 on save. Needs its own decision before the track can claim a build-ready record. |
+| — | gap: collapse | **No dimension covers the breakpoint** at which the split pane becomes a mobile view; the operator named 720 px. Needs its own decision. |
 | — | layer note | **The type layer is closed** (16-25). Colour closed at 14, hierarchy at 15. What remains is layout, shape, components, the task page, motion, access and information. |
 
 
