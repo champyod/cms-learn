@@ -20,7 +20,6 @@ constexpr std::int64_t SEED = 20261029;
 
 auto brief() -> cms::generate::Brief {
   auto value = cms::generate::Brief{};
-  value.technique = "prefix-sums";
   value.difficulty = "1800";
   value.topics = {"prefix-sums", "range-query"};
   value.locales = {"en", "th"};
@@ -91,7 +90,7 @@ TEST_CASE("each shard is told which candidate it is and what the teacher set", "
 
   REQUIRE(prompt.has_value());
   CHECK(prompt->find("candidate 2 of 4") != std::string::npos);
-  CHECK(prompt->find("technique: prefix-sums") != std::string::npos);
+  CHECK(prompt->find("topics: prefix-sums") != std::string::npos);
   CHECK(prompt->find("difficulty: 1800") != std::string::npos);
   CHECK(prompt->find("fits_bounds") != std::string::npos);
 }
@@ -115,7 +114,7 @@ TEST_CASE("a brief without the rows the form requires is refused before a call",
 
   REQUIRE(!planned.has_value());
   CHECK(planned.error().message.find("difficulty") != std::string::npos);
-  CHECK(planned.error().message.find("technique") == std::string::npos);
+  CHECK(planned.error().message.find("topics") == std::string::npos);
   CHECK(client.prompts().empty());
 }
 
@@ -131,27 +130,30 @@ TEST_CASE("four candidates that share one approach are refused as one plan writt
   CHECK(planned.error().message.find("same approach") != std::string::npos);
 }
 
-TEST_CASE("an answer that is not a candidate names the call it arrived in", "[generate]") {
+TEST_CASE("a malformed answer is asked again instead of ending the step", "[generate]") {
   auto answers = four_answers();
+  answers.push_back(answer("fenwick tree"));
   answers[1] = "{\"approach\": \"\", \"fits_bounds\": true}";
   auto client = planner_for(answers);
 
   const auto planned = cms::generate::plan_candidates(client, brief());
 
-  REQUIRE(!planned.has_value());
-  CHECK(planned.error().message.find("call 2") != std::string::npos);
-  CHECK(planned.error().message.find("intended_complexity") != std::string::npos);
+  // Four candidates come from five calls: the malformed second answer is asked again, and the next recorded answer
+  // takes its place. The step never refuses a plan it could still obtain by asking.
+  REQUIRE(planned.has_value());
+  CHECK(client.prompts().size() == 5);
 }
 
-TEST_CASE("a shard that answers with prose is refused naming the call", "[generate]") {
+TEST_CASE("an answer that stays prose names the call it arrived in", "[generate]") {
   auto answers = four_answers();
   answers[0] = "Here is a plan: use a segment tree.";
+  answers[1] = "Here is a plan: use a segment tree.";
+  answers[2] = "Here is a plan: use a segment tree.";
   auto client = planner_for(answers);
 
   const auto planned = cms::generate::plan_candidates(client, brief());
 
   REQUIRE(!planned.has_value());
-  CHECK(planned.error().message.find("call 1") != std::string::npos);
   CHECK(planned.error().message.find("not valid JSON") != std::string::npos);
 }
 

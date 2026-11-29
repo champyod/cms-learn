@@ -22,16 +22,15 @@ namespace cms::generate::detail {
 /// not part of what was written: it carries no instruction and no content, so removing it is not a guess about
 /// what the answer meant, while leaving it in makes correct source fail to compile on its first line.
 [[nodiscard]] inline auto unfenced(std::string_view text) -> std::string {
-  auto body = std::string{trimmed(text)};
-  const auto opens_fence = body.starts_with("```");
-  if (!opens_fence) {
-    return body;
+  const auto first = trimmed(text);
+  if (!first.starts_with("```")) {
+    return std::string{text};
   }
-  const auto first_newline = body.find('\n');
-  body = first_newline == std::string::npos ? std::string{} : body.substr(first_newline + 1);
+  const auto first_newline = first.find('\n');
+  auto body = first_newline == std::string_view::npos ? std::string_view{} : first.substr(first_newline + 1);
   const auto closing = body.rfind("```");
-  if (closing != std::string::npos) {
-    body.erase(closing);
+  if (closing != std::string_view::npos) {
+    body = body.substr(0, closing);
   }
   return std::string{trimmed(body)};
 }

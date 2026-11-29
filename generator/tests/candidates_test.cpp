@@ -32,9 +32,8 @@ namespace {
 
 auto brief() -> cms::generate::Brief {
   auto value = cms::generate::Brief{};
-  value.technique = "prefix-sums";
-  value.difficulty = "1800";
   value.topics = {"prefix-sums"};
+  value.difficulty = "1800";
   value.locales = {"en", "th"};
   return value;
 }

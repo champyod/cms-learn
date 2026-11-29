@@ -245,8 +245,6 @@ auto load_brief(cms::db::connection& database, const JobClaim& claim) -> Result<
                                    " version " + std::to_string(claim.task_version) +
                                    " declares no topic, so the brief cannot name the technique it teaches"));
   }
-  brief.technique = brief.topics.front();
-
   for (const auto& row : database(sqlpp::select(cms::db::taskStatements.locale)
                                       .from(cms::db::taskStatements)
                                       .where(cms::db::taskStatements.taskId == claim.task_id &&
@@ -385,7 +383,7 @@ auto run_second_half(ModelClient& client, cms::db::connection& database, std::st
   if (!chosen) {
     return std::unexpected(refuse(STATEMENT_STEP, "the plan", chosen.error()));
   }
-  const auto technique = read_technique_names(facts.content_root / "topics.json", brief->technique);
+  const auto technique = read_technique_names(facts.content_root / "topics.json", brief->topics.front());
   if (!technique) {
     return std::unexpected(refuse(STATEMENT_STEP, "the technique", technique.error()));
   }

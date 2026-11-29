@@ -846,7 +846,7 @@ TEST_CASE("a task statement in a locale the content does not declare is refused 
   CHECK(holder.empty());
 }
 
-TEST_CASE("the brief names the task's own difficulty, topics and technique", "[generate][live]") {
+TEST_CASE("the brief names the task's own difficulty and topics", "[generate][live]") {
   if (!cms::generate::test::has_live_database()) {
     SKIP("CMSLEAN_TEST_DSN is not set");
   }
@@ -858,7 +858,6 @@ TEST_CASE("the brief names the task's own difficulty, topics and technique", "[g
   const auto brief = cms::generate::load_brief(database, claim);
 
   REQUIRE(brief.has_value());
-  CHECK(brief->technique == "prefix-sums");
   CHECK(brief->difficulty == "900");
   CHECK(brief->topics == std::vector<std::string>{"prefix-sums"});
   CHECK(brief->locales == std::vector<std::string>{"en"});

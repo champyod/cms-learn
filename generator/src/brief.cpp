@@ -40,8 +40,8 @@ auto named(std::string& message, std::string_view name) -> void {
 
 auto refuse_incomplete_brief(const Brief& brief) -> Result<void> {
   auto missing = std::string{};
-  if (trimmed(brief.technique).empty()) {
-    named(missing, "technique");
+  if (brief.topics.empty()) {
+    named(missing, "topics");
   }
   if (trimmed(brief.difficulty).empty()) {
     named(missing, "difficulty");
@@ -54,8 +54,7 @@ auto refuse_incomplete_brief(const Brief& brief) -> Result<void> {
 }
 
 auto render_brief(const Brief& brief) -> std::string {
-  auto block = row("technique", brief.technique);
-  block += row("difficulty", brief.difficulty);
+  auto block = row("difficulty", brief.difficulty);
   block += "topics: " + as_list(brief.topics) + "\n";
   block += "locales: " + as_list(brief.locales) + "\n";
   block += row("io", brief.io);

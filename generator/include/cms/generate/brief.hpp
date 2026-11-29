@@ -8,13 +8,14 @@
 
 namespace cms::generate {
 
-/// @brief What step 1 receives: the fourteen authoring rows of ADR 0014, as the teacher set them.
+/// @brief What step 1 receives: the authoring rows the teacher sets, with a blank row marked as blank.
 ///
-/// A blank row is not a missing value. `0014` says the template fills it, so the planner is told which rows the
-/// teacher left alone instead of being handed a default this code invented. `technique` and `difficulty` are
-/// the two the form requires, and they are the two a run is refused without.
+/// A blank row is not a missing value. The template fills it, so the planner is told which rows the teacher left
+/// alone instead of being handed a default this code invented. `topics` and `difficulty` are the two the form
+/// requires, and they are the two a run is refused without. There is no separate technique row: the task's
+/// technique is its first topic, because the content gate requires a technique to be one of the task's topics, so
+/// a second field holding the same id would be one value written twice.
 struct Brief {
-  std::string technique;
   std::string difficulty;
   std::vector<std::string> topics;
   std::string io;
