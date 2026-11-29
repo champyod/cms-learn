@@ -29,6 +29,10 @@ constexpr std::int16_t SPECIFICATION_STEP = 3;
 constexpr std::int16_t SOLUTION_STEP = 5;
 constexpr std::int16_t TEST_PLAN_STEP = 6;
 constexpr std::int16_t CERTIFICATE_STEP = 7;
+/// A partial the proof refuses is asked for again, bounded: a wrong program cannot be talked into being right,
+/// so this loop only gives the step another answer to judge.
+constexpr std::size_t MAX_SOLUTION_ANSWERS = 3;
+
 constexpr std::string_view SPECIFICATION_KIND = "specification";
 constexpr std::string_view ORACLE_KIND = "oracle";
 constexpr std::string_view REFERENCE_KIND = "reference";
@@ -451,10 +455,6 @@ auto run_second_half(ModelClient& client, cms::db::connection& database, std::st
     }
   }
 
-  const auto solutions = write_solutions(client, specification->specification, oracle->bytes);
-  if (!solutions) {
-    return std::unexpected(refuse(SOLUTION_STEP, "solution", solutions.error()));
-  }
   auto cases = std::vector<SmallCase>{};
   for (const auto& subtask : specification->specification.subtasks) {
     const auto admitted = admissible_cases(specification->specification, subtask);
@@ -463,8 +463,23 @@ auto run_second_half(ModelClient& client, cms::db::connection& database, std::st
     }
     cases.insert(cases.end(), admitted->begin(), admitted->end());
   }
-  const auto proofs = check_solutions(*solutions, specification->specification, oracle->bytes, cases,
-                                      specification->time_limit_ms);
+  // A program the proof refuses is a fault of that answer, not a verdict on the task: the same question is asked
+  // again, up to a bounded count, and the refusal is reported only once every answer failed the proof. Nothing is
+  // repaired here, so a program this records is always one the model actually wrote and the proof actually passed.
+  auto solutions = Result<Step5Answer>{std::unexpected(Error::make(ErrorCode::unavailable, "no answer yet"))};
+  auto proofs = Result<std::vector<PartialProof>>{std::unexpected(Error::make(ErrorCode::unavailable, "no answer yet"))};
+  for (std::size_t attempt = 1; attempt <= MAX_SOLUTION_ANSWERS; ++attempt) {
+    solutions = write_solutions(client, specification->specification, oracle->bytes);
+    if (!solutions) {
+      return std::unexpected(refuse(SOLUTION_STEP, "solution", solutions.error()));
+    }
+    proofs = check_solutions(*solutions, specification->specification, oracle->bytes, cases,
+                             specification->time_limit_ms);
+    if (proofs) {
+      break;
+    }
+    report.steps.emplace_back("solution attempt " + std::to_string(attempt) + " was refused again");
+  }
   if (!proofs) {
     return std::unexpected(refuse(SOLUTION_STEP, "solution", proofs.error()));
   }
