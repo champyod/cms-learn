@@ -260,6 +260,25 @@ Listed now, while the evidence is fresh, so the last commit is mechanical rather
 6. **The full gate** where a scratch PostgreSQL cluster can start, and the commit message must say which
    gate was proven and which was not.
 
+## How much of the instrument is actually built
+
+Swept every dimension with the pointer moved one position at a time, waiting for the network to
+settle: **72 of 72 render, 0 failures, and 53 of 72 carry a live preview.** The nineteen without one
+are:
+
+`1 metaphor`, `38 button-form`, `41 table`, `53 motion-level`, `54 motion-timing`,
+`55 progress-anim`, `56 sound`, `57 lang-switch`, `58 lang-display`, `59 focus`, `60 text-size`,
+`61 theme-toggle`, `62 reduced-motion`, `63 task-card`, `64 statement-sections`, `65 verdict-fields`,
+`66 progress-metrics`, `67 gamification`, `69 stage-card`.
+
+The sweep also corrected a claim made late in the session: an earlier message said every dimension had
+a surface, and it was wrong — what had been built was every surface *the author had worked on*, not
+every dimension. The measurement, not the narrative, is the truth here.
+
+A measurement defect is recorded with it: the first sweep reported the last eight dimensions as
+failures because it read the page before its `/current` fetch had rendered. Waiting for network idle
+turned that into 72/72, so the sweep method is part of the evidence.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
