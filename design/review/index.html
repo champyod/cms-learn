@@ -401,6 +401,16 @@ body[data-wide] .wrap { max-width: 1840px; }
 .tl-empty { border: 1px dashed #322c25; border-radius: 4px; padding: 34px 20px; display: grid; gap: 10px; justify-items: start; color: #a3988a; font-size: 13.5px; margin-top: 12px; }
 .tl-empty b { color: #ece5da; font-weight: 600; }
 .tl-empty-icon { font-size: 22px; color: #6f685b; }
+/* ---- the shape of a control ---- */
+.pp[data-bf="rect"] .pp-submit, .pp[data-bf="rect"] .pp-run { border-radius: 3px; padding: 4px 12px; }
+.pp[data-bf="pill"] .pp-submit, .pp[data-bf="pill"] .pp-run { border-radius: 999px; padding: 4px 16px; }
+.pp[data-bf="square"] .pp-submit, .pp[data-bf="square"] .pp-run { border-radius: 0; padding: 6px 10px; }
+.pp[data-bf="block"] .pp-submit { display: block; width: 100%; text-align: center; padding: 8px 0; border-radius: 3px; }
+.pp[data-bf="block"] .pp-edbar { flex-wrap: wrap; }
+.pp[data-bf="prompt"] .pp-submit, .pp[data-bf="prompt"] .pp-run { border-radius: 0; background: transparent; color: var(--acc); border: 1px solid var(--acc); padding: 3px 10px; font-weight: 600; }
+.pp[data-bf="split"] .pp-submit { border-radius: 0 3px 3px 0; padding: 4px 14px; }
+.pp[data-bf="split"] .pp-run { border-radius: 3px 0 0 3px; margin-right: -1px; }
+.pp[data-bf="segmented"] .pp-submit, .pp[data-bf="segmented"] .pp-run { border-radius: 0; padding: 4px 12px; margin: 0 -1px 0 0; }
 /* ---- statement beside the editor ---- */
 .sl-out { display: grid; gap: 10px; margin-top: 14px; }
 .sl-out > div { border: 1px solid #322c25; border-radius: 4px; padding: 28px 14px; display: grid; place-items: center; font-size: 12.5px; color: #a3988a; }
