@@ -597,6 +597,28 @@ const APPLY = {
     const frame = shellFrame("top", "--ppw:1024px", tasksPage(ACTS));
     return frame;
   },
+  loading: (optId) => {
+    const BODY = {
+      instant: `<span class="tl-empty">Nothing to wait for: the bank renders with its rows on first paint.</span>`,
+      spinner: `<div class="ld-box"><span class="ld-spin"></span><span>Loading tasks…</span></div>`,
+      skeleton: `<div class="ld-skel">${[0, 1, 2, 3].map(() => "<span></span>").join("")}</div>`,
+      bar: `<div class="ld-box"><span class="ld-bar"><i></i></span><span>Loading tasks…</span></div>`,
+      text: `<div class="ld-box"><span>Loading tasks…</span></div>`,
+      optimistic: `<div class="tl-table"><div class="tl-row head"><span>Task</span><span>Difficulty</span><span>Topic</span><span>State</span></div>` +
+        `<div class="tl-row"><span>Shortest Path in a Grid</span><span class="tl-dim">1200</span><span class="tl-dim">bfs</span><span class="tl-dim">solved</span></div>` +
+        `<div class="tl-row ld-ghost"><span>…</span><span class="tl-dim">…</span><span class="tl-dim">…</span><span class="tl-dim">…</span></div>` +
+        `<div class="tl-row ld-ghost"><span>…</span><span class="tl-dim">…</span><span class="tl-dim">…</span><span class="tl-dim">…</span></div></div>`,
+    }[optId];
+    if (!BODY) return taskPage({ energy: levelFor("energy") });
+    const acts = `<span class="tl-h">Get a task</span>
+      <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
+      <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`;
+    const page = tasksPage(acts).replace(
+      /<main class="tl-main">.*<\/main>/s,
+      `<main class="tl-main"><h1 class="hm-h">Tasks</h1>${BODY}</main>`,
+    );
+    return shellFrame("top", "--ppw:1024px", page);
+  },
   empty: (optId) => {
     const ICON = `<span class="tl-empty-icon">◌</span>`;
     const BODY = {
