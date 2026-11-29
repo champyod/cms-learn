@@ -225,6 +225,12 @@ B="/path/to/writable/tmp"; BUN_TMPDIR="$B" BUN_INSTALL="$B/install" TMPDIR="$B" 
   every one rendered its strip with the expected chip count and no page error, and the pointer was
   restored to 34 afterwards. The sweep exercises the wiring, not each option — options were verified
   in their own rounds.
+- **The schema gate cannot be diagnosed from outside.** PostgreSQL's binaries are installed
+  (`postgres`, `initdb`, `pg_ctl`, `psql` all present), and `tools/check-schema.sh` still dies at
+  `schema gate FAILED: the scratch cluster did not start`. Its work directory is removed on failure, so
+  the `initdb.log` it points at is gone by the time a reader looks — the message names a file that no
+  longer exists. To get the real cause, run the script with its work directory preserved (or copy the
+  `initdb` invocation out of `tools/check-schema.sh:49-52`) rather than trusting the gate's own pointer.
 - **`bun run gate` — blocked before the content gate is reached.** It runs `check:schema` first, and
   the schema gate needs a scratch PostgreSQL cluster: `schema gate FAILED: the scratch cluster did not
   start`. That is the machine, not the branch. The full gate therefore has to be run where a scratch
