@@ -251,6 +251,23 @@ button { font: inherit; color: inherit; }
 /* Bad news keeps its own colour whatever the energy level tints behind it. */
 .pp .pp-verdict.bad { background: color-mix(in srgb, var(--bad) 8%, transparent); border-color: color-mix(in srgb, var(--bad) 40%, transparent); box-shadow: none; }
 
+/* ---- what carries hierarchy: five channels, each on or off ---- */
+/* A channel that is off stops carrying any weight of its own, so the option's
+   remaining channels are the only thing the eye can rank sections by. */
+.pp.hier:not(.h-size) .pp-title { font-size: 15px; }
+.pp.hier:not(.h-size) .pp-th { font-size: 13px; }
+.pp.hier:not(.h-weight) .pp-title,
+.pp.hier:not(.h-weight) .pp-top b,
+.pp.hier:not(.h-weight) .pp-submit,
+.pp.hier:not(.h-weight) .pp-verdict b { font-weight: 400; }
+.pp.hier:not(.h-color) .pp-diff { color: inherit; }
+.pp.hier:not(.h-color) .pp-verdict { background: transparent; border-color: color-mix(in srgb, currentColor 18%, transparent); }
+.pp.hier:not(.h-spacing) .pp-body { gap: 2px; }
+.pp.hier:not(.h-spacing) .pp-title,
+.pp.hier:not(.h-spacing) .pp-p { margin: 0; }
+.pp.hier.h-spacing .pp-body { gap: 13px; }
+.pp.hier.h-rule .pp-body > * + * { border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent); padding-top: 10px; }
+
 @keyframes ppflow { from { background-position: 0 0; } to { background-position: 200% 0; } }
 @media (prefers-reduced-motion: reduce) { .pp-prog i { animation: none !important; } }
 </style>

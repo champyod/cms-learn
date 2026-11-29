@@ -262,7 +262,8 @@ function taskPage(opts = {}) {
   const para = th
     ? `<p class="pp-p" lang="th">กำหนดตารางขนาด <code>n</code> แถว <code>m</code> คอลัมน์ แต่ละช่องเป็นช่องว่างหรือช่องกีดขวาง จงหาจำนวนก้าวที่น้อยที่สุด หรือ <code>-1</code> ถ้าไปไม่ถึง</p>${both ? `<p class="pp-p">You are given a grid of <code>n</code> rows and <code>m</code> columns. Print the minimum number of steps, or <code>-1</code>.</p>` : ""}`
     : `<p class="pp-p">You are given a grid of <code>n</code> rows and <code>m</code> columns. Each cell is either free or blocked. Print the minimum number of steps, or <code>-1</code>.</p>`;
-  return `<div class="pp"${era}${groundAttr}${brandAttr}${style} data-lv="${energy}">
+  const extra = opts.extraClass ? `${opts.extraClass} ` : "";
+  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${style} data-lv="${energy}">
     <div class="pp-top">
       ${brand}
       <span class="pp-lang">ไทย / EN</span>
@@ -317,6 +318,13 @@ const APPLY = {
       accent: { bg: set.acc, on: set.inkOn },
     })}`;
     return `<div class="pair">${face(d.dark, "Dark")}${face(d.light, "Light")}</div>`;
+  },
+  "colour-hierarchy": (optId) => {
+    const d = demoFor("colour-hierarchy", optId);
+    if (!d) return taskPage({ energy: levelFor("energy") });
+    const channels = ["size", "weight", "color", "spacing", "rule"].filter((k) => d[k]);
+    const extraClass = ["hier", ...channels.map((k) => `h-${k}`)].join(" ");
+    return taskPage({ energy: levelFor("energy"), extraClass });
   },
   "light-set": (optId) => {
     const d = demoFor("light-set", optId);
