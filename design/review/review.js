@@ -413,9 +413,9 @@ function recordedMeasure() {
  * is judged inside the frame the record already chose. */
 const SHELL_TYPES = { top: "top", "top-side": "top-side", "top-rail": "top-rail", "icon-rail": "icon-rail", dual: "dual", centered: "centered", full: "full", split: "split" };
 
-function shellFrame(type, extraVars, page = taskPage({ energy: levelFor("energy") })) {
+function shellFrame(type, extraVars, page = taskPage({ energy: levelFor("energy") }), barHtml) {
   const withNav = type === "top" || type === "centered" || type === "full";
-  const bar = `<div class="sh-bar"><b>CMS Learn</b>${withNav ? "<span>Curriculum</span><span>Tasks</span><span>Progress</span>" : ""}<span class="sh-spacer"></span><span>ไทย / EN</span><span>Sign in</span></div>`;
+  const bar = barHtml || `<div class="sh-bar"><b>CMS Learn</b>${withNav ? "<span>Curriculum</span><span>Tasks</span><span>Progress</span>" : ""}<span class="sh-spacer"></span><span>ไทย / EN</span><span>Sign in</span></div>`;
   const side = `<aside class="sh-side"><b>Stage</b><span>1 · Basics</span><span>2 · Graphs</span><span>3 · Dynamic programming</span><span>4 · Geometry</span></aside>`;
   const rail = `<aside class="sh-rail"><b>On this page</b><span>Statement</span><span>Limits</span><span>Submit</span><b>Limits</b><span>1 s · 256 MB</span></aside>`;
   const icons = `<aside class="sh-icons"><span>▤</span><span>◫</span><span>⌸</span><span>⌂</span></aside>`;
@@ -543,6 +543,22 @@ const APPLY = {
     const type = SHELL_TYPES[optId];
     if (!type) return taskPage({ energy: levelFor("energy") });
     return shellFrame(type);
+  },
+  "nav-ia": (optId) => {
+    const right = '<span class="sh-spacer"></span><span>ไทย / EN</span><span>Sign in</span>';
+    const BAR = {
+      three: `<div class="sh-bar"><b>CMS Learn</b><span>Curriculum</span><span>Tasks</span><span>Profile</span>${right}</div>`,
+      five: `<div class="sh-bar"><b>CMS Learn</b><span>Curriculum</span><span>Tasks</span><span>Progress</span><span>Hints</span><span>Profile</span>${right}</div>`,
+      search: `<div class="sh-bar"><b>CMS Learn</b><span class="sh-search">Search tasks…</span>${right}</div>`,
+      hub: `<div class="sh-bar"><b>CMS Learn</b><span>Home</span>${right}</div>`,
+      breadcrumb: `<div class="sh-bar"><b>CMS Learn</b><span>Curriculum › Stage 2 › TOI-Zero</span>${right}</div>`,
+      palette: `<div class="sh-bar"><b>CMS Learn</b><span class="sh-search">Jump to… ⌘K</span>${right}</div>`,
+      sidebar: `<div class="sh-bar"><b>CMS Learn</b>${right}</div>`,
+    };
+    if (!BAR[optId]) return taskPage({ energy: levelFor("energy") });
+    const frame = shellFrame("split", "--ppw:1024px", undefined, BAR[optId]);
+    if (optId !== "sidebar") return frame;
+    return frame.replace('<div class="sh-body">', `<div class="sh-body" style="grid-template-columns:190px minmax(0,1fr) 430px">${'<aside class="sh-side"><b>Curriculum</b><span>1 · Basics</span><span>2 · Graphs</span><span>3 · DP</span><span>4 · Geometry</span></aside>'}`);
   },
   density: (optId) => {
     if (!demoFor("density", optId)) return taskPage({ energy: levelFor("energy") });

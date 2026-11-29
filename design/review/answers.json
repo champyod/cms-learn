@@ -79,5 +79,8 @@
   ],
   "grid": [
     "single"
+  ],
+  "density": [
+    "statement-air"
   ]
 }
