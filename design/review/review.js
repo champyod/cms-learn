@@ -544,6 +544,32 @@ const APPLY = {
     if (!type) return taskPage({ energy: levelFor("energy") });
     return shellFrame(type);
   },
+  home: (optId) => {
+    const head = `<h1 class="hm-h">Curriculum</h1><p class="hm-lede">Two routes through one bank: the USACO ladder and the IOI path.</p>`;
+    const map = `<div class="hm-tracks">
+      <div class="hm-track"><b>USACO ladder</b><div class="hm-stages"><span class="hm-stage done">1 · Basics</span><span class="hm-stage done">2 · Graphs</span><span class="hm-stage">3 · DP</span><span class="hm-stage">4 · Geometry</span></div></div>
+      <div class="hm-track"><b>IOI path</b><div class="hm-stages"><span class="hm-stage done">1 · Data structures</span><span class="hm-stage">2 · Trees</span><span class="hm-stage">3 · Flows</span></div></div>
+    </div>`;
+    const cont = `<div class="hm-card hm-continue"><span class="hm-tag">Next up</span><span class="hm-title">Shortest Path in a Grid</span><span class="hm-meta"><span>1200</span><span>bfs</span><span>1 s · 256 MB</span></span><span class="hm-cta">Start</span></div>`;
+    const stats = `<div class="hm-stats"><div class="hm-stat"><b>37</b><span>solved</span></div><div class="hm-stat"><b>4</b><span>in progress</span></div><div class="hm-stat"><b>6</b><span>day streak</span></div></div>`;
+    const hero = `<div class="hm-hero"><b>Learn competitive programming, one task at a time.</b><span class="hm-cta">Start the ladder</span></div>`;
+    const daily = `<div class="hm-card hm-continue"><span class="hm-tag">Daily challenge</span><span class="hm-title">Range Sum Queries</span><span class="hm-meta"><span>stage 2</span><span>resets in 7 h</span></span><span class="hm-cta">Open</span></div>`;
+    const search = `<div class="hm-bar"><span class="hm-input">Search tasks by name or topic…</span></div>
+      <div class="hm-row"><span>Shortest Path in a Grid</span><span class="hm-dim">1200</span><span class="hm-dim">bfs</span></div>
+      <div class="hm-row"><span>Range Sum Queries</span><span class="hm-dim">1400</span><span class="hm-dim">segment tree</span></div>
+      <div class="hm-row"><span>Bracket Matching</span><span class="hm-dim">900</span><span class="hm-dim">stack</span></div>`;
+    const BODY = {
+      map: head + map,
+      continue: head + cont,
+      "map-continue": head + cont + map,
+      dashboard: head + stats + map,
+      hero: hero,
+      daily: head + daily + map,
+      "search-first": head + search,
+    }[optId];
+    if (!BODY) return taskPage({ energy: levelFor("energy") });
+    return shellFrame("split", "--ppw:1024px", `<div class="pp"><div class="hm">${BODY}</div></div>`);
+  },
   "header-info": (optId) => {
     const right = (search, account) =>
       `${search ? '<span class="sh-search">Search or ⌘K</span>' : ""}<span class="sh-spacer"></span><span>ไทย / EN</span>${account ? '<span class="sh-account">A</span>' : ""}`;
