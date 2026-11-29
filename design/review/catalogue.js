@@ -1528,24 +1528,19 @@ window.DESIGN_CATALOGUE = {
           scope: "both",
           question: "Which controls and facts live in the persistent header?",
           why:
-            "The header is seen on every page, so its contents are paid for everywhere. Each item is a " +
-            "claim that this fact or action is worth permanent space.",
-          current: "Site name, curriculum, all tasks, sign-in, language link, level meter (and token balance in some surfaces).",
+            "The header is seen on every page, so its contents are paid for everywhere. The inventory this is chosen " +
+            "from is: identity, curriculum link, task-bank link, progress link, task search, token balance, level meter, " +
+            "language switch, theme switch, profile menu, admin link, announcement banner. The four sets below are the " +
+            "coherent groups those items form, and the set is what is decided here — the items inside it are recorded " +
+            "with it.",
+          current: "Site name, curriculum, all tasks, sign-in, language link and a level meter.",
           kind: "header",
-          mode: "multi",
+          mode: "single",
           options: [
-            { id: "logo", name: "Logo / site name", desc: "Home link and identity." },
-            { id: "curriculum", name: "Curriculum link", desc: "The path home." },
-            { id: "tasks", name: "Task bank link", desc: "Browse everything." },
-            { id: "progress", name: "Progress link", desc: "The learner's own record." },
-            { id: "search", name: "Task search", desc: "Find by name or topic." },
-            { id: "tokens", name: "Token balance", desc: "Currency figure, as ADR 0011 specifies." },
-            { id: "level", name: "Level meter", desc: "The current rung shown as pips." },
-            { id: "lang", name: "Language switch", desc: "Locale control." },
-            { id: "theme", name: "Theme switch", desc: "Only if themes exist." },
-            { id: "profile", name: "Profile menu", desc: "Account, settings, sign out." },
-            { id: "admin", name: "Admin link", desc: "Only for accounts with the capability." },
-            { id: "announce", name: "Announcement banner", desc: "Operator messages." },
+            { id: "set-route", name: "Route icons, search, account", desc: "Tasks, Topics and Tracks as switches, a search that opens the command list, the account at right.", theory: "Every destination is one click from every page and nothing depends on a glyph, because icon and label travel together; the cost is that navigation returns to the header, which the logo decision rejected for repeating the URL — a different claim, but a reopening all the same.", flag: "Touches decision 6: navigation returns to the header, with a different reason" },
+            { id: "set-lean", name: "Two links, search, account", desc: "Curriculum and Tasks as text links, the search, the account.", theory: "Fewer claims on the eye, and search already covers a learner who knows what they want; it still spends header space on navigation and covers less ground than the route switches.", flag: "Touches decision 6: these are the links that were rejected" },
+            { id: "set-classic", name: "Three text links, language, account", desc: "Curriculum, Tasks and Progress, plus language and sign-in.", theory: "The familiar shape and what ships today, so nothing has to be rebuilt; it is exactly the pattern the logo decision rejected, because the links repeated what the URL already said.", flag: "Repeats decision 6's rejection" },
+            { id: "set-minimal", name: "Identity and account only", desc: "The wordmark and the account, nothing else.", theory: "One control, nothing to keep in step with the content model, and the least to translate; with no sidebar and no header links the map then has to live entirely on the home page, which makes that decision carry the whole navigation.", flag: "Pushes all navigation onto the home page decision" },
           ],
         },
         {
