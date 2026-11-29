@@ -215,6 +215,11 @@ B="/path/to/writable/tmp"; BUN_TMPDIR="$B" BUN_INSTALL="$B/install" TMPDIR="$B" 
 
 - **`bun run validate` — green.** `content gate — OK · scanned: topics 33 · locales 2 · tracks 2 ·
   stages 8 · levels 4 · tasks 2 (draft 2, published 0, rejected 0) · prereqs 33 tag(s), 17 with edges`.
+- **Instrument wiring — swept.** Ten dimensions loaded in turn (scheme 10, shell 26, task-list 32,
+  radius 34, elevation 35, texture 36, button-prominence 37, print 70, breakpoint 71, credits 72):
+  every one rendered its strip with the expected chip count and no page error, and the pointer was
+  restored to 34 afterwards. The sweep exercises the wiring, not each option — options were verified
+  in their own rounds.
 - **`bun run gate` — blocked before the content gate is reached.** It runs `check:schema` first, and
   the schema gate needs a scratch PostgreSQL cluster: `schema gate FAILED: the scratch cluster did not
   start`. That is the machine, not the branch. The full gate therefore has to be run where a scratch
