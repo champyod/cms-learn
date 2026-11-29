@@ -290,6 +290,7 @@ function taskPage(opts = {}) {
   const bfAttr = opts.bf ? ` data-bf="${opts.bf}"` : "";
   const mlAttr = opts.ml ? ` data-ml="${opts.ml}"` : "";
   const mtAttr = opts.mt ? ` data-mt="${opts.mt}"` : "";
+  const foAttr = opts.fo ? ` data-fo="${opts.fo}"` : "";
   const fontVars = ["ui", "prose", "code", "title", "thai"].filter((k) => fonts[k]).map((k) => `--f-${k}:${fonts[k]}`).join(";");
   const scaleSource = opts.scale || recordedScale(Number((answers["base-size"] && answers["base-size"].sel[0]) || 14) || 14);
   const scaleVars = Object.entries(scaleSource).map(([k, v]) => `--${k}:${v}`).join(";");
@@ -301,7 +302,7 @@ function taskPage(opts = {}) {
   const styleWithFonts = extraVars
     ? (style ? style.replace(/ style="(.*)"$/, ` style="$1;${extraVars}"`) : ` style="${extraVars}"`)
     : style;
-  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${numAttr}${codeAttr}${gridAttr}${densityAttr}${spaceAttr}${radiusAttr}${printAttr}${elevAttr}${texAttr}${btnAttr}${ioAttr}${limAttr}${edAttr}${smAttr}${bfAttr}${mlAttr}${mtAttr}${styleWithFonts} data-lv="${energy}">
+  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${numAttr}${codeAttr}${gridAttr}${densityAttr}${spaceAttr}${radiusAttr}${printAttr}${elevAttr}${texAttr}${btnAttr}${ioAttr}${limAttr}${edAttr}${smAttr}${bfAttr}${mlAttr}${mtAttr}${foAttr}${styleWithFonts} data-lv="${energy}">
     <div class="pp-top">
       ${brand}
       <span class="pp-lang">ไทย / EN</span>
@@ -608,6 +609,11 @@ const APPLY = {
     const SM = ["book", "spec", "terminal", "wiki", "conversation"];
     if (!SM.includes(optId)) return taskPage({ energy: levelFor("energy") });
     return taskPage({ energy: levelFor("energy"), sm: optId, paragraph: STATEMENT });
+  },
+  focus: (optId) => {
+    const FO = ["default","ring","double","underline","hc"];
+    if (!FO.includes(optId)) return taskPage({ energy: levelFor("energy") });
+    return taskPage({ energy: levelFor("energy"), fo: optId });
   },
   "motion-timing": (optId) => {
     const MT = ["linear","out","inout","spring","long"];

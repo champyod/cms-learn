@@ -401,6 +401,12 @@ body[data-wide] .wrap { max-width: 1840px; }
 .tl-empty { border: 1px dashed #322c25; border-radius: 4px; padding: 34px 20px; display: grid; gap: 10px; justify-items: start; color: #a3988a; font-size: 13.5px; margin-top: 12px; }
 .tl-empty b { color: #ece5da; font-weight: 600; }
 .tl-empty-icon { font-size: 22px; color: #6f685b; }
+/* ---- the focus indicator ---- */
+.pp[data-fo="ring"] .pp-submit:focus-visible, .pp[data-fo="ring"] .pp-run:focus-visible, .pp[data-fo="ring"] .pp-diff:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.pp[data-fo="double"] .pp-submit:focus-visible, .pp[data-fo="double"] .pp-run:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 4px #000; }
+.pp[data-fo="underline"] .pp-submit:focus-visible, .pp[data-fo="underline"] .pp-run:focus-visible { outline: none; box-shadow: inset 0 -3px 0 var(--acc); }
+.pp[data-fo="hc"] .pp-submit:focus-visible, .pp[data-fo="hc"] .pp-run:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.pp[data-fo="default"] .pp-submit:focus-visible, .pp[data-fo="default"] .pp-run:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 /* ---- motion timing: the curve and the clock ---- */
 .pp[data-mt="linear"] .pp-submit, .pp[data-mt="linear"] .pp-run, .pp[data-mt="linear"] .pp-prog i { transition: all .16s linear; }
 .pp[data-mt="out"] .pp-submit, .pp[data-mt="out"] .pp-run, .pp[data-mt="out"] .pp-prog i { transition: all .18s cubic-bezier(.2,.8,.2,1); }
