@@ -205,6 +205,21 @@ with `hybrid` (Two modes: guide and operator) as the reading that fits "both". I
 here; it is the first thing to confirm with the operator, and until it is confirmed the record is one
 dimension short of what this file says.
 
+## Gates: what can and cannot be proven here
+
+Run them with a writable temp root, or bun refuses before any gate does:
+
+```bash
+B="/path/to/writable/tmp"; BUN_TMPDIR="$B" BUN_INSTALL="$B/install" TMPDIR="$B" bun run validate
+```
+
+- **`bun run validate` — green.** `content gate — OK · scanned: topics 33 · locales 2 · tracks 2 ·
+  stages 8 · levels 4 · tasks 2 (draft 2, published 0, rejected 0) · prereqs 33 tag(s), 17 with edges`.
+- **`bun run gate` — blocked before the content gate is reached.** It runs `check:schema` first, and
+  the schema gate needs a scratch PostgreSQL cluster: `schema gate FAILED: the scratch cluster did not
+  start`. That is the machine, not the branch. The full gate therefore has to be run where a scratch
+  cluster can start, and the closing commit must say which gate was proven and which was not.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
