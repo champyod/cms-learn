@@ -299,6 +299,26 @@ One consequence: the record has roles the token file does not yet carry — a li
 face, the code face, a measure and two densities. Each needs a token name and a mapping line, which the
 rebuild must add rather than reuse another role's.
 
+## Can a build session answer every visual question from the record?
+
+Audited by extracting the visual vocabulary the page templates actually use — one hundred and fifteen
+distinct classes across `design/pages/*.tsx` — and mapping each family to the dimension that answers it:
+
+| Family in the templates | Answered by |
+|---|---|
+| `text-*`, `font-*`, `leading-*`, `tracking-*` | type: pairing, faces, scale, base, hierarchy (16-25) |
+| `bg-*`, `text-*` colours, `border-*` | colour: ground, accent, count, sets, status (7-14) |
+| `gap-*`, `mt-*` spacing | spacing base and density (33, 29) |
+| `rounded-*` | **radius (34) — unanswered** |
+| `shadow-*` | **elevation (35) — unanswered** |
+| `btn*`, `input*`, `form-control`, `label-text` | components: prominence, form, input, selection (37-40) |
+| `grid`, `flex`, `w-*`, `max-w-*` | layout: shell, width, grid (26-28) |
+| `opacity-70` on muted text | hierarchy's ink channel (23), with the muted value still in conflict |
+
+So the audit answers its own question: the templates' vocabulary maps onto the record **except where the
+record is open** — radius and elevation, plus the muted value that fails its own floor. That is the same
+two-item blocker the record checker names, reached by a different route.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
