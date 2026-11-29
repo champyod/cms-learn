@@ -51,6 +51,33 @@ manual run — so the reviewed file is the only file that can reach a cluster.
 `check:schema:falsify` breaks the plan, the digests, and the source in seven ways and requires the
 specific refusal each time, because a harness that crashes also exits non-zero.
 
+## The server the plan needs
+
+The plan requires **PostgreSQL 15 or newer**. One constraint needs it: `generation_artefacts_call_unique`
+is `UNIQUE NULLS NOT DISTINCT (job_id, step, kind, locale, call_index)` — `deploy/schema/generation.sql:174`,
+rendered to `deploy/plan/0001_init.sql:583` — and `NULLS NOT DISTINCT` is the PostgreSQL 15 spelling of
+"these two NULLs are the same value".
+
+What the deployment runs is much newer: `release.toml` pins `[images.database]` to `postgres:18.6` with
+digest `sha256:979bccfde35445db618c65107d27d08c6c21339d8dc3ad4c830c6633947be0e4`, which renders into
+`deploy/docker-compose.yml:191`, and `docs/dependencies.md` records 18.6. So the minimum and the pin agree,
+with room between them: 15 is what a reader deploying against a distribution database has to meet, and the
+stack runs 18.6.
+
+An older server fails as a syntax error rather than a version refusal. Applying the committed plan to
+PostgreSQL 14.24 stops at the constraint that carries `NULLS NOT DISTINCT`:
+
+```text
+ERROR: syntax error at or near "NULLS" (SQLSTATE 42601) at deploy/plan/0001_init.sql:583
+```
+
+Nothing refuses a server older than 15: no check exists yet, and the reason is that none of the three
+places that touch a database reads its version. `tools/apply-plan.sh` verifies the plan's digests before
+connecting, `check:schema` applies the plan to whatever cluster it is pointed at, and the schema container
+applies the same plan the same way — a version refusal would be a new check, not a stronger reading of
+these. The first thing that fails on an old server is the DDL above, so this paragraph is where the
+requirement is written.
+
 ## Tables
 
 | File | Holds |

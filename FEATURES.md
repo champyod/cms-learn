@@ -15,7 +15,7 @@ an agent can be held to; marking one ● without evidence is the failure this fi
 IDs are allocated by area and never reused, so gaps are reserved, not lost: `F-001–019` content,
 `F-020–029` judge, `F-030–049` web, `F-050–059` accounts and security, `F-060–079` operations.
 
-Counts at last update: **53 shipped · 6 partial · 8 planned** (67 features).
+Counts at last update: **53 shipped · 7 partial · 7 planned** (67 features).
 
 ---
 
@@ -89,7 +89,7 @@ Counts at last update: **53 shipped · 6 partial · 8 planned** (67 features).
 | F-056 | One action layer both administrator surfaces call: every action checks its capability, and the acting account is passed in, never read from a request (ADR 0019) | C | ● | `api/include/cms/api/admin_actions.hpp`, `api/src/admin_actions.cpp`, `api/tests/admin_actions_creation_test.cpp` |
 | F-057 | Learner, administrator and system are separate account tables, with a kind beside every recorded actor (ADR 0016, 0020) | A | ● | `deploy/schema/authority.sql`, `deploy/schema/settings.sql`, `docs/decisions/0020-one-actor-pattern.md`, `bun run check:schema` |
 | F-058 | Administrator panel on its own listener: roster and five actions, per-session CSRF token compared before any work, the actor taken from the session | A | ● | `api/src/admin_routes.cpp`, `api/src/csrf.cpp`, `api/tests/admin_panel_e2e.sh` (21 assertions), `bun run check:templates` |
-| F-055 | PII minimisation and retention policy (minors) | A | ○ | decided in ADR 0064: retention is fixed as the account's lifetime, with account deletion as the erasure mechanism and the schema's cascade as its enforcement; what is not built is the administrator deletion path, the notice in the settings catalogue, a case proving the cascade deletes submissions, and the store and backup side of the promise |
+| F-055 | PII minimisation and retention policy (minors) | A | ◐ | ADR 0064 fixes retention at the account's lifetime and makes deletion the erasure; the path that runs is `close_account` (`api/src/admin_actions.cpp`), which clears the handle to a tombstone built from the account's own id, the email, the verified moment, the password hash and the level, keeps the submissions attached to the id, refuses an unknown account and a second close by name, writes one audit row and takes `user:write` — the account row itself cannot be deleted once it has acted, because audit events and sessions name it without a cascade, so the submissions are kept rather than cascaded; `api/tests/admin_actions_lifecycle_test.cpp` proves the close against a live cluster (six cases), and the reserved `closed-` prefix stops a second account from holding a victim's tombstone and blocking the erasure. What is not built: the notice in the settings catalogue and the store and backup side of the promise, so a dump that already holds the address is not reached yet |
 
 ## Operations
 
