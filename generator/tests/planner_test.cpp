@@ -85,6 +85,23 @@ TEST_CASE("the plan body is kept as one minified JSON object", "[generate]") {
   CHECK((*planned)[0].intended_complexity == "O(n + q)");
 }
 
+TEST_CASE("a row the teacher left blank is marked as unset, not as a template's", "[generate]") {
+  auto value = brief();
+  value.constraints = "";
+  value.cast = "";
+
+  const auto prompt = cms::generate::planner_prompt(value, 1, 4);
+
+  REQUIRE(prompt.has_value());
+  // The brief used to print "(the template's)", which named a source that does not exist anywhere in this
+  // repository: a reader of the prompt was told a template supplied the row, and no template ever did.
+  CHECK(prompt->find("(the template's)") == std::string::npos);
+  CHECK(prompt->find("constraints: (not set)") != std::string::npos);
+  CHECK(prompt->find("cast: (not set)") != std::string::npos);
+  // A row the teacher did set is still carried verbatim.
+  CHECK(prompt->find("io: n and q, then the sequence, then q pairs") != std::string::npos);
+}
+
 TEST_CASE("each shard is told which candidate it is and what the teacher set", "[generate]") {
   const auto prompt = cms::generate::planner_prompt(brief(), 2, 4);
 

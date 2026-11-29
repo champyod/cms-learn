@@ -11,7 +11,7 @@ namespace {
 
 using detail::trimmed;
 
-constexpr std::string_view BLANK_ROW = "(the template's)";
+constexpr std::string_view BLANK_ROW = "(not set)";
 
 auto as_list(const std::vector<std::string>& values) -> std::string {
   auto joined = std::string{};
