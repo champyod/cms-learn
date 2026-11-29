@@ -610,6 +610,30 @@ const APPLY = {
     if (!SM.includes(optId)) return taskPage({ energy: levelFor("energy") });
     return taskPage({ energy: levelFor("energy"), sm: optId, paragraph: STATEMENT });
   },
+  "task-card": (optId) => {
+    const FIELDS = {
+      title: ["Title", "Shortest Path in a Grid"],
+      difficulty: ["Difficulty", "1200"],
+      rung: ["Rung", "stage 2 · rung 3"],
+      topics: ["Topics", "bfs · queue"],
+      stage: ["Stage", "TOI-Zero › Stage 2"],
+      solved: ["Solved", "solved 3 days ago"],
+      acceptance: ["Acceptance", "41% of attempts pass"],
+      time: ["Time", "median 14 min"],
+      source: ["Source", "TOI 2019"],
+      author: ["Author", "curated by MWIT"],
+      limits: ["Limits", "1 s · 256 MB"],
+      example: ["Example", "3 4 · .#.."],
+      hints: ["Hints", "2 hints available"],
+    }[optId];
+    if (!FIELDS) return taskPage({ energy: levelFor("energy") });
+    const card = `<div class="tc"><div class="tc-row"><span class="tc-k">${FIELDS[0]}</span><span class="tc-v">${FIELDS[1]}</span></div><div class="tc-note">One card field, drawn as it would appear in the bank. The decision is which of these thirteen a card or row carries.</div></div>`;
+    const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`).replace(
+      /<main class="tl-main">.*<\/main>/s,
+      `<main class="tl-main"><h1 class="hm-h">Task card field</h1>${card}</main>`,
+    );
+    return shellFrame("top", "--ppw:1024px", page);
+  },
   "verdict-fields": (optId) => {
     const F = {
       state: ["Verdict", "Wrong answer"],
