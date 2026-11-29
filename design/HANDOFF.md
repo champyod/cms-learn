@@ -144,12 +144,17 @@ under SC 1.4.11. Which reading binds the <=tokens-> must be settled before the c
   nothing.
 - `design/review/answers.json`, `current.txt`, `README.md` — the record, the pointer, the protocol.
 
-Serve the repo root on one port and browse that server's **root**: `/` must answer with
-`design/review/index.html`, `/current` with `current.txt` and `/answers` with `answers.json`, so the
-page keeps its one address and needs no query string. A plain static server does not do the three
-mappings — either add them or map them in a tiny handler. If the port is already taken, kill what
-holds it before starting another; a bind that fails because of a stale server exits quietly and the
-page then looks stale.
+Serve the instrument with its own server, which is in the repo:
+
+```bash
+node design/review/serve.mjs --port 8766
+```
+
+`/` answers with `index.html`, `/current` with `current.txt` and `/answers` with `answers.json`, so the
+page keeps one address and advancing the review is a one-number edit. `--fonts <dir>` serves preview-only
+faces under `/preview-fonts/` and injects the stylesheet at serve time, so no font and no scratch path is
+ever written into a tracked file. A plain static server does not do the three mappings, and a bind that
+fails because of a stale server exits quietly — the page then looks stale.
 
 Headless runs use a fresh profile, so localStorage does not persist between them: a temporary
 `design/review/__seed.html` that writes the state from `location.hash` and redirects to `/` is the way
