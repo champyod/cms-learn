@@ -1,0 +1,72 @@
+# Design review studio
+
+A decision instrument for the whole frontend, not a proposal. It exists because every visual choice in
+this product was made by an agent or inherited from a token file, and the operator asked to make those
+choices themselves — with every alternative visible, the reasoning stated, and nothing preselected.
+
+The shipped product is unchanged by anything in this directory.
+
+## Open it
+
+Serve the repo root and visit `/design/review/`:
+
+```bash
+python3 -m http.server 8766
+```
+
+The page is **one live preview**: a strip naming the current decision and its choices, and below it
+the real product page. Click a choice and the page changes; nothing is rendered twice, and there is no
+index, layer list or navigation panel. The review moves one decision per screen, in chat, and the page
+follows it.
+
+The page has one address — the server's root. It reads `/current` (a one-line text file beside this
+README) to know which decision is on screen, so advancing the review is a one-number edit and the
+address never changes.
+
+The review chrome is deliberately plain grey. Styling the instrument in the product's own palette
+would make every option look worse than "what already exists" and bias the answers.
+
+## What is in it
+
+Ten layers, 67 dimensions, 464 options. Each option carries the design-theory lens it trades on
+(Hick, Fitts, Gestalt, WCAG, reading measure, goal gradient, split attention, and so on), and each
+dimension carries a short comparison and, where one exists, what the shipped product does today.
+
+Counts are generated from `catalogue.js`, so they cannot drift from what is rendered.
+
+## How to answer
+
+- Every dimension accepts one option (or several, where marked **multi-select**).
+- Every dimension also has a free-text field. If the real answer is not on the list, write it; that is
+  a valid answer and the list stays open rather than pretending it was complete.
+- Nothing is preselected, including dimensions where the current product already has an answer.
+  "Today" is context, not a default.
+- Options that conflict with a recorded invariant or ADR are shown with a warning. They are not
+  removed: reopening an invariant is a legitimate decision, it just has to be a deliberate one.
+- Answers persist in this browser's localStorage only. **Download decisions** writes them as Markdown;
+  the answer is also given in chat, which is what actually gets recorded.
+
+## What happens to an answer
+
+Nothing is implemented from a click. The decisions are grouped into the layers above, and each layer
+that changes the product becomes one ADR in `docs/decisions/` **in the same commit** as the code, per
+`AGENTS.md`. A dimension answered "keep what exists" is recorded too, so the next reader knows it was
+decided rather than forgotten.
+
+Style choices that do not change the content model can be implemented directly once chosen
+(`web/tokens.css` remains the single token source). Choices that reopen an invariant — a level on a
+task, a placeholder in place of missing content, a second palette — need the ADR first.
+
+## Files
+
+| File | Holds |
+|---|---|
+| `index.html` | the shell: the strip, the stage, and the product page's styles |
+| `review.js` | which dimension is on screen, the choice strip, the live page, storage |
+| `catalogue.js` | the option space: layers, dimensions, options, theory notes, invariant flags |
+| `answers.json` | decisions taken so far, published beside the page so it opens on the current record |
+| `current.txt` | which decision the page is showing, one number |
+| `README.md` | this protocol |
+
+`catalogue.js` is data only and decides nothing. `review.js` holds one `APPLY` entry per decision
+that can change the preview; a decision with no entry shows today's page and says so in the strip.

@@ -1,0 +1,401 @@
+/* One file, one live preview. The catalogue holds the decisions; this file draws the current
+ * dimension as a strip of choices over a real page, so the preview is the product and there is
+ * nothing else to navigate.
+ *
+ * ?i=N picks the dimension (1-based); with no parameter it opens the first unanswered one.
+ */
+const C = window.DESIGN_CATALOGUE;
+const STORE_KEY = "cms-learn-design-review-v1";
+const DIMS = C.layers.flatMap((layer) =>
+  layer.dimensions.map((d) => ({ ...d, layerTitle: layer.title }))
+);
+
+let answers = {};
+try { answers = JSON.parse(localStorage.getItem(STORE_KEY) || "{}") || {}; } catch (_) { answers = {}; }
+
+const answerFor = (id) => {
+  const a = answers[id] || (answers[id] = { sel: [], own: "" });
+  if (!Array.isArray(a.sel)) a.sel = [];
+  return a;
+};
+const isDecided = (d) => {
+  const a = answers[d.id];
+  return !!a && (a.sel.length > 0 || (a.own || "").trim() !== "");
+};
+const save = () => localStorage.setItem(STORE_KEY, JSON.stringify(answers));
+
+/* The server publishes which decision is current, so the page has one address and no query
+ * string: open the root and it shows the decision the conversation is on. */
+let position = 1;
+
+/* The shipped page, rendered at one energy level. Everything below the strip is the product:
+ * dark judge-mono ground, the real statement, the editor, the verdict. */
+const ENERGY = { "very-calm": 0, calm: 1, balanced: 2, charged: 3, high: 4 };
+const TODAY_ENERGY = 1;
+
+/* Register is most visible where the product has bad news to deliver, so the technicality
+ * decision previews the page in its compile-error state. */
+const REGISTER = {
+  tool: {
+    run: "Run", submit: "Submit",
+    verdict: "Compile failed",
+    detail: "Line 12.",
+    hint: "main.cpp:12:5: error: expected ';' before '}'",
+  },
+  "mostly-tool": {
+    run: "Run tests", submit: "Submit",
+    verdict: "Compile failed",
+    detail: "Line 12: expected ';' before '}'.",
+    hint: "What does this mean?",
+  },
+  neutral: {
+    run: "Run tests", submit: "Submit",
+    verdict: "Could not compile",
+    detail: "Something in your program stopped the compiler on line 12.",
+    hint: "Check line 12.",
+  },
+  "mostly-human": {
+    run: "Run tests", submit: "Submit",
+    verdict: "Could not compile",
+    detail: "Your program didn't compile: line 12 needs a semicolon before the closing brace.",
+    hint: "",
+  },
+  "plain-plus-verbatim": {
+    run: "Run tests", submit: "Submit",
+    verdict: "Compile error",
+    detail: "Line 12: a semicolon is missing before the closing brace.",
+    hint: "main.cpp:12:5: error: expected ';' before '}' token",
+  },
+  human: {
+    run: "Check it", submit: "Submit",
+    verdict: "Almost there",
+    detail: "The compiler stopped at line 12 — a semicolon is missing before the closing brace. Fix that and submit again.",
+    hint: "",
+  },
+};
+
+/* Ten errors, in the same five voices: the message has to survive a compile that is long, not
+ * just a one-line typo. Nothing here decides truncation — the judge already emits all of them. */
+const MULTI = {
+  tool: {
+    head: "Compile failed. 10 errors.",
+    lines: ["Line 12.", "Line 18.", "Line 40."],
+  },
+  "mostly-tool": {
+    head: "Compile failed. 10 errors.",
+    lines: [
+      "Line 12: expected ';' before '}'.",
+      "Line 18: 'n' was not declared in this scope.",
+      "Line 40: no matching function for call to 'bfs'.",
+    ],
+  },
+  neutral: {
+    head: "Could not compile. 10 things went wrong.",
+    lines: [
+      "Line 12 stopped the compiler.",
+      "Line 18 uses a name that is not declared.",
+      "Line 40 calls something that does not exist.",
+    ],
+  },
+  "mostly-human": {
+    head: "Your program didn't compile. 10 things need fixing.",
+    lines: [
+      "Line 12 is missing a semicolon.",
+      "Line 18 uses n before it exists.",
+      "Line 40 calls bfs with the wrong arguments.",
+    ],
+  },
+  "plain-plus-verbatim": {
+    head: "Compile error: a semicolon is missing before the closing brace.",
+    lines: [
+      "main.cpp:12:5: error: expected ';' before '}' token",
+      "main.cpp:18:3: error: 'n' was not declared in this scope",
+      "main.cpp:40:9: error: no matching function for call to 'bfs(int, int)'",
+    ],
+  },
+  human: {
+    head: "Almost there — 10 errors, and the first one is the real blocker.",
+    lines: [
+      "Line 12 is missing a semicolon before the closing brace.",
+      "Line 18 only fails because of that one.",
+      "Start with 12; several of the others will disappear with it.",
+    ],
+  },
+};
+
+/* The same voice on good news: a register that only works when delivering a failure is half a voice. */
+const SUCCESS = {
+  tool: { head: "Accepted", detail: "" },
+  "mostly-tool": { head: "Accepted", detail: "10 / 10 tests · 0.04 s" },
+  neutral: { head: "All tests passed", detail: "10 / 10 · 0.04 s · 12 MB" },
+  "mostly-human": { head: "All tests passed", detail: "Your solution passed 10 of 10 tests." },
+  "plain-plus-verbatim": { head: "Accepted", detail: "10 / 10 tests · 0.04 s" },
+  human: { head: "That's it — all 10 tests pass", detail: "0.04 s, 12 MB. Next up: Range Sum Queries." },
+};
+
+function casesFor(reg, energy) {
+  const r = REGISTER[reg];
+  const ok = SUCCESS[reg];
+  return `<div class="cases">
+    <div class="case"><div class="case-h">One error</div>
+      <div class="pp mini" data-lv="${energy}"><div class="pp-verdict bad"><b>${r.verdict}</b><span>${r.detail}</span></div>${r.hint ? `<div class="pp-hint">${r.hint}</div>` : ""}</div></div>
+    <div class="case"><div class="case-h">Ten errors</div>
+      <div class="pp mini" data-lv="${energy}"><div class="pp-verdict bad"><b>${MULTI[reg].head}</b></div><div class="pp-errlist">${MULTI[reg].lines.map((l) => `<div>${l}</div>`).join("")}</div><div class="pp-hint">First 3 of 10 · full log (12 KB)</div></div></div>
+    <div class="case"><div class="case-h">All tests pass</div>
+      <div class="pp mini" data-lv="${energy}"><div class="pp-verdict"><b>${ok.head}</b>${ok.detail ? `<span>${ok.detail}</span>` : ""}</div></div></div>
+  </div>`;
+}
+
+/* Voice is the personality across labels, empty states and verdicts, where register is only the
+ * technical-to-human axis. Same page, different speaker. */
+const VOICE = {
+  operator: { run: "Run", submit: "Submit", ok: "Accepted", bad: "Wrong answer. Test 24 of 30.", empty: "No tasks match." },
+  coach: { run: "Run tests", submit: "Submit", ok: "Nice — all 10 tests passed.", bad: "Almost — test 24 is the one that failed. Check the empty grid case.", empty: "Nothing here yet. Try a wider range — you're close." },
+  teacher: { run: "Run tests", submit: "Submit", ok: "Your solution passed 10 of 10 tests.", bad: "Your solution passed 8 of 10 tests.", empty: "No tasks match these filters." },
+  peer: { run: "Run tests", submit: "Submit", ok: "All green. That one's done.", bad: "Test 24 says no. BFS again?", empty: "No matches. Loosen it a bit?" },
+  neutral: { run: "Run tests", submit: "Submit", ok: "All tests passed.", bad: "Wrong answer on test 24.", empty: "No tasks match these filters." },
+  "formal-th": { run: "ตรวจสอบ", submit: "ส่งคำตอบ", ok: "ผลการตรวจ: ผ่านทั้ง 10 กรณีทดสอบ", bad: "ผลการตรวจ: ไม่ผ่านกรณีทดสอบที่ 24", empty: "ไม่พบโจทย์ที่ตรงกับเงื่อนไข" },
+  playful: { run: "Run it", submit: "Send it", ok: "Nailed it — 10/10 ✨", bad: "Oof, test 24 got you. One more go?", empty: "Nothing here! Fewer filters?" },
+  "bilingual-mirror": { run: "ตรวจสอบ / Run", submit: "ส่งคำตอบ / Submit", ok: "ผ่านทั้งหมด 10/10 · All 10 tests passed", bad: "ไม่ผ่านกรณีที่ 24 · Wrong answer on test 24", empty: "ไม่พบโจทย์ · No tasks match" },
+};
+
+function voiceCases(id, energy) {
+  const v = VOICE[id];
+  return `<div class="cases">
+    <div class="case"><div class="case-h">Nothing found</div>
+      <div class="pp mini" data-lv="${energy}"><div class="pp-empty">${v.empty}</div></div></div>
+    <div class="case"><div class="case-h">Wrong answer</div>
+      <div class="pp mini" data-lv="${energy}"><div class="pp-verdict bad"><b>${v.bad}</b></div></div></div>
+    <div class="case"><div class="case-h">All tests pass</div>
+      <div class="pp mini" data-lv="${energy}"><div class="pp-verdict"><b>${v.ok}</b></div></div></div>
+  </div>`;
+}
+
+const OPTION = new Map();
+C.layers.forEach((l) => l.dimensions.forEach((d) => d.options.forEach((o) => OPTION.set(`${d.id}:${o.id}`, o))));
+
+/* A theme policy is about how many grounds exist, so the three possible grounds are shown. */
+function themeCases() {
+  const ground = (bg, ink, label) => `<div class="case"><div class="case-h">${label}</div>
+    <div class="pp mini" style="background:${bg};color:${ink}">
+      <div class="pp-verdict"><b>✓ Accepted</b><span>10 / 10 tests</span></div>
+    </div></div>`;
+  return `<div class="cases">
+    ${ground("#141210", "#ece5da", "Dark (chosen ground)")}
+    ${ground("#faf6ee", "#1b1a17", "Light")}
+    ${ground("#ffffff", "#000000", "High contrast")}
+  </div>`;
+}
+
+function levelFor(dimId) {
+  const chosen = (answers[dimId] && answers[dimId].sel[0]) || "";
+  return ENERGY[chosen] ?? TODAY_ENERGY;
+}
+
+function demoFor(dimId, optId) {
+  const o = OPTION.get(`${dimId}:${optId}`);
+  return o ? o.demo : undefined;
+}
+
+const CONTRAST_MUTE = { aa: "62%", aaa: "80%", "aa-body": "72%", max: "92%" };
+
+function cssFor(ground, accent, status, mute) {
+  const parts = [];
+  if (ground) parts.push(`background:${ground.bg}`, `color:${ground.ink}`);
+  if (accent) parts.push(`--acc:${accent.bg}`, `--acc-ink:${accent.on}`);
+  if (status && status.length === 4) {
+    parts.push(`--ok:${status[0]}`, `--warn:${status[1]}`, `--bad:${status[2]}`, `--info:${status[3]}`);
+  }
+  if (mute) parts.push(`--mute:${mute}`);
+  return parts.length ? ` style="${parts.join(";")}"` : "";
+}
+
+/* The status palette is four colours that only matter together, so they are shown together. */
+function statusCases(colors, glyph) {
+  const [ok, warn, bad, info] = colors || ["var(--ok)", "var(--warn)", "var(--bad)", "var(--info)"];
+  const g = (mark) => (glyph ? `${mark} ` : "");
+  const vars = `--ok:${ok};--warn:${warn};--bad:${bad};--info:${info}`;
+  return `<div class="cases four">
+    <div class="case"><div class="case-h">Accepted</div>
+      <div class="pp mini" style="${vars}"><div class="pp-verdict"><b>${g("✓")}Accepted</b><span>10 / 10 tests</span></div></div></div>
+    <div class="case"><div class="case-h">Warning</div>
+      <div class="pp mini" style="${vars}"><div class="pp-verdict warn"><b>${g("!")}Memory close to the limit</b><span>241 / 256 MB</span></div></div></div>
+    <div class="case"><div class="case-h">Wrong answer</div>
+      <div class="pp mini" style="${vars}"><div class="pp-verdict bad"><b>${g("✕")}Wrong answer</b><span>test 24 of 30</span></div></div></div>
+    <div class="case"><div class="case-h">Information</div>
+      <div class="pp mini" style="${vars}"><div class="pp-verdict info"><b>${g("i")}Queued</b><span>position 3</span></div></div></div>
+  </div>`;
+}
+
+function taskPage(opts = {}) {
+  const pick = (id) => (answers[id] && answers[id].sel[0]) || "";
+  const energy = opts.energy ?? levelFor("energy");
+  const reg = opts.register ? REGISTER[opts.register] : null;
+  const voiceId = opts.voice || pick("voice");
+  const v = voiceId ? VOICE[voiceId] : null;
+  const verdictMark = opts.glyph ? "✓ " : "";
+  const runLabel = reg ? reg.run : v ? v.run : "Run tests";
+  const submitLabel = reg ? reg.submit : v ? v.submit : "Submit";
+  const eraId = opts.era || pick("era");
+  const groundId = opts.groundId !== undefined ? opts.groundId : pick("ground");
+  const g = opts.ground !== undefined ? opts.ground : demoFor("ground", groundId || "olive");
+  const acc = opts.accent !== undefined ? opts.accent : demoFor("accent", pick("accent"));
+  const statusId = opts.statusId !== undefined ? opts.statusId : pick("status");
+  const statusRaw = opts.status !== undefined ? opts.status : demoFor("status", statusId);
+  const statusDemo = statusRaw && statusRaw.colors ? statusRaw.colors : statusRaw;
+  const logo = opts.logo || pick("logo") || "mark-word";
+  const brandId = opts.brandId !== undefined ? opts.brandId : pick("brand-colours") || pick("accent-count");
+  const brandAttr = brandId ? ` data-brand="${brandId}"` : "";
+  const contrastId = opts.contrastId !== undefined ? opts.contrastId : pick("contrast");
+  const style = cssFor(g, acc, statusDemo, CONTRAST_MUTE[contrastId]);
+  const groundAttr = groundId ? ` data-ground="${groundId}"` : "";
+  const era = eraId ? ` data-era="${eraId}"` : "";
+  const brand = logo === "none" ? ""
+    : logo === "mark" ? `<span class="pp-mark pp-mark-lg" role="img" aria-label="CMS Learn"></span>`
+    : logo === "word" ? `<b>CMS Learn</b>`
+    : `<span class="pp-mark" aria-hidden="true"></span><b>CMS Learn</b>`;
+  const hero = logo === "hero" ? `<div class="pp-hero"><span class="pp-mark" aria-hidden="true"></span></div>` : "";
+  const th = opts.lang === "th" || opts.lang === "th+en";
+  const both = opts.lang === "th+en";
+  const title = th ? "เส้นทางสั้นที่สุดในตาราง" : "Shortest Path in a Grid";
+  const sub = th ? "" : `<div class="pp-th" lang="th">เส้นทางสั้นที่สุดในตาราง</div>`;
+  const para = th
+    ? `<p class="pp-p" lang="th">กำหนดตารางขนาด <code>n</code> แถว <code>m</code> คอลัมน์ แต่ละช่องเป็นช่องว่างหรือช่องกีดขวาง จงหาจำนวนก้าวที่น้อยที่สุด หรือ <code>-1</code> ถ้าไปไม่ถึง</p>${both ? `<p class="pp-p">You are given a grid of <code>n</code> rows and <code>m</code> columns. Print the minimum number of steps, or <code>-1</code>.</p>` : ""}`
+    : `<p class="pp-p">You are given a grid of <code>n</code> rows and <code>m</code> columns. Each cell is either free or blocked. Print the minimum number of steps, or <code>-1</code>.</p>`;
+  return `<div class="pp"${era}${groundAttr}${brandAttr}${style} data-lv="${energy}">
+    <div class="pp-top">
+      ${brand}
+      <span class="pp-lang">ไทย / EN</span>
+    </div>
+    <div class="pp-body">
+      ${hero}
+      <div class="pp-crumb">TOI-Zero › Stage 2</div>
+      <h1 class="pp-title">${title}</h1>
+      ${sub}
+      ${brandId === "track" ? `<div class="pp-tracks"><span class="pp-track usaco">USACO · gold</span><span class="pp-track ioi">IOI · day 2</span></div>` : ""}
+      <div class="pp-meta"><span class="pp-diff">1200</span><span class="pp-topic">bfs</span><span class="pp-topic">queue</span><span>1 s · 256 MB</span></div>
+      ${para}
+      <div class="pp-io"><pre>${th ? "ข้อมูลเข้า" : "Input"}
+3 4
+....
+.#..
+....</pre><pre>${th ? "ผลลัพธ์" : "Output"}
+5</pre></div>
+      <div class="pp-ed">
+        <div class="pp-edbar"><span>main.cpp</span><span class="pp-run">${runLabel}</span><span class="pp-submit">${submitLabel}</span></div>
+        <pre class="pp-code">int main() {
+  int n, m; cin &gt;&gt; n &gt;&gt; m;
+  // bfs from (sr, sc)
+}</pre>
+      </div>
+      ${energy >= 2 ? `<div class="pp-prog"><i></i></div>` : ""}
+      ${reg
+        ? `<div class="pp-verdict bad"><b>${reg.verdict}</b><span>${reg.detail}</span></div>${reg.hint ? `<div class="pp-hint">${reg.hint}</div>` : ""}`
+        : `<div class="pp-verdict"><b>${verdictMark}${v ? v.ok : "Accepted"}</b><span>10 / 10 tests · 0.04 s · 12 MB</span></div>`}
+      ${energy >= 3 ? `<div class="pp-strip">${energy >= 4 ? '<span class="pp-stars">★★★</span>' : ""}Stage complete · 3 tasks today</div>` : ""}
+    </div>
+  </div>`;
+}
+
+/* Each decision knows how to apply one of its options to the preview, keyed by the decision id.
+ * A decision with no entry shows today's page, and the strip says so rather than pretending. */
+const APPLY = {
+  energy: (optId) => taskPage({ energy: ENERGY[optId] ?? TODAY_ENERGY }),
+  technicality: (optId) => taskPage({ energy: levelFor("energy"), register: optId }) + casesFor(optId, levelFor("energy")),
+  era: (optId) => taskPage({ energy: levelFor("energy"), era: optId }),
+  logo: (optId) => taskPage({ energy: levelFor("energy"), logo: optId }),
+  ground: (optId) => taskPage({ energy: levelFor("energy"), ground: demoFor("ground", optId), groundId: optId }),
+  accent: (optId) => taskPage({ energy: levelFor("energy"), accent: demoFor("accent", optId) }),
+  "accent-count": (optId) => taskPage({ energy: levelFor("energy"), brandId: optId }),
+  contrast: (optId) => taskPage({ energy: levelFor("energy"), contrastId: optId }),
+  scheme: (optId) => {
+    const d = demoFor("scheme", optId);
+    if (!d) return taskPage({ energy: levelFor("energy") });
+    const face = (set, label) => `<div class="pair-label">${label}</div>${taskPage({
+      energy: levelFor("energy"),
+      ground: { bg: set.bg, ink: set.ink },
+      accent: { bg: set.acc, on: set.inkOn },
+    })}`;
+    return `<div class="pair">${face(d.dark, "Dark")}${face(d.light, "Light")}</div>`;
+  },
+  theme: (optId) => taskPage({ energy: levelFor("energy"), themeId: optId }) + themeCases(optId),
+  status: (optId) => {
+    const d = demoFor("status", optId);
+    const colors = d && d.colors;
+    const glyph = optId === "dual";
+    return taskPage({ energy: levelFor("energy"), status: colors, statusId: optId, glyph }) + statusCases(colors, glyph);
+  },
+  voice: (optId) => taskPage({
+    energy: levelFor("energy"),
+    voice: optId,
+    lang: optId === "formal-th" ? "th" : optId === "bilingual-mirror" ? "th+en" : "en",
+  }) + voiceCases(optId, levelFor("energy")),
+};
+const previewable = (d) => typeof APPLY[d.id] === "function";
+
+function viewFor(d, optId) {
+  return previewable(d) && optId ? APPLY[d.id](optId) : taskPage({ energy: levelFor("energy") });
+}
+
+const strip = document.getElementById("strip");
+const stage = document.getElementById("stage");
+
+function render() {
+  const d = DIMS[position - 1];
+  const a = answerFor(d.id);
+  const chosen = a.sel[0] || "";
+  document.title = `${d.title} · cms-learn preview`;
+
+  strip.innerHTML = `<div class="strip-head">
+      <span class="strip-pos">${esc(d.layerTitle)} · ${position} / ${DIMS.length}</span>
+      <h2>${esc(d.title)}</h2>
+      <p>${esc(d.question)}</p>
+    </div>
+    <div class="chips" role="group" aria-label="${esc(d.title)}">
+      ${d.options.map((o) => `<button type="button" class="chip" data-opt="${esc(o.id)}"
+        aria-pressed="${chosen === o.id}" title="${esc(o.desc)}">${esc(o.name)}</button>`).join("")}
+    </div>
+    <div class="strip-note">${previewable(d)
+      ? (chosen ? "" : "Nothing chosen yet — the page shows the product as it is today.")
+      : "No live preview for this decision yet; the page below is today's product."}</div>`;
+
+  stage.innerHTML = viewFor(d, chosen);
+  stage.setAttribute("data-dim", d.id);
+}
+
+strip.addEventListener("click", (e) => {
+  const chip = e.target.closest(".chip");
+  if (!chip) return;
+  const d = DIMS[position - 1];
+  const a = answerFor(d.id);
+  const id = chip.dataset.opt;
+  a.sel = a.sel.length === 1 && a.sel[0] === id ? [] : [id];
+  save();
+  render();
+});
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+async function start() {
+  try {
+    const res = await fetch("/current", { cache: "no-store" });
+    const n = Number((await res.text()).trim());
+    if (Number.isInteger(n) && n >= 1 && n <= DIMS.length) position = n;
+  } catch (_) {
+    const open = DIMS.findIndex((d) => !isDecided(d));
+    position = open === -1 ? 1 : open + 1;
+  }
+  // Decisions already taken in the conversation are published here; a click in this browser wins.
+  try {
+    const res = await fetch("/answers", { cache: "no-store" });
+    const decided = await res.json();
+    Object.entries(decided).forEach(([id, sel]) => {
+      if (!answers[id] || !answers[id].sel.length) answers[id] = { sel, own: "" };
+    });
+  } catch (_) { /* the page still works standalone */ }
+  render();
+}
+
+start();

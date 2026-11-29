@@ -1,0 +1,1533 @@
+/* The design decision catalogue for cms-learn's frontend.
+ *
+ * This file decides nothing. Every dimension lists the option space, each option carries the
+ * design-theory lens it trades on, and every dimension accepts an answer that is not on the list.
+ * Nothing is preselected and nothing is removed; options that conflict with a recorded invariant or
+ * ADR are marked `flag` so the conflict is visible rather than silently filtered out.
+ *
+ * Loaded as a classic script (no build step, no module CORS problems over file://).
+ */
+window.DESIGN_CATALOGUE = {
+  version: 1,
+  note:
+    "No option is selected. Choose one per dimension (or several where marked multi). " +
+    "Every dimension has a free-text field: if the real answer is not here, write it and the list " +
+    "stays open rather than pretending it was complete.",
+
+  theory: [
+    ["Hick's law", "Decision time rises with the log of the number of visible choices. Fewer, clearer options at each moment beat a complete menu."],
+    ["Fitts's law", "Time to hit a target depends on distance and size. Primary actions deserve size and proximity, not equal weight."],
+    ["Jakob's law", "People expect your product to work like the other products they use. Novelty costs learning."],
+    ["Gestalt: proximity", "Elements close together read as one group; whitespace is a stronger grouping signal than a border."],
+    ["Gestalt: common region", "A shared background or container groups items more strongly than similarity of style."],
+    ["Recognition over recall", "Showing the option beats making the user remember it. Relevant to menus, samples, and saved state."],
+    ["Progressive disclosure", "Defer secondary detail to a second layer so the first screen answers one question."],
+    ["Signal-to-noise (Tufte)", "Every mark that is not data competes with data. Decoration has a measurable cost in scan time."],
+    ["Reading measure", "Prose reads fastest around 45–75 characters per line; past ~80 the eye loses the return sweep."],
+    ["Typographic scale", "A consistent ratio between sizes makes hierarchy legible; adjacent sizes below ~1.15 read as a mistake."],
+    ["WCAG 2.2 AA", "4.5:1 for body text, 3:1 for large text and UI boundaries, visible focus, 200% text resize without loss."],
+    ["Colour independence (1.4.1)", "Colour may not be the only carrier of meaning. Pair every status hue with a word, icon or shape."],
+    ["Dark-mode halation", "Pure white on pure black smears for astigmatic readers; near-black grounds and ~87% ink reduce it."],
+    ["Doherty threshold", "Feedback under ~400 ms keeps attention on the task; beyond it, perceived wait grows non-linearly."],
+    ["Skeleton vs spinner", "A skeleton communicates layout and shortens perceived wait; a spinner communicates only that something happens."],
+    ["Goal-gradient effect", "Effort accelerates near a visible goal. Progress that is shown is progress that motivates."],
+    ["Zeigarnik effect", "Unfinished work stays salient. A visible next step pulls a learner back; a hidden one does not."],
+    ["Flow (challenge–skill)", "Engagement sits where difficulty slightly exceeds current skill. The difficulty band is a flow instrument."],
+    ["Split attention (Mayer)", "Two sources that must be integrated mentally cost more than one integrated source."],
+    ["Information scent", "Users follow cues that promise the content they want; labels and previews are navigation."],
+    ["Tesler's law", "Complexity is conserved. Moving it off the screen moves it onto the person, or onto the system."],
+    ["Thumb zone", "On phones the comfortable area is the lower half; destructive or primary actions belong within reach."],
+    ["Thai script constraints", "No case, stacked vowels and tone marks, no italic tradition. Hierarchy must come from size, weight and spacing."],
+    ["Peak–end rule", "A session is remembered by its emotional peak and its ending. The verdict screen is the ending."],
+    ["Banner blindness", "Anything shaped like an ad or a system notice is skipped. Important state must not borrow that shape."],
+  ],
+
+  layers: [
+    {
+      id: "direction",
+      title: "1 · Direction, metaphor and voice",
+      intro:
+        "This layer fixes what the product is before any pixel exists. Every later choice is cheaper " +
+        "to change than this one, and every later choice reads differently depending on it. The current " +
+        "tokens name a direction (\"judge mono\", operator/terminal-adjacent) but no metaphor, no voice, " +
+        "and no stated personality.",
+      dimensions: [
+        {
+          id: "metaphor",
+          title: "What is the product's mental model?",
+          scope: "both",
+          question:
+            "When a learner opens the home page, what should they believe they are looking at?",
+          why:
+            "The metaphor sets which conventions feel obvious and which feel wrong. A console invites " +
+            "commands and state; a workbook invites sequence; a dashboard invites scanning. Getting this " +
+            "wrong makes every later screen feel slightly off even when each one is well built.",
+          current: "The token comment calls the surface \"terminal-adjacent\", but no page states a metaphor.",
+          kind: "metaphor",
+          mode: "single",
+          options: [
+            { id: "console", name: "Operator console", desc: "A machine you drive; the system reports state and you act.", see: "Lines of state — what passed, what failed, what is queued — and a prompt at the bottom where you type the next command.", demo: { type: "console" }, theory: "Matches an expert mental model and keeps signal-to-noise high, but offers novices no visible next step. Strong with technical users, weak with first-timers (Jakob's law cuts against you because students know LMS pages, not terminals)." },
+            { id: "workbook", name: "Workbook / problem set", desc: "A book of exercises you work through in order.", see: "A numbered table of contents beside one open exercise, with previous and next page.", demo: { type: "workbook" }, theory: "Recognition over recall: the path is visible and linear. Excellent for a curriculum, poor for browsing, and it makes the bank feel finite." },
+            { id: "classroom", name: "Classroom with a teacher", desc: "A course, an instructor, assignments and progress.", see: "A class banner, assignments with due dates and ticks, and a class-average line.", demo: { type: "classroom" }, theory: "Borrows the strongest existing schema a student has (Jakob's law). The risk is dashboard gravity: status widgets multiply until content loses the first screen." },
+            { id: "dojo", name: "Training dojo / gym", desc: "Practice reps, belts, mastery through repetition.", see: "A belt strip, today's reps with ticks, a streak counter.", demo: { type: "dojo" }, theory: "Goal-gradient and mastery framing motivate return visits; extrinsic rewards can crowd out intrinsic interest once the belt stops moving." },
+            { id: "textbook", name: "Textbook / editorial publication", desc: "A readable document with chapters and a strong typographic voice.", see: "A centred page of prose under a chapter heading, page number at the foot.", demo: { type: "textbook" }, theory: "Best reading experience (measure, hierarchy lines up with reading research). Weak fit for a judge, where the loop is submit → verdict, not read → close." },
+            { id: "instrument", name: "Lab instrument", desc: "Precise, monospaced, data-dense; you read measurements.", see: "Small numeric readouts — time, memory, tests, score — each with an exact limit bar.", demo: { type: "instrument" }, theory: "High trust and high density; invites tabular numerals, timelines and exact limits. Intimidates the TOI-Zero learner the bank explicitly serves." },
+            { id: "arcade", name: "Arcade / game", desc: "Playful, immediate feedback, reward loops.", see: "A level card, star rating, score, and one big Play next button.", demo: { type: "arcade" }, theory: "Peak–end rule favours the celebratory verdict. Risks credibility with teachers and parents, and celebrates solving over understanding." },
+            { id: "coach", name: "Mentor conversation", desc: "One next step at a time, explained in plain language.", see: "One message explaining why the next task is next, one Start button, a quiet link to the whole ladder.", demo: { type: "coach" }, theory: "Cuts Hick's law at the root: one decision on screen. Hides the map, so a learner cannot see where they are going; needs a separate overview to compensate." },
+            { id: "canvas", name: "Blank IDE workspace", desc: "Freedom: open a file, write, run, no prescribed order.", see: "An editor filling the page, a task picker, and no ordering at all.", demo: { type: "canvas" }, theory: "Maximum autonomy for experts, maximum cognitive load for novices. Information scent disappears: nothing tells a beginner where to start." },
+            { id: "hybrid", name: "Two modes: guide and operator", desc: "A guided learner mode and a terse operator mode over the same data.", see: "A Guided/Operator switch; the guided pane states the next step, the operator pane states exact counts.", demo: { type: "hybrid" }, theory: "Serves both audiences honestly, at the cost of designing and testing two shells. Tesler's law says the complexity does not vanish, it moves into the product." },
+          ],
+        },
+        {
+          id: "energy",
+          title: "Energy: calm or charged?",
+          scope: "both",
+          question: "How much visual energy should the product carry?",
+          why:
+            "Energy is carried by saturation, contrast, motion and density together. A learning tool that " +
+            "is too calm reads as a reference document; too charged and it competes with the problem text.",
+          kind: "energy",
+          mode: "single",
+          options: [
+            { id: "very-calm", name: "Very calm", desc: "Muted ground, low saturation, almost no motion.", see: "Grey type, a hairline progress bar, a plain outlined button. Nothing on the page is coloured.", demo: { level: 0 }, theory: "Minimises distraction, suits long reading; risks reading as unfinished or as documentation rather than a place to work." },
+            { id: "calm", name: "Calm", desc: "Quiet surfaces, one accent used sparingly.", see: "Same grey page; the button is the only filled dark element and the bar is thin.", demo: { level: 1 }, theory: "The current token direction. Protects the statement as the loudest thing on the page (signal-to-noise)." },
+            { id: "balanced", name: "Balanced", desc: "Quiet base with confident accents on actions and verdicts.", see: "A blue rule marks the task, the bar is blue and thicker, the meta line picks up the accent.", demo: { level: 2 }, theory: "Uses colour as salience, not decoration: the eye lands on what can be acted on (Gestalt similarity)." },
+            { id: "charged", name: "Charged", desc: "Strong accent blocks, visible progress, small animations.", see: "Tinted panel, blue filled button, the bar animates, and a completion strip appears.", demo: { level: 3 }, theory: "Raises arousal and return rate; increases the risk that decoration reads as data (Tufte) and that motion fights concentration." },
+            { id: "high", name: "Very charged", desc: "Bold colour fields, celebratory feedback, game-like.", see: "A gradient panel, stars, a glowing bar and a celebration strip on the same screen.", demo: { level: 4 }, theory: "Memorable peak moments (peak–end), but sustained high arousal is tiring for 90-minute problem sessions." },
+          ],
+        },
+        {
+          id: "technicality",
+          title: "Register: technical or human?",
+          scope: "both",
+          question: "Does the interface speak like a tool or like a person?",
+          why:
+            "This decides microcopy, error language, empty states and even iconography. Mixed register is " +
+            "the most common reason an interface feels assembled rather than designed.",
+          kind: "scale5",
+          mode: "single",
+          options: [
+            { id: "tool", name: "Tool", desc: "Labels are nouns and numbers; no encouragement.", theory: "Low noise and high credibility with experts. Novices cannot tell whether a failure is theirs or the system's." },
+            { id: "mostly-tool", name: "Mostly tool", desc: "Terse, factual, with plain-language explanations on demand.", theory: "Keeps the default surface quiet while honouring progressive disclosure for the people who need the explanation." },
+            { id: "neutral", name: "Neutral product", desc: "Short sentences, no personality either way.", theory: "Safe and translatable; tends to feel generic, and generic copy is where trust leaks in an exam-adjacent product." },
+            { id: "mostly-human", name: "Mostly human", desc: "Speaks to \"you\", explains what happened and what to do.", theory: "Error recovery improves when the message names the cause and the next action (Nielsen heuristic 9). Costs vertical space." },
+            { id: "plain-plus-verbatim", name: "Plain sentence + compiler output", desc: "One plain sentence naming the fix, then the compiler's exact text unchanged.", see: "A short plain headline, then the raw compiler line underneath, copyable.", theory: "What Kattis and DOMjudge ship, and what NN/g asks for: hide jargon from the headline, keep it available for diagnosis. The raw text stays searchable, and it never contradicts the compiler the student will meet elsewhere." },
+            { id: "human", name: "Human / mentor", desc: "Warm, direct, occasionally first person.", theory: "Builds the coach relationship; can read as condescending to a strong olympiad student if praise is unearned." },
+          ],
+        },
+        {
+          id: "era",
+          title: "Visual idiom: which design language?",
+          scope: "both",
+          question: "Which visual tradition should the surfaces borrow from?",
+          why:
+            "The idiom supplies the default rules for spacing, borders, type and motion. Choosing one is " +
+            "what makes a set of screens look like one product; mixing two is what makes it look templated.",
+          kind: "plain",
+          mode: "single",
+          options: [
+            { id: "terminal", name: "Terminal / early computing", desc: "Mono type, hard edges, status colours, no ornament.", theory: "The current token direction. High signal-to-noise and a natural fit for a judge; historically coded as \"expert tool\", which raises the entry barrier." },
+            { id: "swiss", name: "Swiss international style", desc: "Grid, sans-serif, asymmetric balance, restrained palette.", theory: "Built for legibility and hierarchy; the grid does the work that decoration would otherwise do. Neutral enough to age well." },
+            { id: "editorial", name: "Editorial print", desc: "Serif display, generous measure, rules and captions.", theory: "Reading research favours it for prose; feels slow and static around a code editor and live verdicts." },
+            { id: "brutalist", name: "Neo-brutalist web", desc: "Thick borders, hard offset shadows, raw colour blocks.", theory: "High distinctiveness and honest affordances (borders show hit areas). Loud, and hostile to dense Thai text." },
+            { id: "soft", name: "Soft / rounded product UI", desc: "Large radii, soft shadows, tinted surfaces.", theory: "Friendly and familiar to students (Jakob's law); shadows and tints add noise to tables of numbers and blur the judge's seriousness." },
+            { id: "material", name: "Material / Fluent-like", desc: "Elevation, filled fields, standard component grammar.", theory: "Zero learning cost for anyone who has used an Android or Microsoft product. Also zero differentiation, and the elevation model fights a 2px grid." },
+            { id: "data", name: "Data / dashboard", desc: "Cards, charts, KPI blocks, dense grids.", theory: "Makes progress legible at a glance; invites metric theatre, where a number exists because a card had room for it." },
+            { id: "paper", name: "Paper / notebook", desc: "Warm ground, ruled lines, handwriting accents.", theory: "Lowers exam anxiety and suits Thai editorial culture; clashes with code, which is the core artefact." },
+            { id: "minimal-jp", name: "Minimal / Japanese", desc: "Extreme whitespace, few rules, one accent.", theory: "Calm and confident; whitespace is expensive on a small laptop and can push the next action below the fold." },
+            { id: "retro-futurist", name: "Retro-futurist", desc: "Glow, scanlines, neon on dark.", theory: "Strong identity for a competitive-programming audience; glow reduces text contrast and reads as costume rather than tool." },
+            { id: "a11y-first", name: "Accessibility-first plain", desc: "High contrast, native controls, no decoration.", theory: "Best measured accessibility and the lowest risk; may be read as institutional software, which affects perceived quality (aesthetic–usability effect)." },
+          ],
+        },
+        {
+          id: "voice",
+          title: "Microcopy voice",
+          scope: "both",
+          question: "Who is speaking in labels, errors and empty states?",
+          why:
+            "Voice is the cheapest personality and the hardest to change later, because it touches every " +
+            "template and every translation. Thai and English must carry the same voice, not a translation " +
+            "of one.",
+          kind: "plain",
+          mode: "single",
+          options: [
+            { id: "operator", name: "Terse operator", desc: "\"Compile failed. Line 12.\"", theory: "Minimal tokens, maximal signal. Withholds the \"what to do next\" that novices need (heuristic 9)." },
+            { id: "coach", name: "Encouraging coach", desc: "\"Almost — the memory limit is the blocker. Try reducing the table.\"", flag: "Conflicts with decision 3 (Tool): warm encouragement in a terse surface reads as two products.", theory: "Supports error recovery and self-efficacy; risks praise inflation, which strong students read as noise." },
+            { id: "teacher", name: "Teacher / examiner", desc: "\"Your solution passed 8 of 10 tests.\"", theory: "Clear authority and honest assessment; can feel cold when it is the only voice in the product." },
+            { id: "peer", name: "Peer", desc: "\"This one's a BFS. Ready?\"", flag: "Conflicts with decision 3 (Tool): jokes are the first thing a terse register removes.", theory: "Low power distance suits Thai student culture; jokes age badly and do not translate." },
+            { id: "neutral", name: "Neutral product voice", desc: "\"Submit\", \"Saved\", \"No tasks match.\"", theory: "Predictable and easy to localise; gives no help at the moment help is most valuable." },
+            { id: "formal-th", name: "Formal Thai academic", desc: "A neutral register close to Thai textbooks and exams.", theory: "High credibility with teachers and parents; can feel distant to teenagers, and English must then sound equally formal or the two locales diverge." },
+            { id: "playful", name: "Playful", desc: "Light humour, exclamation, game language.", flag: "Conflicts with decision 3 (Tool) and with decision 4 (Terminal): humour is the opposite of a terminal's voice.", theory: "Raises affect and return rate; clashes with the seriousness of a graded exercise and is the voice most likely to fail translation." },
+            { id: "bilingual-mirror", name: "Mirrored bilingual voice", desc: "Each locale written natively in its own register, checked for equivalent intent.", theory: "Best localisation quality; doubles the copy work and needs a native reviewer per locale." },
+          ],
+        },
+        {
+          id: "logo",
+          title: "How present is the mark?",
+          scope: "both",
+          question: "What role does the logo play in the working surface?",
+          why:
+            "A mark in the header is navigation; a mark in the hero is branding. The two compete for " +
+            "attention with the learner's actual task, especially on the home page where the next action lives.",
+          kind: "logo",
+          mode: "single",
+          options: [
+            { id: "mark-word", name: "Mark + wordmark", desc: "Current header: symbol beside \"CMS Learn\".", theory: "Best recognition and a stable home link; consumes 150–200 px of a small header." },
+            { id: "word", name: "Wordmark only", desc: "Text only, no symbol in chrome.", theory: "Quiet and typographic; the mark loses reinforcement but the header gains space for navigation." },
+            { id: "mark", name: "Mark only", desc: "Symbol as the home link, name in the title and footer.", theory: "Compact and confident once the mark is known; a new user has no name to remember, so it delays recognition." },
+            { id: "hero", name: "Oversized hero mark", desc: "Large mark on the home page, compact in chrome.", theory: "Strong first impression (aesthetic–usability); pushes the curriculum below the fold on laptops." },
+            { id: "none", name: "No mark in the app chrome", desc: "The product name appears only in the document title and footer.", theory: "Maximum content focus; the interface stops feeling like a product, which is fine for a single-school tool and wrong for a shared bank." },
+          ],
+        },
+      ],
+    },
+    {
+      id: "colour",
+      title: "2 · Colour",
+      intro:
+        "Colour is the cheapest way to make a screen feel like a different product, and the easiest way " +
+        "to make it inaccessible. This layer is decided after the ground and the accent, then the status " +
+        "palette, then the contrast floor — in that order, because each constrains the next.",
+      dimensions: [
+        {
+          id: "ground",
+          title: "The ground",
+          scope: "both",
+          question: "What is the base surface the whole product sits on?",
+          why:
+            "The ground sets the perceived time of day, the seriousness of the tool and the contrast " +
+            "budget for everything else. It is also the choice most likely to be re-litigated, so it " +
+            "should be recorded with its reason.",
+          current: "Near-black olive #0f110c, ink #e4ead6, measured 15.41:1 body contrast.",
+          kind: "ground",
+          mode: "single",
+          options: [
+            { id: "olive", name: "Near-black olive", desc: "#0f110c ground, warm green-tinted ink.", theory: "Distinctive without being loud, and the green cast makes lime read as a system colour rather than a sticker. Warm dark grounds halate less than pure black.", demo: { bg: "#0f110c", ink: "#e4ead6", muted: "#97a381", line: "#2f3826" } },
+            { id: "neutral-dark", name: "Neutral near-black", desc: "#0b0b0b, no hue cast.", theory: "Maximum neutrality: any accent works and nothing competes. Reads as developer tooling and can feel anonymous.", demo: { bg: "#0b0b0b", ink: "#e8e8e8", muted: "#9a9a9a", line: "#2a2a2a" } },
+            { id: "warm-dark", name: "Warm black", desc: "#141210 with brown-black surfaces.", theory: "Paper-like warmth reduces the coldness of dark UI; reduces the contrast between code and prose, which can blur the judge's authority.", demo: { bg: "#141210", ink: "#ece5da", muted: "#a3988a", line: "#322c25" } },
+            { id: "oled", name: "True black (OLED)", desc: "#000000 ground.", theory: "Saves power on OLED and gives maximum contrast; pure black plus light text is the classic halation case for astigmatic readers.", demo: { bg: "#000000", ink: "#ededed", muted: "#8f8f8f", line: "#262626" } },
+            { id: "navy", name: "Deep navy", desc: "#0b1220 with blue-grey surfaces.", theory: "Reads as institutional and trustworthy; blue is the most over-used product colour, so the accent has to work harder to stand out.", demo: { bg: "#0b1220", ink: "#e2e8f0", muted: "#94a3b8", line: "#1e293b" } },
+            { id: "slate", name: "Dark slate", desc: "#111827, cool grey surfaces.", theory: "The default of modern dev tools: familiar and safe, low identity, and status colours sit naturally on it.", demo: { bg: "#111827", ink: "#e5e7eb", muted: "#9ca3af", line: "#1f2937" } },
+            { id: "cream", name: "Warm cream", desc: "#faf6ee ground, near-black ink.", theory: "Best for long reading and gentlest under fluorescent classroom light; dark editor panels then stand out as objects, which can be an advantage.", demo: { bg: "#faf6ee", ink: "#1b1a17", muted: "#6b665c", line: "#e2dccf" } },
+            { id: "paper", name: "Paper white", desc: "#fdfdfb with hairline rules.", theory: "Maximum legibility and print affinity; on a projector or a dim room it is glaring, and it makes the product feel like a document.", demo: { bg: "#fdfdfb", ink: "#151515", muted: "#6a6a6a", line: "#e4e4e4" } },
+            { id: "grey", name: "Neutral light grey", desc: "#f5f6f7 ground, white cards.", theory: "The standard admin-surface pattern: cards read as objects and tables read cleanly. It is the least distinctive option available.", demo: { bg: "#f5f6f7", ink: "#1a1a1a", muted: "#666b70", line: "#e1e3e5" } },
+            { id: "sepia", name: "Sepia", desc: "#f4ecd8 ground.", theory: "Reduces blue light and eye strain for long sessions; reads as a reading app rather than a judge, and can look aged.", demo: { bg: "#f4ecd8", ink: "#2b2419", muted: "#7a6c52", line: "#e0d3b8" } },
+            { id: "hc", name: "High-contrast black/white", desc: "#000 on #fff with no mid-tones.", theory: "Maximum measured accessibility; removes the ability to use tone for hierarchy, so structure must be carried by type and rules.", demo: { bg: "#ffffff", ink: "#000000", muted: "#333333", line: "#000000" } },
+            { id: "dual", name: "Dual ground: light content, dark code", desc: "Reading surfaces light, editor and verdict dark.", theory: "Gives prose its best reading conditions and code its best ones (split by function, not fashion). Risks feeling like two products unless the type and spacing stay identical.", demo: { bg: "#faf6ee", ink: "#1b1a17", muted: "#6b665c", line: "#e2dccf" } },
+          ],
+        },
+        {
+          id: "accent",
+          title: "The accent hue",
+          scope: "both",
+          question: "Which colour is allowed to mean \"act here\"?",
+          why:
+            "One accent is a promise: this colour marks the next action and nothing else. The hue itself " +
+            "carries meaning — green reads as correct, red as failure, amber as warning — so an accent that " +
+            "collides with a status colour creates ambiguity that no label fully fixes.",
+          current: "Lime #9ae600, used for the primary action, the current rung and success.",
+          kind: "accent",
+          mode: "single",
+          options: [
+            { id: "lime", name: "Lime", desc: "#9ae600", theory: "High visibility on dark and unmistakably \"system\", but it is also the success colour, so \"act\" and \"correct\" share a signal.", demo: { bg: "#9ae600", on: "#0f110c" } },
+            { id: "emerald", name: "Emerald", desc: "#10b981", theory: "Calm, positive, reads as success; low differentiation from the success state it will sit beside.", demo: { bg: "#10b981", on: "#04120c" } },
+            { id: "teal", name: "Teal", desc: "#14b8a6", theory: "Distinct from both success and warning, cool and technical; can disappear against a dark teal-ish ground.", demo: { bg: "#14b8a6", on: "#04120f" } },
+            { id: "cyan", name: "Cyan", desc: "#06b6d4", theory: "Strong on dark grounds and reads as information rather than success; on light grounds it fails contrast at small sizes.", demo: { bg: "#06b6d4", on: "#04141a" } },
+            { id: "blue", name: "Blue", desc: "#3b82f6", theory: "The safest action colour (Jakob's law: links and buttons are blue). It carries no urgency and no craft.", demo: { bg: "#3b82f6", on: "#08111f" } },
+            { id: "indigo", name: "Indigo", desc: "#6366f1", theory: "Modern and calm, good on light grounds; on dark it can read as dimmed and competes with focus rings.", demo: { bg: "#6366f1", on: "#0a0a1a" } },
+            { id: "violet", name: "Violet", desc: "#8b5cf6", theory: "Distinctive and creative; least\"serious\" of the cool hues and the furthest from the judge's status palette.", demo: { bg: "#8b5cf6", on: "#120a1f" } },
+            { id: "magenta", name: "Magenta", desc: "#ec4899", theory: "Maximum differentiation from status colours; strongly gendered and stylistically loud, which splits a classroom audience.", demo: { bg: "#ec4899", on: "#1f0713" } },
+            { id: "amber", name: "Amber", desc: "#f59e0b", theory: "Warm and attention-grabbing; it is already the warning colour, so \"submit\" would read as \"caution\".", demo: { bg: "#f59e0b", on: "#1c1203" } },
+            { id: "orange", name: "Orange", desc: "#f97316", theory: "Energetic and distinct; similar collision with warning and weaker contrast on light grounds.", demo: { bg: "#f97316", on: "#1d0d02" } },
+            { id: "red", name: "Red", desc: "#ef4444", theory: "Highest urgency; unusable as a general action colour because it is the failure colour and raises anxiety before a submission.", demo: { bg: "#ef4444", on: "#1d0606" } },
+            { id: "mono", name: "No accent (ink only)", desc: "Actions are weight, underline and border.", theory: "Removes hue ambiguity entirely and survives any colour-blindness and monochrome print; actions become slower to find (Hick) and the product loses its one memorable cue.", demo: { bg: "#e4ead6", on: "#0f110c" } },
+          ],
+        },
+        {
+          id: "accent-count",
+          title: "How many brand colours?",
+          scope: "both",
+          question: "How many non-status colours may the interface use?",
+          why:
+            "Every additional brand colour is a new thing the eye must classify. The classification cost " +
+            "is paid on every screen, while the benefit is usually paid once, on a marketing page.",
+          kind: "plain",
+          mode: "single",
+          options: [
+            { id: "one", name: "One accent", desc: "A single hue for every primary action.", theory: "Strongest possible signal: if it is that colour, it is actionable. Forces everything else to earn attention through type and space." },
+            { id: "one-plus", name: "One accent + semantic", desc: "One brand hue, plus the four status colours.", theory: "The standard compromise. Status colours stay meaningful because they are never used decoratively." },
+            { id: "two", name: "Two brand colours", desc: "Primary and secondary, e.g. action and navigation.", theory: "Allows a second hierarchy level without new shapes; doubles the chance of a colour meaning two things." },
+            { id: "track", name: "One hue per track", desc: "USACO and IOI each get a hue; tasks inherit it.", theory: "Makes the two routes visible in lists without labels (Gestalt similarity). Breaks the \"one colour = act\" promise and puts level back on a task by the side door.", flag: "Touches invariant 1: a task must not read differently per track" },
+            { id: "gradient", name: "Gradient identity", desc: "A two-stop gradient used for primary surfaces.", theory: "Memorable and modern; gradients carry no semantic value, hurt text contrast, and date faster than any other colour decision." },
+            { id: "none", name: "No brand colour", desc: "Ink, grey and the status palette only.", theory: "Maximum seriousness and zero ambiguity; the product has no visual signature at all, which is a real cost for a bank shared across schools." },
+          ],
+        },
+        {
+          id: "scheme",
+          title: "The palette pair: dark and light",
+          scope: "both",
+          question: "Which colours are best-fit on a dark ground and on a light one?",
+          why:
+            "A single accent cannot serve both grounds: lime passes on near-black and fails on cream. A palette " +
+            "pair states the dark set and the light set separately, so neither theme is an inversion of the other.",
+          kind: "scheme",
+          mode: "single",
+          options: [
+            { id: "olive-lime", name: "Olive & lime", desc: "Today's dark family, with a deepened lime for light.", theory: "Keeps the shipped identity in dark and darkens the accent to #4a7a00 on cream, where lime measures ~1.9:1.", demo: { dark: { bg: "#0f110c", ink: "#e4ead6", acc: "#9ae600", inkOn: "#0f110c" }, light: { bg: "#f6f5ee", ink: "#1c1e16", acc: "#4a7a00", inkOn: "#ffffff" } } },
+            { id: "ink-emerald", name: "Ink & emerald", desc: "Warm-black ink with emerald in both themes.", theory: "Emerald holds 4.6:1 on cream at #0a7d57, so the light theme keeps the same hue family instead of switching colour.", demo: { dark: { bg: "#12140f", ink: "#e6ead9", acc: "#10b981", inkOn: "#04150e" }, light: { bg: "#f7f8f3", ink: "#161a12", acc: "#0a7d57", inkOn: "#ffffff" } } },
+            { id: "graphite-amber", name: "Graphite & amber", desc: "Neutral graphite, amber accent.", theory: "Amber reads as warning in many judges, so the accent doubles as a caution colour; the dark set keeps it bright and the light set darkens it to #9a5b00.", demo: { dark: { bg: "#14171a", ink: "#e7eaed", acc: "#f5b301", inkOn: "#1a1200" }, light: { bg: "#f7f6f2", ink: "#1a1c1f", acc: "#9a5b00", inkOn: "#ffffff" } } },
+            { id: "navy-sky", name: "Navy & sky", desc: "Cool navy ground, sky-blue accent.", theory: "Institutional and calm; sky is legible on navy but needs #0b6fa4 on white to pass 4.5:1.", demo: { dark: { bg: "#0d141f", ink: "#e2e8f0", acc: "#38bdf8", inkOn: "#04202b" }, light: { bg: "#f4f7fb", ink: "#131a24", acc: "#0b6fa4", inkOn: "#ffffff" } } },
+            { id: "paper-vermillion", name: "Paper & vermillion", desc: "Warm paper light theme, ember dark theme.", theory: "Reading-first on cream and warm in dark; vermillion collides with the failure hue, which a glyph has to carry.", demo: { dark: { bg: "#17130f", ink: "#ece3d6", acc: "#e05c48", inkOn: "#1a0a06" }, light: { bg: "#fbf7ef", ink: "#241d16", acc: "#b03a24", inkOn: "#ffffff" } } },
+          ],
+        },
+        {
+          id: "status",
+          title: "The status palette",
+          scope: "both",
+          question: "How should accepted, wrong, warning and information be encoded?",
+          why:
+            "The judge produces exactly these four states on every submission. They are the most repeated " +
+            "colour decision in the product, and the one where colour-alone encoding fails the most users.",
+          current: "Green / amber / red / blue, one token each, described as \"judgement states only\".",
+          kind: "palette",
+          mode: "single",
+          options: [
+            { id: "default", name: "Conventional RAGB", desc: "Green accepted, amber warning, red failure, blue info.", theory: "Matches every other judge and every traffic light (Jakob's law). ~8% of men cannot separate the red/green pair reliably.", demo: { colors: ["#9ae600", "#e6c300", "#ff6b6b", "#6bb8ff"] } },
+            { id: "okabe", name: "Okabe–Ito colour-blind safe", desc: "Blue, vermillion, bluish-green, orange, sky blue.", theory: "Engineered for deuteranopia and protanopia; less conventional, so each state needs its label even more.", demo: { colors: ["#0072b2", "#d55e00", "#009e73", "#e69f00"] } },
+            { id: "mono", name: "Monochrome + icon + label", desc: "One ink, distinct glyphs and words per state.", theory: "Passes colour independence completely and survives monochrome print; scanning a long verdict table becomes slower because colour no longer pre-attends.", demo: { colors: ["#1b1a17", "#4a4a4a", "#767676", "#a0a0a0"] } },
+            { id: "dual", name: "Conventional hue + glyph", desc: "RAGB, always accompanied by a shape.", theory: "The recommended pairing: fast pre-attention from colour, redundancy for colour-blind and greyscale readers (WCAG 1.4.1)." },
+            { id: "thai", name: "Thai-traditional coding", desc: "Hues borrowed from Thai auspicious/inauspicious conventions.", theory: "Culturally resonant for a Thai-first product; inauspicious colours carry religious weight that a wrong answer should not.", flag: "Colour meaning is locale-specific and would need a source; no such mapping exists in the repo" },
+            { id: "custom", name: "Custom set", desc: "Four hues chosen and contrast-tested by hand.", theory: "Only worth it if the brand must not look like any existing judge; requires measurement, not taste." },
+          ],
+        },
+        {
+          id: "contrast",
+          title: "Contrast floor",
+          scope: "both",
+          question: "What minimum contrast does every text style have to meet?",
+          why:
+            "Contrast is measurable, so this is the one visual decision that can be enforced by a gate. " +
+            "It also caps how subtle the palette is allowed to be: a muted grey that fails is not a style, it is a defect.",
+          current: "15.41:1 body, above AAA; muted text is the risk area and is not stated as a floor.",
+          kind: "plain",
+          mode: "single",
+          options: [
+            { id: "aa", name: "WCAG AA (4.5:1 / 3:1)", desc: "The legal and conventional baseline.", theory: "Meets the standard most institutions audit against; leaves room for a genuinely quiet muted tone." },
+            { id: "aaa", name: "WCAG AAA (7:1 / 4.5:1)", desc: "Stricter body text floor.", theory: "Better for low-vision readers and classroom projectors; restricts tinted surfaces and \"faint\" labels almost entirely." },
+            { id: "aa-body", name: "AA, with AAA body text", desc: "Body at 7:1, UI and large text at 3:1.", theory: "Spends the contrast budget where reading actually happens, which is the evidence-based reading of the guideline." },
+            { id: "max", name: "Maximum (10:1+)", desc: "Everything near the ground's limit.", theory: "Unbeatable in bright rooms; flattens hierarchy because every element shouts, so structure must move to size and space." },
+          ],
+        },
+        {
+          id: "theme",
+          title: "Light / dark policy",
+          scope: "both",
+          question: "Which themes exist, and who chooses?",
+          why:
+            "A theme is not one decision but two: which ground, and who decides. A user toggle doubles " +
+            "the surfaces to test; following the OS costs nothing but takes the choice away.",
+          kind: "plain",
+          mode: "single",
+          options: [
+            { id: "dark", name: "Dark only", desc: "One ground, no toggle.", theory: "One design to perfect and no flash-of-wrong-theme; readers who need light for astigmatism or daylight are refused." },
+            { id: "light", name: "Light only", desc: "One light ground.", theory: "Best in bright classrooms and on projectors; the editor then needs its own dark panel, which is a second theme by stealth." },
+            { id: "os", name: "Follow the OS", desc: "Two themes, selected by prefers-color-scheme.", theory: "Respects the setting the user already made elsewhere (Jakob's law); no in-product choice, so a shared lab machine cannot be personalised." },
+            { id: "toggle", name: "OS default + user toggle", desc: "Follows the OS until the user overrides, then remembers.", theory: "The accessible default. Costs a second full theme, a storage key and a no-flash script." },
+            { id: "toggle-only", name: "User toggle only", desc: "A visible switch, dark by default.", theory: "Makes the choice discoverable; a persistent switch in the header is one more control competing with the task." },
+            { id: "per-page", name: "Per-surface themes", desc: "Statement light, editor and verdict dark.", theory: "Each surface gets its best reading conditions; the seam between them is the design problem, and printing or screenshotting spans both." },
+            { id: "hc-mode", name: "Normal + dedicated high-contrast mode", desc: "A third theme with no mid-tones.", theory: "Serves low-vision users better than any tint; a third theme multiplies test surfaces and is usually left broken." },
+          ],
+        },
+        {
+          id: "colour-hierarchy",
+          title: "What carries hierarchy: colour or structure?",
+          scope: "both",
+          question: "When two things differ in importance, how is that shown?",
+          why:
+            "This is the difference between a page that reads as a designed document and one that reads " +
+            "as a colour-coded dashboard. It also decides whether the design survives greyscale printing.",
+          kind: "hierarchy",
+          mode: "single",
+          options: [
+            { id: "rules", name: "Rules and dividers", desc: "Structure comes from hairlines and grouping.", theory: "Precise and quiet; too many rules create a grid of boxes that competes with content (Tufte).", demo: { size: false, weight: false, color: false, spacing: false, rule: true } },
+            { id: "tint", name: "Surface tints", desc: "Importance comes from a lighter or darker panel.", theory: "Groups by common region (Gestalt), the strongest grouping cue; tinted panels multiply until the page becomes a patchwork.", demo: { size: false, weight: false, color: true, spacing: false, rule: false } },
+            { id: "accent-numbers", name: "Accent on the key number", desc: "Only the number or state is coloured.", theory: "Colour as pre-attention on the one datum that matters; safe, because decoration never wears the accent.", demo: { size: true, weight: false, color: true, spacing: false, rule: false } },
+            { id: "type", name: "Type only", desc: "Size, weight and space do all the work.", theory: "The most robust choice: survives greyscale, dark mode and translation. Depends on a disciplined scale, and is invisible if the scale is timid.", demo: { size: true, weight: true, color: false, spacing: true, rule: false } },
+            { id: "type-plus-rule", name: "Type plus one rule", desc: "A scale, plus a single hairline per section.", theory: "Gives scannable section anchors without boxing content; the current templates already lean this way.", demo: { size: true, weight: true, color: false, spacing: true, rule: true } },
+            { id: "full", name: "Full palette hierarchy", desc: "Size, weight, tint, accent and rules together.", theory: "Maximum expressiveness, maximum noise. Every added channel is another thing that can contradict the others.", demo: { size: true, weight: true, color: true, spacing: true, rule: true } },
+          ],
+        },
+      ],
+    },
+    {
+      id: "type",
+      title: "3 · Typography",
+      intro:
+        "Type is where this product's hardest constraint lives: Thai and Latin in the same line, plus " +
+        "code. The current direction solves it with one family that covers both scripts, which is why " +
+        "the rules below are unusually consequential.",
+      dimensions: [
+        {
+          id: "pairing",
+          title: "Type pairing strategy",
+          scope: "both",
+          question: "How many families, and what job does each do?",
+          why:
+            "Prose and code want different things: prose wants a comfortable reading rhythm, code wants " +
+            "aligned columns. One family can do both if it is monospaced, at the cost of prose reading " +
+            "speed; two families fix prose and add a pairing risk in Thai.",
+          current: "One monospace family, Arundina Sans Mono, for every surface including prose and code.",
+          kind: "typepair",
+          mode: "single",
+          options: [
+            { id: "one-mono", name: "One mono everywhere", desc: "Arundina for prose, labels and code.", theory: "Columns align across Thai and Latin and the product has one unmistakable voice. Monospace prose reads measurably slower and costs ~10–15% more line length for the same text.", demo: { body: '"Arundina Sans Mono", monospace', code: '"Arundina Sans Mono", monospace' } },
+            { id: "mono-sans", name: "Mono for code, sans for prose", desc: "A text sans carries reading; a mono carries code and numbers.", theory: "Best reading condition for prose and the conventional pairing (Jakob's law). Requires a Thai sans whose x-height and weight match the Latin, or bilingual lines wobble.", demo: { body: '"IBM Plex Sans", "Noto Sans Thai", sans-serif', code: '"JetBrains Mono", monospace' } },
+            { id: "sans-only", name: "Sans for everything", desc: "No monospace at all; code set in a sans.", theory: "Maximum calm and the easiest Thai coverage; code columns stop aligning, which breaks indentation legibility in a judge." },
+            { id: "serif-sans", name: "Serif prose, sans UI", desc: "A reading serif for statements, sans for controls.", theory: "Strong editorial authority and the best long-form reading; Thai serifs are rare and heavier, and a judge page is not a magazine." },
+            { id: "serif-mono", name: "Serif prose, mono code", desc: "Two families, no sans.", theory: "Distinctive and bookish; controls have to borrow one of the two, and a serif button reads as a link rather than an action." },
+            { id: "mono-serif", name: "Mono UI, serif statement", desc: "Monospace chrome, serif only inside the statement body.", theory: "Gives the statement its best reading experience while keeping the tool terse. The seam is visible every time a statement is quoted in a card." },
+            { id: "three", name: "Three families", desc: "Display, text and code each have a face.", theory: "Maximum control of hierarchy; three families is the point where load time, licensing and Thai matching become a project of their own." },
+          ],
+        },
+        {
+          id: "latin-face",
+          title: "Latin text face",
+          scope: "both",
+          question: "Which family sets Latin prose and UI?",
+          why:
+            "This face is on every screen. It has to survive 12 px labels, 16 px table cells, Thai " +
+            "sitting beside it, and code in the same column. The candidates below are the realistic ones, " +
+            "not the full universe of typefaces.",
+          current: "Arundina Sans Mono 400, one weight only.",
+          kind: "type",
+          mode: "single",
+          options: [
+            { id: "arundina", name: "Arundina Sans Mono", desc: "Thai + Latin monospace, GPL-2+, self-hosted.", theory: "One family for both scripts guarantees identical advance widths, which is exactly what bilingual tables need. Only one weight (400), so hierarchy must come from size and spacing.", demo: { stack: '"Arundina Sans Mono", monospace', weight: 400, size: 16 } },
+            { id: "jetbrains", name: "JetBrains Mono", desc: "Latin-only coding mono, five weights.", theory: "Excellent at code sizes and a familiar developer signal; adds a second Thai family and breaks the one-column guarantee unless the pair is metric-matched.", demo: { stack: '"JetBrains Mono", monospace', weight: 400, size: 16 } },
+            { id: "plex-mono", name: "IBM Plex Mono", desc: "Latin-only, humanist mono with a matching sans.", theory: "Built as a family system, so pairing is defensible; still says `code` on prose, and Thai needs Plex Sans Thai beside it.", demo: { stack: '"IBM Plex Mono", monospace', weight: 400, size: 16 } },
+            { id: "commit", name: "Commit Mono", desc: "Neutral coding mono, OFL.", theory: "Very even texture and good at small sizes; newer and less proven in Thai-adjacent contexts, and still Latin-only.", demo: { stack: '"Commit Mono", "JetBrains Mono", monospace', weight: 400, size: 16 } },
+            { id: "inter", name: "Inter", desc: "Neutral UI sans, variable.", theory: "The de-facto product sans: superb at UI sizes and widely recognised. Reads as \"every app\", and its tall x-height crowds Thai on the same line.", demo: { stack: '"Inter", sans-serif', weight: 400, size: 16 } },
+            { id: "plex-sans", name: "IBM Plex Sans", desc: "Humanist sans with a full script family.", theory: "Pairs with Plex Thai by design and keeps a little warmth; less distinctive than Inter and slightly wider.", demo: { stack: '"IBM Plex Sans", sans-serif', weight: 400, size: 16 } },
+            { id: "source-sans", name: "Source Sans 3", desc: "Workhorse humanist sans.", theory: "Excellent legibility and a small file; generic enough that identity must come from elsewhere.", demo: { stack: '"Source Sans 3", sans-serif', weight: 400, size: 16 } },
+            { id: "atkinson", name: "Atkinson Hyperlegible", desc: "Designed for low vision.", theory: "Measurably better letter discrimination for low-vision readers; stylistically distinctive and only four weights, and Thai is not covered.", demo: { stack: '"Atkinson Hyperlegible", sans-serif', weight: 400, size: 16 } },
+            { id: "system", name: "System UI stack", desc: "Whatever the OS ships.", theory: "Zero download, native rendering and instant first paint; no control over Thai metrics, and the product looks different on every device.", demo: { stack: 'system-ui, sans-serif', weight: 400, size: 16 } },
+          ],
+        },
+        {
+          id: "thai-face",
+          title: "Thai face and the bilingual relationship",
+          scope: "both",
+          question: "Which Thai family, and how is it paired with Latin?",
+          why:
+            "Thai is the majority locale in the classroom this serves, so this is not a fallback face: it " +
+            "is the primary reading experience, and its loop style, weight and line-height set the page.",
+          current: "Arundina covers Thai itself, so no pairing exists.",
+          kind: "type",
+          mode: "single",
+          options: [
+            { id: "arundina", name: "Same family (Arundina)", desc: "One file covers both scripts.", theory: "Guarantees equal advance widths and identical weight, which is the current direction's core promise. Caps the design at one weight.", demo: { stack: '"Arundina Sans Mono", monospace', weight: 400, size: 16 } },
+            { id: "noto", name: "Noto Sans Thai", desc: "Google's comprehensive Thai sans.", theory: "Lowest risk of a missing glyph and a good match for neutral Latin sans; very widely seen, so it carries no identity.", demo: { stack: '"Noto Sans Thai", sans-serif', weight: 400, size: 16 } },
+            { id: "plex-thai", name: "IBM Plex Sans Thai", desc: "Pairs with Plex Latin by construction.", theory: "The most defensible two-family pairing: shared skeleton, matching weights and no visual seam. Still loopless, which some Thai readers find less familiar.", demo: { stack: '"IBM Plex Sans Thai", sans-serif', weight: 400, size: 16 } },
+            { id: "plex-loop", name: "IBM Plex Sans Thai Looped", desc: "Traditional looped forms.", theory: "Closer to Thai handwriting and textbook forms, which aids early readers; looped forms run taller and need more line-height.", demo: { stack: '"IBM Plex Sans Thai Looped", sans-serif', weight: 400, size: 16 } },
+            { id: "sarabun", name: "Sarabun", desc: "The Thai government/education standard.", theory: "Maximum institutional familiarity (every Thai exam paper), loopless and compact; strongly coded as official document rather than product.", demo: { stack: '"Sarabun", sans-serif', weight: 400, size: 16 } },
+            { id: "prompt", name: "Prompt", desc: "Geometric Thai + Latin family.", theory: "Modern and even-sized across scripts, which helps mixed lines; geometric forms reduce legibility at 12 px labels.", demo: { stack: '"Prompt", sans-serif', weight: 400, size: 16 } },
+            { id: "trirong", name: "Trirong", desc: "Thai serif with Latin.", theory: "Authoritative and editorial for long statements; serif Thai at UI sizes is hard to read, so it would be confined to statement prose.", demo: { stack: '"Trirong", serif', weight: 400, size: 16 } },
+            { id: "native", name: "Platform-native Thai", desc: "Let the OS render Thai, Latin falls back to the body face.", theory: "Zero bytes and familiar letterforms; mixed Thai/Latin lines lose column alignment entirely, which is the defect the current ADR exists to prevent.", flag: "Reopens the measured reason for shipping a Thai mono (ADR 0002 §1)" },
+          ],
+        },
+        {
+          id: "scale",
+          title: "Type scale ratio",
+          scope: "both",
+          question: "How far apart are the type sizes?",
+          why:
+            "A scale is what makes hierarchy look intentional. Ratios under ~1.15 produce sizes that read " +
+            "as mistakes; large ratios waste vertical space and make a dense task page feel like a landing page.",
+          kind: "scale",
+          mode: "single",
+          options: [
+            { id: "1.125", name: "1.125 (major second)", desc: "Very tight steps.", theory: "Lets many levels coexist in a small space, which suits dense tables; adjacent steps are hard to tell apart, so hierarchy needs weight as well.", demo: { base: 16, ratio: 1.125 } },
+            { id: "1.2", name: "1.2 (minor third)", desc: "Compact and common in product UI.", theory: "Enough separation for labels, body and headings without eating space; the safest choice for a data-dense learner surface.", demo: { base: 16, ratio: 1.2 } },
+            { id: "1.25", name: "1.25 (major third)", desc: "The default editorial-web scale.", theory: "Clearly readable levels and still compact; at small base sizes the top of the scale is only ~2×, which keeps statements calm.", demo: { base: 16, ratio: 1.25 } },
+            { id: "1.333", name: "1.333 (perfect fourth)", desc: "Strong display contrast.", theory: "Confident headings and good scanning; five steps already exceed 3×, so the scale has to be capped on small screens.", demo: { base: 16, ratio: 1.333 } },
+            { id: "1.414", name: "1.414 (augmented fourth)", desc: "Large jumps.", theory: "Very clear hierarchy at a glance; body sizes below the top jump feel disconnected, and Thai headings need extra leading at these sizes.", demo: { base: 16, ratio: 1.414 } },
+            { id: "1.5", name: "1.5 (perfect fifth)", desc: "Poster-like contrast.", theory: "Works for a marketing home page, not for a task list where a card title and its metadata must sit close together.", demo: { base: 16, ratio: 1.5 } },
+            { id: "1.618", name: "1.618 (golden)", desc: "Two or three levels only.", theory: "Aesthetically pleasing in isolation and famously hard to apply to five UI levels; usually becomes a two-size system with fixed exceptions.", demo: { base: 16, ratio: 1.618 } },
+            { id: "fixed", name: "Fixed pixel steps", desc: "11 / 12 / 14 / 17 / 22, hand-picked.", theory: "The current tokens. Total control and no ratio to defend; it drifts as soon as a new level is needed.", demo: { base: 16, ratio: 1.18 } },
+          ],
+        },
+        {
+          id: "base-size",
+          title: "Base body size",
+          scope: "both",
+          question: "What size is body text at 100% zoom?",
+          why:
+            "This sets the density of every page and whether a phone zooms on focus. Under 16 px, iOS " +
+            "Safari magnifies inputs; over 16 px, dense tables stop fitting. Thai wants a little more than " +
+            "Latin at the same optical size.",
+          current: "14 px, with 12 px and 11 px steps below it.",
+          kind: "type",
+          mode: "single",
+          options: [
+            { id: "13", name: "13 px", desc: "Compact, desktop-first.", theory: "Fits more rows and matches IDE chrome; below the iOS input threshold and small for Thai diacritics.", demo: { stack: '"Arundina Sans Mono", monospace', size: 13, weight: 400 } },
+            { id: "14", name: "14 px", desc: "The current base.", theory: "A common dev-tool size and a good density compromise; Thai at 14 px needs the 1.7 leading to stay legible.", demo: { stack: '"Arundina Sans Mono", monospace', size: 14, weight: 400 } },
+            { id: "15", name: "15 px", desc: "Halfway to the web default.", theory: "Noticeably easier for long statements while still fitting three columns; an unusual size that no framework defaults to.", demo: { stack: '"IBM Plex Sans", sans-serif', size: 15, weight: 400 } },
+            { id: "16", name: "16 px", desc: "The web default.", theory: "Avoids mobile input zoom and is the most legible common size; increases scroll length by roughly 15% against 14 px.", demo: { stack: '"IBM Plex Sans", sans-serif', size: 16, weight: 400 } },
+            { id: "17", name: "17 px", desc: "Reading-first.", theory: "Comfortable for prose and classroom projectors; makes dense metadata rows feel oversized.", demo: { stack: '"IBM Plex Sans", sans-serif', size: 17, weight: 400 } },
+            { id: "18", name: "18 px", desc: "Large-print baseline.", theory: "Strong accessibility default for a young audience; a task list at this size shows very few rows.", demo: { stack: '"IBM Plex Sans", sans-serif', size: 18, weight: 400 } },
+            { id: "fluid", name: "Fluid clamp", desc: "Scales with viewport between two bounds.", theory: "Fits phone and desktop without a breakpoint jump; harder to reason about with Thai line-height and with a user's own text-size setting.", demo: { stack: '"IBM Plex Sans", sans-serif', size: 16, weight: 400 } },
+          ],
+        },
+        {
+          id: "measure",
+          title: "Line length for prose",
+          scope: "both",
+          question: "How wide is a statement paragraph allowed to get?",
+          why:
+            "Reading speed peaks around 45–75 characters and falls off after ~80. A judge statement is " +
+            "technical prose read carefully, so the wrong measure is a comprehension cost paid on every task.",
+          current: "The whole page is capped at max-w-5xl (~1024 px), so prose runs to ~110 characters at 14 px.",
+          kind: "width",
+          mode: "single",
+          options: [
+            { id: "50", name: "50 ch", desc: "Narrow column.", theory: "Very comfortable return sweep and a book-like feel; wastes horizontal space beside a code panel and increases scrolling.", demo: { ch: 50 } },
+            { id: "60", name: "60 ch", desc: "Below the classic optimum.", theory: "Easy to track for slower readers and on phones; a little choppy for technical sentences with formulae.", demo: { ch: 60 } },
+            { id: "66", name: "66 ch", desc: "Bringhurst's ideal.", theory: "The most cited optimum for book prose; a sound default for statements, and leaves room for a margin note.", demo: { ch: 66 } },
+            { id: "72", name: "72 ch", desc: "Upper end of comfortable.", theory: "Fits more technical text per screen without measurable loss for most readers; the limit for careful reading.", demo: { ch: 72 } },
+            { id: "80", name: "80 ch", desc: "Editor width.", theory: "Matches code line length and makes the page feel like an IDE; prose comprehension starts to drop for long paragraphs.", demo: { ch: 80 } },
+            { id: "full", name: "Full container width", desc: "Whatever the page allows.", theory: "Best use of a wide screen for tables and verdict grids; prose becomes hard to track and the current templates already suffer from it.", demo: { ch: 110 } },
+          ],
+        },
+        {
+          id: "hierarchy",
+          title: "How hierarchy is expressed",
+          scope: "both",
+          question: "When two text elements differ in rank, what changes?",
+          why:
+            "With one weight available (the current font), hierarchy can only come from size, space and " +
+            "colour. That constraint has to be designed around, not ignored.",
+          current: "Size, weight 600 labels, and opacity-based muted text.",
+          kind: "hierarchy",
+          mode: "single",
+          options: [
+            { id: "size", name: "Size only", desc: "Three or four sizes, one weight.", theory: "The most robust channel: survives greyscale, translation and font fallback. Weak at small differences, so the scale has to be disciplined.", demo: { size: true, weight: false, color: false, spacing: true, rule: false } },
+            { id: "weight", name: "Weight only", desc: "One size, several weights.", theory: "Compact and elegant, and works well for Thai (no case to lean on). Needs a family with real weights; Arundina has one.", demo: { size: false, weight: true, color: false, spacing: false, rule: false } },
+            { id: "spacing", name: "Space and grouping", desc: "Same type, separated by whitespace.", theory: "Pure Gestalt proximity: groups read without any styling. Costs vertical space and fails when content is dense.", demo: { size: false, weight: false, color: false, spacing: true, rule: false } },
+            { id: "muted", name: "Ink vs muted ink", desc: "Primary text and a lower-contrast secondary.", theory: "Fast scanning and a quiet surface; muted text is the most common contrast failure, and it loses meaning in forced-colours mode.", demo: { size: false, weight: false, color: true, spacing: false, rule: false } },
+            { id: "size-space", name: "Size + space", desc: "The classic editorial pair.", theory: "Works without colour and without extra weights, which fits a one-weight Thai mono; the page reads as a document rather than a UI.", demo: { size: true, weight: false, color: false, spacing: true, rule: false } },
+            { id: "all", name: "Size + weight + ink + space", desc: "Every channel at once.", theory: "Maximum legibility of rank; easiest to overdo, and each channel needs its own rule or the system drifts.", demo: { size: true, weight: true, color: true, spacing: true, rule: false } },
+            { id: "markers", name: "Markers and labels", desc: "Eyebrow labels, numbers, rules.", theory: "Adds a navigable skeleton (useful for long statements); marker text is extra content to translate and can read as decoration.", demo: { size: true, weight: true, color: false, spacing: true, rule: true } },
+          ],
+        },
+        {
+          id: "numerals",
+          title: "Number style",
+          scope: "both",
+          question: "How are digits set in limits, tables and verdicts?",
+          why:
+            "Numbers appear in columns constantly: test id, time, memory, difficulty. Proportional digits " +
+            "make a column jump; tabular digits hold the grid, which is why a judge usually needs them.",
+          kind: "plain",
+          mode: "single",
+          options: [
+            { id: "tabular", name: "Tabular lining", desc: "Equal-width digits on the baseline.", theory: "Columns align and scanning down a cost table works. Slightly wider than proportional, and a mono face gives you this anyway." },
+            { id: "proportional", name: "Proportional lining", desc: "Digits sized to their shape.", theory: "Better in running prose (\"1 of 3\") and tighter in headlines; columns of numbers stop aligning, which is the exact defect a verdict table cannot afford." },
+            { id: "oldstyle", name: "Old-style figures", desc: "Digits with ascenders and descenders.", theory: "Elegant in editorial prose; unreadable in a table and unfamiliar to a competitive-programming audience." },
+            { id: "slashed", name: "Tabular + slashed zero", desc: "Tabular digits with a dotted or slashed 0.", theory: "Removes O/0 ambiguity in code and IDs; the slash is noise in ordinary prose numbers." },
+          ],
+        },
+        {
+          id: "code-face",
+          title: "Code relative to prose",
+          scope: "learner",
+          question: "How is inline code and the editor visually separated from prose?",
+          why:
+            "A judge constantly mixes prose and code in the same sentence. If they share a face and size, " +
+            "the reader has to parse which is which; if they differ too much, the line wobbles.",
+          kind: "typepair",
+          mode: "single",
+          options: [
+            { id: "same", name: "Same face, same size", desc: "One stream of text.", theory: "Zero seam and perfect baseline alignment; the reader gets no cue that `n <= 1000` is code, which slows parsing of statements.", demo: { body: '"Arundina Sans Mono", monospace', code: '"Arundina Sans Mono", monospace' } },
+            { id: "smaller", name: "Same face, 0.9 size", desc: "Code slightly smaller.", theory: "A subtle but reliable cue and keeps the line height; 90% is the smallest step that still reads as deliberate.", demo: { body: '"Arundina Sans Mono", monospace', code: '"Arundina Sans Mono", monospace' } },
+            { id: "distinct", name: "Distinct mono on tinted ground", desc: "Code gets its own family and a background.", theory: "Unambiguous parsing and the strongest cue; tinted inline code multiplies visual noise in a paragraph with five identifiers.", demo: { body: '"IBM Plex Sans", sans-serif', code: '"JetBrains Mono", monospace' } },
+            { id: "block-only", name: "Inline code stays prose; blocks get a panel", desc: "Only multi-line code is styled as code.", theory: "Keeps prose calm and reserves the code treatment for what is really code; inline identifiers then rely on the reader's knowledge, which is fair for the audience.", demo: { body: '"IBM Plex Sans", sans-serif', code: '"JetBrains Mono", monospace' } },
+          ],
+        },
+      ],
+    },
+    {
+      id: "layout",
+      title: "4 · Layout and information architecture",
+      intro:
+        "Layout decides what a learner sees without scrolling and what they must remember. The shipped " +
+        "app is a single centred column with a top bar; every option below is a different answer to " +
+        "where does the next action live.",
+      dimensions: [
+        {
+          id: "shell",
+          title: "The app shell",
+          scope: "both",
+          question: "What surrounds every page?",
+          why:
+            "The shell is the only navigation a learner learns once. It also fixes how much horizontal " +
+            "room content gets, so choosing it late means re-laying-out every page.",
+          current: "A centred top navbar with the curriculum, task list, sign-in and language, max 1024 px.",
+          kind: "shell",
+          mode: "single",
+          options: [
+            { id: "top", name: "Top bar only", desc: "One header line, one centred column.", theory: "Lowest chrome cost and a calm reading surface; navigation disappears on long pages and there is nowhere for secondary links to live.", demo: { type: "top" } },
+            { id: "top-side", name: "Top bar + left sidebar", desc: "Global nav on top, section nav at left.", theory: "Keeps the map visible while reading (recognition over recall); costs 200–240 px of width, which hurts a statement beside a code panel.", demo: { type: "top-side" } },
+            { id: "top-rail", name: "Top bar + right rail", desc: "Reading column plus a rail for contents or status.", theory: "Fits a statement page perfectly (section outline, limits, submit); the rail is usually empty on list pages, which reads as a hole.", demo: { type: "top-rail" } },
+            { id: "icon-rail", name: "Icon rail + top bar", desc: "A narrow icon-only navigation strip.", theory: "Very compact and familiar from IDEs; icon-only labels fail recognition for new users and need tooltips, which touch users cannot get.", demo: { type: "icon-rail" } },
+            { id: "dual", name: "Dual sidebar", desc: "Global rail plus a contextual sidebar.", theory: "Scales to a large admin surface without crowding the top bar; two left edges is a lot of width and a lot of visual weight on a learner page.", demo: { type: "dual" } },
+            { id: "centered", name: "Centred card on a field", desc: "A single card floating on a tinted ground.", theory: "Focuses one task and makes the product feel finished; wastes screen on desktop and makes navigation feel temporary.", demo: { type: "centered" } },
+            { id: "full", name: "Full-bleed workspace", desc: "No page margin; panes to the edges.", theory: "Maximum data per screen, ideal for an editor and verdict grid; prose suffers and the product stops feeling like a document.", demo: { type: "full" } },
+            { id: "split", name: "Persistent split pane", desc: "Statement left, editor right, always.", theory: "Removes the back-and-forth between reading and writing (split-attention), which is the core loop. On a laptop each pane is narrow, and on a phone it collapses to tabs anyway.", demo: { type: "split" } },
+          ],
+        },
+        {
+          id: "width",
+          title: "Content width",
+          scope: "both",
+          question: "How wide is the working column?",
+          why:
+            "Width is a joint decision between reading and tables. Too narrow and a verdict table scrolls; " +
+            "too wide and prose becomes unreadable. The current 1024 px cap gives prose a ~110-character line.",
+          current: "max-w-5xl, 1024 px.",
+          kind: "width",
+          mode: "single",
+          options: [
+            { id: "640", name: "640 px", desc: "Single narrow column.", theory: "Best prose measure at 16 px and dead simple responsive behaviour; a verdict table needs horizontal scroll or a restyle.", demo: { ch: 55 } },
+            { id: "720", name: "720 px", desc: "Book page.", theory: "Comfortable prose and room for a sample pair side by side; still not enough for a five-column table.", demo: { ch: 62 } },
+            { id: "768", name: "768 px", desc: "Tablet portrait.", theory: "The usual breakpoint and a good statement width; leaves a laptop screen half empty.", demo: { ch: 66 } },
+            { id: "896", name: "896 px", desc: "Wide document.", theory: "Fits prose plus a margin note or a small panel; the first width where tables stop feeling cramped.", demo: { ch: 76 } },
+            { id: "1024", name: "1024 px", desc: "The current cap.", theory: "Fits tables and two columns; prose runs long, so it needs an inner measure cap to be readable.", demo: { ch: 90 } },
+            { id: "1152", name: "1152 px", desc: "Wide workspace.", theory: "Enough for statement + editor + verdict without tabs; every prose block must then be constrained separately or reading suffers.", demo: { ch: 100 } },
+            { id: "1280", name: "1280 px", desc: "Desktop-first.", theory: "Best for the judge workspace and the admin tables; on a 13-inch laptop it is essentially full-bleed.", demo: { ch: 110 } },
+            { id: "fluid", name: "Fluid with a measure cap", desc: "Container grows, prose caps at ~70 ch.", theory: "Spends the width on tables and panes while protecting reading; needs two width rules, which is more system than a single max-width.", demo: { ch: 88 } },
+          ],
+        },
+        {
+          id: "grid",
+          title: "Page grid",
+          scope: "both",
+          question: "What underlying grid do pages snap to?",
+          why:
+            "A grid is why separate pages look like one product. It also decides whether a new component " +
+            "fits without a bespoke margin.",
+          current: "Tailwind utilities; no declared grid or baseline.",
+          kind: "grid",
+          mode: "single",
+          options: [
+            { id: "single", name: "Single column", desc: "One stack, fixed gaps.", theory: "The simplest system that can still look designed; gives no help placing side-by-side content, so ad-hoc flex layouts appear.", demo: { cols: 1 } },
+            { id: "12", name: "12-column grid", desc: "Standard responsive grid.", theory: "Maximum flexibility for cards, rails and tables; a 12-column grid invites spanning decisions that then drift page to page.", demo: { cols: 12 } },
+            { id: "8pt", name: "8-point baseline grid", desc: "Every vertical step is a multiple of 8.", theory: "Makes vertical rhythm consistent across components and is easy to lint; Thai line-height (1.7 at 14 px = 23.8 px) does not land on an 8 px multiple, so the two systems fight.", demo: { cols: 8 } },
+            { id: "editorial", name: "Asymmetric editorial", desc: "A wide main column and a narrow margin.", theory: "Excellent for long statements with notes, limits and sources; unusual for an app and hard to fill on every page.", demo: { cols: 3 } },
+            { id: "cards", name: "Card grid", desc: "Three or four equal cards per row.", theory: "Scannable and modular for a task bank; cards equalise importance, which flattens a sequence that is genuinely ordered.", demo: { cols: 3 } },
+            { id: "masonry", name: "Masonry", desc: "Variable-height tiles.", theory: "Packs varied content efficiently; destroys the reading order that a curriculum depends on, and keyboard order becomes unpredictable.", demo: { cols: 4 } },
+          ],
+        },
+        {
+          id: "density",
+          title: "Density",
+          scope: "both",
+          question: "How much vertical air does the interface use?",
+          why:
+            "Density is a trade between rows per screen and perceived calm. On a task list, density is " +
+            "the difference between scrolling twice and scrolling once; on a statement, air is comprehension.",
+          current: "p-4 cards, gap-4, 14 px body, 1.7 line-height.",
+          kind: "density",
+          mode: "single",
+          options: [
+            { id: "compact", name: "Compact", desc: "32 px rows, 12 px padding.", theory: "Maximum information per screen, best for a bank of hundreds of tasks and for admins; reads as a tool and raises mis-click risk (Fitts, target size).", demo: { row: 32 } },
+            { id: "comfortable", name: "Comfortable", desc: "44 px rows, 16 px padding.", theory: "Meets the 44 px touch-target guidance while fitting a reasonable number of rows; the safe default.", demo: { row: 44 } },
+            { id: "spacious", name: "Spacious", desc: "56 px rows, 24 px padding.", theory: "Calm and easy to hit; a 20-task list becomes two screens, and scanning slows because fewer items are visible at once.", demo: { row: 56 } },
+            { id: "statement-air", name: "Dense lists, airy statements", desc: "Two densities by content type.", theory: "Gives each surface its best regime: scanning lists tightly and reading prose calmly. Requires two documented density tokens, not one global padding.", demo: { row: 44 } },
+            { id: "toggle", name: "User-selectable density", desc: "Compact / comfortable control.", theory: "Serves both the power user and the projector; a third preference to store, test and translate, and it must not break the statement measure.", demo: { row: 36 } },
+          ],
+        },
+        {
+          id: "nav-ia",
+          title: "Top-level navigation",
+          scope: "learner",
+          question: "Which destinations exist at the first level, and how are they presented?",
+          why:
+            "Every top-level item is a permanent claim on attention. Hick's law says each extra item slows " +
+            "every visit a little; hiding items behind a menu trades that for discoverability.",
+          current: "Three links: curriculum, all tasks, sign in — plus a language link and a level meter.",
+          kind: "plain",
+          mode: "single",
+          options: [
+            { id: "three", name: "Three plain links", desc: "Curriculum · Tasks · Profile.", theory: "The smallest honest map, and the current shape. Little room for future surfaces without a redesign." },
+            { id: "five", name: "Five plain links", desc: "Curriculum · Tasks · Progress · Hints · Profile.", theory: "Everything reachable in one click; five is where a header starts to feel like a menu bar on a laptop." },
+            { id: "sidebar", name: "Sidebar tree", desc: "Tracks and stages always visible at left.", theory: "Persistent context and excellent recognition (the learner sees where they are); costs width on the very pages that need it most." },
+            { id: "search", name: "Search-first", desc: "A prominent task search, with destinations secondary.", theory: "Matches information-scent behaviour for users who know what they want; a beginner with no task name has nothing to type." },
+            { id: "hub", name: "Hub page", desc: "One home page links to every area.", theory: "Keeps the header tiny and gives each area a designed entry; adds one step to every navigation and encourages a boring home page." },
+            { id: "breadcrumb", name: "Breadcrumb-led", desc: "The current path is the primary navigation.", theory: "Strong for deep hierarchies (track → stage → topic → task) and for returning to a level; does not help moving sideways." },
+            { id: "palette", name: "Command palette", desc: "One keyboard shortcut opens everything.", theory: "Fastest possible navigation for experts and it scales without a bigger header; invisible to anyone who does not already know the shortcut, which is most of the audience." },
+          ],
+        },
+        {
+          id: "home",
+          title: "What the home page leads with",
+          scope: "learner",
+          question: "What is the first block on the curriculum page?",
+          why:
+            "The first screen answers one question. The bank's selection rule already knows the learner's " +
+            "next task, so the choice is whether to lead with that, with the map, or with a status summary.",
+          current: "Heading, lede, then every track and its stages — a map with done/total and one next task per stage.",
+          kind: "homewire",
+          mode: "single",
+          options: [
+            { id: "map", name: "The map", desc: "Tracks and stages, as today.", theory: "Orientation and honest scope: the learner sees the whole path. Nothing on the page says \"start here\", so a new learner must choose (Hick).", demo: { type: "map" } },
+            { id: "continue", name: "Continue this task", desc: "One large card with the next task and a start button.", theory: "Zeigarnik plus Zeigarnik-adjacent goal gradient: the unfinished task is the strongest pull. Hides the curriculum from a returning learner who wants to browse.", demo: { type: "continue" } },
+            { id: "map-continue", name: "Continue, then the map", desc: "One next-action card above the full path.", theory: "Both the pull and the orientation, in the order the learner needs them. Costs vertical space before the map.", demo: { type: "map-continue" } },
+            { id: "dashboard", name: "Progress dashboard", desc: "Numbers first: solved, attempts, weakest topic.", theory: "Makes progress visible (goal gradient) and supports self-regulation; turns learning into metric-chasing, and the first screen becomes about the past rather than the next problem.", demo: { type: "dashboard" } },
+            { id: "hero", name: "Brand hero + one action", desc: "A large introduction, then one call to action.", theory: "Strong first impression (aesthetic–usability) and a clear single action; repeats itself on every visit and delays the actual work.", demo: { type: "hero" } },
+            { id: "daily", name: "Daily challenge", desc: "One task chosen for today, then the path.", theory: "A visit habit and a shared topic among classmates; arbitrary difficulty can land outside a learner's flow band, which is the failure mode.", demo: { type: "daily" } },
+            { id: "search-first", name: "Search and filters", desc: "Find a task by topic or difficulty.", theory: "Best for a large bank and for teachers; the curriculum page stops teaching anything, and beginners do not know what to search for.", demo: { type: "search" } },
+          ],
+        },
+        {
+          id: "task-list",
+          title: "How the task bank is presented",
+          scope: "learner",
+          question: "On /tasks, what form does the list take?",
+          why:
+            "This is the densest surface in the product and the one most likely to grow to hundreds of rows. " +
+            "The form decides whether a learner compares tasks or reads them one by one.",
+          current: "Rows grouped by stage, with title, difficulty and topic badges.",
+          kind: "table",
+          mode: "single",
+          options: [
+            { id: "table", name: "Table", desc: "Columns: task, difficulty, topics, status.", theory: "Best for comparison and scanning a long bank (tabular numerals, aligned columns); reads as an admin surface and hides descriptions.", demo: { type: "table" } },
+            { id: "cards", name: "Card grid", desc: "A card per task.", theory: "Inviting and readable, good for a curated bank of tens; at hundreds of items it becomes a wall and comparison is impossible.", demo: { type: "cards" } },
+            { id: "rows", name: "List rows", desc: "One line per task with metadata at right.", theory: "Balances density and readability, and degrades well on mobile; the least distinctive option and the easiest to extend.", demo: { type: "rows" } },
+            { id: "index", name: "Compact index", desc: "ID, title, difficulty only.", theory: "Maximum rows per screen and a reference-document feel; no topic or status cues, so it assumes the learner already knows the bank.", demo: { type: "index" } },
+            { id: "kanban", name: "Kanban by stage", desc: "Columns per rung, cards move as solved.", theory: "Makes progression spatial and satisfying (goal gradient); horizontal scrolling on a phone and a lot of empty columns early on.", demo: { type: "kanban" } },
+            { id: "tree", name: "Topic tree / map", desc: "A dependency map of topics.", theory: "Teaches the structure of the field, which is a genuine learning goal; unreadable at scale, and it implies prerequisites the bank does not actually encode.", demo: { type: "tree" } },
+          ],
+        },
+      ],
+    },
+    {
+      id: "shape",
+      title: "5 · Space, shape and surface",
+      intro:
+        "These are the tokens that give a product its tactile signature. They are also the cheapest " +
+        "to change and the easiest to make inconsistent, so each one needs one rule and no exceptions.",
+      dimensions: [
+        {
+          id: "spacing",
+          title: "Spacing scale",
+          scope: "both",
+          question: "What is the base unit for gaps and padding?",
+          why:
+            "A spacing scale is what stops every component inventing its own margin. The unit also has " +
+            "to coexist with Thai line-height, which is not a neat multiple of 4.",
+          current: "4 px base: 4 / 8 / 12 / 16 / 24 / 32.",
+          kind: "spacing",
+          mode: "single",
+          options: [
+            { id: "4", name: "4 px base", desc: "4 / 8 / 12 / 16 / 24 / 32.", theory: "Fine control for dense UI and the current scale. Small steps encourage tiny gaps that read as misalignment.", demo: { steps: [4, 8, 12, 16, 24, 32] } },
+            { id: "8", name: "8 px base", desc: "8 / 16 / 24 / 32 / 48.", theory: "Fewer decisions and a visibly calmer rhythm; 8 px is too coarse for icon-to-label gaps and compact tables.", demo: { steps: [8, 16, 24, 32, 48] } },
+            { id: "hybrid", name: "4/8 hybrid", desc: "4 px inside components, 8 px between them.", theory: "Gets small optical corrections and a calm macro rhythm; needs the rule written down or people pick the wrong one.", demo: { steps: [4, 8, 16, 24, 40] } },
+            { id: "6", name: "6 px base", desc: "6 / 12 / 18 / 24 / 36.", theory: "Splits the difference and matches 1.5× line-heights; unusual enough that every framework default must be overridden.", demo: { steps: [6, 12, 18, 24, 36] } },
+            { id: "fluid", name: "Fluid clamp spacing", desc: "Gaps scale with viewport.", theory: "One layout that breathes on both phone and desktop; spacing becomes unpredictable in tests and hard to reason about with fixed-height editors.", demo: { steps: [8, 14, 20, 28, 40] } },
+          ],
+        },
+        {
+          id: "radius",
+          title: "Corner radius",
+          scope: "both",
+          question: "How round are surfaces and controls?",
+          why:
+            "Radius is read as personality before any word is. It also interacts with the border: the " +
+            "same 1 px line looks precise at 0 and soft at 12.",
+          current: "2 px everywhere.",
+          kind: "shape",
+          mode: "single",
+          options: [
+            { id: "0", name: "0 — square", desc: "No rounding.", theory: "Maximum precision and a strong grid; reads as a terminal or an instrument, and square targets feel smaller than they are.", demo: { radius: 0, border: 1, shadow: "none" } },
+            { id: "2", name: "2 px", desc: "The current value.", theory: "Takes the harshness off a rectangle without announcing softness; at 1 px borders it reads as a printed rule.", demo: { radius: 2, border: 1, shadow: "none" } },
+            { id: "4", name: "4 px", desc: "Subtle modern radius.", theory: "The default of most design systems: friendly and neutral. Signals \"product\" rather than \"tool\".", demo: { radius: 4, border: 1, shadow: "none" } },
+            { id: "6", name: "6 px", desc: "Soft control radius.", theory: "Visibly friendly while keeping dense layouts tidy; cards at 6 px and inputs at 6 px blur the difference between container and control.", demo: { radius: 6, border: 1, shadow: "none" } },
+            { id: "8", name: "8 px", desc: "Consumer-app softness.", theory: "Familiar from mobile apps (Jakob's law) and pleasant to touch; on a dense judge table it wastes corner pixels and fights the grid.", demo: { radius: 8, border: 1, shadow: "none" } },
+            { id: "12", name: "12 px", desc: "Card-heavy softness.", theory: "Strongly signals consumer product; visually incompatible with 1 px hairlines, which then need to become 2 px or disappear.", demo: { radius: 12, border: 1, shadow: "none" } },
+            { id: "16", name: "16 px", desc: "Very soft.", theory: "Pleasant in isolation and wasteful at row height; the curve starts to eat label space in small controls.", demo: { radius: 16, border: 1, shadow: "none" } },
+            { id: "pill", name: "Full pill", desc: "Fully rounded controls.", theory: "Unmistakable affordance and a friendly, high-touch feel; pills imply a single decisive action, which is wrong for a filter chip and a sentence-long button.", demo: { radius: 999, border: 1, shadow: "none" } },
+            { id: "mixed", name: "Mixed by role", desc: "0 for tables, 2 for inputs, 4 for cards, pill for badges.", theory: "Each shape carries meaning (a role-based grammar); four rules to remember and four chances to drift without a component library enforcing them.", demo: { radius: 4, border: 1, shadow: "none" } },
+          ],
+        },
+        {
+          id: "elevation",
+          title: "Borders, depth and layering",
+          scope: "both",
+          question: "How is a surface separated from the one behind it?",
+          why:
+            "A judge page stacks statement, samples, editor and verdict. Separation is what keeps those " +
+            "from blurring, and the method chosen here also decides whether the design survives on a projector.",
+          current: "1 px borders, no shadows, surfaces differ by a few percent of lightness.",
+          kind: "shape",
+          mode: "single",
+          options: [
+            { id: "hairline", name: "1 px hairline", desc: "A line where a boundary matters.", theory: "Precise, prints well, costs almost no attention; many hairlines make a page look like a form.", demo: { radius: 2, border: 1, shadow: "none" } },
+            { id: "thick", name: "2 px border", desc: "A visibly stronger rule.", theory: "Unambiguous grouping and a brutalist honesty about hit areas; competes with text weight and adds visual noise at scale.", demo: { radius: 2, border: 2, shadow: "none" } },
+            { id: "tone", name: "Surface tone only", desc: "No lines, only a lighter panel.", theory: "Grouping by common region without clutter; on a dark ground the available lightness steps are few, so nested surfaces run out of room.", demo: { radius: 2, border: 0, shadow: "tone" } },
+            { id: "soft", name: "Soft shadow", desc: "A low, diffuse shadow.", theory: "Reads as a physical layer and lifts the primary surface (aesthetic–usability); shadows are meaningless on a dark ground and cost paint time.", demo: { radius: 4, border: 0, shadow: "soft" } },
+            { id: "layered", name: "Layered shadows", desc: "Two or three stacked shadows.", theory: "Convincing depth and a modern finish; the most expensive option to keep consistent across themes.", demo: { radius: 4, border: 0, shadow: "layered" } },
+            { id: "hard", name: "Hard offset shadow", desc: "A solid block offset from the card.", theory: "Neo-brutalist and immediate, with a very clear affordance; loud, and it dates quickly.", demo: { radius: 2, border: 2, shadow: "hard" } },
+            { id: "inset", name: "Inset well", desc: "Recessed surfaces for code and inputs.", theory: "Uses depth to say \"content sits inside here\" (perfect for an editor); inset shadows reduce text contrast at the edges.", demo: { radius: 2, border: 1, shadow: "inset" } },
+            { id: "glow", name: "Accent glow", desc: "A coloured halo around active surfaces.", theory: "Draws the eye to the current pane without a border; glow is decoration that behaves like state, which confuses both.", demo: { radius: 2, border: 1, shadow: "glow" } },
+          ],
+        },
+        {
+          id: "texture",
+          title: "Texture and ornament",
+          scope: "both",
+          question: "How much non-content visual material is allowed?",
+          why:
+            "Texture is the fastest way to give a product atmosphere and the fastest way to reduce text " +
+            "contrast. On a judge, it also competes with the code, which is already a dense texture.",
+          kind: "texture",
+          mode: "single",
+          options: [
+            { id: "none", name: "None", desc: "Flat surfaces.", theory: "Maximum signal-to-noise and the current direction; can read as unfinished, and a flat dark page of text has no depth cues.", demo: { type: "none" } },
+            { id: "noise", name: "Fine noise", desc: "A 2–4% grain over the ground.", theory: "Adds materiality and hides banding on gradients; grain behind small Thai text measurably softens edges.", demo: { type: "noise" } },
+            { id: "grid", name: "Grid lines", desc: "A faint graph-paper grid.", theory: "Says \"engineering notebook\" and reinforces alignment; every line is a competing edge, which is fatal beside a table.", demo: { type: "grid" } },
+            { id: "dots", name: "Dot matrix", desc: "A dot field on empty areas.", theory: "Lighter than a grid and clearly technical; dots read as clickable at small sizes, which is a false affordance.", demo: { type: "dots" } },
+            { id: "scanlines", name: "Scanlines", desc: "Horizontal CRT lines.", theory: "Strong retro identity; direct contrast and legibility loss, and it makes the statement feel like a costume.", demo: { type: "scanlines" } },
+            { id: "paper", name: "Paper grain", desc: "Fibrous light-ground texture.", theory: "Warm and editorial; with a light theme it is charming, with code it looks like a scanned page.", demo: { type: "paper" } },
+            { id: "gradient", name: "Gradient wash", desc: "A slow tonal gradient across the ground.", theory: "Adds depth and a premium feel cheaply; large gradients band on 6-bit displays and can hurt contrast at one end.", demo: { type: "gradient" } },
+            { id: "rules", name: "Ruled lines", desc: "Horizontal rules like a notebook.", theory: "Supports writing and reading rhythm, and evokes school; rules fight Thai's stacked marks unless the leading is generous.", demo: { type: "rules" } },
+            { id: "illustration", name: "Spot illustrations", desc: "Drawn empty states and headers.", theory: "Lowers anxiety and humanises an empty page; illustration style is hard to keep consistent and can crowd a small screen.", demo: { type: "illustration" } },
+          ],
+        },
+      ],
+    },
+    {
+      id: "components",
+      title: "6 · Components and controls",
+      intro:
+        "These are the decisions a component library would otherwise make for you. Each one is a " +
+        "promise about how the same object behaves on every page, so each needs a written rule even " +
+        "where the visual answer is obvious.",
+      dimensions: [
+        {
+          id: "button-prominence",
+          title: "Primary action treatment",
+          scope: "both",
+          question: "How does the one most important action look?",
+          why:
+            "A page should have one action that wins the eye (visual hierarchy). If two buttons look " +
+            "equally strong, the learner has to read both labels, which costs a decision on every visit.",
+          current: "daisyUI btn-primary: solid accent fill, dark ink, 2 px radius.",
+          kind: "button",
+          mode: "single",
+          options: [
+            { id: "solid", name: "Solid fill", desc: "Accent background, contrasting label.", theory: "Fastest to find (pre-attention) and unambiguous; a full-width solid bar can read as an alert rather than a choice.", demo: { style: "solid" } },
+            { id: "tonal", name: "Tonal fill", desc: "A tinted background, accent text.", theory: "Strong but quieter than a solid fill, so it survives a page of cards; weaker contrast between primary and secondary, which must then differ by size or position.", demo: { style: "tonal" } },
+            { id: "outline", name: "Outline", desc: "Border and accent label, transparent fill.", theory: "Calm and works on any ground; an outlined primary and an outlined input can look like the same kind of object.", demo: { style: "outline" } },
+            { id: "ghost", name: "Ghost", desc: "No fill until hover.", theory: "Minimum visual weight and a very quiet surface; affordance is weak for touch, where hover never happens.", demo: { style: "ghost" } },
+            { id: "link", name: "Link", desc: "Text with an underline or accent.", theory: "Perfect for low-stakes navigation and inline actions; indistinguishable from a hyperlink, which is exactly wrong for a irreversible submit.", demo: { style: "link" } },
+            { id: "underline", name: "Underline only", desc: "A rule under the label, no container.", theory: "Editorial and restrained, and it survives greyscale; small targets, and it reads as a tab rather than an action.", demo: { style: "underline" } },
+            { id: "icon", name: "Icon-led", desc: "A glyph carries the action, label secondary.", theory: "Compact and scannable for repeat users; unlabelled icons are the most common recognition failure, so the label must stay.", demo: { style: "icon" } },
+          ],
+        },
+        {
+          id: "button-form",
+          title: "Button shape and size",
+          scope: "both",
+          question: "What physical form does a button take?",
+          why:
+            "Shape carries the implied weight of the action. It is also where Fitts's law bites: on a " +
+            "phone the submit target is the single most important hit area in the product.",
+          kind: "button",
+          mode: "single",
+          options: [
+            { id: "rect", name: "Rectangular, small radius", desc: "The current shape.", theory: "Precise and dense; at 32 px height it is below the recommended touch target, which is fine with a mouse and wrong with a thumb.", demo: { style: "rect" } },
+            { id: "pill", name: "Pill", desc: "Fully rounded.", theory: "Clearly tappable and friendly; a pill's curvature wastes horizontal space in a toolbar and reads as a chip next to filters.", demo: { style: "pill" } },
+            { id: "square", name: "Square icon button", desc: "Equal width and height.", theory: "Perfect for a toolbar and very compact; unlabelled squares are guessing games without a tooltip.", demo: { style: "square" } },
+            { id: "block", name: "Full-width block", desc: "The action spans the column.", theory: "Maximum target and an obvious next step at the end of a form (Fitts); on a desktop form it looks like a mobile pattern imported.", demo: { style: "block" } },
+            { id: "prompt", name: "Terminal prompt", desc: "A `> run` line instead of a button.", theory: "Fits the operator metaphor and teaches the command-line idiom; it is not recognisable as a button to a first-time user and fails every affordance heuristic.", demo: { style: "prompt" } },
+            { id: "split", name: "Split button", desc: "Run, with a caret for options.", theory: "Keeps the decisive action one click and the variants nearby; the caret is a small target (Fitts) and the pattern is unfamiliar outside enterprise tools.", demo: { style: "split" } },
+            { id: "segmented", name: "Segmented control", desc: "Run / Test / Submit in one track.", theory: "Makes the three related actions a single object (Gestalt common region) and shows the current mode; three equal segments imply equal risk, which they are not.", demo: { style: "segmented" } },
+          ],
+        },
+        {
+          id: "input",
+          title: "Text input style",
+          scope: "both",
+          question: "How does a field look at rest?",
+          why:
+            "Inputs are where a learner commits data (sign-in, settings) or code (the editor is separate). " +
+            "The resting style decides how obvious it is that a thing can be typed into.",
+          current: "daisyUI bordered input on surface-2, 2 px radius.",
+          kind: "input",
+          mode: "single",
+          options: [
+            { id: "outline", name: "Outlined box", desc: "A 1 px border around the field.", theory: "The clearest affordance and the most familiar; a page of outlined fields looks like a form, which is usually true.", demo: { style: "outline" } },
+            { id: "underline", name: "Underline", desc: "A single rule, no box.", theory: "Quiet and editorial, excellent in a dense settings list; the hit area is ambiguous and focus is easy to miss.", demo: { style: "underline" } },
+            { id: "filled", name: "Filled", desc: "A tinted field with no border.", theory: "Reads as a well and separates input from output (Gestalt); the fill must pass 3:1 against the page or it disappears.", demo: { style: "filled" } },
+            { id: "floating", name: "Floating label", desc: "Label inside, moves up on focus.", theory: "Saves a line per field and keeps context while typing; the label is small at rest, and Thai labels can clip when they move.", demo: { style: "floating" } },
+            { id: "inline", name: "Inline label", desc: "Label to the left, aligned.", theory: "Best for scanning a long settings form and for translation length differences; on mobile the label column squeezes the field.", demo: { style: "inline" } },
+            { id: "prompt", name: "Prompt line", desc: "A `$` or `>` prefix, terminal style.", theory: "Strongly in-character and unmistakably an input to a technical audience; invisible focus, no visible bounds, and it breaks autofill styling.", demo: { style: "prompt" } },
+            { id: "segmented", name: "Stepped / segmented input", desc: "Fixed choices as a track, free text as a field.", theory: "Turns a difficult typed value into a recognition task, which is a real win for difficulty and stage; it is not a general text input and should not be the only style.", demo: { style: "segmented" } },
+          ],
+        },
+        {
+          id: "selection",
+          title: "Selection controls",
+          scope: "both",
+          question: "How does a learner choose among options?",
+          why:
+            "Choice controls are where accessibility is most often lost: a custom switch that is not a " +
+            "checkbox is invisible to assistive technology unless it is built correctly.",
+          kind: "selection",
+          mode: "single",
+          options: [
+            { id: "native", name: "Native controls", desc: "Browser checkbox and radio, styled minimally.", theory: "The most accessible option by default and zero maintenance; looks different on every OS, which breaks a carefully designed page.", demo: { type: "native" } },
+            { id: "custom", name: "Custom checkbox/radio", desc: "Styled with a real input underneath.", theory: "Consistent across platforms while keeping the semantics; needs careful focus and forced-colours testing.", demo: { type: "custom" } },
+            { id: "switch", name: "Switch", desc: "An on/off toggle.", theory: "Perfect for a setting that applies immediately; wrong for a choice confirmed by a Save button, because it implies instant effect.", demo: { type: "switch" } },
+            { id: "radio-cards", name: "Radio cards", desc: "Each choice is a full card.", theory: "Large targets and room for a description (Fitts + recognition); takes a lot of vertical space for more than four options.", demo: { type: "radio-cards" } },
+            { id: "segmented", name: "Segmented control", desc: "Mutually exclusive options in one track.", theory: "Shows all choices and the current one at once; beyond four options the segments get too narrow to read, and it is easily mistaken for tabs.", demo: { type: "segmented" } },
+            { id: "chips", name: "Chips", desc: "Multi-select tokens that wrap.", theory: "Best for many short options (topics, tags) and shows selection without a dropdown; chips are frequently mistaken for navigation, and removing one needs a clear control.", demo: { type: "chips" } },
+          ],
+        },
+        {
+          id: "table",
+          title: "Table treatment",
+          scope: "both",
+          question: "How are rows of data separated?",
+          why:
+            "A verdict table and a progress table are read by scanning down a column. Row treatment decides " +
+            "whether the eye stays on one row or slips into the next.",
+          kind: "table",
+          mode: "single",
+          options: [
+            { id: "hairline", name: "Hairline rules", desc: "One 1 px line per row.", theory: "Accurate and quiet, and it scales to many rows; rules compete with the cells' own borders in a dense grid.", demo: { type: "hairline" } },
+            { id: "zebra", name: "Zebra striping", desc: "Alternating row tint.", theory: "Keeps the eye on a long row with many columns; the tint reduces text contrast and reads as a spreadsheet.", demo: { type: "zebra" } },
+            { id: "card-rows", name: "Card rows", desc: "Each row is a rounded card.", theory: "Touch-friendly and clearly one record; wastes vertical space and breaks column alignment between rows.", demo: { type: "card" } },
+            { id: "sticky", name: "Hairlines + sticky header", desc: "Header stays while the body scrolls.", theory: "Solves the memory problem in long tables (recognition over recall); the sticky header needs a solid background or content shows through.", demo: { type: "sticky" } },
+            { id: "borderless", name: "Borderless, spacing only", desc: "No rules; columns separated by space.", theory: "The calmest, most editorial table; at more than four columns the eye has no guide and rows blur.", demo: { type: "borderless" } },
+            { id: "matrix", name: "Matrix / heatmap", desc: "Cells coloured by value.", theory: "Reveals patterns across topics and difficulties that a list hides; colour becomes the data, so it needs a legend and a colour-blind-safe ramp.", demo: { type: "matrix" } },
+          ],
+        },
+        {
+          id: "difficulty",
+          title: "Difficulty display",
+          scope: "learner",
+          question: "How does a task show its difficulty?",
+          why:
+            "Difficulty is one integer, but it is also the learner's main filter and flow signal. The " +
+            "display decides whether it reads as a rating, a curriculum stage, or a warning.",
+          current: "The number in the task header and the band on the stage card; a level meter in the nav.",
+          kind: "badge",
+          mode: "single",
+          options: [
+            { id: "number", name: "Bare number", desc: "`1200`.", theory: "Precise, comparable and honest; meaningless without the Codeforces scale, which a TOI-Zero learner does not have (recognition over recall).", demo: { type: "number" } },
+            { id: "number-rung", name: "Number + rung name", desc: "`1200 · TOI-Zero`.", theory: "The number for comparison and the name for orientation, with no new stored concept (the rung is computed). Two pieces of metadata in one badge.", demo: { type: "number-rung" } },
+            { id: "rung", name: "Rung name only", desc: "`TOI-Zero`.", theory: "The most meaningful label for a beginner and impossible to compare finely; hides the 900 vs 1400 difference inside a stage.", demo: { type: "rung" } },
+            { id: "dots", name: "Dots / pips", desc: "Four filled pips.", theory: "Instant relative sense of difficulty; abandons precision and adds a second visual language beside the number.", demo: { type: "dots" } },
+            { id: "bar", name: "Continuous bar", desc: "A position on the 800–3500 range.", theory: "Shows distance and makes the ladder tangible (goal gradient); a bar without a labelled scale is a guess, and four rungs are not a continuum.", demo: { type: "bar" } },
+            { id: "word", name: "Word only", desc: "Easy / Medium / Hard.", theory: "Most accessible to non-competitors and loses the one thing competitive programmers compare; three words cannot express 28 bands.", demo: { type: "word" } },
+            { id: "number-colour", name: "Number + colour ramp", desc: "The number tinted by band.", theory: "Pre-attentive comparison down a list; colour alone would fail 1.4.1, and a seven-hue ramp is not a readable scale.", demo: { type: "number-colour" } },
+          ],
+        },
+        {
+          id: "empty",
+          title: "Empty state",
+          scope: "both",
+          question: "What does a list show when nothing matches?",
+          why:
+            "An empty state is the one screen with no content to carry it, so it is where voice and " +
+            "navigation either help or abandon the learner. The repo's invariant forbids a placeholder " +
+            "that looks like real material.",
+          current: "A plain sentence: nothing matches, or nothing here yet.",
+          kind: "state",
+          mode: "single",
+          options: [
+            { id: "sentence", name: "Plain sentence", desc: "What happened, and the state.", theory: "The current rule: honest, translatable, no false material. Gives no way out, which leaves the learner stuck in an empty page.", demo: { type: "empty-sentence" } },
+            { id: "sentence-cta", name: "Sentence + one action", desc: "Explains and offers the next step.", theory: "Turna a dead end into a route (error recovery); the action must be genuinely useful or it becomes a nag.", demo: { type: "empty-cta" } },
+            { id: "suggestion", name: "Nearest alternative", desc: "Shows the closest task that does match.", theory: "Keeps information scent alive and uses the bank's own selection rule; implies the filter was wrong, which may be the user's intent to browse a narrow slice.", demo: { type: "empty-suggest" } },
+            { id: "icon", name: "Icon + sentence", desc: "A small glyph lifts the block.", theory: "Slightly warmer and helps scanning; icons for \"nothing\" are the hardest to draw meaningfully.", demo: { type: "empty-icon" } },
+            { id: "illustration", name: "Illustration + sentence", desc: "A drawn scene.", theory: "Best at lowering anxiety for beginners; heavy, hard to keep in one style, and the wrong tone for an empty filter result.", demo: { type: "empty-illustration" } },
+          ],
+        },
+        {
+          id: "loading",
+          title: "Loading and waiting",
+          scope: "both",
+          question: "What shows while the server answers?",
+          why:
+            "Most cms-learn pages are a server round trip, and a judge verdict can take seconds. Feedback " +
+            "under the Doherty threshold feels instant; past it, the shape of the feedback changes the perceived wait.",
+          kind: "state",
+          mode: "single",
+          options: [
+            { id: "instant", name: "Nothing (fast enough)", desc: "No loading affordance; the page swaps.", theory: "Cleanest when the round trip is genuinely under ~200 ms; on a slow link it looks like a dead button and invites double submission.", demo: { type: "loading-none" } },
+            { id: "spinner", name: "Spinner", desc: "A rotating indicator.", theory: "Universally understood and cheap; communicates only that something happens, and does not reserve space, so the page jumps.", demo: { type: "loading-spinner" } },
+            { id: "skeleton", name: "Skeleton", desc: "Grey blocks in the final layout.", theory: "Shortens perceived wait by promising the layout (and prevents layout shift); a skeleton that does not resemble the result feels like a lie.", demo: { type: "loading-skeleton" } },
+            { id: "bar", name: "Determinate progress", desc: "A bar that fills.", theory: "Honest for a judge run with known test count and reduces abandonment; most web requests cannot report honest progress, so it would be a fiction.", demo: { type: "loading-bar" } },
+            { id: "text", name: "Inline status text", desc: "\"Judging…\" next to the button.", theory: "Precise and accessible, and it keeps the button's position stable; too quiet for a wait longer than a second.", demo: { type: "loading-text" } },
+            { id: "optimistic", name: "Optimistic UI", desc: "Show success before the server confirms.", theory: "Feels instant and is the wrong tool for an irreversible judge verdict: a false \"accepted\" is worse than any wait.", demo: { type: "loading-optimistic" } },
+          ],
+        },
+        {
+          id: "error",
+          title: "Error presentation",
+          scope: "both",
+          question: "Where does an error appear?",
+          why:
+            "Errors are the highest-stakes copy in the product: a wrong answer, a compile failure, a rejected " +
+            "sign-in. Placement decides whether the learner can act on it without hunting.",
+          current: "Inline text under the field for forms; the verdict takes over the result area.",
+          kind: "state",
+          mode: "single",
+          options: [
+            { id: "inline", name: "Inline, beside the cause", desc: "Next to the field or the failing test.", theory: "Satisfies proximity (Gestalt) and error recovery; an error at the bottom of a long form is invisible if the field is off-screen.", demo: { type: "error-inline" } },
+            { id: "summary", name: "Summary at the top", desc: "A list of everything wrong.", theory: "The accessible pattern for long forms, and it pairs with a focus jump; it separates the message from the cause, so each item must link back.", demo: { type: "error-summary" } },
+            { id: "inline-summary", name: "Summary + inline", desc: "Both, linked.", theory: "Best recovery for multi-field forms and the recommended pairing in accessibility guidance; the most markup and the most places to keep in sync.", demo: { type: "error-both" } },
+            { id: "banner", name: "Page banner", desc: "A strip across the top.", theory: "Impossible to miss and survives scrolling; it looks like a system notice, which triggers banner blindness.", demo: { type: "error-banner" } },
+            { id: "toast", name: "Toast", desc: "A floating message that disappears.", theory: "Non-blocking and good for background success; it disappears, so it fails WCAG timing for errors and is missed entirely by screen-reader users unless announced.", demo: { type: "error-toast" } },
+            { id: "modal", name: "Modal dialog", desc: "Blocks until acknowledged.", theory: "Forces attention and is the heaviest possible interruption; for a compile error it halts the work the learner was about to do.", demo: { type: "error-modal" } },
+            { id: "page", name: "Full error page", desc: "A dedicated screen.", theory: "Honest for a server failure with nothing to return to; it throws away the context the learner had.", demo: { type: "error-page" } },
+          ],
+        },
+      ],
+    },
+    {
+      id: "taskpage",
+      title: "7 · The task page",
+      intro:
+        "This is the screen the product exists for: read a statement, write code, submit, read a verdict. " +
+        "Every choice here is a trade between reading conditions and writing conditions, and the phone " +
+        "version is a genuinely different layout rather than a narrower one.",
+      dimensions: [
+        {
+          id: "statement-layout",
+          title: "Statement and editor arrangement",
+          scope: "learner",
+          question: "How do the statement and the code editor share the screen?",
+          why:
+            "Reading a statement and writing a solution are two tasks that constantly interrupt each other. " +
+            "The arrangement decides how much of that interruption is scrolling versus split attention.",
+          current: "Statement first, then the editor below it in the same column; verdicts replace a region below.",
+          kind: "wire",
+          mode: "single",
+          options: [
+            { id: "stacked", name: "Stacked single column", desc: "Statement, samples, editor, verdict in one scroll.", theory: "One reading order and a perfect phone layout; switching between the statement and the code means scrolling, which is a real interruption loop.", demo: { type: "stacked" } },
+            { id: "two-col", name: "Two columns", desc: "Statement left, editor right.", theory: "Removes scrolling from the core loop (Mayer's split-attention work favours integrated sources); each column is narrow at laptop widths, so prose measure and code lines both suffer.", demo: { type: "two-col" } },
+            { id: "resizable", name: "Resizable split", desc: "A draggable divider between panes.", theory: "The learner decides the trade for their screen and task; a drag handle is a small target and the split must be remembered per user.", demo: { type: "resizable" } },
+            { id: "tabs", name: "Tabs", desc: "Statement and editor are alternate views.", theory: "Each pane gets full width, which is excellent for long code; only one thing is visible at a time, so the learner holds the statement in memory while coding.", demo: { type: "tabs" } },
+            { id: "outline", name: "Document + sticky outline", desc: "One column, with a section outline that stays.", theory: "Best for long statements with six fixed sections (recognition over recall); it does nothing for the code-switching problem.", demo: { type: "outline" } },
+            { id: "accordion", name: "Accordion sections", desc: "Only the section being read is open.", theory: "Keeps the page short and the editor nearby; hides the statement's structure and forces a click before reading, which slows a first read.", demo: { type: "accordion" } },
+          ],
+        },
+        {
+          id: "statement-mode",
+          title: "Statement typography and tone",
+          scope: "learner",
+          question: "What should reading a statement feel like?",
+          why:
+            "The statement is the longest prose in the product and the only place a learner reads carefully. " +
+            "Its typographic mode also tells them whether this is a book, a specification or a conversation.",
+          current: "Plain paragraphs at 14 px with 1.7 leading, section headings, samples in boxes.",
+          kind: "plain",
+          mode: "single",
+          options: [
+            { id: "book", name: "Book chapter", desc: "Serif or generous sans, wide margins, drop-cap optional.", theory: "Best long-form reading and a calm authority; mismatched with the terse rest of the product and with a 14 px mono chrome." },
+            { id: "spec", name: "Specification sheet", desc: "Numbered sections, labelled fields, tight rules.", theory: "Matches how competitive programmers already read problems (limits, input, output) and makes constraints findable; it can read as cold, and a spec layout resists narrative explanation." },
+            { id: "terminal", name: "Terminal transcript", desc: "Mono, prompt markers, no ornament.", theory: "Perfectly in-character and extremely literal; long prose in mono is slower to read, which is the opposite of what a statement needs." },
+            { id: "wiki", name: "Wiki article", desc: "Dense links, inline code, info boxes.", theory: "Familiar and information-rich; the visual noise of boxes and links competes with the actual problem." },
+            { id: "conversation", name: "Conversational", desc: "Second person, short paragraphs, examples in prose.", theory: "Lowest anxiety for a beginner and easy to follow; informal register can undercut a graded task and is harder to keep consistent across 33 topics." },
+          ],
+        },
+        {
+          id: "editor",
+          title: "The code editor",
+          scope: "learner",
+          question: "What does the writing surface look like?",
+          why:
+            "The editor is the one island of client state the architecture allows, so this choice also decides " +
+            "what happens without JavaScript. It is the most-used control in the product.",
+          current: "CodeMirror 6, C++ highlighting, line numbers, active-line highlight, dark token theme, 21 rem min height.",
+          kind: "plain",
+          mode: "single",
+          options: [
+            { id: "dark-cm", name: "Dark CodeMirror (current)", desc: "Syntax highlighting, line numbers, active line.", theory: "Familiar to anyone who has used an IDE and readable for long sessions; a dark island on a light page would look like a foreign object, so it constrains the ground." },
+            { id: "light-cm", name: "Light CodeMirror", desc: "Same features on a paper ground.", theory: "Matches a light reading surface and prints/screenshots well; light editor themes are less common and can feel less \"serious\" to the audience." },
+            { id: "minimal", name: "Minimal editor", desc: "No line numbers, no active line, plain mono.", theory: "Maximum calm and fewer distractions; line numbers are how compile errors are located, so this makes the verdict harder to act on." },
+            { id: "textarea", name: "Plain textarea", desc: "No syntax highlighting.", theory: "The bulletproof fallback and the smallest surface; C++ without highlighting is materially harder to read, and it gives up the one justified island." },
+            { id: "focus", name: "Full-screen focus mode", desc: "The editor can take the whole viewport.", theory: "Removes every distraction during a long implementation; the statement disappears exactly when it is needed, so it must be one keystroke away." },
+            { id: "diff", name: "Editor with inline diff", desc: "Shows the last submission beside the current draft.", theory: "Excellent for iterating after a wrong answer; a diff view at phone width is unreadable and doubles the editor's complexity." },
+          ],
+        },
+        {
+          id: "submit-placement",
+          title: "Where submit lives",
+          scope: "learner",
+          question: "Where is the submit action relative to the editor?",
+          why:
+            "Submit is irreversible in the learner's mind even when it is not, and it is the highest-consequence " +
+            "target on the page. Placement trades reach (Fitts) against accidental submission.",
+          kind: "plain",
+          mode: "single",
+          options: [
+            { id: "sticky", name: "Sticky bottom bar", desc: "Always visible beneath the editor.", theory: "Always in reach and never lost after scrolling (Fitts); a persistent bar costs vertical space and can be mistaken for a browser toolbar." },
+            { id: "inline", name: "Inline under the editor", desc: "Directly follows the code area.", theory: "The natural end of the writing flow and impossible to miss; on a long file it scrolls out of view exactly when a learner decides to submit." },
+            { id: "top", name: "Top toolbar", desc: "Beside the task title.", theory: "Discoverable before any typing and conventional in judges; it is far from where the work ends, so the eye has to travel." },
+            { id: "floating", name: "Floating action button", desc: "A fixed circle at the corner.", theory: "Unmissable and thumb-reachable on mobile; it covers content, and a floating circle says \"compose\" rather than \"submit\"." },
+            { id: "keyboard", name: "Keyboard shortcut only", desc: "Ctrl+Enter, plus a hint.", theory: "Fastest for experts and invisible to everyone else; unacceptable as the only route (WCAG 2.1.1 keyboard is satisfied, discovery is not)." },
+            { id: "end", name: "End of statement", desc: "Submit sits after the samples.", theory: "Follows the reading order and gives a clear finish line; it is nowhere near the editor where the decision is actually made." },
+          ],
+        },
+        {
+          id: "verdict",
+          title: "The verdict",
+          scope: "learner",
+          question: "How is the result of a submission shown?",
+          why:
+            "The verdict is the product's emotional peak and the end of the session (peak–end rule). It " +
+            "also has to carry precise, actionable information: which test failed, at what cost, and why.",
+          current: "A pushed verdict with the state; per-test cost, first-failure diff and limits beside it are not built.",
+          kind: "verdict",
+          mode: "single",
+          options: [
+            { id: "badge-table", name: "Badge + detail table", desc: "One status, then per-test rows.", theory: "The conventional judge answer: unambiguous headline and precise detail underneath. Dense, and it makes a single wrong test feel like a spreadsheet.", demo: { type: "table" } },
+            { id: "grid", name: "Per-test grid", desc: "One square per test, colour and glyph.", theory: "Reveals at a glance whether the failure is early or late (often a complexity signal); it is a second data language and needs a legend, and a 60-test grid is intimidating.", demo: { type: "grid" } },
+            { id: "diff", name: "First-failure diff first", desc: "Expected vs actual, then the rest.", theory: "Answers the only question a learner has next (\"what went wrong\") and skips the table; it hides the overall pattern and can leak test data if the diff is not careful.", demo: { type: "diff" } },
+            { id: "log", name: "Terminal log", desc: "Compile output and test lines.", theory: "Exactly what an experienced competitor expects and it hides nothing; it is a wall of text for a beginner and its scan cost is high.", demo: { type: "log" } },
+            { id: "timeline", name: "Run timeline", desc: "Compile, run, check as a sequence.", theory: "Explains the judge as a process, which teaches the learner what happened (good for novices); it spends the prime screen on process rather than result.", demo: { type: "timeline" } },
+            { id: "celebrate", name: "Celebratory card", desc: "Large accepted state, confetti optional.", theory: "Strong positive peak and a shareable moment; the same layout makes a wrong answer feel like a scolding, and celebration on every accepted task devalues it.", demo: { type: "celebrate" } },
+          ],
+        },
+        {
+          id: "sample-io",
+          title: "Sample input / output",
+          scope: "learner",
+          question: "How are worked examples presented?",
+          why:
+            "Samples are the fastest way to understand a statement, and the first thing a learner copies. " +
+            "Their layout decides whether a statement reads as a document or a form.",
+          kind: "io",
+          mode: "single",
+          options: [
+            { id: "side", name: "Side by side", desc: "Input left, output right.", theory: "Makes the transformation visible in one fixation; on a phone each box becomes half-width and long lines wrap badly.", demo: { type: "side" } },
+            { id: "stacked", name: "Stacked", desc: "Input above output.", theory: "Works at every width and reads in the order the program runs; it doubles the vertical space and separates the pair.", demo: { type: "stacked" } },
+            { id: "tabs", name: "Tabbed pairs", desc: "Example 1 / 2 / 3 as tabs.", theory: "Scales to many examples without a wall of boxes; only one is visible, so comparison across examples is lost.", demo: { type: "tabs" } },
+            { id: "copy", name: "Inline with copy buttons", desc: "Samples sit in the prose with a copy control.", theory: "Saves a step for the main use (paste into the editor) and keeps context; a copy button is a tiny target and needs a confirmation state.", demo: { type: "copy" } },
+            { id: "collapsible", name: "Collapsible", desc: "Closed until opened.", theory: "Keeps a long statement short; hides the part a learner most needs, and an example nobody opens teaches nothing.", demo: { type: "collapsible" } },
+          ],
+        },
+        {
+          id: "limits",
+          title: "Limits and resources",
+          scope: "learner",
+          question: "How are time and memory limits shown?",
+          why:
+            "Limits are decision inputs: they tell a learner whether an O(n log n) solution is required. " +
+            "Hiding them saves space and costs correctness.",
+          current: "One line in the task header: time and memory labels with values.",
+          kind: "limits",
+          mode: "single",
+          options: [
+            { id: "header", name: "Header line", desc: "`1 s · 256 MB` beside the title.", theory: "Always visible without competing with the statement, and it is compact; easy to skim past.", demo: { type: "header" } },
+            { id: "badges", name: "Badge row", desc: "Each limit is a labelled badge.", theory: "Scannable and extensible (time, memory, output cap); badges multiply and start to look like topics.", demo: { type: "badges" } },
+            { id: "table", name: "Limits table", desc: "A small two-column table.", theory: "Explicit and precise; it gives a minor fact the visual weight of content.", demo: { type: "table" } },
+            { id: "tooltip", name: "On demand", desc: "An info control reveals the limits.", theory: "Keeps the page minimal; hides a decision input behind an interaction, which is the definition of a recognition failure.", demo: { type: "tooltip" } },
+            { id: "inline", name: "Inline in constraints", desc: "Stated inside the constraints section.", theory: "Read where the reasoning happens and needs no separate component; it is invisible to a learner who jumps straight to the editor.", demo: { type: "inline" } },
+          ],
+        },
+      ],
+    },
+    {
+      id: "motion",
+      title: "8 · Motion and feedback",
+      intro:
+        "Motion is the only design material that costs attention over time. Its job here is to explain " +
+        "change — a verdict arriving, a panel opening — never to entertain. Note that the token layer " +
+        "already disables all motion under prefers-reduced-motion, which every option below must keep.",
+      dimensions: [
+        {
+          id: "motion-level",
+          title: "Motion budget",
+          scope: "both",
+          question: "How much animation is allowed?",
+          why:
+            "Every animation is a promise that something changed. In a study tool, a long animation is " +
+            "felt as latency even when the data arrived instantly (Doherty).",
+          kind: "motion",
+          mode: "single",
+          options: [
+            { id: "none", name: "None", desc: "No transitions beyond instant state.", theory: "Maximum calm and the smallest possible bundle; state changes become harder to notice, especially a verdict arriving asynchronously.", demo: { type: "none" } },
+            { id: "micro", name: "Micro only", desc: "Hover, focus, pressed, 100–150 ms.", theory: "Confirms interaction without delaying anything (the current direction). It cannot explain a larger change like a panel appearing.", demo: { type: "micro" } },
+            { id: "standard", name: "Standard", desc: "Micro plus 200–250 ms panel and page transitions.", theory: "Explains spatial change and makes the product feel considered; transitions on server-rendered pages can flash the old layout if not coordinated with htmx.", demo: { type: "standard" } },
+            { id: "expressive", name: "Expressive", desc: "Easing curves, staggered lists, celebratory verdicts.", theory: "Strong personality and a memorable peak (peak–end); the easiest way to make a serious product feel like a game and to trigger motion sensitivity.", demo: { type: "expressive" } },
+          ],
+        },
+        {
+          id: "motion-timing",
+          title: "Timing and easing",
+          scope: "both",
+          question: "How fast, and with what curve?",
+          why:
+            "Duration is perceived as responsiveness and easing is perceived as weight. Linear motion " +
+            "reads as mechanical; very long ease-out tails read as lag.",
+          kind: "motion",
+          mode: "single",
+          options: [
+            { id: "linear", name: "100 ms linear", desc: "Constant speed.", theory: "Neutral and fast; linear easing has no physical feel, which is fine for opacity and wrong for movement.", demo: { type: "linear" } },
+            { id: "out", name: "150 ms ease-out", desc: "Fast start, soft landing.", theory: "The default for things entering the screen and the least likely to feel slow; too quick to communicate a large movement.", demo: { type: "out" } },
+            { id: "inout", name: "250 ms ease-in-out", desc: "Symmetric.", theory: "Good for elements that move across the screen and for panel swaps; at 250 ms, repeated small interactions start to feel sticky.", demo: { type: "inout" } },
+            { id: "spring", name: "Spring", desc: "Physical overshoot.", theory: "Feels alive and tactile, and is the hardest to tune so it never overshoots into a layout boundary.", demo: { type: "spring" } },
+            { id: "long", name: "400 ms expressive", desc: "Slow, deliberate.", theory: "Suitable once per session (a verdict reveal), never for navigation; it directly harms perceived performance.", demo: { type: "long" } },
+          ],
+        },
+        {
+          id: "progress-anim",
+          title: "Progress feedback",
+          scope: "learner",
+          question: "How does progress (done/total, current rung) animate?",
+          why:
+            "Progress is the main motivational signal in the product, and the goal-gradient effect says " +
+            "a visible goal accelerates effort. Animation can amplify that or turn it into noise.",
+          kind: "motion",
+          mode: "single",
+          options: [
+            { id: "static", name: "Static fill", desc: "A bar that simply shows the value.", theory: "Honest and legible; it is also the calmest, so the goal is visible without demanding attention.", demo: { type: "progress-static" } },
+            { id: "fill", name: "Animated fill on load", desc: "The bar grows once when the page opens.", theory: "Draws the eye to progress (goal gradient) at the cost of a small delay; an animated bar can read as still loading.", demo: { type: "progress-fill" } },
+            { id: "count", name: "Count-up number", desc: "The number ticks up.", theory: "Satisfying at a milestone and pointless on every visit; it also delays the truthful value.", demo: { type: "progress-count" } },
+            { id: "confetti", name: "Confetti on completion", desc: "Celebration when a stage closes.", theory: "A strong, rare positive peak; confetti for a stage that a learner did not find hard is patronising, and it is the least accessible option.", demo: { type: "progress-confetti" } },
+            { id: "streak", name: "Streak flame", desc: "A daily streak indicator.", theory: "Powerful habit loop (loss aversion); it rewards showing up over understanding, and a broken streak is a punishment for being ill.", demo: { type: "progress-streak" } },
+          ],
+        },
+        {
+          id: "sound",
+          title: "Sound and haptics",
+          scope: "learner",
+          question: "Does the interface make noise?",
+          why:
+            "Sound is the highest-arousal feedback channel and the only one a classroom of thirty cannot " +
+            "ignore. It is also entirely optional on the web, so the cost is mostly cultural.",
+          kind: "plain",
+          mode: "single",
+          options: [
+            { id: "none", name: "Silent", desc: "No audio or vibration.", theory: "The safe default in shared rooms and on school hardware; it also removes the fastest confirmation channel for a verdict arriving off-screen." },
+            { id: "chime", name: "Soft chime on accepted", desc: "One short tone on success only.", theory: "A positive peak without interrupting work; it sounds in an exam room, which is exactly where it must not." },
+            { id: "both", name: "Success and failure tones", desc: "Distinct tones per outcome.", theory: "Redundant feedback for a learner watching a long run; a failure tone in a classroom is a public announcement of a private mistake." },
+            { id: "optin", name: "Opt-in sound with a toggle", desc: "Off by default, available in settings.", theory: "Keeps the default silent while serving the learner who wants the cue; one more preference to store and to localise." },
+          ],
+        },
+      ],
+    },
+    {
+      id: "access",
+      title: "9 · Accessibility and language",
+      intro:
+        "The product is Thai-first, bilingual and used in classrooms with projectors, shared laptops and " +
+        "mixed vision. These are not compliance items bolted on at the end; they change the layout.",
+      dimensions: [
+        {
+          id: "lang-switch",
+          title: "Language switcher",
+          scope: "both",
+          question: "How does a learner change locale?",
+          why:
+            "Switching language changes the page's content, not its settings, so it belongs wherever a " +
+            "learner can see it without opening a menu. The current header link doubles as a language label.",
+          current: "A text link in the header showing the other locale's name, carrying ?lang=.",
+          kind: "lang",
+          mode: "single",
+          options: [
+            { id: "link", name: "Header text link", desc: "\"EN\" / \"ไทย\", one click.", theory: "Zero hidden state and one target; a two-character label is ambiguous about whether it names the current or the other language, which is the classic locale-switcher bug.", demo: { type: "link" } },
+            { id: "select", name: "Header select", desc: "A dropdown of locales.", theory: "Scales to more than two locales and states the current one explicitly; it is a two-step interaction for a one-step change.", demo: { type: "select" } },
+            { id: "segmented", name: "Segmented TH | EN", desc: "Both visible, current one marked.", theory: "Unambiguous, one click, and it shows that the other locale exists (recognition); takes header width and looks like a filter.", demo: { type: "segmented" } },
+            { id: "footer", name: "Footer only", desc: "Out of the working header.", theory: "Keeps chrome quiet; a learner who lands on the wrong locale has to scroll to the bottom to fix it, which is a hard failure on a long page.", demo: { type: "footer" } },
+            { id: "inline", name: "Inline on content", desc: "A link beside the statement.", theory: "Contextual and good for a translated statement; it multiplies controls and implies each block has its own locale.", demo: { type: "inline" } },
+            { id: "url", name: "URL / prefix only", desc: "/th/… and /en/…, no control.", theory: "The most honest and cacheable model, and it makes every page shareable in a locale; a learner who does not read URLs cannot switch at all.", demo: { type: "url" } },
+            { id: "auto", name: "Auto-detect + URL", desc: "Browser language chooses the first visit's locale.", theory: "Respects the setting the user already made (Jakob's law); a Thai student on a borrowed English laptop gets English, and the switch must still exist.", demo: { type: "auto" } },
+          ],
+        },
+        {
+          id: "lang-display",
+          title: "When a translation is missing",
+          scope: "both",
+          question: "What does a page show if one locale lacks a record?",
+          why:
+            "The schema allows one language to be absent. The rule here decides whether a student sees a " +
+            "mixed-language page or an honest gap, and the repo forbids inventing fallback content.",
+          current: "One-word fallback from the dictionary; a record may carry one locale only.",
+          kind: "plain",
+          mode: "single",
+          options: [
+            { id: "fallback", name: "Fall back to the other locale", desc: "Show the available language, marked.", theory: "Nothing is hidden and the page is complete; mixed-language lines break reading flow and can look like a bug unless marked." },
+            { id: "label", name: "Show a labelled gap", desc: "\"Not available in Thai yet.\"", theory: "Honest and invariant-compliant; a learner who needs Thai is left with nothing to read, which is worse than a marked fallback." },
+            { id: "block", name: "Refuse to render the record", desc: "The task does not appear in that locale.", theory: "Keeps every locale internally consistent; silently shrinks the bank per locale and hides a data problem from the operator." },
+            { id: "parallel", name: "Show both languages side by side", desc: "Thai and English blocks.", theory: "Useful for language learners and for teachers checking a translation; doubles the page and is tiring for a fluent reader." },
+            { id: "perfield", name: "Per-field fallback with a marker", desc: "Title Thai, statement English, each marked.", theory: "Maximum availability with visible honesty; the most complex to render and the easiest to misread as a translation error." },
+            { id: "locale-complete", name: "Publish only complete locales", desc: "Enforce both languages in the gate.", theory: "Guarantees a consistent experience and raises the authoring bar, which conflicts with the schema's explicit \"at least one language\" rule.", flag: "Reopens F-004 / the content schema (one locale allowed)" },
+          ],
+        },
+        {
+          id: "focus",
+          title: "Focus indicator",
+          scope: "both",
+          question: "What does a keyboard-focused element look like?",
+          why:
+            "Focus is how a keyboard user knows where they are. It is a WCAG 2.2 requirement and the " +
+            "single most common casualty of a custom design system (outline: none).",
+          current: "Browser default outline; tokens do not define a focus ring.",
+          kind: "focus",
+          mode: "single",
+          options: [
+            { id: "default", name: "Browser default", desc: "Whatever the platform draws.", theory: "Correct by construction and impossible to break; it is often clipped by overflow and looks different on every browser.", demo: { type: "default" } },
+            { id: "ring", name: "2 px accent ring", desc: "A visible ring offset from the element.", theory: "Unmissable on any ground and consistent everywhere; the accent must stay distinguishable from the element's own border.", demo: { type: "ring" } },
+            { id: "double", name: "Double ring", desc: "Ink plus accent, two rings.", theory: "Works on both light and dark grounds without a second token set (the classic focus-visible recipe); visually heavy for small controls.", demo: { type: "double" } },
+            { id: "underline", name: "Underline / background shift", desc: "A style change instead of an outline.", theory: "Quiet and fits an editorial surface; too subtle to spot, and it shifts layout if it adds a border.", demo: { type: "underline" } },
+            { id: "hc", name: "High-contrast-only mode", desc: "Rely on forced-colours.", theory: "Serves the users who need it most; everyone else gets no visible focus, which fails 2.4.7 for the majority.", demo: { type: "hc" } },
+          ],
+        },
+        {
+          id: "text-size",
+          title: "Text-size control",
+          scope: "both",
+          question: "Can a learner enlarge type in the product?",
+          why:
+            "WCAG requires 200% resize without loss. Browser zoom is the baseline; an in-product control is " +
+            "a convenience that must not fight the browser's own zoom.",
+          kind: "textsize",
+          mode: "single",
+          options: [
+            { id: "none", name: "Browser zoom only", desc: "No control in the product.", theory: "One less setting and the correct baseline if the layout is fluid (rem-based); the learner has to know the browser shortcut.", demo: { type: "none" } },
+            { id: "three", name: "Three-step toggle", desc: "A− / A / A+.", theory: "Obvious and bounded, and easy to test; three steps is arbitrary and does not reach the learner who needs 150%.", demo: { type: "three" } },
+            { id: "slider", name: "Slider", desc: "Continuous scale.", theory: "Precise and expressive; a slider is a poor target for a keyboard and a coarse control for one value.", demo: { type: "slider" } },
+            { id: "account", name: "Saved in account settings", desc: "Set once, applies everywhere.", theory: "Persists across devices for a signed-in learner; does nothing for a signed-out visitor on a shared machine.", demo: { type: "account" } },
+            { id: "compact", name: "Compact / comfortable text", desc: "Two presets, not a scale.", theory: "Easy to reason about with the type scale and easy to test; the labels describe density, not size, which confuses the intent.", demo: { type: "compact" } },
+          ],
+        },
+        {
+          id: "theme-toggle",
+          title: "Where the theme choice lives",
+          scope: "both",
+          question: "If themes exist, where is the switch?",
+          why:
+            "A theme switch is a preference, not a task. Placement decides whether it is discoverable " +
+            "without becoming a permanent distraction in the header.",
+          kind: "plain",
+          mode: "single",
+          options: [
+            { id: "header", name: "Header icon", desc: "A sun/moon button beside the language.", theory: "One click and discoverable; icon-only meaning is ambiguous and it competes with the primary action for attention." },
+            { id: "settings", name: "Settings page only", desc: "Set once.", theory: "Keeps the header clean and gives the preference a proper home; a user who needs light now has to navigate away from the task." },
+            { id: "menu", name: "Inside the profile menu", desc: "Grouped with language and account.", theory: "Logically grouped preferences (common region) and invisible until opened; the profile menu is itself already a second-level surface." },
+            { id: "os", name: "No switch", desc: "Follows the OS only.", theory: "Zero interface cost and respects an existing setting; takes away a choice the user may want per-device." },
+            { id: "cycling", name: "Three-state cycle", desc: "Auto → light → dark.", theory: "Keeps the OS option available after a manual override; a button whose next state is unknown is the thing users click most by accident." },
+          ],
+        },
+        {
+          id: "reduced-motion",
+          title: "Reduced-motion and forced-colours policy",
+          scope: "both",
+          question: "How does the product respond to OS accessibility settings?",
+          why:
+            "These settings are the user telling the system what they need. Ignoring them is not a style " +
+            "decision, and honouring them is cheap if the tokens are the only source.",
+          current: "All motion is disabled under prefers-reduced-motion; forced-colours is not mentioned.",
+          kind: "plain",
+          mode: "single",
+          options: [
+            { id: "always", name: "Always honour", desc: "Reduced motion and forced colours both.", theory: "Correct and invisible to everyone else. The current partial policy: motion is handled, forced-colours is not." },
+            { id: "motion-only", name: "Motion only", desc: "Handle reduced motion, ignore forced colours.", theory: "Covers the most visible need; forced-colours users get a palette that may fail contrast in dark mode." },
+            { id: "optin", name: "Opt-in accessibility mode", desc: "A switch the product exposes.", theory: "Discoverable inside the product; duplicates OS settings, and the people who need it usually do not go looking for it." },
+            { id: "ignore", name: "Ignore both", desc: "Design assumes a default reader.", theory: "Simplest and inaccessible; also the option that most often ships by accident rather than by choice." },
+          ],
+        },
+      ],
+    },
+    {
+      id: "information",
+      title: "10 · Information and content decisions",
+      scope: "both",
+      intro:
+        "Layout decides where things are; this layer decides what exists at all. These are multi-select " +
+        "on purpose: most screens carry several facts, and the question is which ones earn their space. " +
+        "Every item still has to be traceable to stored data — nothing here invents a field.",
+      dimensions: [
+        {
+          id: "task-card",
+          title: "What a task card / row shows",
+          scope: "learner",
+          question: "Which facts appear on a task in the bank?",
+          why:
+            "A task row is the most repeated object in the product. Every field added to it is multiplied " +
+            "by the size of the bank, and every field removed is a comparison the learner cannot make.",
+          current: "Title, difficulty, topic badges, stage grouping and solved state.",
+          kind: "fields",
+          mode: "multi",
+          options: [
+            { id: "title", name: "Title", desc: "The only indispensable field." },
+            { id: "difficulty", name: "Difficulty number", desc: "Comparable across the bank." },
+            { id: "rung", name: "Computed rung name", desc: "TOI-Zero … TOI–IOI, derived from the number." },
+            { id: "topics", name: "Topic tags", desc: "What the task is about, from the controlled vocabulary." },
+            { id: "stage", name: "Stage / track link", desc: "Where it sits in the curriculum." },
+            { id: "solved", name: "Solved / attempted marker", desc: "Per-account state." },
+            { id: "acceptance", name: "Acceptance rate", desc: "Share of submissions that pass.", flag: "Would need a new serving field; not in the current schema" },
+            { id: "time", name: "Typical solve time", desc: "An estimate from real submissions.", flag: "Would need a new serving field and a defined estimator" },
+            { id: "source", name: "Origin / contest", desc: "Where the problem came from." },
+            { id: "author", name: "Author or setter", desc: "Attribution for generated tasks." },
+            { id: "limits", name: "Time and memory limits", desc: "Useful only when comparing algorithms." },
+            { id: "example", name: "One-line statement preview", desc: "Invites reading without a click." },
+            { id: "hints", name: "Hint count / cost", desc: "What the token economy charges." },
+          ],
+        },
+        {
+          id: "statement-sections",
+          title: "Which statement sections exist",
+          scope: "learner",
+          question: "Which sections may a statement carry, and in what order?",
+          why:
+            "ADR 0031 fixes six sections and their order, and the generator writes them. This dimension " +
+            "asks whether that set is complete for the reader — changing it is an ADR, not a template edit.",
+          current: "Six fixed sections, generated from stored data: statement, input, output, constraints, examples, explanation. Order is enforced by the gate.",
+          kind: "fields",
+          mode: "multi",
+          options: [
+            { id: "statement", name: "Statement", desc: "The task itself." },
+            { id: "input", name: "Input", desc: "Format and bounds." },
+            { id: "output", name: "Output", desc: "Format and precision." },
+            { id: "constraints", name: "Constraints", desc: "What bounds a solution must respect." },
+            { id: "examples", name: "Worked examples", desc: "The sample pairs, taken from the stored solution." },
+            { id: "explanation", name: "Explanation", desc: "Why the sample answer is what it is." },
+            { id: "subtasks", name: "Subtasks", desc: "Partial scoring by constraint.", flag: "The generator already models subtask constraints; no section renders them yet" },
+            { id: "notes", name: "Notes / corner cases", desc: "Precision, negative zero, empty input." },
+            { id: "hints", name: "Paid hints", desc: "Sectioned hints bought with tokens (ADR 0011)." },
+            { id: "source", name: "Source and licence", desc: "Where the problem came from." },
+            { id: "editorial", name: "Editorial / solution", desc: "Revealed after solving." },
+            { id: "tags", name: "Topic and difficulty block", desc: "Metadata beside the title, not inside the prose." },
+          ],
+        },
+        {
+          id: "verdict-fields",
+          title: "What the verdict reports",
+          scope: "learner",
+          question: "Which facts accompany a verdict?",
+          why:
+            "A verdict that says only \"Wrong answer\" is a dead end; one that says everything is a log. " +
+            "The useful middle is the information that changes the learner's next edit.",
+          current: "Verdict state only; per-test cost, first-failure diff and limits beside the verdict are explicitly not built yet.",
+          kind: "fields",
+          mode: "multi",
+          options: [
+            { id: "state", name: "Verdict state", desc: "Accepted, wrong answer, TLE, MLE, compile error, runtime error." },
+            { id: "tests", name: "Tests passed / total", desc: "How far it got." },
+            { id: "per-test", name: "Per-test cost", desc: "Time and memory for each test." },
+            { id: "first-fail", name: "First failing test", desc: "Its id and group." },
+            { id: "diff", name: "Expected vs actual diff", desc: "For the first wrong answer." },
+            { id: "compiler", name: "Compiler output", desc: "Full diagnostics with line numbers." },
+            { id: "limits", name: "The limits that applied", desc: "So a TLE is interpretable." },
+            { id: "subtask", name: "Subtask scores", desc: "Partial credit breakdown.", flag: "Depends on subtask scoring, which is not shipped" },
+            { id: "history", name: "Previous attempts", desc: "The learner's own trend on this task." },
+            { id: "explain", name: "One-sentence cause", desc: "Plain-language summary of the failure." },
+            { id: "queue", name: "Queue position / wait", desc: "For a busy judge." },
+          ],
+        },
+        {
+          id: "progress-metrics",
+          title: "Progress metrics",
+          scope: "learner",
+          question: "What does the progress page count?",
+          why:
+            "A metric is a promise that the thing is worth optimising. The current page counts attempts " +
+            "and solves per topic and explicitly refuses to invent thresholds — that restraint is the baseline.",
+          current: "Per topic: attempts and solves, with untried shown as untried; no invented mastery threshold.",
+          kind: "fields",
+          mode: "multi",
+          options: [
+            { id: "attempts", name: "Attempts", desc: "How many submissions." },
+            { id: "solves", name: "Solves", desc: "Distinct tasks accepted." },
+            { id: "per-topic", name: "Per-topic breakdown", desc: "The current shape." },
+            { id: "per-stage", name: "Per-stage completion", desc: "Done/total against the curriculum." },
+            { id: "accuracy", name: "First-try accuracy", desc: "Solved without a failed attempt." },
+            { id: "streak", name: "Streak", desc: "Consecutive active days." },
+            { id: "time", name: "Time spent", desc: "Session or per-task time.", flag: "No session timing is stored today" },
+            { id: "recent", name: "Recent activity", desc: "A short reverse-chronological list." },
+            { id: "weakest", name: "Weakest topic", desc: "Where the most failures cluster.", flag: "Needs a rule for \"weak\"; the repo currently refuses invented thresholds" },
+            { id: "compare", name: "Class comparison", desc: "Where the learner sits in a cohort.", flag: "Not in the data model and a privacy decision of its own" },
+          ],
+        },
+        {
+          id: "gamification",
+          title: "Motivational mechanics",
+          scope: "learner",
+          question: "Which reward or habit mechanics exist?",
+          why:
+            "These change behaviour, not just looks, so they are design decisions with ethical weight. " +
+            "The token economy is already accepted; everything else is optional.",
+          current: "Tokens (10 per create, 1 per hint, refilling), and the curriculum's rungs.",
+          kind: "fields",
+          mode: "multi",
+          options: [
+            { id: "none", name: "None beyond the curriculum", desc: "Difficulty banding and visible progress only." },
+            { id: "tokens", name: "Token economy", desc: "Existing: spend to create tasks and reveal hints." },
+            { id: "rungs", name: "Rung progression", desc: "The four syllabus bands as visible levels." },
+            { id: "badges", name: "Badges / achievements", desc: "Named milestones." },
+            { id: "streak", name: "Daily streak", desc: "Consecutive days of activity." },
+            { id: "leaderboard", name: "Leaderboard", desc: "Ranked by solves." },
+            { id: "xp", name: "XP / points", desc: "A second currency beside tokens." },
+            { id: "daily", name: "Daily challenge", desc: "One shared task per day." },
+            { id: "unlock", name: "Unlockable topics", desc: "Content gated behind completion." },
+          ],
+        },
+        {
+          id: "header-info",
+          title: "What the header carries",
+          scope: "both",
+          question: "Which controls and facts live in the persistent header?",
+          why:
+            "The header is seen on every page, so its contents are paid for everywhere. Each item is a " +
+            "claim that this fact or action is worth permanent space.",
+          current: "Site name, curriculum, all tasks, sign-in, language link, level meter (and token balance in some surfaces).",
+          kind: "header",
+          mode: "multi",
+          options: [
+            { id: "logo", name: "Logo / site name", desc: "Home link and identity." },
+            { id: "curriculum", name: "Curriculum link", desc: "The path home." },
+            { id: "tasks", name: "Task bank link", desc: "Browse everything." },
+            { id: "progress", name: "Progress link", desc: "The learner's own record." },
+            { id: "search", name: "Task search", desc: "Find by name or topic." },
+            { id: "tokens", name: "Token balance", desc: "Currency figure, as ADR 0011 specifies." },
+            { id: "level", name: "Level meter", desc: "The current rung shown as pips." },
+            { id: "lang", name: "Language switch", desc: "Locale control." },
+            { id: "theme", name: "Theme switch", desc: "Only if themes exist." },
+            { id: "profile", name: "Profile menu", desc: "Account, settings, sign out." },
+            { id: "admin", name: "Admin link", desc: "Only for accounts with the capability." },
+            { id: "announce", name: "Announcement banner", desc: "Operator messages." },
+          ],
+        },
+        {
+          id: "stage-card",
+          title: "What a stage card shows",
+          scope: "learner",
+          question: "On the curriculum page, what does each stage tell the learner?",
+          why:
+            "A stage is the unit of the path. Its card is where a learner decides whether to enter, so it " +
+            "has to answer \"what is this, how much is left, and what do I do next\" without a click.",
+          current: "Title, band range, topic badges, done/total, and one next task or a finished/empty sentence.",
+          kind: "fields",
+          mode: "multi",
+          options: [
+            { id: "title", name: "Stage title", desc: "TH and EN from the vocabulary." },
+            { id: "description", name: "One-line description", desc: "What the stage covers." },
+            { id: "band", name: "Difficulty band", desc: "The numeric range." },
+            { id: "tags", name: "Topic tags", desc: "What is taught here." },
+            { id: "count", name: "Done / total", desc: "How much is left." },
+            { id: "next", name: "The next task", desc: "From the bank's own selection rule." },
+            { id: "bar", name: "Progress bar", desc: "The same count, visualised." },
+            { id: "empty", name: "An honest empty state", desc: "For a stage the bank cannot serve yet." },
+            { id: "unlock", name: "Lock state", desc: "Whether the stage is available.", flag: "No locking exists in the curriculum model" },
+          ],
+        },
+      ],
+    },
+  ],
+};

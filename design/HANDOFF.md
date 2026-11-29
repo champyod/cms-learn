@@ -1,0 +1,140 @@
+# Handoff — the frontend design decision track
+
+This file is the whole memory for a session that continues the work on branch
+`learn/frontend/design`. Read it before touching anything; it is the reason the branch exists.
+
+## What this track is
+
+The frontend of cms-learn was never designed. Its visual choices were inherited from `web/tokens.css`
+and made by agents. The operator asked to make those choices personally, one at a time, with every
+alternative visible and none preselected.
+
+So this is not a redesign task and not a mockup task. It is a **decision track**: a run through the
+frontend's visual space, one decision per turn, each answered by the operator in chat, recorded, and
+then implementable. The instrument lives in `design/review/` and is throwaway scaffolding for that
+conversation — `web/tokens.css` stays the only token source, and nothing in `design/review/` ships.
+
+**Final goal:** a complete, recorded set of frontend design decisions (ten layers, 67 dimensions) that
+is unambiguous enough that a build session can implement it without asking a single visual question —
+plus the ADRs those decisions require, in the same commits as the code they justify.
+
+**Done looks like:** every dimension answered or explicitly deferred with a reason; `answers.json` and
+`docs/decisions/` agreeing; `web/tokens.css` and the page templates rebuilt from the record; gates
+green (`bun run gate`, and `bun run check:references` if statements change).
+
+## The workflow — this is the part that must not drift
+
+1. **One decision per turn. Never bulk.** One question, in chat, for one dimension. No "here are the
+   next five". If several dimensions are related, still ask them one at a time; the answer to the
+   first often changes the second.
+2. **Context before every question.** Say what the dimension actually trades off, what the product
+   does today, which earlier answers constrain it, and which invariant or ADR it would reopen. Then
+   ask in the same turn — context, then question, no separate "shall I ask?" step.
+3. **Every option, nothing pruned.** All options for the dimension, including the bad ones, each with
+   the design-theory reason it wins or loses (Hick, Fitts, Gestalt, WCAG, reading measure, goal
+   gradient, split attention, and so on). Never pre-select, never quietly drop an option, never
+   average two into one. If the real answer is missing, the free-text field is the escape hatch and
+   the list stays open.
+4. **Conflict is flagged, not hidden.** An option that breaks an invariant or an earlier decision
+   carries a ⚠ and a sentence saying which one. Reopening an invariant is legitimate — it has to be
+   deliberate, not accidental.
+5. **Research, do not invent.** Before proposing options for a dimension, check what the real thing
+   does: the shipped code, the actual judge caps, a real product's behaviour, a published guideline.
+   If a claim cannot be sourced from the tree, say "not in the repo" instead of writing something
+   plausible.
+6. **No skipping — not even a tiny piece.** A small dimension ("how many brand colours", "which
+   border radius") gets the same one-question treatment. There is no "obvious" decision and no
+   batching of the easy ones.
+7. **Failed clarification is re-asked, never skipped.** If the answer is ambiguous, contradicts an
+   earlier choice, or answers a different question, say what is unclear and ask that same dimension
+   again with the ambiguity narrowed. Do not record a guess, do not move on, do not ask two new
+   questions to cover the gap.
+8. **Record immediately.** Append the answer to `design/review/answers.json`, mode `"<id>": ["<option>"]`
+   (or `[]` plus `note` for deferred/custom), bump `design/review/current.txt` to the next decision
+   number, and tell the operator what was recorded in one line before the next piece of context.
+9. **Clean up after every step.** Temporary seed pages, screenshots and scratch files are deleted
+   before the turn ends. Nothing one-time is left in the tree, and no commit ever contains them.
+
+## The live preview — the standard the operator set
+
+The operator rejected thumbnails, wireframes and toy cards. The preview must be **the real product
+page with real content**, changing with the answer.
+
+- **One page, one address, no subpath, no query string.** The server root is the page. It never gains
+  `/index.html`, `?i=2`, or a per-option URL. Advancing the review is an edit to `current.txt`.
+- **Nothing rendered twice, no review navigation.** A strip of choices above the real page; no index,
+  no layer list, no sidebar. The chrome is deliberately neutral grey so the product palette does not
+  bias the comparison.
+- **More than one case where the dimension needs it.** Register, voice, status and error presentation
+  are judged on several states at once (one error / ten errors / success), not a single happy path.
+- **The page reads the record.** It fetches `/answers` so it opens on the decisions already made,
+  rather than asking the operator to re-click their own history.
+- **Verify before asking.** Render the dimension's options headlessly, look at the result (crop at the
+  region that changed, not the whole page), confirm no uncaught error, then ask. A question whose
+  preview was never looked at is a finding against the process.
+
+## Decisions already taken (numbers below are indices in `catalogue.js`)
+
+| # | Dimension | Chosen |
+|---|---|---|
+| 1 | metaphor | operator console + IDE workspace (workbench) |
+| 2 | energy | Balanced |
+| 3 | technicality (register) | Tool |
+| 4 | era | Terminal / early computing |
+| 5 | voice | Neutral product voice |
+| 6 | logo | mark + wordmark, **no header navigation** (it duplicated the URL) |
+| 7 | ground | Warm black `#141210` |
+| 8 | accent | Emerald `#10b981` (switched by the operator from teal) |
+| 9 | accent-count | One accent + semantic |
+| 10 | scheme | **unanswered — this is where the track resumes** |
+| 11 | status | Conventional hue + glyph (✓ / ! / ✕ / i beside the colour) |
+| 12 | contrast | WCAG AAA (7:1 body / 4.5:1 UI) |
+| 13 | theme | Both themes, **follow the OS** by default; a user override is a later addition, not assumed |
+
+Recorded verbatim in `design/review/answers.json`. The operator added a new dimension mid-track
+(#10) when they asked for palettes that are **best-fit on each ground separately** rather than one
+accent inverted between dark and light — that is why the count is 67, not the 66 the earlier session
+recorded.
+
+## Where the work is
+
+- `design/review/index.html` — the shell, the strip, the product page's CSS (ground/era/level/status
+  variables, `--mute` for the contrast floor, `data-brand` for brand-colour count).
+- `design/review/review.js` — `taskPage(opts)`, the `APPLY` map (one entry per dimension that can
+  change the preview), cases strips, storage, `/current` and `/answers` fetches.
+- `design/review/catalogue.js` — data only: layers, dimensions, options, theory, flags. It decides
+  nothing.
+- `design/review/answers.json`, `current.txt`, `README.md` — the record, the pointer, the protocol.
+
+Serve with `python3 -m http.server 8766` from the repo root and browse the server root. On this
+machine the previous session ran a small handler that mapped `/` to `design/review/index.html`,
+`/current` to `current.txt` and `/answers` to `answers.json` on `0.0.0.0:8766`, reached at
+`http://100.95.84.110:8766/` over Tailscale. Restart it by killing whatever holds the port
+(`ss -ltnp | grep 8766`) — a stale server makes a new bind fail silently.
+
+Headless runs use a fresh profile, so localStorage does not persist between them: a temporary
+`design/review/__seed.html` that writes the state from `location.hash` and redirects to `/` is the way
+to screenshot a particular answer. **Delete it and its screenshots in the same turn.**
+
+## Resume here
+
+1. `git pull`, then work only in this branch's worktree (`<hub>/.worktrees/learn-frontend-design`).
+2. Start the server, open the root, confirm it shows decision 10.
+3. Finish decision 10 (scheme): the five palette pairs are in `catalogue.js`; `APPLY.scheme` renders
+   the dark face and the light face stacked with `Dark` / `Light` labels. A screenshot of one pair was
+   taken but not inspected before the handoff — inspect it first, then ask.
+4. Then continue the colour layer (colour-hierarchy) and onward, **one dimension per turn**, in
+   `catalogue.js` order, for all 67.
+
+## Repo rules that bite this track
+
+- One intent per commit; sentence-case imperative subject, no `type(scope)` prefix, **no AI
+  attribution footer and no trailers**; the body carries the why.
+- A change to the content model needs `docs/decisions/NNNN-<slug>.md` in the same commit. A visual
+  choice that only changes `web/tokens.css` does not.
+- Invariants that visual decisions must not quietly break: no level on a task or a tag (so "one hue
+  per track" is a defect, not a style); reachability is checked; `published` needs machine evidence;
+  one token source; Thai rules (no uppercase-as-hierarchy, no italic synthesis, body line-height ≥
+  1.45, mono font never subset by `unicode-range`); no fallback content.
+- Run `bun run gate` before a commit that touches content, and `bun run check:references` if
+  statements change. `validate` without the falsification run is half the evidence.
