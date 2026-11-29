@@ -278,17 +278,19 @@ function taskPage(opts = {}) {
   const gridAttr = opts.grid ? ` data-grid="${opts.grid}"` : "";
   const densityAttr = opts.density ? ` data-density="${opts.density}"` : "";
   const spaceAttr = opts.space ? ' data-space="unit"' : "";
+  const radiusAttr = opts.radius ? ` data-radius="${opts.radius}"` : "";
   const fontVars = ["ui", "prose", "code", "title", "thai"].filter((k) => fonts[k]).map((k) => `--f-${k}:${fonts[k]}`).join(";");
   const scaleSource = opts.scale || recordedScale(Number((answers["base-size"] && answers["base-size"].sel[0]) || 14) || 14);
   const scaleVars = Object.entries(scaleSource).map(([k, v]) => `--${k}:${v}`).join(";");
   const measureVars = `--measure:${opts.measure || recordedMeasure()}`;
   const numVars = opts.num ? `--num:${opts.num}` : "";
   const spaceVars = opts.space ? `--sp-gap:${opts.space.gap};--sp-pad:${opts.space.pad}` : "";
-  const extraVars = [fontVars, scaleVars, measureVars, numVars, spaceVars].filter(Boolean).join(";");
+  const radiusVars = opts.radius ? `--rad:${opts.radius === "pill" ? "999px" : `${opts.radius}px`};--rad-panel:${opts.radius === "mixed" ? "4px" : "2px"}` : "";
+  const extraVars = [fontVars, scaleVars, measureVars, numVars, spaceVars, radiusVars].filter(Boolean).join(";");
   const styleWithFonts = extraVars
     ? (style ? style.replace(/ style="(.*)"$/, ` style="$1;${extraVars}"`) : ` style="${extraVars}"`)
     : style;
-  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${numAttr}${codeAttr}${gridAttr}${densityAttr}${spaceAttr}${styleWithFonts} data-lv="${energy}">
+  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${numAttr}${codeAttr}${gridAttr}${densityAttr}${spaceAttr}${radiusAttr}${styleWithFonts} data-lv="${energy}">
     <div class="pp-top">
       ${brand}
       <span class="pp-lang">ไทย / EN</span>
@@ -545,6 +547,11 @@ const APPLY = {
     const type = SHELL_TYPES[optId];
     if (!type) return taskPage({ energy: levelFor("energy") });
     return shellFrame(type);
+  },
+  radius: (optId) => {
+    const d = demoFor("radius", optId);
+    if (!d) return taskPage({ energy: levelFor("energy") });
+    return taskPage({ energy: levelFor("energy"), radius: optId });
   },
   spacing: (optId) => {
     if (!demoFor("spacing", optId)) return taskPage({ energy: levelFor("energy") });

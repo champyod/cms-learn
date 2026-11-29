@@ -263,6 +263,28 @@ body[data-wide] .wrap { max-width: 1840px; }
 .grid-guide.baseline { display: block; background-image: repeating-linear-gradient(0deg, rgba(16, 185, 129, .18) 0 1px, transparent 1px 8px); border: 0; }
 .grid-guide.single { grid-template-columns: 1fr; }
 
+/* ---- corner radius: one value, or one per role ---- */
+.pp[data-radius] .pp-io pre,
+.pp[data-radius] .pp-ed,
+.pp[data-radius] .pp-verdict,
+.pp[data-radius] .pp-hint,
+.pp[data-radius] .pp-diff,
+.pp[data-radius] .pp-topic,
+.pp[data-radius] .pp-tracks,
+.pp[data-radius] .pp-run,
+.pp[data-radius] .pp-submit { border-radius: var(--rad); }
+.pp[data-radius="pill"] .pp-diff,
+.pp[data-radius="pill"] .pp-topic,
+.pp[data-radius="pill"] .pp-run,
+.pp[data-radius="pill"] .pp-submit { border-radius: 999px; }
+.pp[data-radius="mixed"] .pp-io pre,
+.pp[data-radius="mixed"] .pp-ed,
+.pp[data-radius="mixed"] .pp-verdict { border-radius: var(--rad-panel); }
+.pp[data-radius="mixed"] .pp-diff,
+.pp[data-radius="mixed"] .pp-topic,
+.pp[data-radius="mixed"] .pp-run { border-radius: 2px; }
+.pp[data-radius="mixed"] .pp-submit { border-radius: 999px; }
+
 /* ---- spacing: one base unit, every gap a multiple of it ---- */
 .pp[data-space] .pp-body { gap: var(--sp-gap); padding: var(--sp-pad); }
 .pp[data-space] .pp-io { gap: var(--sp-gap); }
