@@ -1,6 +1,6 @@
 /* Checks the record against the floors the operator recorded, so a later answer
  * cannot quietly break one. Run: node design/review/check-record.mjs */
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -41,6 +41,22 @@ for (const d of dims) {
   if (!chosen) continue;
   const o = d.options.find((x) => x.id === chosen);
   if (o && o.flag) reopenings.push(`${d.id} → ${chosen}: ${o.flag}`);
+}
+
+/* Conflicts the operator accepted, written down beside the answers. Each entry must name a
+ * dimension that exists and that is recorded — an accepted conflict about nothing is worse
+ * than none written. */
+const conflictsPath = join(here, "conflicts.json");
+const conflicts = existsSync(conflictsPath) ? JSON.parse(readFileSync(conflictsPath, "utf8")) : {};
+for (const [dimension, entries] of Object.entries(conflicts)) {
+  const d = dims.find((x) => x.id === dimension);
+  if (!d) { fail("conflicts", `"${dimension}" is not a dimension`); continue; }
+  if (!pick(dimension)) { fail("conflicts", `"${dimension}" has an accepted conflict but no answer`); continue; }
+  if (!Array.isArray(entries) || entries.some((e) => !e.reopens || !e.accepted)) {
+    fail("conflicts", `"${dimension}" needs a reopens and an accepted sentence per entry`);
+    continue;
+  }
+  pass("conflicts/" + dimension, `${entries.length} accepted conflict(s) written down`);
 }
 
 const FLOOR = pick("contrast") === "aaa" ? { text: 7, large: 4.5 } : { text: 4.5, large: 3 };
