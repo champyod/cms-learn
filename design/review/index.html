@@ -401,6 +401,18 @@ body[data-wide] .wrap { max-width: 1840px; }
 .tl-empty { border: 1px dashed #322c25; border-radius: 4px; padding: 34px 20px; display: grid; gap: 10px; justify-items: start; color: #a3988a; font-size: 13.5px; margin-top: 12px; }
 .tl-empty b { color: #ece5da; font-weight: 600; }
 .tl-empty-icon { font-size: 22px; color: #6f685b; }
+/* ---- statement beside the editor ---- */
+.sl-out { display: grid; gap: 10px; margin-top: 14px; }
+.sl-out > div { border: 1px solid #322c25; border-radius: 4px; padding: 28px 14px; display: grid; place-items: center; font-size: 12.5px; color: #a3988a; }
+.sl-out[data-layout="two-col"], .sl-out[data-layout="resizable"] { grid-template-columns: 1fr 1fr; }
+.sl-out[data-layout="outline"] { grid-template-columns: 1fr 1fr 220px; }
+.sl-out[data-layout="outline"] .sl-c { grid-column: 3; }
+.sl-out[data-layout="tabs"] .sl-b { display: none; }
+.sl-out[data-layout="tabs"]::before { content: "Statement · Editor"; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: #8f8878; grid-column: 1 / -1; }
+.sl-out[data-layout="accordion"] .sl-a, .sl-out[data-layout="accordion"] .sl-b { border-style: dashed; }
+.sl-grip { position: absolute; }
+.sl-out[data-layout="resizable"] { position: relative; }
+.sl-out[data-layout="resizable"] .sl-grip { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: #10b98166; }
 /* ---- how the statement reads ---- */
 .pp[data-sm="book"] .pp-p { font-size: calc(var(--s0, 16px) * 1.06) !important; line-height: 1.75 !important; max-width: none; }
 .pp[data-sm="spec"] .pp-p { counter-reset: none; max-width: none; }

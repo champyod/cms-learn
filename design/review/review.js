@@ -606,6 +606,29 @@ const APPLY = {
     if (!SM.includes(optId)) return taskPage({ energy: levelFor("energy") });
     return taskPage({ energy: levelFor("energy"), sm: optId, paragraph: STATEMENT });
   },
+  "statement-layout": (optId) => {
+    if (!["stacked","two-col","resizable","tabs","outline","accordion"].includes(optId)) return taskPage({ energy: levelFor("energy") });
+    const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`);
+    const place = {
+      stacked: "statement above the editor, one column",
+      "two-col": "statement and editor side by side, each half",
+      resizable: "side by side, with a draggable divider between them",
+      tabs: "one pane at a time, switched by a tab strip",
+      outline: "statement on the left, an outline of it in a third column",
+      accordion: "statement folded into collapsible sections",
+    }[optId];
+    return shellFrame("top", "--ppw:1024px", page.replace(
+      /<main class="tl-main">.*<\/main>/s,
+      `<main class="tl-main"><h1 class="hm-h">Statement layout</h1>
+        <div class="sl-out" data-layout="${optId}">
+          <div class="sl-a">Statement</div>
+          <div class="sl-b">Editor</div>
+          ${optId === "outline" ? `<div class="sl-c">Outline</div>` : ""}
+          ${optId === "resizable" ? `<div class="sl-grip"></div>` : ""}
+        </div>
+        <div class="tl-empty">${place}</div></main>`,
+    ));
+  },
   editor: (optId) => {
     const ED = ["dark-cm", "light-cm", "minimal", "textarea", "focus", "diff"];
     if (!ED.includes(optId)) return taskPage({ energy: levelFor("energy") });
