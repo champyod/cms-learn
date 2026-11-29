@@ -263,14 +263,18 @@ function taskPage(opts = {}) {
     ? `<p class="pp-p" lang="th">กำหนดตารางขนาด <code>n</code> แถว <code>m</code> คอลัมน์ แต่ละช่องเป็นช่องว่างหรือช่องกีดขวาง จงหาจำนวนก้าวที่น้อยที่สุด หรือ <code>-1</code> ถ้าไปไม่ถึง</p>${both ? `<p class="pp-p">You are given a grid of <code>n</code> rows and <code>m</code> columns. Print the minimum number of steps, or <code>-1</code>.</p>` : ""}`
     : `<p class="pp-p">You are given a grid of <code>n</code> rows and <code>m</code> columns. Each cell is either free or blocked. Print the minimum number of steps, or <code>-1</code>.</p>`;
   const extra = opts.extraClass ? `${opts.extraClass} ` : "";
-  const pairAttr = opts.fonts ? ' data-pair="fonts"' : "";
-  const fontVars = opts.fonts
-    ? ["ui", "prose", "code", "title", "thai"].filter((k) => opts.fonts[k]).map((k) => `--f-${k}:${opts.fonts[k]}`).join(";")
+  const fonts = opts.fonts || fontsFromRecord();
+  const pairAttr = ' data-pair="fonts"';
+  const scaleAttr = opts.scale ? ' data-scale="sizes"' : "";
+  const fontVars = ["ui", "prose", "code", "title", "thai"].filter((k) => fonts[k]).map((k) => `--f-${k}:${fonts[k]}`).join(";");
+  const scaleVars = opts.scale
+    ? Object.entries(opts.scale).map(([k, v]) => `--${k}:${v}`).join(";")
     : "";
-  const styleWithFonts = fontVars
-    ? (style ? style.replace(/ style="(.*)"$/, ` style="$1;${fontVars}"`) : ` style="${fontVars}"`)
+  const extraVars = [fontVars, scaleVars].filter(Boolean).join(";");
+  const styleWithFonts = extraVars
+    ? (style ? style.replace(/ style="(.*)"$/, ` style="$1;${extraVars}"`) : ` style="${extraVars}"`)
     : style;
-  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${styleWithFonts} data-lv="${energy}">
+  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${styleWithFonts} data-lv="${energy}">
     <div class="pp-top">
       ${brand}
       <span class="pp-lang">ไทย / EN</span>
@@ -305,6 +309,54 @@ function taskPage(opts = {}) {
   </div>`;
 }
 
+/* The faces each decision has already fixed, in one place: a later preview has to
+ * stand on the recorded product, not on the shipped one. */
+const CODE_FACE = "'Arundina Sans Mono', monospace";
+const LATIN_STACK = {
+  arundina: "'Arundina Sans Mono', monospace",
+  jetbrains: "'JetBrains Mono', 'Noto Sans Thai', monospace",
+  "plex-mono": "'IBM Plex Mono', 'Noto Sans Thai', monospace",
+  commit: "'Commit Mono', 'Noto Sans Thai', monospace",
+  inter: "'Inter'",
+  "plex-sans": "'IBM Plex Sans'",
+  "source-sans": "'Source Sans 3'",
+  atkinson: "'Atkinson Hyperlegible'",
+  system: "system-ui",
+};
+const THAI_STACK = {
+  arundina: "'Arundina Sans Mono', monospace",
+  noto: "'Noto Sans Thai'",
+  "plex-thai": "'IBM Plex Sans Thai'",
+  "plex-loop": "'IBM Plex Sans Thai Looped'",
+  sarabun: "'Sarabun'",
+  prompt: "'Prompt'",
+  trirong: "'Trirong'",
+  native: "system-ui",
+};
+const DISPLAY_STACK = {
+  serif: { title: "'Trirong', serif", thai: "'Trirong', serif" },
+  mono: { title: "'Arundina Sans Mono', monospace", thai: "'Arundina Sans Mono', monospace" },
+  condensed: { title: "'Archivo Narrow', sans-serif", thai: "'Prompt', sans-serif" },
+  "no-third": { title: "'Inter', sans-serif", thai: "'Prompt', sans-serif" },
+};
+
+/* A renderer that is not about type still has to sit on the record: the text and
+ * display faces are fixed, the code face waits for its own decision. */
+function fontsFromRecord() {
+  const pick = (id) => (answers[id] && answers[id].sel[0]) || "";
+  const latin = LATIN_STACK[pick("latin-face")] || "'Arundina Sans Mono', monospace";
+  const thai = THAI_STACK[pick("thai-face")] || "";
+  const display = DISPLAY_STACK[pick("display-face")] || null;
+  const prose = thai ? `${latin}, ${thai}, sans-serif` : `${latin}, sans-serif`;
+  return {
+    ui: prose,
+    prose,
+    code: CODE_FACE,
+    title: display ? display.title : prose,
+    thai: display && thai === "" ? display.thai : (thai || prose),
+  };
+}
+
 /* Each decision knows how to apply one of its options to the preview, keyed by the decision id.
  * A decision with no entry shows today's page, and the strip says so rather than pretending. */
 const APPLY = {
@@ -326,53 +378,42 @@ const APPLY = {
     })}`;
     return `<div class="pair">${face(d.dark, "Dark")}${face(d.light, "Light")}</div>`;
   },
-  "display-face": (optId) => {
-    const d = demoFor("display-face", optId);
+  scale: (optId) => {
+    const d = demoFor("scale", optId);
     if (!d) return taskPage({ energy: levelFor("energy") });
-    const text = "'Inter', 'Prompt', sans-serif";
+    const BASE = 16;
+    const level = (n) => `${+(BASE * d.ratio ** n).toFixed(1)}px`;
+    const scale = optId === "fixed"
+      ? { "s-1": "11px", s0: "14px", s1: "17px", s3: "22px" }
+      : { "s-1": level(-1), s0: level(0), s1: level(1), s3: level(3) };
+    return taskPage({ energy: levelFor("energy"), scale });
+  },
+  "display-face": (optId) => {
+    const d = DISPLAY_STACK[optId];
+    if (!d) return taskPage({ energy: levelFor("energy") });
+    const base = fontsFromRecord();
     return taskPage({
       energy: levelFor("energy"),
-      fonts: { ui: text, prose: text, title: d.title, thai: d.thai, code: "'JetBrains Mono', monospace" },
+      fonts: { ui: base.ui, prose: base.prose, title: d.title, thai: d.thai, code: base.code },
     });
   },
   "thai-face": (optId) => {
-    const LATIN = "'Inter', sans-serif";
-    const thaiStack = (face) => `'Inter', ${face}, sans-serif`;
-    const THAI = {
-      arundina: thaiStack("'Arundina Sans Mono', monospace"),
-      noto: thaiStack("'Noto Sans Thai'"),
-      "plex-thai": thaiStack("'IBM Plex Sans Thai'"),
-      "plex-loop": thaiStack("'IBM Plex Sans Thai Looped'"),
-      sarabun: thaiStack("'Sarabun'"),
-      prompt: thaiStack("'Prompt'"),
-      trirong: thaiStack("'Trirong'"),
-      native: "'Inter', system-ui, sans-serif",
-    };
-    const thai = THAI[optId];
-    if (!thai) return taskPage({ energy: levelFor("energy") });
+    const face = THAI_STACK[optId];
+    if (!face) return taskPage({ energy: levelFor("energy") });
+    const latin = LATIN_STACK[(answers["latin-face"] && answers["latin-face"].sel[0]) || ""] || "'Arundina Sans Mono', monospace";
+    const thai = optId === "native" ? "'Inter', system-ui, sans-serif" : `'Inter', ${face}, sans-serif`;
     return taskPage({
       energy: levelFor("energy"),
       lang: "th",
-      fonts: { ui: LATIN, prose: LATIN, title: thai, code: "'JetBrains Mono', monospace", thai },
+      fonts: { ui: `${latin}, ${face}, sans-serif`, prose: `${latin}, ${face}, sans-serif`, title: thai, code: CODE_FACE, thai },
     });
   },
   "latin-face": (optId) => {
-    const CODING = "'JetBrains Mono', ui-monospace, monospace";
-    const thai = (stack) => `${stack}, 'Noto Sans Thai', sans-serif`;
-    const FACES = {
-      arundina: "'Arundina Sans Mono', monospace",
-      jetbrains: "'JetBrains Mono', 'Noto Sans Thai', monospace",
-      "plex-mono": "'IBM Plex Mono', 'Noto Sans Thai', monospace",
-      commit: "'Commit Mono', 'Noto Sans Thai', monospace",
-      inter: thai("'Inter'"),
-      "plex-sans": thai("'IBM Plex Sans'"),
-      "source-sans": thai("'Source Sans 3'"),
-      atkinson: thai("'Atkinson Hyperlegible'"),
-      system: "system-ui, 'Noto Sans Thai', sans-serif",
-    };
-    const face = FACES[optId];
+    const face = LATIN_STACK[optId];
     if (!face) return taskPage({ energy: levelFor("energy") });
-    return taskPage({ energy: levelFor("energy"), fonts: { ui: face, prose: face, title: face, code: CODING } });
+    const thai = THAI_STACK[(answers["thai-face"] && answers["thai-face"].sel[0]) || ""] || "'Noto Sans Thai'";
+    const stack = optId === "arundina" ? face : `${face}, ${thai}, sans-serif`;
+    return taskPage({ energy: levelFor("energy"), fonts: { ui: stack, prose: stack, title: stack, code: CODE_FACE } });
   },
   pairing: (optId) => {
     const MONO = "'Arundina Sans Mono', ui-monospace, monospace";
