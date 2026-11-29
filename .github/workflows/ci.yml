@@ -312,7 +312,11 @@ jobs:
           docker exec cms-gate bash -c '
             set -euo pipefail
             apt-get update -qq
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq '"${BUILD_TOOLS}"' postgresql postgresql-client
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq '"${BUILD_TOOLS}"'
+            # postgresql-common first: its pg_lsclusters is what the meta package's config script calls,
+            # and on this image the meta package is unpacked before that file exists.
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql-common
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql postgresql-client
             if [ ! -d /src/.vcpkg-root/.git ]; then
               git clone --filter=blob:none https://github.com/microsoft/vcpkg /src/.vcpkg-root
             fi
