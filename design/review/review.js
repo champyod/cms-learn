@@ -597,6 +597,34 @@ const APPLY = {
     const frame = shellFrame("top", "--ppw:1024px", tasksPage(ACTS));
     return frame;
   },
+  "submit-placement": (optId) => {
+    const act = `<span class="pp-submit" style="display:inline-block;padding:6px 14px;border-radius:3px;background:#10b981;color:#04150e;font-weight:600">Submit</span>`;
+    const MOD = {
+      sticky: "the action rides the editor bar and stays visible while the code scrolls",
+      inline: "the action follows the last line of code",
+      top: "the action sits above the editor, before the code",
+      floating: "a corner control that stays on screen",
+      keyboard: "no button: a key command, noted beneath the editor",
+      end: "a full-width bar after the editor",
+    };
+    if (!MOD[optId]) return taskPage({ energy: levelFor("energy") });
+    const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`).replace(
+      /<main class="tl-main">.*<\/main>/s,
+      `<main class="tl-main"><h1 class="hm-h">Submit placement</h1>
+        <div class="tl-empty">${MOD[optId]}${optId === "keyboard" ? " — ⌘↵" : ""}</div>
+        <div class="sp-wrap ${optId}">
+          ${optId === "top" ? act : ""}
+          <pre class="sp-code">int main() {
+  int n, m; cin &gt;&gt; n &gt;&gt; m;
+  // bfs from (sr, sc)
+}</pre>
+          ${optId === "inline" || optId === "end" ? `<div class="sp-bar">${act}</div>` : ""}
+          ${optId === "sticky" ? `<div class="sp-sticky">${act}</div>` : ""}
+          ${optId === "floating" ? `<div class="sp-float">${act}</div>` : ""}
+        </div></main>`,
+    );
+    return shellFrame("top", "--ppw:1024px", page);
+  },
   verdict: (optId) => {
     const CASE = [["1", "AC", "0.01", "4"], ["2", "WA", "0.02", "4"], ["3", "TLE", "2.00", "180"], ["4", "AC", "0.01", "4"]];
     const pill = (v) => `<span class="vd-pill vd-${v.toLowerCase()}">${v}</span>`;
