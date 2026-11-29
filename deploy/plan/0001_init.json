@@ -225,6 +225,12 @@
           "path": "public.settings_meta"
         },
         {
+          "sql": "CREATE TABLE IF NOT EXISTS sign_in_failures (\n    account_kind account_kind,\n    account_id uuid,\n    failures integer NOT NULL,\n    last_failed_at timestamptz NOT NULL,\n    CONSTRAINT sign_in_failures_pkey PRIMARY KEY (account_kind, account_id),\n    CONSTRAINT sign_in_failures_failures_check CHECK (failures > 0)\n);",
+          "type": "table",
+          "operation": "create",
+          "path": "public.sign_in_failures"
+        },
+        {
           "sql": "CREATE TABLE IF NOT EXISTS system_accounts (\n    id uuid DEFAULT gen_random_uuid(),\n    handle text NOT NULL,\n    created_at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT system_accounts_pkey PRIMARY KEY (id),\n    CONSTRAINT system_accounts_handle_key UNIQUE (handle),\n    CONSTRAINT system_accounts_handle_shape CHECK (handle ~ '^system:[a-z][a-z0-9_-]{1,62}$'::text)\n);",
           "type": "table",
           "operation": "create",
@@ -1129,6 +1135,12 @@
           "type": "privilege",
           "operation": "create",
           "path": "privileges.TABLE.settings_plans.cmslearn_app"
+        },
+        {
+          "sql": "GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE sign_in_failures TO cmslearn_app;",
+          "type": "privilege",
+          "operation": "create",
+          "path": "privileges.TABLE.sign_in_failures.cmslearn_app"
         },
         {
           "sql": "GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE stage_tags TO cmslearn_app;",

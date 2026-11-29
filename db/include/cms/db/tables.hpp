@@ -1321,6 +1321,34 @@ struct SettingsPlans_ {
   using _required_insert_columns = sqlpp::detail::type_set<ActorKind, Changes>;
 };
 
+struct SignInFailures_ {
+  struct AccountKind {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(account_kind, accountKind);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct AccountId {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(account_id, accountId);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct Failures {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(failures, failures);
+    using data_type = ::sqlpp::integral;
+    using has_default = std::false_type;
+  };
+  struct LastFailedAt {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(last_failed_at, lastFailedAt);
+    using data_type = ::sqlpp::timestamp;
+    using has_default = std::false_type;
+  };
+  SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(sign_in_failures, signInFailures);
+  template <typename T>
+  using _table_columns =
+      sqlpp::table_columns<T, AccountKind, AccountId, Failures, LastFailedAt>;
+  using _required_insert_columns = sqlpp::detail::type_set<AccountKind, AccountId, Failures, LastFailedAt>;
+};
+
 struct StageTags_ {
   struct TrackId {
     SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(track_id, trackId);
@@ -1948,6 +1976,7 @@ using Settings = ::sqlpp::table_t<Settings_>;
 using SettingsAudit = ::sqlpp::table_t<SettingsAudit_>;
 using SettingsMeta = ::sqlpp::table_t<SettingsMeta_>;
 using SettingsPlans = ::sqlpp::table_t<SettingsPlans_>;
+using SignInFailures = ::sqlpp::table_t<SignInFailures_>;
 using StageTags = ::sqlpp::table_t<StageTags_>;
 using Submissions = ::sqlpp::table_t<Submissions_>;
 using SystemAccounts = ::sqlpp::table_t<SystemAccounts_>;
@@ -1991,6 +2020,7 @@ inline const Settings settings{};
 inline const SettingsAudit settingsAudit{};
 inline const SettingsMeta settingsMeta{};
 inline const SettingsPlans settingsPlans{};
+inline const SignInFailures signInFailures{};
 inline const StageTags stageTags{};
 inline const Submissions submissions{};
 inline const SystemAccounts systemAccounts{};

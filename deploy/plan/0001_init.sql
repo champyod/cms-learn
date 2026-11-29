@@ -286,6 +286,15 @@ CREATE TABLE IF NOT EXISTS settings_meta (
     CONSTRAINT settings_meta_single_row CHECK (singleton)
 );
 
+CREATE TABLE IF NOT EXISTS sign_in_failures (
+    account_kind account_kind,
+    account_id uuid,
+    failures integer NOT NULL,
+    last_failed_at timestamptz NOT NULL,
+    CONSTRAINT sign_in_failures_pkey PRIMARY KEY (account_kind, account_id),
+    CONSTRAINT sign_in_failures_failures_check CHECK (failures > 0)
+);
+
 CREATE TABLE IF NOT EXISTS system_accounts (
     id uuid DEFAULT gen_random_uuid(),
     handle text NOT NULL,
@@ -1769,6 +1778,8 @@ GRANT SELECT ON TABLE settings_meta TO cmslearn_app;
 GRANT SELECT ON TABLE settings_meta TO cmslearn_judge;
 
 GRANT INSERT, SELECT, UPDATE ON TABLE settings_plans TO cmslearn_app;
+
+GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE sign_in_failures TO cmslearn_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE stage_tags TO cmslearn_app;
 

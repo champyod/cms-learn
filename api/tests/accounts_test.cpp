@@ -1,6 +1,7 @@
 #include "live_database.hpp"
 
 #include <cms/api/accounts.hpp>
+#include <cms/api/auth.hpp>
 #include <cms/api/authorize.hpp>
 #include <cms/api/settings_defaults.hpp>
 #include <cms/db/connection.hpp>
@@ -8,9 +9,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <drogon/orm/DbClient.h>
 #include <sqlpp23/sqlpp23.h>
@@ -298,4 +302,89 @@ TEST_CASE("a system account holds every capability and an unknown one holds none
       cms::api::load_capabilities(database, "admin", "99999999-0000-4000-8000-000000000000");
   REQUIRE(!missing.has_value());
   CHECK(missing.error().code == cms::ErrorCode::not_found);
+}
+
+TEST_CASE("a wrong password waits longer each time and the right one is never locked out",
+          "[accounts][live]") {
+  if (std::getenv("CMSLEAN_TEST_DSN") == nullptr) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+
+  auto database = cms::test::live_database();
+  const auto settings = registration_settings(false);
+
+  const auto learner_id = std::string{"b0000009-1111-4111-8111-000000000009"};
+  const auto learner_email = std::string{"delay-probe@example.org"};
+  const auto right_password = std::string{"correct horse battery staple"};
+  database.execute_text("DELETE FROM sign_in_failures WHERE account_id = $1::uuid", {learner_id});
+  database.execute_text("DELETE FROM learner_accounts WHERE id = $1::uuid", {learner_id});
+  database.execute_text(
+      "INSERT INTO learner_accounts (id, handle, email, status) "
+      "VALUES ($1::uuid, 'delay_probe', $2, 'active')",
+      {learner_id, learner_email});
+  const auto stored = cms::api::set_password(
+      database, settings, learner_id, right_password,
+      cms::api::Actor{.kind = std::string{"learner"}, .id = learner_id}, "api");
+  REQUIRE(stored.has_value());
+
+  auto waits = std::vector<std::int64_t>{};
+  const auto recorder = [&waits](std::int64_t seconds) { waits.push_back(seconds); };
+
+  auto refusal = std::string{};
+  for (auto attempt = 1; attempt <= 8; ++attempt) {
+    const auto rejected = cms::api::authenticate(database, learner_email, "wrong password", recorder);
+    REQUIRE(!rejected.has_value());
+    CHECK(rejected.error().code == cms::ErrorCode::permission_denied);
+    // One sentence for every count, and no number in it: the refusal must not become an enumeration aid.
+    if (attempt == 1) {
+      refusal = rejected.error().message;
+    }
+    CHECK(rejected.error().message == refusal);
+    CHECK(rejected.error().message.find(std::to_string(attempt)) == std::string::npos);
+    CHECK(waits.size() == static_cast<std::size_t>(attempt));
+  }
+  CHECK((waits == std::vector<std::int64_t>{1, 2, 4, 8, 16, 32, 60, 60}));
+
+  auto counted = std::int64_t{0};
+  for (const auto& row : database(sqlpp::select(cms::db::signInFailures.failures)
+                                      .from(cms::db::signInFailures)
+                                      .where(cms::db::signInFailures.accountId == learner_id))) {
+    counted = row.failures;
+  }
+  CHECK(counted == 8);
+
+  auto status = std::string{};
+  for (const auto& row : database(sqlpp::select(cms::db::learnerAccounts.status)
+                                      .from(cms::db::learnerAccounts)
+                                      .where(cms::db::learnerAccounts.id == learner_id))) {
+    status = std::string{row.status};
+  }
+  // Eight failures changed nothing but the wait: the account is still active, not locked.
+  CHECK(status == std::string{"active"});
+
+  // The eighth failure has made the delay sixty seconds, and the correct password still returns at once.
+  const auto signed_in = cms::api::authenticate(database, learner_email, right_password, recorder);
+  REQUIRE(signed_in.has_value());
+  CHECK(signed_in->kind == std::string{"learner"});
+  CHECK(signed_in->id == learner_id);
+  CHECK(waits.size() == 8);
+
+  auto counter_rows = std::int64_t{0};
+  for (const auto& row : database(sqlpp::select(cms::db::signInFailures.failures)
+                                      .from(cms::db::signInFailures)
+                                      .where(cms::db::signInFailures.accountId == learner_id))) {
+    static_cast<void>(row);
+    counter_rows += 1;
+  }
+  CHECK(counter_rows == 0);
+
+  // A success cleared the counter, so the next failure earns the start delay again; this call uses the real
+  // settle, and the elapsed time is the proof that a sign-in really waits rather than only recording the wait.
+  const auto started_at = std::chrono::steady_clock::now();
+  const auto rejected_again = cms::api::authenticate(database, learner_email, "wrong password");
+  const auto waited = std::chrono::steady_clock::now() - started_at;
+  REQUIRE(!rejected_again.has_value());
+  CHECK(rejected_again.error().message == refusal);
+  CHECK(waited >= std::chrono::milliseconds{900});
+  CHECK(waited < std::chrono::seconds{20});
 }

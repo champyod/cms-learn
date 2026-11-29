@@ -135,3 +135,14 @@ CREATE TABLE elevations (
 
 CREATE INDEX elevations_live_idx ON elevations (admin_id, capability, expires_at)
   WHERE consumed_at IS NULL;
+
+-- One counter per account, whichever table the account lives in: learner and admin accounts are separate
+-- tables (ADR 0016) and one sign-in path serves both, so the key spans the two rather than restating the rule
+-- per kind. There is no locked status and no unlock path: a row only makes the next rejection slower.
+CREATE TABLE sign_in_failures (
+  account_kind account_kind NOT NULL,
+  account_id uuid NOT NULL,
+  failures integer NOT NULL CHECK (failures > 0),
+  last_failed_at timestamptz NOT NULL,
+  PRIMARY KEY (account_kind, account_id)
+);
