@@ -346,6 +346,19 @@ jobs:
 
       # A push runs the fast tier here: build, unit, live and end-to-end cases, and the fast gates. Its
       # last line names everything it left for the full proof.
+      # The gate now carries a failing case's output into its report; this step repeats it by name so the
+      # job log has the three cases' own lines even when the gate's report is trimmed.
+      - name: the e2e cases by name, with their own output
+        if: failure()
+        run: |
+          for name in api_object_readers_e2e api_task_form_e2e api_task_list_route_e2e; do
+            echo "----- ${name}"
+            docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp \
+              -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache \
+              -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun cms-gate \
+              bash -c "cd /src && ctest --test-dir build/safety -R ${name} --output-on-failure" || true
+          done
+
       - name: fast tier (every push)
         if: github.event_name == 'push'
         run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run gate:fast'

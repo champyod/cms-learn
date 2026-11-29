@@ -336,7 +336,11 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
   // so the cases that assert that data fail there for a reason no planted defect caused. No preset and no CI
   // job sets it, so a gate run excludes nothing unless its caller asked it to.
   const exclude = process.env.CMS_CTEST_EXCLUDE ?? "";
-  const tested = run("ctest", exclude === "" ? ["--preset", preset] : ["--preset", preset, "-E", exclude], cpp);
+  const tested = run(
+    "ctest",
+    exclude === "" ? ["--preset", preset, "--output-on-failure"] : ["--preset", preset, "-E", exclude, "--output-on-failure"],
+    cpp,
+  );
   const outcome = readTestOutcome(tested.output);
   report.cases = Math.max(outcome.total - outcome.notRun.length, 0);
   report.skipped = outcome.notRun.map((entry) => entry.name);
@@ -365,6 +369,13 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
       flat,
     );
     if (crash) report.reasons.push(`sanitizer: ${crash[0].split(/\s+#\d/)[0].trim().slice(0, 200)}`);
+
+    // A summary names the case; the case's own output names the reason. ctest prints it with
+    // --output-on-failure, and a gate that keeps it to itself is a gate that makes every failure a
+    // hypothesis.
+    const afterFailures = tested.output.split("The following tests FAILED")[1] ?? tested.output;
+    const caseOutput = afterFailures.trim().split("\n").slice(0, 120).join("\n");
+    if (caseOutput !== "") report.reasons.push(`failing case output:\n${caseOutput}`);
     return report;
   }
 
