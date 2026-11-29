@@ -373,8 +373,9 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
     // A summary names the case; the case's own output names the reason. ctest prints it with
     // --output-on-failure, and a gate that keeps it to itself is a gate that makes every failure a
     // hypothesis.
-    const afterFailures = tested.output.split("The following tests FAILED")[1] ?? tested.output;
-    const caseOutput = afterFailures.trim().split("\n").slice(0, 120).join("\n");
+    const marker = tested.output.indexOf("***Failed");
+    const tail = marker === -1 ? tested.output : tested.output.slice(marker);
+    const caseOutput = tail.split("The following tests FAILED")[0].trim().split("\n").slice(0, 140).join("\n");
     if (caseOutput !== "") report.reasons.push(`failing case output:\n${caseOutput}`);
     return report;
   }
