@@ -263,6 +263,35 @@ body[data-wide] .wrap { max-width: 1840px; }
 .grid-guide.baseline { display: block; background-image: repeating-linear-gradient(0deg, rgba(16, 185, 129, .18) 0 1px, transparent 1px 8px); border: 0; }
 .grid-guide.single { grid-template-columns: 1fr; }
 
+/* ---- the tasks page: a list beside a topic filter ---- */
+.tl { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 0; color: #ece5da; font-family: "Inter", "Prompt", sans-serif; }
+.tl-side { border-right: 1px solid #322c25; padding: 16px 14px; display: grid; gap: 10px; align-content: start; }
+.tl-h { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: #8f8878; }
+.tl-topic { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #cfc7b6; }
+.tl-box { width: 13px; height: 13px; border: 1px solid #4a4438; border-radius: 2px; display: inline-grid; place-items: center; font-size: 9px; color: #04150e; }
+.tl-box.on { background: #10b981; border-color: #10b981; }
+.tl-acts { display: grid; gap: 8px; margin-top: 6px; }
+.tl-btn { border: 1px solid #4a4438; border-radius: 3px; padding: 6px 10px; font-size: 12px; display: flex; justify-content: space-between; gap: 8px; }
+.tl-btn.primary { background: #10b981; border-color: #10b981; color: #04150e; font-weight: 600; }
+.tl-cost { font-variant-numeric: tabular-nums; opacity: .9; }
+.tl-main { padding: 16px 18px; display: grid; gap: 10px; align-content: start; }
+.tl-row { display: grid; grid-template-columns: minmax(0,1fr) 70px 110px 90px; gap: 12px; align-items: center; border-bottom: 1px solid #2a251e; padding: 9px 2px; font-size: 13px; }
+.tl-row.head { color: #8f8878; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; border-bottom-color: #322c25; }
+.tl-table .tl-row { grid-template-columns: minmax(0,1fr) 90px 130px 100px; border-bottom: 1px solid #3a3428; }
+.tl-table .tl-row.head { background: #1c1915; padding: 7px 8px; border-bottom: 1px solid #4a4438; }
+.tl-table .tl-row:not(.head) { padding: 10px 8px; }
+.tl-table .tl-row:not(.head):nth-child(even) { background: #171410; }
+.tl-dim { color: #a3988a; font-size: 12px; font-variant-numeric: tabular-nums; }
+.tl-cards { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
+.tl-card { border: 1px solid #322c25; border-radius: 4px; padding: 12px; display: grid; gap: 6px; }
+.tl-index div { font-size: 12.5px; padding: 4px 0; border-bottom: 1px solid #241f19; display: flex; justify-content: space-between; gap: 10px; }
+.tl-kan { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; }
+.tl-col { border: 1px solid #322c25; border-radius: 4px; padding: 10px; display: grid; gap: 6px; align-content: start; }
+.tl-col b { font-size: 11px; color: #8f8878; text-transform: uppercase; letter-spacing: .06em; }
+.tl-chip { border: 1px solid #322c25; border-radius: 3px; padding: 5px 8px; font-size: 12px; }
+.tl-tree { display: grid; gap: 6px; }
+.tl-branch { border-left: 1px solid #322c25; padding-left: 12px; display: grid; gap: 5px; font-size: 12.5px; color: #cfc7b6; }
+
 /* ---- the home page: the first block a learner meets ---- */
 .hm { padding: 18px 20px 24px; display: grid; gap: 16px; font-family: "Inter", "Prompt", sans-serif; color: #ece5da; }
 .hm-h { font-family: "Trirong", serif; font-size: 30px; line-height: 1.2; margin: 0; }

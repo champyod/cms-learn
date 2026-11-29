@@ -544,6 +544,33 @@ const APPLY = {
     if (!type) return taskPage({ energy: levelFor("energy") });
     return shellFrame(type);
   },
+  "task-list": (optId) => {
+    if (!demoFor("task-list", optId)) return taskPage({ energy: levelFor("energy") });
+    const side = `<aside class="tl-side">
+      <span class="tl-h">Topics</span>
+      <span class="tl-topic"><span class="tl-box on">✓</span>bfs</span>
+      <span class="tl-topic"><span class="tl-box on">✓</span>graphs</span>
+      <span class="tl-topic"><span class="tl-box"></span>dynamic programming</span>
+      <span class="tl-topic"><span class="tl-box"></span>geometry</span>
+      <span class="tl-topic"><span class="tl-box"></span>strings</span>
+      <span class="tl-h">Get a task</span>
+      <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
+      <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>
+    </aside>`;
+    const rows = [["Shortest Path in a Grid","1200","bfs","solved"],["Range Sum Queries","1400","graphs","open"],["Bracket Matching","900","strings","open"],["Area of a Polygon","1600","geometry","locked"]];
+    const MAIN = {
+      rows: `` +
+        rows.map((r) => `<div class="tl-row"><span>${r[0]}</span><span class="tl-dim">${r[1]}</span><span class="tl-dim">${r[2]}</span><span class="tl-dim">${r[3]}</span></div>`).join(""),
+      table: `<div class="tl-table"><div class="tl-row head"><span>Task</span><span>Difficulty</span><span>Topic</span><span>State</span></div>` +
+        rows.map((r) => `<div class="tl-row"><span>${r[0]}</span><span class="tl-dim">${r[1]}</span><span class="tl-dim">${r[2]}</span><span class="tl-dim">${r[3]}</span></div>`).join("") + `</div>`,
+      cards: `<div class="tl-cards">${rows.map((r) => `<div class="tl-card"><b>${r[0]}</b><span class="tl-dim">${r[1]} · ${r[2]} · ${r[3]}</span></div>`).join("")}</div>`,
+      index: `<div class="tl-index">${rows.map((r) => `<div><span>${r[0]}</span><span class="tl-dim">${r[1]} · ${r[2]}</span></div>`).join("")}</div>`,
+      kanban: `<div class="tl-kan">${["Stage 1","Stage 2","Stage 3"].map((st, i) => `<div class="tl-col"><b>${st}</b>${rows.filter((_, j) => j % 3 === i).map((r) => `<span class="tl-chip">${r[0]}</span>`).join("")}</div>`).join("")}</div>`,
+      tree: `<div class="tl-tree">${["graphs","geometry"].map((t) => `<div class="tl-branch"><b>${t}</b>${rows.filter((r) => r[2] === t).map((r) => `<span>${r[0]} <span class="tl-dim">${r[1]}</span></span>`).join("")}</div>`).join("")}</div>`,
+    }[optId];
+    const page = `<div class="pp"><div class="tl">${side}<main class="tl-main"><h1 class="hm-h">Tasks</h1>${MAIN}</main></div></div>`;
+    return shellFrame("top", "--ppw:1024px", page);
+  },
   home: (optId) => {
     const head = `<h1 class="hm-h">Curriculum</h1><p class="hm-lede">Two routes through one bank: the USACO ladder and the IOI path.</p>`;
     const map = `<div class="hm-tracks">
