@@ -280,6 +280,7 @@ function taskPage(opts = {}) {
   const spaceAttr = opts.space ? ' data-space="unit"' : "";
   const radiusAttr = opts.radius ? ` data-radius="${opts.radius}"` : "";
   const printAttr = opts.printMode ? ` data-print="${opts.printMode}"` : "";
+  const elevAttr = opts.elev ? ` data-elev="${opts.elev}"` : "";
   const fontVars = ["ui", "prose", "code", "title", "thai"].filter((k) => fonts[k]).map((k) => `--f-${k}:${fonts[k]}`).join(";");
   const scaleSource = opts.scale || recordedScale(Number((answers["base-size"] && answers["base-size"].sel[0]) || 14) || 14);
   const scaleVars = Object.entries(scaleSource).map(([k, v]) => `--${k}:${v}`).join(";");
@@ -291,7 +292,7 @@ function taskPage(opts = {}) {
   const styleWithFonts = extraVars
     ? (style ? style.replace(/ style="(.*)"$/, ` style="$1;${extraVars}"`) : ` style="${extraVars}"`)
     : style;
-  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${numAttr}${codeAttr}${gridAttr}${densityAttr}${spaceAttr}${radiusAttr}${printAttr}${styleWithFonts} data-lv="${energy}">
+  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${numAttr}${codeAttr}${gridAttr}${densityAttr}${spaceAttr}${radiusAttr}${printAttr}${elevAttr}${styleWithFonts} data-lv="${energy}">
     <div class="pp-top">
       ${brand}
       <span class="pp-lang">ไทย / EN</span>
@@ -548,6 +549,11 @@ const APPLY = {
     const type = SHELL_TYPES[optId];
     if (!type) return taskPage({ energy: levelFor("energy") });
     return shellFrame(type);
+  },
+  elevation: (optId) => {
+    const ELEV = ["hairline", "thick", "tone", "soft", "layered", "hard", "inset", "glow"];
+    if (!ELEV.includes(optId)) return taskPage({ energy: levelFor("energy") });
+    return taskPage({ energy: levelFor("energy"), elev: optId, paragraph: STATEMENT });
   },
   print: (optId) => {
     const MODE = { sheet: "sheet", page: "page", none: "none", route: "sheet" }[optId];
