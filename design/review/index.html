@@ -401,6 +401,20 @@ body[data-wide] .wrap { max-width: 1840px; }
 .tl-empty { border: 1px dashed #322c25; border-radius: 4px; padding: 34px 20px; display: grid; gap: 10px; justify-items: start; color: #a3988a; font-size: 13.5px; margin-top: 12px; }
 .tl-empty b { color: #ece5da; font-weight: 600; }
 .tl-empty-icon { font-size: 22px; color: #6f685b; }
+/* ---- motion: whether anything moves, and how ---- */
+.pp[data-ml="none"] * { transition: none !important; animation: none !important; }
+.pp[data-ml="micro"] .pp-submit, .pp[data-ml="micro"] .pp-run, .pp[data-ml="micro"] .pp-diff { transition: background-color .12s ease, color .12s ease; }
+.pp[data-ml="micro"] .pp-prog i { transition: width .2s ease; }
+.pp[data-ml="standard"] .pp-submit, .pp[data-ml="standard"] .pp-run, .pp[data-ml="standard"] .pp-diff { transition: background-color .2s ease, color .2s ease, transform .2s ease; }
+.pp[data-ml="standard"] .pp-prog i { transition: width .25s ease; }
+.pp[data-ml="standard"] .pp-verdict { transition: background-color .2s ease, border-color .2s ease; }
+.pp[data-ml="expressive"] .pp-submit, .pp[data-ml="expressive"] .pp-run { transition: background-color .3s ease, transform .3s ease, box-shadow .3s ease; }
+.pp[data-ml="expressive"] .pp-prog i { transition: width .45s ease; animation: ppflow 2.6s linear infinite; background-size: 200% 100%; }
+.pp[data-ml="expressive"] .pp-verdict { transition: background-color .3s ease, box-shadow .3s ease; box-shadow: 0 0 14px color-mix(in srgb, var(--ok) 16%, transparent); }
+.pp[data-ml="expressive"] .pp-mark { box-shadow: 0 0 10px color-mix(in srgb, var(--acc) 55%, transparent); }
+@media (prefers-reduced-motion: reduce) {
+  .pp[data-ml] * { transition: none !important; animation: none !important; }
+}
 /* ---- the table ---- */
 .tl-table[data-tb="hairline"] .tl-row { border-bottom: 1px solid #2a251e; }
 .tl-table[data-tb="zebra"] .tl-row:nth-child(even) { background: #171410; }
