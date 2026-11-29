@@ -313,11 +313,17 @@ jobs:
             set -euo pipefail
             [ "$(id -u)" = 0 ] || { echo "the root phase must run as root, not as $(id -un)" >&2; exit 1; }
             apt-get update -qq
+            # No service is meant to start in this container, and a postinst that tries to start one runs
+            # a child that cannot hold the dpkg lock. A policy that refuses every start keeps the install
+            # to unpacking, which is all this phase needs.
+            printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
+            chmod 0755 /usr/sbin/policy-rc.d
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq '"${BUILD_TOOLS}"'
-            # postgresql-common first: its pg_lsclusters is what the meta package's config script calls,
-            # and on this image the meta package is unpacked before that file exists.
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql-common
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql postgresql-client
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql-common postgresql-client
+            # The versioned server package, not the meta package: only the meta one creates a default
+            # cluster in a postinst, and this phase needs the binaries (initdb, pg_ctl) and no cluster.
+            server="$(apt-cache search --names-only '^postgresql-1[5-9]' | sort | tail -1 | cut -d' ' -f1)"
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${server:-postgresql}"
             if [ ! -d /src/.vcpkg-root/.git ]; then
               git clone --filter=blob:none https://github.com/microsoft/vcpkg /src/.vcpkg-root
             fi
