@@ -500,6 +500,29 @@ const APPLY = {
     return taskPage({ energy: levelFor("energy"), fonts });
   },
   "colour-hierarchy": (optId) => channels("colour-hierarchy", optId),
+  shell: (optId) => {
+    const TYPES = { top: "top", "top-side": "top-side", "top-rail": "top-rail", "icon-rail": "icon-rail", dual: "dual", centered: "centered", full: "full", split: "split" };
+    const type = TYPES[optId];
+    if (!type) return taskPage({ energy: levelFor("energy") });
+    const bar = (withNav) => `<div class="sh-bar"><b>CMS Learn</b>${withNav ? "<span>Curriculum</span><span>Tasks</span><span>Progress</span>" : ""}<span class="sh-spacer"></span><span>ไทย / EN</span><span>Sign in</span></div>`;
+    const side = `<aside class="sh-side"><b>Stage</b><span>1 · Basics</span><span>2 · Graphs</span><span>3 · Dynamic programming</span><span>4 · Geometry</span></aside>`;
+    const rail = `<aside class="sh-rail"><b>On this page</b><span>Statement</span><span>Limits</span><span>Submit</span><b>Limits</b><span>1 s · 256 MB</span></aside>`;
+    const icons = `<aside class="sh-icons"><span>▤</span><span>◫</span><span>⌸</span><span>⌂</span></aside>`;
+    const page = taskPage({ energy: levelFor("energy") });
+    const main = `<main class="sh-main">${page}</main>`;
+    const body = {
+      top: main,
+      "top-side": side + main,
+      "top-rail": main + rail,
+      "icon-rail": icons + main,
+      dual: icons + side + main,
+      centered: main,
+      full: main,
+      split: `<div class="sh-main">${page}</div><div class="sh-pane-right"><div class="sh-pane-h">Editor</div></div>`,
+    }[type];
+    const withNav = type === "top" || type === "centered" || type === "full";
+    return `<div class="sh sh-${type}">${bar(withNav)}${type === "centered" ? `<div class="sh-centered"><div class="sh-card"><div class="sh-body">${body}</div></div></div>` : `<div class="sh-body">${body}</div>`}</div>`;
+  },
   "code-face": (optId) => {
     const STYLE = { same: "same", smaller: "smaller", distinct: "distinct", "block-only": "block" };
     const style = STYLE[optId];
@@ -576,6 +599,11 @@ function render() {
       : "No live preview for this decision yet; the page below is today's product."}</div>`;
 
   stage.innerHTML = viewFor(d, chosen);
+  if (d.id === "shell" && chosen === "split") {
+    const editor = stage.querySelector(".sh-main .pp-ed");
+    const pane = stage.querySelector(".sh-pane-right");
+    if (editor && pane) pane.appendChild(editor);
+  }
   stage.setAttribute("data-dim", d.id);
 }
 

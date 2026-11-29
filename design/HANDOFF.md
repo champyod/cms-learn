@@ -101,7 +101,9 @@ page with real content**, changing with the answer.
 | 22 | measure | **Full width** — taken over every capped option, with 159 characters per line at the recorded base on record; the layout decision may narrow the column later |
 | 23 | hierarchy | **Size + weight + ink + space** for text rank; the section rule stays with #15, and muted ink is flagged as the channel forced colours removes |
 | 24 | numerals | **Mono digits, slashed zero**: verdict numbers set in Commit Mono, which draws the slash, after the feature route was measured to be impossible |
-| 25 | code-face | **unanswered — this is where the track resumes** |
+| 25 | code-face | **Distinct mono on a tint** for inline code; the code family is spent inside sentences, with the chip-noise cost on record |
+| 26 | shell | **unanswered — this is where the track resumes** |
+| — | layer note | **The type layer is closed** (16-25). Colour closed at 14, hierarchy at 15. What remains is layout, shape, components, the task page, motion, access and information. |
 
 
 Recorded verbatim in `design/review/answers.json`. The operator added a new dimension mid-track
