@@ -95,7 +95,8 @@ page with real content**, changing with the answer.
 | 16 | pairing | **Three families**: display, text and code each get a face |
 | 17 | latin-face | **Inter** for the text job — a neutral UI sans with a tall x-height, and no Thai sibling, which makes the Thai face the next decision harder |
 | 18 | thai-face | **Prompt** for the Thai half — the closest height match to Inter at 1.02, taken over the recommendation; it carries both scripts, so the pairing has one geometric family on the Thai side |
-| 19 | display-face | **unanswered — this is where the track resumes** (the gap decision 16 created) |
+| 19 | display-face | **Trirong** — a Thai and Latin serif for titles only, taken with the era tension on record |
+| 20 | scale | **unanswered — this is where the track resumes** |
 
 Recorded verbatim in `design/review/answers.json`. The operator added a new dimension mid-track
 (#10) when they asked for palettes that are **best-fit on each ground separately** rather than one
