@@ -3,7 +3,8 @@
 Every feature the project promises, with its real state and the artifact that proves it.
 
 **Legend:** ● shipped · ◐ partial (code exists, gate or coverage missing) · ○ planned (decided, no
-code; the row says what would start it, so a reader can tell a plan from a wish)
+code; the row says what would start it) or dropped (decided against; the row says why), so a reader can
+tell a plan from a wish from a decision
 
 **Class:** `A` — belongs in the proposal, because a reader's decision or a promise to students
 depends on it. `C` — internal engineering, deployment or tooling detail; real, but not something the
@@ -15,7 +16,7 @@ an agent can be held to; marking one ● without evidence is the failure this fi
 IDs are allocated by area and never reused, so gaps are reserved, not lost: `F-001–019` content,
 `F-020–029` judge, `F-030–049` web, `F-050–059` accounts and security, `F-060–079` operations.
 
-Counts at last update: **54 shipped · 6 partial · 7 planned** (67 features).
+Counts at last update: **54 shipped · 5 partial · 8 planned** (67 features).
 
 ---
 
@@ -105,7 +106,7 @@ Counts at last update: **54 shipped · 6 partial · 7 planned** (67 features).
 | F-069 | Content policy at the edge: no inline script or style is allowed to run, and a page that breaks it is counted rather than silently allowed | C | ● | `deploy/Caddyfile` (the enforcing policy and its report path), `api/src/main.cpp` (`/csp-report` and the counter `/metrics` exposes), `tools/check-deploy.sh` (refuses a report-only policy or a report path no service serves) |
 | F-065 | Image and dependency CVE scanning | C | ● | `tools/security-scan.sh` — Trivy 0.66.0 for secrets, fixable CVEs and deployment hardening; `tools/falsify/cases/security.ts` catches 3 planted defects and keeps a clean file green |
 | F-066 | Judge host provisioned operator-manual (KVM not required with `isolate`) | C | ○ | not started: decided in ADR 0001 §1; it is operator work, so it lands as a runbook section rather than as code |
-| F-067 | Discord failure notification from CI (secret set by the operator) | C | ◐ | `.github/workflows/ci.yml` — the job exists and is exercised through `simulate_failure`. **Blocked on the operator**: `DISCORD_WEBHOOK_URL` is not in the repository secrets, and no code change can set it |
+| F-067 | Discord failure notification from CI (secret set by the operator) | C | ○ | **dropped by the owner**: GitHub's own Discord integration already posts every run result, so a second poster would duplicate every failure and hold a credential the repository does not need. The job was deleted from `.github/workflows/ci.yml`; its line "No deploy happened" was wrong independently, because CI never deploys anything — deployment is an operator action on the operator's own machine, and CI only builds and marks a version |
 | F-068 | Deploy job, gated on a tag rather than on every push | C | ○ | not started: needs the service images published to a registry; until then a tag job has nothing to deploy |
 | F-069 | Single-server exposure contract: only the proxy is public, db/dashboards loopback, judge has no egress | A | ● | `tools/check-deploy.sh` + `tools/falsify/cases/deploy.ts` — 7/7 broken stacks rejected |
 | F-070 | WAF + IP reputation at the edge, CRS evaluated **in-band** so the attack itself gets 403 | C | ● | `deploy/crowdsec/` — verified `Loaded 1 inband rules`, `Appsec listening on 0.0.0.0:7422` |
