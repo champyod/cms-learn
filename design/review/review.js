@@ -597,6 +597,27 @@ const APPLY = {
     const frame = shellFrame("top", "--ppw:1024px", tasksPage(ACTS));
     return frame;
   },
+  error: (optId) => {
+    const MSG = "The task bank could not load. The server answered 503.";
+    const BODY = {
+      inline: `<div class="er-inline">${MSG} <span class="tl-btn">Retry</span></div>`,
+      summary: `<div class="er-summary"><b>2 problems</b><span>${MSG}</span><span>The topic filter could not be read.</span></div>`,
+      "inline-summary": `<div class="er-summary"><b>1 problem</b><span>${MSG}</span></div><div class="er-inline">${MSG} <span class="tl-btn">Retry</span></div>`,
+      banner: `<div class="er-banner">${MSG} <span class="tl-btn">Retry</span></div>`,
+      toast: `<div class="er-toast">${MSG} <span class="tl-btn">Retry</span></div>`,
+      modal: `<div class="er-modal"><div class="er-modal-box"><b>Could not load</b><span>${MSG}</span><span class="tl-btn primary">Retry</span><span class="tl-btn">Close</span></div></div>`,
+      page: `<div class="er-page"><b>503</b><span>${MSG}</span><span class="tl-btn primary">Retry</span></div>`,
+    }[optId];
+    if (!BODY) return taskPage({ energy: levelFor("energy") });
+    const acts = `<span class="tl-h">Get a task</span>
+      <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
+      <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`;
+    const page = tasksPage(acts).replace(
+      /<main class="tl-main">.*<\/main>/s,
+      `<main class="tl-main"><h1 class="hm-h">Tasks</h1>${BODY}</main>`,
+    );
+    return shellFrame("top", "--ppw:1024px", page);
+  },
   loading: (optId) => {
     const BODY = {
       instant: `<span class="tl-empty">Nothing to wait for: the bank renders with its rows on first paint.</span>`,
