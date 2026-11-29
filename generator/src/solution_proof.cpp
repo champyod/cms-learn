@@ -104,7 +104,10 @@ auto subtask_cases(const Specification& specification, const SubtaskConstraint& 
     return std::unexpected(outside.error());
   }
   for (const auto& narrowing : *outside) {
-    const auto beyond = sampled(specification, narrowing, 1, Placement::smallest);
+    // At the largest n, not the smallest: a case holding one value cannot tell a weak program from a strong one,
+    // because a single value is its own best slice and a program that ignores every other value still answers it
+    // correctly. The sample has to be big enough for the weakness to show.
+    const auto beyond = sampled(specification, narrowing, 1, Placement::largest);
     if (!beyond) {
       return std::unexpected(beyond.error());
     }

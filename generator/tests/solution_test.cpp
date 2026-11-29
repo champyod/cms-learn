@@ -130,7 +130,9 @@ TEST_CASE("cases come from the typed bounds: inside the subtask, and one step be
   CHECK(cases->inside[1].n == 100);
   CHECK(std::count(cases->inside[1].input.begin(), cases->inside[1].input.end(), '3') == 100);
   REQUIRE(cases->outside.size() == 1);
-  CHECK(cases->outside[0].n == 101);
+  // The case beyond the subtask is drawn at the largest n the narrowing admits, because a case holding one value
+  // cannot separate a weak program from a strong one: with one element, every slice is that element.
+  CHECK(cases->outside[0].n > 100);
 }
 
 TEST_CASE("a subtask that admits every case the task admits names no case outside it, and is refused", "[generate]") {
