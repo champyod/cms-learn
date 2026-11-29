@@ -6,8 +6,8 @@
 #   pinned      a registry image, addressed by digest. ref records which tag that digest resolved
 #               from, so a human can read what it is and the digest stays the thing that runs.
 #   built       built from a Dockerfile in this repository, tagged by the release tag.
-#   unpublished the image is published by CI and does not exist yet. It renders by tag, and a
-#               release that contains one is not deployable until it becomes pinned or built.
+#   unpublished an image neither built here nor pinned by digest, so a release that contains one is
+#               not deployable; it renders by tag until it becomes pinned or built.
 #
 # A digest is the only field that decides what actually runs; a tag is documentation.
 
