@@ -282,6 +282,7 @@ function taskPage(opts = {}) {
   const printAttr = opts.printMode ? ` data-print="${opts.printMode}"` : "";
   const elevAttr = opts.elev ? ` data-elev="${opts.elev}"` : "";
   const texAttr = opts.tex ? ` data-tex="${opts.tex}"` : "";
+  const btnAttr = opts.btn ? ` data-btn="${opts.btn}"` : "";
   const fontVars = ["ui", "prose", "code", "title", "thai"].filter((k) => fonts[k]).map((k) => `--f-${k}:${fonts[k]}`).join(";");
   const scaleSource = opts.scale || recordedScale(Number((answers["base-size"] && answers["base-size"].sel[0]) || 14) || 14);
   const scaleVars = Object.entries(scaleSource).map(([k, v]) => `--${k}:${v}`).join(";");
@@ -293,7 +294,7 @@ function taskPage(opts = {}) {
   const styleWithFonts = extraVars
     ? (style ? style.replace(/ style="(.*)"$/, ` style="$1;${extraVars}"`) : ` style="${extraVars}"`)
     : style;
-  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${numAttr}${codeAttr}${gridAttr}${densityAttr}${spaceAttr}${radiusAttr}${printAttr}${elevAttr}${texAttr}${styleWithFonts} data-lv="${energy}">
+  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${numAttr}${codeAttr}${gridAttr}${densityAttr}${spaceAttr}${radiusAttr}${printAttr}${elevAttr}${texAttr}${btnAttr}${styleWithFonts} data-lv="${energy}">
     <div class="pp-top">
       ${brand}
       <span class="pp-lang">ไทย / EN</span>
@@ -595,6 +596,11 @@ const APPLY = {
     if (!ACTS) return taskPage({ energy: levelFor("energy") });
     const frame = shellFrame("top", "--ppw:1024px", tasksPage(ACTS));
     return frame;
+  },
+  "button-prominence": (optId) => {
+    const BTN = ["solid", "tonal", "outline", "ghost", "link", "underline", "icon"];
+    if (!BTN.includes(optId)) return taskPage({ energy: levelFor("energy") });
+    return taskPage({ energy: levelFor("energy"), btn: optId });
   },
   texture: (optId) => {
     const TEX = ["none", "noise", "grid", "dots", "scanlines", "paper", "gradient", "rules", "illustration"];
