@@ -390,6 +390,21 @@ was written where it cannot break the gate it belongs to. Both scripts should be
 commit: `check-record` for the record's own floors and conflicts, `check-docs` for the agreement between
 the record and `docs/decisions/`.
 
+## Every check the branch owns, at this head
+
+Run all four before the closing commit; three are green and one is red on purpose.
+
+| Check | Command | Result |
+|---|---|---|
+| record floors and conflicts | `node design/review/check-record.mjs` | **1 failure**: `dark/muted 6.60:1` against the 7:1 floor — the record's own contradiction, waiting on the operator |
+| docs against the record | `node design/review/check-docs.mjs` | ok — eight quoted values, the base and the ratio agree |
+| tokens round-trip | `node design/review/check-tokens.mjs` | ok — twelve derived values are the recorded ones |
+| content gate | `bun run validate` (needs a writable `TMPDIR`) | ok — 33 topics, 2 tracks, 8 stages, 4 levels, 2 tasks, 17 prerequisite edges |
+
+The red one is not a defect to fix here: darkening the muted tone is a decision, and the record must not
+be edited to make a gate green. `gen-tokens.mjs` refuses to run while it is red, which is the chain
+working as designed.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
