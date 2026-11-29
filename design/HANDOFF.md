@@ -405,6 +405,21 @@ The red one is not a defect to fix here: darkening the muted tone is a decision,
 be edited to make a gate green. `gen-tokens.mjs` refuses to run while it is red, which is the chain
 working as designed.
 
+## A deferral is a legal answer, and the tooling says so
+
+Tested on a copy of the tree rather than on the record: `"radius": []` and `"metaphor": []` — the shape the
+review README allows for a deferred or custom answer — and all three checks behave.
+
+- `check-record` treats an empty answer as unanswered and keeps reporting the one real failure
+  (`dark/muted`), without crashing or inventing a value.
+- `check-docs` still passes: the ADR quotes only recorded values, and a deferral adds none.
+- `check-tokens` still round-trips twelve values from the decisions that are answered.
+
+So the record can close with dimensions deliberately deferred, as the objective allows, and the gate will
+say which ones are still open rather than failing on the shape. What it will not do is accept a deferral
+without a reason: that belongs in the handoff's count, where a reader can see why each open dimension is
+open.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
