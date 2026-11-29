@@ -610,6 +610,30 @@ const APPLY = {
     if (!SM.includes(optId)) return taskPage({ energy: levelFor("energy") });
     return taskPage({ energy: levelFor("energy"), sm: optId, paragraph: STATEMENT });
   },
+  "progress-anim": (optId) => {
+    const BODY = {
+      static: `<div class="pp-prog"><i style="width:62%"></i></div><div class="tl-empty">A bar that shows where you are, and nothing moves.</div>`,
+      fill: `<div class="pp-prog pa-fill"><i style="width:62%"></i></div><div class="tl-empty">The fill animates to its value when the page opens.</div>`,
+      count: `<div class="pa-count"><b>62%</b><span>of stage 2 complete</span></div><div class="tl-empty">A number that counts up to its value.</div>`,
+      confetti: `<div class="pa-conf"><span>✓</span><span>✓</span><span>✓</span></div><div class="tl-empty">Marks burst as tests pass.</div>`,
+      streak: `<div class="pa-streak"><span>6</span><span>day streak</span></div><div class="tl-empty">A streak that grows with each day worked.</div>`,
+    }[optId];
+    if (!BODY) return taskPage({ energy: levelFor("energy") });
+    const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`).replace(
+      /<main class="tl-main">.*<\/main>/s,
+      `<main class="tl-main"><h1 class="hm-h">Progress</h1>${BODY}</main>`,
+    );
+    return shellFrame("top", "--ppw:1024px", page);
+  },
+  sound: (optId) => {
+    const S = { none: "", chime: "A short chime on a verdict.", both: "A chime on a verdict and a click on submit.", optin: "Off by default; a sound setting with a preview." }[optId];
+    if (S === undefined) return taskPage({ energy: levelFor("energy") });
+    const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`).replace(
+      /<main class="tl-main">.*<\/main>/s,
+      `<main class="tl-main"><h1 class="hm-h">Sound</h1><div class="tl-empty">${S || "Silent: the interface makes no sound."}</div>${optId === "optin" ? `<span class="tl-btn">Sound: off · preview</span>` : ""}</main>`,
+    );
+    return shellFrame("top", "--ppw:1024px", page);
+  },
   "text-size": (optId) => {
     const CTRL = {
       none: "",
