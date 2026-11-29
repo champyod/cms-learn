@@ -597,6 +597,28 @@ const APPLY = {
     const frame = shellFrame("top", "--ppw:1024px", tasksPage(ACTS));
     return frame;
   },
+  difficulty: (optId) => {
+    const mark = (v) => {
+      const n = Number(v);
+      switch (optId) {
+        case "number": return `<span class="df">${n}</span>`;
+        case "number-rung": return `<span class="df df-rung">${"■".repeat(Math.max(1, Math.round((n - 800) / 400)))}</span> <span class="df">${n}</span>`;
+        case "rung": return `<span class="df df-rung">${"■".repeat(Math.max(1, Math.round((n - 800) / 400)))}</span>`;
+        case "dots": return `<span class="df df-dots">${[0,1,2,3].map((i) => `<i class="${n >= 800 + (i + 1) * 350 ? "on" : ""}"></i>`).join("")}</span>`;
+        case "bar": return `<span class="df df-bar"><i style="width:${Math.min(100, (n - 700) / 15)}%"></i></span>`;
+        case "word": return `<span class="df df-word">${n < 1100 ? "easy" : n < 1500 ? "moderate" : n < 1900 ? "hard" : "brutal"}</span>`;
+        case "number-colour": return `<span class="df df-colour" data-h="${n}">${n}</span>`;
+        default: return `<span class="df">${n}</span>`;
+      }
+    };
+    if (!["number","number-rung","rung","dots","bar","word","number-colour"].includes(optId)) return taskPage({ energy: levelFor("energy") });
+    const acts = `<span class="tl-h">Get a task</span>
+      <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
+      <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`;
+    let page = tasksPage(acts);
+    page = page.replace(/<span class="tl-dim">(\d{3,4})<\/span>/g, (_m, v) => `<span class="tl-dim">${mark(v)}</span>`);
+    return shellFrame("top", "--ppw:1024px", page);
+  },
   selection: (optId) => {
     const rows = ["bfs", "graphs", "dynamic programming", "geometry"];
     const ITEM = {
