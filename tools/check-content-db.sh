@@ -53,13 +53,14 @@ pg_cluster_start "$work" "$port" "$work/pg.log" >/dev/null 2>&1 || { echo "  [!!
 psql -X -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$repo/deploy/roles.sql" >/dev/null 2>&1 \
   || { echo "  [!!] deploy/roles.sql failed"; exit 1; }
 psql -X -h "$work" -p "$port" -U postgres -q -c "CREATE DATABASE $database" >/dev/null 2>&1
-PGHOST="$work" PGPORT="$port" PGDATABASE="$database" PGUSER=postgres \
-  if ! bash "$repo/tools/apply-plan.sh" >"$work/apply.log" 2>&1; then
+if ! PGHOST="$work" PGPORT="$port" PGDATABASE="$database" PGUSER=postgres \
+     bash "$repo/tools/apply-plan.sh" >"$work/apply.log" 2>&1; then
     echo "  [!!] apply-plan failed"
     tail -20 "$work/apply.log"
     # A refusal that prints nothing is what made this failure unreadable: apply-plan exits before it
     # explains itself, so the trace is replayed to name the command that refused.
-    bash -x "$repo/tools/apply-plan.sh" >"$work/apply-trace.log" 2>&1 || true
+    PGHOST="$work" PGPORT="$port" PGDATABASE="$database" PGUSER=postgres \
+      bash -x "$repo/tools/apply-plan.sh" >"$work/apply-trace.log" 2>&1 || true
     echo "  the last commands apply-plan ran:"
     tail -15 "$work/apply-trace.log" | sed 's/^++* //'
     exit 1
