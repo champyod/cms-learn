@@ -178,6 +178,33 @@ the corner radius, elevation and texture, and every layer not yet decided. The f
 rebuild of `web/tokens.css` is still a reviewed step; this file exists so that step can be
 checked against the record instead of against memory.
 
+## Where the record actually stands
+
+Counted from `answers.json` and `catalogue.js`, not from memory:
+
+| Layer | Recorded |
+|---|---|
+| 1 · Direction, metaphor and voice | 5 / 6 |
+| 2 · Colour | 9 / 9 |
+| 3 · Typography | 10 / 10 |
+| 4 · Layout and information architecture | 7 / 7 |
+| 5 · Space, shape and surface | 1 / 4 |
+| 6 · Components and controls | 0 / 9 |
+| 7 · The task page | 0 / 7 |
+| 8 · Motion and feedback | 0 / 4 |
+| 9 · Accessibility and language | 0 / 6 |
+| 10 · Information and content decisions | 1 / 7 |
+| 11 · Output and print | 0 / 1 |
+| 12 · Behaviour the record created | 0 / 2 |
+| **Total** | **33 / 72** |
+
+**One contradiction inside this file:** the table above the fold claims decision 1 (`metaphor`) as
+"operator console + IDE workspace (workbench)", but `answers.json` has no `metaphor` entry. The
+phrasing names two options at once — `console` (Operator console) and `canvas` (Blank IDE workspace) —
+with `hybrid` (Two modes: guide and operator) as the reading that fits "both". It is not guessed
+here; it is the first thing to confirm with the operator, and until it is confirmed the record is one
+dimension short of what this file says.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
