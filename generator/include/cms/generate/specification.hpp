@@ -94,14 +94,20 @@ inline constexpr std::int64_t OPERATIONS_PER_MILLISECOND = 100'000;
 [[nodiscard]] auto read_specification(std::string_view json) -> Result<Specification>;
 
 /// @brief Reads one specification answer: the four facts, the bounds, the subtasks and the oracle's source.
-[[nodiscard]] auto parse_specification_answer(std::string_view answer, const ModelCall& call)
+///
+/// @param score_mode how the task counts marks. A task that does not score by its groups cannot carry them, so an
+/// answer that states groups for a task scoring per case is refused rather than stored and refused later.
+[[nodiscard]] auto parse_specification_answer(std::string_view answer, const ModelCall& call,
+                                              std::string_view score_mode = "subtasks")
     -> Result<Step3Answer>;
 
 /// @brief The prompt step 3 sends: the chosen plan as framed data, and the JSON shape of the answer.
-[[nodiscard]] auto specification_prompt(const CandidatePlan& chosen) -> Result<std::string>;
+[[nodiscard]] auto specification_prompt(const CandidatePlan& chosen,
+                                        std::string_view score_mode = "subtasks") -> Result<std::string>;
 
 /// @brief Runs step 3: one model call, the specification read back, the limit derived from the plan's complexity.
-[[nodiscard]] auto specify_step3(ModelClient& client, const CandidatePlan& chosen) -> Result<Step3Answer>;
+[[nodiscard]] auto specify_step3(ModelClient& client, const CandidatePlan& chosen,
+                                 std::string_view score_mode = "subtasks") -> Result<Step3Answer>;
 
 /// @brief What the oracle check proved: the program compiled, ran on the smallest case, and answered.
 struct OracleCheck {

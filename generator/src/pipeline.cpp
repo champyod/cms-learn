@@ -23,6 +23,8 @@
 namespace cms::generate {
 namespace {
 
+constexpr std::string_view SCORE_MODE_FIELD = "score_mode";
+constexpr std::string_view SCORE_MODE_BY_GROUPS = "subtasks";
 constexpr std::int16_t PLAN_STEP = 1;
 constexpr std::int16_t JUDGE_STEP = 2;
 constexpr std::int16_t SPECIFICATION_STEP = 3;
@@ -249,6 +251,33 @@ auto load_brief(cms::db::connection& database, const JobClaim& claim) -> Result<
                                    " version " + std::to_string(claim.task_version) +
                                    " declares no topic, so the brief cannot name the technique it teaches"));
   }
+  for (const auto& row : database(sqlpp::select(cms::db::taskFieldValues.value)
+                                      .from(cms::db::taskFieldValues)
+                                      .where(cms::db::taskFieldValues.taskId == claim.task_id &&
+                                             cms::db::taskFieldValues.taskVersion ==
+                                                 static_cast<std::int64_t>(claim.task_version) &&
+                                             cms::db::taskFieldValues.fieldKey == SCORE_MODE_FIELD))) {
+    // The field's value is JSON, so a chosen value arrives quoted: unwrap it, because the score mode compares against
+    // the name the form's choices carry and not against a JSON literal.
+    auto text = std::string{row.value};
+    if (text.size() >= 2 && text.front() == '"' && text.back() == '"') {
+      text = text.substr(1, text.size() - 2);
+    }
+    brief.score_mode = text;
+  }
+  if (brief.score_mode.empty()) {
+    return std::unexpected(refused("task " + claim.task_id + " version " + std::to_string(claim.task_version) +
+                                   " declares no score mode, so the answer cannot know whether it may carry groups"));
+  }
+  // Every step after the plan writes one program per group, so a task that scores per case has no shape this pipeline
+  // can build: refusing here names the setting, while refusing later would only name the missing groups.
+  if (brief.score_mode != SCORE_MODE_BY_GROUPS) {
+    return std::unexpected(refused("task " + claim.task_id + " version " + std::to_string(claim.task_version) +
+                                   " counts its marks by " + brief.score_mode + ", and this pipeline builds a task " +
+                                   "from its groups: set the score mode to " + std::string{SCORE_MODE_BY_GROUPS} +
+                                   " to generate one"));
+  }
+
   for (const auto& row : database(sqlpp::select(cms::db::taskStatements.locale)
                                       .from(cms::db::taskStatements)
                                       .where(cms::db::taskStatements.taskId == claim.task_id &&
@@ -318,7 +347,7 @@ auto run_pipeline(ModelClient& client, cms::db::connection& database, std::strin
   }
   report.steps.emplace_back("judge");
 
-  const auto answer = specify_step3(client, chosen_of(*judged).plan);
+  const auto answer = specify_step3(client, chosen_of(*judged).plan, brief->score_mode);
   if (!answer) {
     return std::unexpected(refuse(SPECIFICATION_STEP, "specification", answer.error()));
   }

@@ -39,6 +39,8 @@ constexpr std::int64_t BYTES_PER_MB = 1024 * 1024;
 
 /// The whole of a task's score, which its groups divide between them.
 constexpr std::int64_t SUBTASK_POINTS_TOTAL = 100;
+/// The one score mode that lets a task carry groups, as the field's own choices name it.
+constexpr std::string_view SUBTASK_SCORE_MODE = "subtasks";
 /// @return @p names as one list, so a refusal can name every missing fact in one message.
 auto joined(const std::vector<std::string>& names) -> std::string {
   auto text = std::string{};
@@ -150,7 +152,8 @@ auto read_subtasks(const simdjson::dom::object& object, std::vector<SubtaskConst
   return {};
 }
 
-auto parse_specification_answer(std::string_view answer, const ModelCall& call) -> Result<Step3Answer> {
+auto parse_specification_answer(std::string_view answer, const ModelCall& call,
+                                std::string_view score_mode) -> Result<Step3Answer> {
   auto parsed = Step3Answer{};
   parsed.call = call;
   parsed.answer_json = std::string{answer};
@@ -186,6 +189,16 @@ auto parse_specification_answer(std::string_view answer, const ModelCall& call) 
         if (!subtasks) {
           return std::unexpected(subtasks.error());
         }
+        // The task counts marks the way its operator set it to. Groups are only scored when the task scores by them,
+        // so an answer that states groups for a task counting marks per case describes a task that cannot exist, and
+        // the refusal says which setting stands in the way rather than only that the answer is wrong.
+        if (!parsed.specification.subtasks.empty() && score_mode != SUBTASK_SCORE_MODE) {
+          return std::unexpected(refuse("this task counts its marks by " + std::string{score_mode} +
+                                        ", so it cannot carry the " +
+                                        std::to_string(parsed.specification.subtasks.size()) +
+                                        " groups this answer states; either it is set to " +
+                                        std::string{SUBTASK_SCORE_MODE} + " or the answer states no groups"));
+        }
         for (const auto& subtask : parsed.specification.subtasks) {
           if (const auto refused = cms::narrowing_refusal(subtask.bounds, parsed.specification.bounds);
               refused.has_value()) {
@@ -216,7 +229,7 @@ auto parse_specification_answer(std::string_view answer, const ModelCall& call) 
   return parsed;
 }
 
-auto specification_prompt(const CandidatePlan& chosen) -> Result<std::string> {
+auto specification_prompt(const CandidatePlan& chosen, std::string_view score_mode) -> Result<std::string> {
   const auto framed = frame_data(ModelData{.label = "the chosen plan", .text = chosen.plan_json});
   if (!framed) {
     return std::unexpected(framed.error());
@@ -237,11 +250,17 @@ auto specification_prompt(const CandidatePlan& chosen) -> Result<std::string> {
          "Leave out a bound the group does not narrow, instead of writing null or a string in its place: a null is\n"
          "refused, because a reader cannot tell it from a bound the group never had.\n"
          "Every subtask states the points it is worth, and the points of all subtasks together must add up to\n"
-         "exactly 100, because the task is scored by its groups.\n";
+         "exactly 100, because the task is scored by its groups.\n" +
+         (score_mode == SUBTASK_SCORE_MODE
+              ? std::string{"This task is scored by its groups, so state at least one subtask.\n"}
+              : std::string{"This task counts its marks by "} + std::string{score_mode} +
+                    ", so it carries no groups: write an empty subtasks array, because a group it cannot score is a\n"
+                    "row nobody can be graded on.\n");
 }
 
-auto specify_step3(ModelClient& client, const CandidatePlan& chosen) -> Result<Step3Answer> {
-  const auto prompt = specification_prompt(chosen);
+auto specify_step3(ModelClient& client, const CandidatePlan& chosen, std::string_view score_mode)
+    -> Result<Step3Answer> {
+  const auto prompt = specification_prompt(chosen, score_mode);
   if (!prompt) {
     return std::unexpected(prompt.error());
   }
@@ -249,7 +268,7 @@ auto specify_step3(ModelClient& client, const CandidatePlan& chosen) -> Result<S
   if (!completion) {
     return std::unexpected(completion.error());
   }
-  auto answer = parse_specification_answer(completion->text, completion->call);
+  auto answer = parse_specification_answer(completion->text, completion->call, score_mode);
   if (!answer) {
     return std::unexpected(answer.error());
   }

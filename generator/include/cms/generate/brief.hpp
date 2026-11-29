@@ -31,6 +31,8 @@ struct Brief {
   std::vector<std::string> locales;
   std::string brief;
   std::string cast;
+  /// @brief How the task counts marks, as its own field states it. A task scoring per case carries no groups.
+  std::string score_mode;
 };
 
 /// @brief Checks the two rows the authoring form requires.

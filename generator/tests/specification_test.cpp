@@ -206,6 +206,14 @@ TEST_CASE("the smallest case comes from the bounds, and a shape this step cannot
   CHECK(refused.error().message.find("at least one value") != std::string::npos);
 }
 
+TEST_CASE("groups are refused for a task that does not score by them", "[generate]") {
+  const auto answer = cms::generate::parse_specification_answer(answer_json(), call(), "per_case");
+
+  REQUIRE(!answer.has_value());
+  CHECK(answer.error().message.find("per_case") != std::string::npos);
+  CHECK(answer.error().message.find("subtasks") != std::string::npos);
+}
+
 TEST_CASE("groups whose points do not add up to 100 are refused, naming the total", "[generate]") {
   const auto answer = cms::generate::parse_specification_answer(
       R"({"input": "n, then n integers", "output": "their sum", "input_shape": "n_then_values",)"
