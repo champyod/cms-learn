@@ -161,6 +161,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends postgresql
 
+      - uses: ./.github/actions/pgschema
+
       - name: schema gate
         run: bun run check:schema
 
@@ -298,6 +300,8 @@ jobs:
 
       # A push runs the fast tier here: build, unit, live and end-to-end cases, and the fast gates. Its
       # last line names everything it left for the full proof.
+      - uses: ./.github/actions/pgschema
+
       - name: fast tier (every push)
         if: github.event_name == 'push'
         run: bun run gate:fast
