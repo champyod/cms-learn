@@ -34,7 +34,7 @@ not a launch requirement.
 Only the proxy is publicly bound. Everything else listens on the internal compose network or
 `127.0.0.1`, and the judge has **no egress at all**.
 
-| Service | Image (pinned) | Public | Volume | Limits | Role |
+| Service | Image | Public | Volume | Limits | Role |
 |---|---|---|---|---|---|
 | `proxy` | `caddy:2.11.7` (uid 10001, ports 8080/8443 inside; host maps 80/443) | 80/443 | `caddy-data`, `caddy-config` | 0.3 cpu / 256 MB | TLS (ACME), HTTP→HTTPS, HSTS, rate limits, path routing, static caching |
 | `api` | `ghcr.io/champyod/cms-learn-api:<sha>` | no | host file (bind, read-only) | 1 cpu / 512 MB | Drogon (C++26) + shared domain core: auth, sessions, progression, serving, and the administrator panel on its own listener |
@@ -46,6 +46,10 @@ Only the proxy is publicly bound. Everything else listens on the internal compos
 | `dashboards` | `grafana/grafana:13.3.0` | no (behind proxy + auth) | `grafana-data` | 0.3 cpu / 256 MB | Operator dashboards |
 | `node-exporter` | `prom/node-exporter:v1.9.1` | no | `/proc`,`/sys` ro | 0.1 cpu / 64 MB | Host metrics |
 | `backup` | `postgres:18.6` (client) + `age` | no | `pgdata` ro | 0.2 cpu / 128 MB | Nightly dump, encrypted, offsite sync, restore drill |
+
+Third-party images are `pinned` in `release.toml` and run by digest. `proxy`, `api` and `judge` are
+`built` from this repository instead of pulled: the `ghcr.io/…` names in the table are the tags their
+images carry, and nothing publishes them yet — the deploy path below says how they reach a server.
 
 Deliberately absent: no Portainer, no Vault (nothing here needs dynamic secrets at this size), no
 Redis unless sessions move there, no Kafka/queue broker (`Postgres` + `FOR UPDATE SKIP LOCKED` is
@@ -116,12 +120,44 @@ to the checker.
 ## Deploy path
 
 ```
-push to master → CI (gates green) → build api/judge images → push to GHCR by digest
-tag vX.Y.Z → deploy job (SSH, operator key) → docker compose pull + up -d → health check → notify
+push to master  → CI runs the gates: it builds and tests, and nothing in CI connects to a server
+tag vX.Y.Z     → release.toml names the version; the tag's tree fixes every image, by digest or by Dockerfile
+operator, on the server → checkout the tag → make upgrade → pull pins, build the service images,
+                          migrate the schema, up -d, wait for /healthz
 ```
 
-Rollback is by digest: the previous `docker-compose.yml` image digests stay in git, so rollback is a
-`git revert` + redeploy, not a rebuild. Deploys are gated on a tag, never on every push.
+What a tag produces: `release.toml` carries the `version` and one entry per image — `pinned` images by
+digest (the digest is what runs), `built` images by Dockerfile (the proxy, api and judge images are built
+from the tag when the operator's upgrade runs). The rendered `deploy/docker-compose.yml` and the schema
+plan in `deploy/plan/` are committed beside it, so a tag names the exact release without a registry
+lookup; `bun run check:stack` proves the composed file is what `release.toml` and the template produce.
+
+Where the artifacts live: in git at the tag — `release.toml` (version, per-image refs and digests),
+`deploy/docker-compose.yml` (rendered by `tools/render-stack.ts`), `deploy/plan/` with its `CHECKSUMS`.
+Pinned images are fetched from the registry their digest names; this repository publishes no image of
+its own. The server's own record is `deploy/.previous-compose.yml`, written by the upgrade and gitignored
+because it describes one machine.
+
+The operator, on the server:
+
+```bash
+cd <checkout>                         # this repository, cloned onto the server
+git fetch --tags && git checkout vX.Y.Z
+make upgrade                          # tools/upgrade.sh: stack check, record previous, pull, migrate, up -d, /healthz
+```
+
+`make upgrade` replaces nothing before its fifth step, and restores `deploy/.previous-compose.yml` when
+the switch or the health probe fails; the order and the rollback are themselves gated by `check:upgrade`.
+A new box starts with `make first-run`, which needs the operator's `DOMAIN`, `ACME_EMAIL`,
+`AGE_PUBLIC_KEY` and `CMSLEARN_BOOTSTRAP_ADMIN` — each named in one refusal when missing — and generates
+its secrets into `deploy/secrets/`, `deploy/.env` and `deploy/host.env` (mode 600, gitignored). This
+document carries no credential, key path or address: those are the operator's, and `deploy/README.md`
+says where each one is kept.
+
+Rollback: the previous stack is recorded by the upgrade and the previous digests stay in git, so
+returning to an older release is `git revert` on the commit that changed `release.toml`, then
+`bun run tools/render-stack.ts` and `make upgrade` — not a rebuild. Deploys are gated on a tag, never on
+every push, and CI holds no route to the server (F-068).
 
 ## Operator checklist (host-level, manual by decision)
 
@@ -149,4 +185,5 @@ Asked as one question set; each gets recorded in the ADR once chosen:
 Recommended but not yet asked (they follow from the above, and are recorded as defaults so a later
 reader can see them as decisions rather than accidents): judge on the same box with the limits above,
 nightly encrypted offsite dumps with a monthly restore drill, Prometheus + Grafana for observability,
-tag-gated deploy over SSH from CI, and image digests in git for rollback.
+a tag that names the version with the operator deploying it from the server's own checkout — never CI
+reaching the server — and image digests in git for rollback.

@@ -24,7 +24,7 @@ deploy/stack.template.yml        the shape — services, networks, and why each 
 |---|---|---|---|
 | `pinned` | `ref` + `digest` | `ref@digest` | a registry image; the digest is what runs |
 | `built` | `ref` + `context` | `ref:${TAG:-dev}` | built from a Dockerfile in this repository |
-| `unpublished` | `ref` | `ref:${TAG:-dev}` | published by CI and not yet existing; the release is not deployable |
+| `unpublished` | `ref` | `ref:${TAG:-dev}` | an image neither built here nor pinned by digest, so a release that contains one is not deployable |
 
 ```bash
 bun run tools/render-stack.ts          # write docker-compose.yml
@@ -37,7 +37,9 @@ with a line number instead of being silently reverted on the next render.
 
 ## How an upgrade runs
 
-One command, and it either finishes or leaves the previous release serving:
+One command, run by the operator on the server with the release tag checked out, and it either finishes
+or leaves the previous release serving. CI builds and tests the tree but holds no route to the server
+(F-068), so the tag and the checkout are the only things that travel to it:
 
 ```bash
 make upgrade          # tools/upgrade.sh
@@ -173,9 +175,11 @@ on purpose, not one a compose file should take silently.
 
 ## Not yet real
 
-`api` and `judge` have no published image yet, so `docker compose up` stops at "image not found" for
-those two. That is the honest state: the deployment contract, the edge, the WAF, the database, the
-monitoring and the backup path are all validated; the images arrive from CI.
+`api` and `judge` have no published image yet, so a stack rendered for a release that has them as
+`pinned` would stop at "image not found". That is the honest state: the deployment contract, the edge,
+the WAF, the database, the monitoring and the backup path are all validated; the three service images
+are `built`, so `make upgrade` builds them from the tag the operator checked out, and nothing publishes
+them to a registry yet.
 
 The `api` image carries the three trees it renders — templates, static files and the settings
 catalogue — at the paths the binary resolves, so the only thing `stack.template.yml` mounts into it is
