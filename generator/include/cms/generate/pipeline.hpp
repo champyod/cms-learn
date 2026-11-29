@@ -22,6 +22,8 @@
 
 namespace cms::generate {
 
+class Prover;
+
 /// @brief What one worker run did, so its caller can say it.
 struct PipelineReport {
   /// The job the worker claimed; zero when the queue held nothing claimable.
@@ -80,6 +82,9 @@ struct PipelinePorts {
   SolutionSink& solutions;
   TestPlanSink& test_plans;
   Certifier& certifier;
+  /// The kernel check, or nothing when this deployment has no prover: a job without one records no proof and its
+  /// certificate claims nothing about the algorithm's properties, which is a fact a reader can see.
+  Prover* prover{nullptr};
 };
 
 /// @brief What the runner needs that is neither a model call nor a row: the content root it reads two files from.

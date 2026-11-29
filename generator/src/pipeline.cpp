@@ -1,5 +1,7 @@
 #include <cms/generate/pipeline.hpp>
 
+#include <cms/generate/proof.hpp>
+
 #include <algorithm>
 #include <cstdint>
 #include <fstream>
@@ -37,6 +39,7 @@ constexpr std::size_t MAX_SOLUTION_ANSWERS = 3;
 
 constexpr std::string_view SPECIFICATION_KIND = "specification";
 constexpr std::string_view ORACLE_KIND = "oracle";
+constexpr std::string_view PROOF_KIND = "proof";
 constexpr std::string_view REFERENCE_KIND = "reference";
 constexpr std::string_view REFUSAL_KIND = "refusal";
 constexpr std::string_view AWAITING_EVIDENCE = "awaiting-evidence";
@@ -360,6 +363,28 @@ auto run_pipeline(ModelClient& client, cms::db::connection& database, std::strin
     return std::unexpected(refuse(SPECIFICATION_STEP, "specification", recorded_specification.error()));
   }
   report.steps.emplace_back("specification");
+
+  // A deployment with a prover establishes the algorithm's properties before any statement is written; one without
+  // records no proof, and the certificate it later carries says nothing about them.
+  if (ports.prover != nullptr) {
+    const auto proof = write_proof(client, answer->specification, chosen_of(*judged).plan.intended_complexity,
+                                   *ports.prover);
+    if (!proof) {
+      return std::unexpected(refuse(SPECIFICATION_STEP, "the proof", proof.error()));
+    }
+    const auto recorded_proof = ports.artefacts.record(
+        claim.id, {Artefact{.step = SPECIFICATION_STEP,
+                            .kind = std::string{PROOF_KIND},
+                            .locale = {},
+                            .home = ArtefactHome::row,
+                            .object_key = {},
+                            .bytes = proof->source,
+                            .call = proof->call}});
+    if (!recorded_proof) {
+      return std::unexpected(refuse(SPECIFICATION_STEP, "the proof", recorded_proof.error()));
+    }
+    report.steps.emplace_back("proof");
+  }
 
   const auto second = run_second_half(client, database, worker, claim, ports, facts);
   if (!second) {
