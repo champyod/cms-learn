@@ -91,7 +91,8 @@ page with real content**, changing with the answer.
 | 12 | status | Conventional hue + glyph (✓ / ! / ✕ / i beside the colour) |
 | 13 | contrast | WCAG AAA (7:1 body / 4.5:1 UI) |
 | 14 | theme | Both themes, **follow the OS** by default; a user override is a later addition, not assumed |
-| 15 | colour-hierarchy | **unanswered — this is where the track resumes** |
+| 15 | colour-hierarchy | Type plus one rule: size, weight and space rank the sections, one hairline anchors each, the accent is never spent on rank |
+| 16 | pairing | **unanswered — this is where the track resumes** |
 
 Recorded verbatim in `design/review/answers.json`. The operator added a new dimension mid-track
 (#10) when they asked for palettes that are **best-fit on each ground separately** rather than one
@@ -133,10 +134,11 @@ to screenshot a particular answer. **Delete it and its screenshots in the same t
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
    checkout of `main`: the branch is cut from `main` and its files must not land there by accident.
-2. Start the server, open the root, confirm it shows decision 15.
-3. Finish decision 15 (colour-hierarchy): `APPLY["colour-hierarchy"]` renders each option by turning
-   the five channels it names (size, weight, colour, spacing, rule) on or off in the real page, so the
-   options differ visibly rather than being described.
+2. Start the server, open the root, confirm it shows decision 16.
+3. Finish decision 16 (pairing): `APPLY["pairing"]` renders each option with the nearest installed face
+   for each role (UI, prose, code). Arundina ships in the repo; the other named faces are not in the
+   repo or on the machine, so the renderer uses portable class-correct stacks and the brief must say
+   which face was shown. The face itself is decided by the two dimensions after this one.
 4. Then continue **one dimension per turn**, in `catalogue.js` order, for all 68.
 
 ## Repo rules that bite this track

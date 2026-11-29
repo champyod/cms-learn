@@ -37,5 +37,8 @@
   ],
   "theme": [
     "os"
+  ],
+  "colour-hierarchy": [
+    "type-plus-rule"
   ]
 }
