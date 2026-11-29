@@ -61,5 +61,8 @@
   ],
   "measure": [
     "full"
+  ],
+  "hierarchy": [
+    "all"
   ]
 }

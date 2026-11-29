@@ -273,16 +273,18 @@ function taskPage(opts = {}) {
   const pairAttr = ' data-pair="fonts"';
   const scaleAttr = opts.scale ? ' data-scale="sizes"' : "";
   const measureAttr = opts.measure ? ' data-measure="width"' : "";
+  const numAttr = opts.num ? ' data-num="digits"' : "";
   const fontVars = ["ui", "prose", "code", "title", "thai"].filter((k) => fonts[k]).map((k) => `--f-${k}:${fonts[k]}`).join(";");
   const scaleVars = opts.scale
     ? Object.entries(opts.scale).map(([k, v]) => `--${k}:${v}`).join(";")
     : "";
   const measureVars = opts.measure ? `--measure:${opts.measure}` : "";
-  const extraVars = [fontVars, scaleVars, measureVars].filter(Boolean).join(";");
+  const numVars = opts.num ? `--num:${opts.num}` : "";
+  const extraVars = [fontVars, scaleVars, measureVars, numVars].filter(Boolean).join(";");
   const styleWithFonts = extraVars
     ? (style ? style.replace(/ style="(.*)"$/, ` style="$1;${extraVars}"`) : ` style="${extraVars}"`)
     : style;
-  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${styleWithFonts} data-lv="${energy}">
+  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${numAttr}${styleWithFonts} data-lv="${energy}">
     <div class="pp-top">
       ${brand}
       <span class="pp-lang">ไทย / EN</span>
@@ -313,6 +315,7 @@ function taskPage(opts = {}) {
         ? `<div class="pp-verdict bad"><b>${reg.verdict}</b><span>${reg.detail}</span></div>${reg.hint ? `<div class="pp-hint">${reg.hint}</div>` : ""}`
         : `<div class="pp-verdict"><b>${verdictMark}${v ? v.ok : "Accepted"}</b><span>10 / 10 tests · 0.04 s · 12 MB</span></div>`}
       ${energy >= 3 ? `<div class="pp-strip">${energy >= 4 ? '<span class="pp-stars">★★★</span>' : ""}Stage complete · 3 tasks today</div>` : ""}
+      ${opts.extraBody || ""}
     </div>
   </div>`;
 }
@@ -497,6 +500,26 @@ const APPLY = {
     return taskPage({ energy: levelFor("energy"), fonts });
   },
   "colour-hierarchy": (optId) => channels("colour-hierarchy", optId),
+  numerals: (optId) => {
+    const NUM = {
+      tabular: "tabular-nums lining-nums",
+      proportional: "proportional-nums lining-nums",
+      oldstyle: "oldstyle-nums",
+      slashed: "tabular-nums lining-nums slashed-zero",
+    };
+    const num = NUM[optId];
+    if (!num) return taskPage({ energy: levelFor("energy") });
+    const rows = [
+      ["Test", "Time", "Memory", "Score"],
+      ["24", "0.04 s", "12 MB", "100"],
+      ["100", "1.20 s", "256 MB", "88"],
+      ["7", "0.00 s", "4 MB", "100"],
+    ];
+    const table = `<div class="num-strip" style="font-variant-numeric:${num}"><div class="num-table">${rows
+      .map((r, i) => `<div class="num-row${i === 0 ? " head" : ""}">${r.map((cell) => `<span class="pp-num">${cell}</span>`).join("")}</div>`)
+      .join("")}</div></div>`;
+    return taskPage({ energy: levelFor("energy"), num, extraBody: table });
+  },
   hierarchy: (optId) => channels("hierarchy", optId),
   "light-set": (optId) => {
     const d = demoFor("light-set", optId);
