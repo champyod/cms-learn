@@ -401,6 +401,13 @@ body[data-wide] .wrap { max-width: 1840px; }
 .tl-empty { border: 1px dashed #322c25; border-radius: 4px; padding: 34px 20px; display: grid; gap: 10px; justify-items: start; color: #a3988a; font-size: 13.5px; margin-top: 12px; }
 .tl-empty b { color: #ece5da; font-weight: 600; }
 .tl-empty-icon { font-size: 22px; color: #6f685b; }
+/* ---- motion timing: the curve and the clock ---- */
+.pp[data-mt="linear"] .pp-submit, .pp[data-mt="linear"] .pp-run, .pp[data-mt="linear"] .pp-prog i { transition: all .16s linear; }
+.pp[data-mt="out"] .pp-submit, .pp[data-mt="out"] .pp-run, .pp[data-mt="out"] .pp-prog i { transition: all .18s cubic-bezier(.2,.8,.2,1); }
+.pp[data-mt="inout"] .pp-submit, .pp[data-mt="inout"] .pp-run, .pp[data-mt="inout"] .pp-prog i { transition: all .2s cubic-bezier(.4,0,.2,1); }
+.pp[data-mt="spring"] .pp-submit, .pp[data-mt="spring"] .pp-run, .pp[data-mt="spring"] .pp-prog i { transition: all .34s cubic-bezier(.34,1.56,.64,1); }
+.pp[data-mt="long"] .pp-submit, .pp[data-mt="long"] .pp-run, .pp[data-mt="long"] .pp-prog i { transition: all .6s cubic-bezier(.4,0,.2,1); }
+@media (prefers-reduced-motion: reduce) { .pp[data-mt] * { transition: none !important; } }
 /* ---- the metaphor's own framing line ---- */
 .pp-frame { font-size: 10.5px; letter-spacing: .07em; text-transform: uppercase; color: color-mix(in srgb, var(--acc) 80%, transparent); }
 /* ---- motion: whether anything moves, and how ---- */
