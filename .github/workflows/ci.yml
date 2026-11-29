@@ -316,7 +316,7 @@ jobs:
             # No service is meant to start in this container, and a postinst that tries to start one runs
             # a child that cannot hold the dpkg lock. A policy that refuses every start keeps the install
             # to unpacking, which is all this phase needs.
-            printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
+            printf "#!/bin/sh\nexit 101\n" > /usr/sbin/policy-rc.d
             chmod 0755 /usr/sbin/policy-rc.d
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq '"${BUILD_TOOLS}"'
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql-common postgresql-client
