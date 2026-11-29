@@ -82,5 +82,11 @@
   ],
   "density": [
     "statement-air"
+  ],
+  "nav-ia": [
+    "three"
+  ],
+  "header-info": [
+    "set-links-search"
   ]
 }
