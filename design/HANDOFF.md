@@ -225,6 +225,21 @@ B="/path/to/writable/tmp"; BUN_TMPDIR="$B" BUN_INSTALL="$B/install" TMPDIR="$B" 
   start`. That is the machine, not the branch. The full gate therefore has to be run where a scratch
   cluster can start, and the closing commit must say which gate was proven and which was not.
 
+## The record has its own gate now, and it fails on one value
+
+`node design/review/check-record.mjs` holds the record to the floors the operator recorded and
+exits non-zero when one is broken. At thirty-three answers it passes everything except this:
+
+- **`dark/muted` — 6.60:1 against the 7:1 floor.** The muted tone is #a3988a on #141210, taken
+  from the ground option's own demo, and 6.60 is under AAA. That tone carries secondary text after
+  decision 23 (size + weight + ink + space), so the conflict is real and not cosmetic.
+
+The same message that surfaced it also surfaced a second inconsistency: the record holds **two**
+muted values. The ground demo gives #a3988a; the scheme demos give an ink whose 80% mix measures
+9.9:1. `gen-tokens.mjs` emits the ground's value, which is the one that fails. Either the muted tone
+darkens, or the floor is restated for secondary text — that is a decision for the operator, and it
+is recorded here rather than patched silently.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a

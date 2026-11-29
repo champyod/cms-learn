@@ -1,0 +1,70 @@
+/* Checks the record against the floors the operator recorded, so a later answer
+ * cannot quietly break one. Run: node design/review/check-record.mjs */
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const answers = JSON.parse(readFileSync(join(here, "answers.json"), "utf8"));
+const window = {};
+new Function("window", readFileSync(join(here, "catalogue.js"), "utf8"))(window);
+const dims = window.DESIGN_CATALOGUE.layers.flatMap((l) => l.dimensions);
+
+const hex = (h) => { const s = h.replace("#", ""); return [0, 2, 4].map((i) => parseInt(s.slice(i, i + 2), 16)); };
+const lin = (c) => { const v = c / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+const lum = (h) => { const [r, g, b] = hex(h); return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b); };
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+const pick = (id) => { const a = answers[id]; if (Array.isArray(a)) return a[0] || ""; return (a && a.sel && a.sel[0]) || ""; };
+const option = (id) => { const d = dims.find((x) => x.id === id); const c = pick(id); return d && c ? d.options.find((o) => o.id === c) : undefined; };
+
+const failures = [];
+const checks = [];
+const fail = (id, text) => failures.push(`${id}: ${text}`);
+const pass = (id, text) => checks.push(`${id}: ${text}`);
+
+for (const [id, value] of Object.entries(answers)) {
+  if (!dims.some((d) => d.id === id)) fail("ids", `"${id}" is recorded but no dimension carries it`);
+  const chosen = Array.isArray(value) ? value : value.sel || [];
+  for (const c of chosen) {
+    const d = dims.find((x) => x.id === id);
+    if (d && !d.options.some((o) => o.id === c)) fail("ids", `${id} records "${c}", which is not one of its options`);
+  }
+}
+if (!failures.length) pass("ids", `${Object.keys(answers).length} recorded dimensions all exist with valid options`);
+
+const FLOOR = pick("contrast") === "aaa" ? { text: 7, large: 4.5 } : { text: 4.5, large: 3 };
+const ground = option("ground");
+const accent = option("accent");
+if (ground && accent) {
+  const r = ratio(ground.demo.ink, ground.demo.bg);
+  r >= FLOOR.text ? pass("dark/ink", `${r.toFixed(2)}:1 against the ${FLOOR.text}:1 floor`) : fail("dark/ink", `${r.toFixed(2)}:1 is under ${FLOOR.text}:1`);
+  const rm = ratio(ground.demo.muted, ground.demo.bg);
+  rm >= FLOOR.text ? pass("dark/muted", `${rm.toFixed(2)}:1`) : fail("dark/muted", `${rm.toFixed(2)}:1 is under ${FLOOR.text}:1`);
+  const ra = ratio(accent.demo.bg, ground.demo.bg);
+  ra >= FLOOR.text ? pass("dark/accent", `${ra.toFixed(2)}:1`) : fail("dark/accent", `${ra.toFixed(2)}:1 is under ${FLOOR.text}:1 where the accent carries text`);
+}
+const light = option("light-set");
+if (light && light.demo && light.demo.light) {
+  const l = light.demo.light;
+  const r = ratio(l.ink, l.bg);
+  r >= FLOOR.text ? pass("light/ink", `${r.toFixed(2)}:1`) : fail("light/ink", `${r.toFixed(2)}:1 is under ${FLOOR.text}:1`);
+  const ra = ratio(l.acc, l.bg);
+  ra >= FLOOR.text ? pass("light/accent", `${ra.toFixed(2)}:1`) : fail("light/accent", `${ra.toFixed(2)}:1 is under ${FLOOR.text}:1 where the accent carries text`);
+  if (l.status) {
+    const worst = Math.min(...l.status.map((c) => ratio(c, l.bg)));
+    worst >= FLOOR.text ? pass("light/status", `worst status hue ${worst.toFixed(2)}:1`) : fail("light/status", `worst status hue ${worst.toFixed(2)}:1 is under ${FLOOR.text}:1`);
+  }
+}
+
+const ratioScale = { "1.125": 1.125, "1.2": 1.2, "1.25": 1.25, "1.333": 1.333, "1.414": 1.414, "1.5": 1.5, "1.618": 1.618 }[pick("scale")];
+const base = Number(pick("base-size"));
+if (ratioScale && base) {
+  const smallest = base / ratioScale;
+  smallest >= 11 ? pass("type/step", `smallest step ${smallest.toFixed(1)}px`) : fail("type/step", `smallest step ${smallest.toFixed(1)}px is under 11px`);
+}
+
+console.log(`checked ${Object.keys(answers).length} recorded dimensions against the ${FLOOR.text}:1 floor`);
+for (const c of checks) console.log(`  ok   ${c}`);
+for (const f of failures) console.log(`  FAIL ${f}`);
+console.log(failures.length ? `${failures.length} failure(s)` : "record is consistent with its own floors");
+process.exit(failures.length ? 1 : 0);
