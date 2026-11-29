@@ -54,8 +54,16 @@ psql -X -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$repo/deploy
   || { echo "  [!!] deploy/roles.sql failed"; exit 1; }
 psql -X -h "$work" -p "$port" -U postgres -q -c "CREATE DATABASE $database" >/dev/null 2>&1
 PGHOST="$work" PGPORT="$port" PGDATABASE="$database" PGUSER=postgres \
-  bash "$repo/tools/apply-plan.sh" >"$work/apply.log" 2>&1 \
-  || { echo "  [!!] apply-plan failed"; tail -5 "$work/apply.log"; exit 1; }
+  if ! bash "$repo/tools/apply-plan.sh" >"$work/apply.log" 2>&1; then
+    echo "  [!!] apply-plan failed"
+    tail -20 "$work/apply.log"
+    # A refusal that prints nothing is what made this failure unreadable: apply-plan exits before it
+    # explains itself, so the trace is replayed to name the command that refused.
+    bash -x "$repo/tools/apply-plan.sh" >"$work/apply-trace.log" 2>&1 || true
+    echo "  the last commands apply-plan ran:"
+    tail -15 "$work/apply-trace.log" | sed 's/^++* //'
+    exit 1
+  fi
 
 export CMSLEARN_DATABASE_URL="host=$work port=$port dbname=$database user=postgres"
 
