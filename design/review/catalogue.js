@@ -1598,5 +1598,53 @@ window.DESIGN_CATALOGUE = {
         },
       ],
     },
+    {
+      id: "behaviour",
+      title: "12 · Behaviour the record created",
+      intro:
+        "Two dimensions that exist because the operator's own answers needed them and the catalogue had no place to put them: " +
+        "the width at which the split collapses, and the credits the tasks page already spends.",
+      dimensions: [
+        {
+          id: "breakpoint",
+          title: "When the split collapses",
+          scope: "learner",
+          question: "At what screen width does the split pane become a single mobile view, and how?",
+          why:
+            "The operator asked for the split to hold until 720 px and then become a mobile view, and no dimension covered it. " +
+            "The measurement that decides it: in the split shell at 1024 px the statement pane is 624 px, so below a 720 px " +
+            "window the two panes would each fall under 350 px and the statement would wrap every few words.",
+          current: "No breakpoint exists; the shell is one layout at every width.",
+          kind: "breakpoint",
+          mode: "single",
+          options: [
+            { id: "720-tabs", name: "Collapse at 720 into tabs", desc: "Below 720 the panes become Statement and Editor tabs.", theory: "One control that keeps both surfaces reachable and matches what a phone can show; a tab hides one pane at a time, so reading and typing never happen side by side, which is the loop the split existed for.", demo: { at: 720 } },
+            { id: "720-stack", name: "Collapse at 720 into a stack", desc: "Below 720 the editor sits under the statement.", theory: "Nothing is hidden and scrolling replaces switching; a long statement pushes the editor off the first screen, so a learner edits after a scroll rather than beside the text.", demo: { at: 720 } },
+            { id: "900-stack", name: "Collapse at 900 into a stack", desc: "The same stack, starting wider.", theory: "The panes keep their measure on small laptops, at the cost of collapsing a 13-inch screen that could still show both, if narrowly.", demo: { at: 900 } },
+            { id: "600-tabs", name: "Collapse at 600 into tabs", desc: "Hold the split much longer.", theory: "Keeps the side-by-side loop on tablets; between 600 and 720 each pane is under 300 px, which wraps a statement every two or three words.", demo: { at: 600 } },
+            { id: "container", name: "Collapse on the pane's own width", desc: "A container query, not the window.", theory: "The shell decides per surface, so the same component behaves correctly inside a narrow rail as on a phone; it is a newer mechanism, harder to test, and the record has no other container queries.", demo: { at: 640 } },
+          ],
+        },
+        {
+          id: "credits",
+          title: "The credit economy",
+          scope: "learner",
+          question: "What do the random and new task actions cost, and where do credits come from?",
+          why:
+            "The tasks page already shows a random task at −5 and a new task at −20 with a coin mark, which the operator described, and nothing in the catalogue recorded what those numbers mean. " +
+            "An economy that only spends is a wall; one that only earns is decoration.",
+          current: "No economy exists. The token balance appears in some shipped surfaces but no rule sets it.",
+          kind: "economy",
+          mode: "single",
+          options: [
+            { id: "earn-solve", name: "Credits come from solved tasks", desc: "Random −5, new −20, and each accepted task pays in.", theory: "The cost is paid by the work it saves, so a learner who solves keeps the freedom to skip; it also means a stuck learner runs dry exactly when they need the random button most.", demo: { random: 5, fresh: 20 } },
+            { id: "earn-daily", name: "Credits come from daily activity", desc: "A daily allowance, plus a bonus for a streak.", theory: "Nobody is priced out of asking for help, and the rhythm rewards returning; the allowance is free currency, so the cost only orders requests rather than limiting them.", demo: { random: 5, fresh: 20 } },
+            { id: "free-cooldown", name: "Free, with a cooldown", desc: "No credits; a wait between random tasks.", theory: "No economy to balance, test or translate, and no learner ever blocked by balance; a timer is a blunt limiter and does nothing to stop a burst of requests.", demo: { random: 0, fresh: 0 } },
+            { id: "free-scoped", name: "Free, limited by scope", desc: "Random stays inside the chosen topics and difficulty band.", theory: "The filter already narrows the bank, so a random task needs no price; a learner who wants something outside their band has to widen the filter, which is a visible action rather than a cost.", demo: { random: 0, fresh: 0 } },
+            { id: "priced-band", name: "Price rises with difficulty", desc: "Cheap in the band, dearer above it.", theory: "Charges for the value received: a task well above the current band costs more, which discourages farming hard tasks for rating; the price becomes a rule learners have to read before acting.", demo: { random: 5, fresh: 20 } },
+          ],
+        },
+      ],
+    },
   ],
 };

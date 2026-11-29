@@ -263,6 +263,29 @@ body[data-wide] .wrap { max-width: 1840px; }
 .grid-guide.baseline { display: block; background-image: repeating-linear-gradient(0deg, rgba(16, 185, 129, .18) 0 1px, transparent 1px 8px); border: 0; }
 .grid-guide.single { grid-template-columns: 1fr; }
 
+/* ---- when the split collapses ---- */
+/* Each option states its own threshold, so the preview can be taken at the width
+   where the two panes stop fitting side by side. */
+@media (max-width: 900px) {
+  .sh-split.sh-col-900-stack .sh-body { grid-template-columns: minmax(0, 1fr); }
+  .sh-split.sh-col-900-stack .sh-pane-right { border-left: 0; border-top: 1px solid #322c25; padding-top: 12px; }
+}
+@media (max-width: 720px) {
+  .sh-split.sh-col-720-stack .sh-body { grid-template-columns: minmax(0, 1fr); }
+  .sh-split.sh-col-720-stack .sh-pane-right { border-left: 0; border-top: 1px solid #322c25; }
+  .sh-split.sh-col-720-tabs .sh-body { grid-template-columns: minmax(0, 1fr); }
+  .sh-split.sh-col-720-tabs .sh-pane-right { display: none; }
+  .sh-split.sh-col-720-tabs .sh-tabs { display: flex; }
+}
+@media (max-width: 600px) {
+  .sh-split.sh-col-600-tabs .sh-body { grid-template-columns: minmax(0, 1fr); }
+  .sh-split.sh-col-600-tabs .sh-pane-right { display: none; }
+  .sh-split.sh-col-600-tabs .sh-tabs { display: flex; }
+}
+.sh-tabs { display: none; gap: 6px; padding: 8px 12px; border-bottom: 1px solid #322c25; font-size: 11.5px; color: #a3988a; }
+.sh-tabs span { border: 1px solid #322c25; border-radius: 3px; padding: 2px 9px; }
+.sh-tabs span.on { border-color: #10b981; color: #10c98b; }
+
 /* ---- corner radius: one value, or one per role ---- */
 .pp[data-radius] .pp-io pre,
 .pp[data-radius] .pp-ed,

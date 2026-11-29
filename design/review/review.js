@@ -417,7 +417,7 @@ function recordedMeasure() {
  * is judged inside the frame the record already chose. */
 const SHELL_TYPES = { top: "top", "top-side": "top-side", "top-rail": "top-rail", "icon-rail": "icon-rail", dual: "dual", centered: "centered", full: "full", split: "split" };
 
-function shellFrame(type, extraVars, page = taskPage({ energy: levelFor("energy") }), barHtml) {
+function shellFrame(type, extraVars, page = taskPage({ energy: levelFor("energy") }), barHtml, afterBar) {
   const withNav = type === "top" || type === "centered" || type === "full";
   const bar = barHtml || `<div class="sh-bar"><b>CMS Learn</b>${withNav ? "<span>Curriculum</span><span>Tasks</span><span>Progress</span>" : ""}<span class="sh-spacer"></span><span>ไทย / EN</span><span>Sign in</span></div>`;
   const side = `<aside class="sh-side"><b>Stage</b><span>1 · Basics</span><span>2 · Graphs</span><span>3 · Dynamic programming</span><span>4 · Geometry</span></aside>`;
@@ -438,7 +438,7 @@ function shellFrame(type, extraVars, page = taskPage({ energy: levelFor("energy"
   const inner = type === "centered"
     ? `<div class="sh-centered"><div class="sh-card"><div class="sh-body">${body}</div></div></div>`
     : `<div class="sh-body">${body}</div>`;
-  return `<div class="sh sh-${type}"${style}>${bar}${inner}</div>`;
+  return `<div class="sh sh-${type}"${style}>${bar}${afterBar || ""}${inner}</div>`;
 }
 
 /* Each decision knows how to apply one of its options to the preview, keyed by the decision id.
@@ -547,6 +547,19 @@ const APPLY = {
     const type = SHELL_TYPES[optId];
     if (!type) return taskPage({ energy: levelFor("energy") });
     return shellFrame(type);
+  },
+  breakpoint: (optId) => {
+    const CLS = {
+      "720-tabs": "sh-col-720-tabs",
+      "720-stack": "sh-col-720-stack",
+      "900-stack": "sh-col-900-stack",
+      "600-tabs": "sh-col-600-tabs",
+      container: "sh-col-720-tabs",
+    }[optId];
+    if (!CLS) return taskPage({ energy: levelFor("energy") });
+    const tabs = `<div class="sh-tabs"><span class="on">Statement</span><span>Editor</span></div>`;
+    const frame = shellFrame("split", "--ppw:1024px", undefined, undefined, tabs);
+    return frame.replace('class="sh sh-split"', `class="sh sh-split ${CLS}"`);
   },
   radius: (optId) => {
     const d = demoFor("radius", optId);
