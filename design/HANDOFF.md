@@ -93,7 +93,8 @@ page with real content**, changing with the answer.
 | 14 | theme | Both themes, **follow the OS** by default; a user override is a later addition, not assumed |
 | 15 | colour-hierarchy | Type plus one rule: size, weight and space rank the sections, one hairline anchors each, the accent is never spent on rank |
 | 16 | pairing | **Three families**: display, text and code each get a face |
-| 17 | latin-face | **unanswered — this is where the track resumes** |
+| 17 | latin-face | **Inter** for the text job — a neutral UI sans with a tall x-height, and no Thai sibling, which makes the Thai face the next decision harder |
+| 18 | thai-face | **unanswered — this is where the track resumes** |
 
 Recorded verbatim in `design/review/answers.json`. The operator added a new dimension mid-track
 (#10) when they asked for palettes that are **best-fit on each ground separately** rather than one
@@ -135,11 +136,10 @@ to screenshot a particular answer. **Delete it and its screenshots in the same t
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
    checkout of `main`: the branch is cut from `main` and its files must not land there by accident.
-2. Start the server, open the root, confirm it shows decision 17.
-3. Finish decision 17 (latin-face): the specific faces are the decision, so the preview must set each
-   option in its real face. Only Arundina (repo) and a few system faces exist on this machine; the
-   rest have to be fetched into a scratch directory outside the tree and served by the preview server,
-   which keeps every font out of the repo and out of the tracked files.
+2. Start the server, open the root, confirm it shows decision 18.
+3. Finish decision 18 (thai-face): the Latin side is Inter, which has no Thai sibling, so the Thai
+   face has to match a tall x-height by measurement rather than by family design. Faces are served
+   from a scratch directory outside the tree; nothing font-related is in the repo.
 4. **Gap created by decision 16, not yet a dimension:** three families leaves the display role
    unnamed, and the preview of that option showed a serif in it — a choice the renderer made, not the
    operator. The display face is decided after the Thai face, where its dependencies exist.
