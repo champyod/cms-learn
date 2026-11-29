@@ -610,6 +610,50 @@ const APPLY = {
     if (!SM.includes(optId)) return taskPage({ energy: levelFor("energy") });
     return taskPage({ energy: levelFor("energy"), sm: optId, paragraph: STATEMENT });
   },
+  "statement-sections": (optId) => {
+    const S = {
+      statement: ["The statement", "You are given a grid of n rows and m columns."],
+      input: ["Input", "The first line holds n and m."],
+      output: ["Output", "Print one integer, the minimum number of steps."],
+      constraints: ["Constraints", "1 ≤ n, m ≤ 2000 · 1 s · 256 MB"],
+      examples: ["Examples", "3 4 / .#.. → 5"],
+      explanation: ["Explanation of the example", "The route goes down twice, then right once."],
+      subtasks: ["Subtasks", "60 points when n ≤ 200, 100 in full"],
+      notes: ["Notes", "Cells are 0-indexed in the sample but not in the text."],
+      hints: ["Hints", "Try a queue before a heap."],
+      source: ["Source", "TOI 2019, adapted"],
+      editorial: ["Editorial", "A breadth-first search over cells."],
+      tags: ["Tags", "bfs · queue · shortest path"],
+    }[optId];
+    if (!S) return taskPage({ energy: levelFor("energy") });
+    const body = `<div class="ss"><b>${S[0]}</b><span>${S[1]}</span><div class="ss-note">One statement section as it would read. The decision is which sections a statement has.</div></div>`;
+    const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`).replace(
+      /<main class="tl-main">.*<\/main>/s,
+      `<main class="tl-main"><h1 class="hm-h">Statement section</h1>${body}</main>`,
+    );
+    return shellFrame("top", "--ppw:1024px", page);
+  },
+  "progress-metrics": (optId) => {
+    const M = {
+      attempts: ["Attempts", "48 submissions"],
+      solves: ["Solves", "31 tasks solved"],
+      "per-topic": ["Per topic", "bfs 9 · graphs 7 · dp 4"],
+      "per-stage": ["Per stage", "stage 1 done · stage 2 40%"],
+      accuracy: ["Accuracy", "65% of attempts accepted"],
+      streak: ["Streak", "6 days"],
+      time: ["Time on task", "median 14 min"],
+      recent: ["Recent", "last 5: AC, WA, AC, TLE, AC"],
+      weakest: ["Weakest topic", "geometry, 3 of 11"],
+      compare: ["Compared", "you are 12th of 40 in your cohort"],
+    }[optId];
+    if (!M) return taskPage({ energy: levelFor("energy") });
+    const body = `<div class="pm"><b>${M[0]}</b><span>${M[1]}</span><div class="pm-note">One progress metric as it would read. The decision is which metrics the record shows.</div></div>`;
+    const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`).replace(
+      /<main class="tl-main">.*<\/main>/s,
+      `<main class="tl-main"><h1 class="hm-h">Progress metric</h1>${body}</main>`,
+    );
+    return shellFrame("top", "--ppw:1024px", page);
+  },
   "task-card": (optId) => {
     const FIELDS = {
       title: ["Title", "Shortest Path in a Grid"],
