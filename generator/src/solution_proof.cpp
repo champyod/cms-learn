@@ -54,25 +54,34 @@ auto sampled(const Specification& specification, const cms::SubtaskBounds& narro
   return cases;
 }
 
-/// @return A narrowing admitting one case outside @p group but inside @p task, or a refusal when the group admits
-/// every case the task does.
-auto outside_narrowing(const cms::SubtaskBounds& group, const cms::TaskBounds& task)
-    -> Result<cms::SubtaskBounds> {
+/// @return One narrowing per bound the group actually narrows, each admitting a case outside @p group and inside
+/// @p task.
+///
+/// Every narrowed bound is a dimension the group is weaker on, and the rule is that a partial must fail at least
+/// one case beyond it — so a case is drawn for each dimension. Testing only the first one, in a fixed order, refuses
+/// a program that is genuinely weak on the second: it passes the only case it was shown, and the proof calls it
+/// strong. A group that narrows nothing admits every case the task does, and that is a refusal.
+auto outside_narrowings(const cms::SubtaskBounds& group, const cms::TaskBounds& task)
+    -> Result<std::vector<cms::SubtaskBounds>> {
   const auto admitted = cms::narrowed(group, task);
+  auto narrowings = std::vector<cms::SubtaskBounds>{};
   if (admitted.min_n > task.min_n) {
-    return cms::SubtaskBounds{.max_n = task.min_n};
+    narrowings.push_back(cms::SubtaskBounds{.max_n = task.min_n});
   }
   if (admitted.max_n < task.max_n) {
-    return cms::SubtaskBounds{.min_n = admitted.max_n + 1};
+    narrowings.push_back(cms::SubtaskBounds{.min_n = admitted.max_n + 1});
   }
   if (admitted.value_max < task.value_max) {
-    return cms::SubtaskBounds{.value_min = admitted.value_max + 1};
+    narrowings.push_back(cms::SubtaskBounds{.value_min = admitted.value_max + 1});
   }
   if (admitted.value_min > task.value_min) {
-    return cms::SubtaskBounds{.value_max = admitted.value_min - 1};
+    narrowings.push_back(cms::SubtaskBounds{.value_max = admitted.value_min - 1});
   }
-  return std::unexpected(
-      refuse("the subtask admits every case the task admits, so no case can be shown to lie outside it"));
+  if (narrowings.empty()) {
+    return std::unexpected(
+        refuse("the subtask admits every case the task admits, so no case can be shown to lie outside it"));
+  }
+  return narrowings;
 }
 
 }  // namespace
@@ -90,15 +99,17 @@ auto subtask_cases(const Specification& specification, const SubtaskConstraint& 
     return std::unexpected(inside.error());
   }
   cases.inside = *inside;
-  const auto outside = outside_narrowing(subtask.bounds, specification.bounds);
+  const auto outside = outside_narrowings(subtask.bounds, specification.bounds);
   if (!outside) {
     return std::unexpected(outside.error());
   }
-  const auto beyond = sampled(specification, *outside, 1, Placement::smallest);
-  if (!beyond) {
-    return std::unexpected(beyond.error());
+  for (const auto& narrowing : *outside) {
+    const auto beyond = sampled(specification, narrowing, 1, Placement::smallest);
+    if (!beyond) {
+      return std::unexpected(beyond.error());
+    }
+    cases.outside.insert(cases.outside.end(), beyond->begin(), beyond->end());
   }
-  cases.outside = *beyond;
   return cases;
 }
 
