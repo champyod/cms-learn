@@ -597,6 +597,25 @@ const APPLY = {
     const frame = shellFrame("top", "--ppw:1024px", tasksPage(ACTS));
     return frame;
   },
+  empty: (optId) => {
+    const ICON = `<span class="tl-empty-icon">◌</span>`;
+    const BODY = {
+      sentence: `<span>No tasks match these filters.</span>`,
+      "sentence-cta": `<span>No tasks match these filters.</span><span class="tl-btn">Clear filters</span>`,
+      suggestion: `<span>No tasks match. The nearest topic with tasks is <b>bfs</b>.</span><span class="tl-btn">Show bfs</span>`,
+      icon: `${ICON}<span>No tasks match these filters.</span>`,
+      illustration: `<span class="tl-empty-art"></span><span>No tasks match these filters.</span>`,
+    }[optId];
+    if (!BODY) return taskPage({ energy: levelFor("energy") });
+    const acts = `<span class="tl-h">Get a task</span>
+      <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
+      <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`;
+    const page = tasksPage(acts).replace(
+      /<main class="tl-main">.*<\/main>/s,
+      `<main class="tl-main"><h1 class="hm-h">Tasks</h1><div class="tl-empty">${BODY}</div></main>`,
+    );
+    return shellFrame("top", "--ppw:1024px", page);
+  },
   "button-prominence": (optId) => {
     const BTN = ["solid", "tonal", "outline", "ghost", "link", "underline", "icon"];
     if (!BTN.includes(optId)) return taskPage({ energy: levelFor("energy") });
