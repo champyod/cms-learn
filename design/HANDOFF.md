@@ -87,10 +87,11 @@ page with real content**, changing with the answer.
 | 8 | accent | Emerald `#10b981` (switched by the operator from teal) |
 | 9 | accent-count | One accent + semantic |
 | 10 | scheme | Ink & emerald for the **dark set** (`#12140f` ground, `#10b981` accent); the operator asked for the light face to be its own set, so it moved to #11 |
-| 11 | light-set | **unanswered — this is where the track resumes** |
+| 11 | light-set | Deepen the recorded hues: accent `#086043`, label white, status `#3e5d00` / `#635400` / `#ad0000` / `#0054a2`, every value 7.03:1 or better on `#f7f8f3` |
 | 12 | status | Conventional hue + glyph (✓ / ! / ✕ / i beside the colour) |
 | 13 | contrast | WCAG AAA (7:1 body / 4.5:1 UI) |
 | 14 | theme | Both themes, **follow the OS** by default; a user override is a later addition, not assumed |
+| 15 | colour-hierarchy | **unanswered — this is where the track resumes** |
 
 Recorded verbatim in `design/review/answers.json`. The operator added a new dimension mid-track
 (#10) when they asked for palettes that are **best-fit on each ground separately** rather than one
@@ -102,6 +103,10 @@ Measured when #10 was answered, and still open: on the light grounds in the pair
 status hues read 1.58:1 to 2.60:1 and the accents 4.72:1 to 5.65:1, both under the AAA floor; on the
 dark ground the failure hue reads 6.68:1, also under it. #11 exists to give the light face its own
 values; the dark status set is still measured under the floor and has no dimension of its own yet.
+
+Open wording, found while deriving #11 and not yet ruled on: #13 records the floor as "7:1 body /
+4.5:1 UI", but SC 1.4.6 gives 4.5:1 to *large text* and leaves non-text interface contrast at 3:1
+under SC 1.4.11. Which reading binds the <=tokens-> must be settled before the colour layer closes.
 
 ## Where the work is
 
@@ -128,12 +133,11 @@ to screenshot a particular answer. **Delete it and its screenshots in the same t
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
    checkout of `main`: the branch is cut from `main` and its files must not land there by accident.
-2. Start the server, open the root, confirm it shows decision 11.
-3. Finish decision 11 (light-set): four sets are in `catalogue.js`, each value being the lightest step
-   of its own hue that clears 7.02:1 on its ground; `APPLY["light-set"]` renders the recorded dark face
-   above the candidate light face with `Dark — recorded` / `Light — this decision` labels.
-4. Then continue the colour layer (status and onward) **one dimension per turn**, in `catalogue.js`
-   order, for all 68.
+2. Start the server, open the root, confirm it shows decision 15.
+3. Finish decision 15 (colour-hierarchy): `APPLY["colour-hierarchy"]` renders each option by turning
+   the five channels it names (size, weight, colour, spacing, rule) on or off in the real page, so the
+   options differ visibly rather than being described.
+4. Then continue **one dimension per turn**, in `catalogue.js` order, for all 68.
 
 ## Repo rules that bite this track
 
