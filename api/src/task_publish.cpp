@@ -185,12 +185,15 @@ void write_task(db::connection& database, std::string_view task_id, std::int64_t
 
 void write_groups(db::connection& database, std::string_view task_id, std::int64_t task_version,
                   const std::vector<Group>& groups) {
-  database.execute_text("DELETE FROM task_subtasks WHERE task_id = $1 AND task_version = $2",
-                        {std::string{task_id}, static_cast<std::int64_t>(task_version)});
+  // One statement per group, and each one replaces the row it lands on: the task may already carry a group at that
+  // position from an earlier run, and a second publish must correct it rather than fail on the key it already has.
   for (const auto& group : groups) {
     database.execute_text(
         "INSERT INTO task_subtasks (task_id, task_version, position, points, min_n, max_n, value_min, value_max) "
-        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8) "
+        "ON CONFLICT (task_id, task_version, position) DO UPDATE SET points = excluded.points, "
+        "min_n = excluded.min_n, max_n = excluded.max_n, value_min = excluded.value_min, "
+        "value_max = excluded.value_max",
         {std::string{task_id}, static_cast<std::int64_t>(task_version), group.position, group.points,
          group.min_n.has_value() ? db::bound_value{*group.min_n} : db::bound_value{nullptr},
          group.max_n.has_value() ? db::bound_value{*group.max_n} : db::bound_value{nullptr},

@@ -11,6 +11,13 @@ if(Catch2_FOUND)
   include(Catch)
   catch_discover_tests(cms_api_config_tests)
 
+  add_executable(cms_api_task_publish_tests task_publish_test.cpp)
+  target_link_libraries(cms_api_task_publish_tests PRIVATE cms::api_authority Catch2::Catch2WithMain)
+  cms_apply_warnings(cms_api_task_publish_tests PRIVATE)
+  cms_apply_hardening(cms_api_task_publish_tests)
+  cms_apply_sanitizers(cms_api_task_publish_tests)
+  catch_discover_tests(cms_api_task_publish_tests)
+
   add_executable(cms_api_accounts_tests accounts_test.cpp)
   target_link_libraries(cms_api_accounts_tests PRIVATE cms::api_authority Catch2::Catch2WithMain)
   cms_apply_warnings(cms_api_accounts_tests PRIVATE)
