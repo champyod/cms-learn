@@ -32,6 +32,17 @@ for (const [id, value] of Object.entries(answers)) {
 }
 if (!failures.length) pass("ids", `${Object.keys(answers).length} recorded dimensions all exist with valid options`);
 
+/* Deliberate reopenings: a chosen option whose own note says it conflicts with another
+ * decision. Reported, not failed — the point is that the build knows which ones are on
+ * purpose. */
+const reopenings = [];
+for (const d of dims) {
+  const chosen = pick(d.id);
+  if (!chosen) continue;
+  const o = d.options.find((x) => x.id === chosen);
+  if (o && o.flag) reopenings.push(`${d.id} → ${chosen}: ${o.flag}`);
+}
+
 const FLOOR = pick("contrast") === "aaa" ? { text: 7, large: 4.5 } : { text: 4.5, large: 3 };
 const ground = option("ground");
 const accent = option("accent");
@@ -66,5 +77,7 @@ if (ratioScale && base) {
 console.log(`checked ${Object.keys(answers).length} recorded dimensions against the ${FLOOR.text}:1 floor`);
 for (const c of checks) console.log(`  ok   ${c}`);
 for (const f of failures) console.log(`  FAIL ${f}`);
+console.log(`deliberate reopenings on record: ${reopenings.length}`);
+for (const r of reopenings) console.log(`  · ${r}`);
 console.log(failures.length ? `${failures.length} failure(s)` : "record is consistent with its own floors");
 process.exit(failures.length ? 1 : 0);

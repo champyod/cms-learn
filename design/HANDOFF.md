@@ -357,6 +357,27 @@ So the audit answers its own question: the templates' vocabulary maps onto the r
 record is open** — radius and elevation, plus the muted value that fails its own floor. That is the same
 two-item blocker the record checker names, reached by a different route.
 
+## What the record reopens, on purpose
+
+`check-record.mjs` now reports the chosen options whose own catalogue note admits a conflict:
+
+- **display-face → serif** touches decision 4: a serif title departs from the terminal idiom at the place
+  the eye lands first.
+- **header-info → three links plus search** touches decision 6: these are the links that were rejected,
+  now with search beside them.
+
+Two, and that number is honest rather than reassuring. Other conflicts were named in the questions and
+are **not** in the data: the recorded full-width measure against the reading window, the table's extra
+rules against the one-rule hierarchy, a second density regime, the mono numerals inside prose. Each was
+raised and accepted in the conversation, and none of them can be written into `answers.json` — its shape
+is `"<dimension>": ["<option>"]` and there is nowhere to put "and this reopens X". A build session reading
+only the record would not learn that those choices were deliberate.
+
+If the record is to be the single source, it needs a place for that, and this is the shape I would add
+before calling the track build-ready: a sibling `conflicts.json` keyed by dimension, each entry naming the
+decision it reopens and the sentence that was accepted. It is one more file, no change to `answers.json`,
+and it turns four spoken decisions into four written ones.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
