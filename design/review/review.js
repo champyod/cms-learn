@@ -284,6 +284,7 @@ function taskPage(opts = {}) {
   const texAttr = opts.tex ? ` data-tex="${opts.tex}"` : "";
   const btnAttr = opts.btn ? ` data-btn="${opts.btn}"` : "";
   const ioAttr = opts.io ? ` data-io="${opts.io}"` : "";
+  const limAttr = opts.lim ? ` data-lim="${opts.lim}"` : "";
   const fontVars = ["ui", "prose", "code", "title", "thai"].filter((k) => fonts[k]).map((k) => `--f-${k}:${fonts[k]}`).join(";");
   const scaleSource = opts.scale || recordedScale(Number((answers["base-size"] && answers["base-size"].sel[0]) || 14) || 14);
   const scaleVars = Object.entries(scaleSource).map(([k, v]) => `--${k}:${v}`).join(";");
@@ -295,7 +296,7 @@ function taskPage(opts = {}) {
   const styleWithFonts = extraVars
     ? (style ? style.replace(/ style="(.*)"$/, ` style="$1;${extraVars}"`) : ` style="${extraVars}"`)
     : style;
-  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${numAttr}${codeAttr}${gridAttr}${densityAttr}${spaceAttr}${radiusAttr}${printAttr}${elevAttr}${texAttr}${btnAttr}${ioAttr}${styleWithFonts} data-lv="${energy}">
+  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${numAttr}${codeAttr}${gridAttr}${densityAttr}${spaceAttr}${radiusAttr}${printAttr}${elevAttr}${texAttr}${btnAttr}${ioAttr}${limAttr}${styleWithFonts} data-lv="${energy}">
     <div class="pp-top">
       ${brand}
       <span class="pp-lang">ไทย / EN</span>
@@ -306,7 +307,7 @@ function taskPage(opts = {}) {
       <h1 class="pp-title">${title}</h1>
       ${sub}
       ${brandId === "track" ? `<div class="pp-tracks"><span class="pp-track usaco">USACO · gold</span><span class="pp-track ioi">IOI · day 2</span></div>` : ""}
-      <div class="pp-meta"><span class="pp-diff">1200</span><span class="pp-topic">bfs</span><span class="pp-topic">queue</span><span>1 s · 256 MB</span></div>
+      <div class="pp-meta"><span class="pp-diff">1200</span><span class="pp-topic">bfs</span><span class="pp-topic">queue</span><span class="pp-lim">1 s · 256 MB</span></div>
       ${para}
       <div class="pp-io"><pre>${th ? "ข้อมูลเข้า" : "Input"}
 3 4
@@ -426,7 +427,7 @@ function shellFrame(type, extraVars, page = taskPage({ energy: levelFor("energy"
   const withNav = type === "top" || type === "centered" || type === "full";
   const bar = barHtml || `<div class="sh-bar"><b>CMS Learn</b>${withNav ? "<span>Curriculum</span><span>Tasks</span><span>Progress</span>" : ""}<span class="sh-spacer"></span><span>ไทย / EN</span><span>Sign in</span></div>`;
   const side = `<aside class="sh-side"><b>Stage</b><span>1 · Basics</span><span>2 · Graphs</span><span>3 · Dynamic programming</span><span>4 · Geometry</span></aside>`;
-  const rail = `<aside class="sh-rail"><b>On this page</b><span>Statement</span><span>Limits</span><span>Submit</span><b>Limits</b><span>1 s · 256 MB</span></aside>`;
+  const rail = `<aside class="sh-rail"><b>On this page</b><span>Statement</span><span>Limits</span><span>Submit</span><b>Limits</b><span class="pp-lim">1 s · 256 MB</span></aside>`;
   const icons = `<aside class="sh-icons"><span>▤</span><span>◫</span><span>⌸</span><span>⌂</span></aside>`;
   const main = `<main class="sh-main">${page}</main>`;
   const body = {
@@ -597,6 +598,11 @@ const APPLY = {
     if (!ACTS) return taskPage({ energy: levelFor("energy") });
     const frame = shellFrame("top", "--ppw:1024px", tasksPage(ACTS));
     return frame;
+  },
+  limits: (optId) => {
+    const LIM = ["header", "badges", "table", "tooltip", "inline"];
+    if (!LIM.includes(optId)) return taskPage({ energy: levelFor("energy") });
+    return taskPage({ energy: levelFor("energy"), lim: optId });
   },
   "sample-io": (optId) => {
     const IO = ["side", "stacked", "tabs", "copy", "collapsible"];
@@ -865,7 +871,7 @@ test 4  AC   0.01s   4MB</pre>`,
       <div class="hm-track"><b>USACO ladder</b><div class="hm-stages"><span class="hm-stage done">1 · Basics</span><span class="hm-stage done">2 · Graphs</span><span class="hm-stage">3 · DP</span><span class="hm-stage">4 · Geometry</span></div></div>
       <div class="hm-track"><b>IOI path</b><div class="hm-stages"><span class="hm-stage done">1 · Data structures</span><span class="hm-stage">2 · Trees</span><span class="hm-stage">3 · Flows</span></div></div>
     </div>`;
-    const cont = `<div class="hm-card hm-continue"><span class="hm-tag">Next up</span><span class="hm-title">Shortest Path in a Grid</span><span class="hm-meta"><span>1200</span><span>bfs</span><span>1 s · 256 MB</span></span><span class="hm-cta">Start</span></div>`;
+    const cont = `<div class="hm-card hm-continue"><span class="hm-tag">Next up</span><span class="hm-title">Shortest Path in a Grid</span><span class="hm-meta"><span>1200</span><span>bfs</span><span class="pp-lim">1 s · 256 MB</span></span><span class="hm-cta">Start</span></div>`;
     const stats = `<div class="hm-stats"><div class="hm-stat"><b>37</b><span>solved</span></div><div class="hm-stat"><b>4</b><span>in progress</span></div><div class="hm-stat"><b>6</b><span>day streak</span></div></div>`;
     const hero = `<div class="hm-hero"><b>Learn competitive programming, one task at a time.</b><span class="hm-cta">Start the ladder</span></div>`;
     const daily = `<div class="hm-card hm-continue"><span class="hm-tag">Daily challenge</span><span class="hm-title">Range Sum Queries</span><span class="hm-meta"><span>stage 2</span><span>resets in 7 h</span></span><span class="hm-cta">Open</span></div>`;

@@ -401,6 +401,13 @@ body[data-wide] .wrap { max-width: 1840px; }
 .tl-empty { border: 1px dashed #322c25; border-radius: 4px; padding: 34px 20px; display: grid; gap: 10px; justify-items: start; color: #a3988a; font-size: 13.5px; margin-top: 12px; }
 .tl-empty b { color: #ece5da; font-weight: 600; }
 .tl-empty-icon { font-size: 22px; color: #6f685b; }
+/* ---- where the limits are read ---- */
+.pp[data-lim="badges"] .pp-meta { gap: 7px; }
+.pp[data-lim="table"] .pp-lim { display: grid; grid-template-columns: auto auto; gap: 2px 18px; font-size: 12px; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 3px; padding: 8px 12px; width: fit-content; }
+.pp[data-lim="table"] .pp-lim span:nth-child(odd) { color: color-mix(in srgb, currentColor var(--mute, 65%), transparent); }
+.pp[data-lim="header"] .pp-lim { font-size: 11px; color: color-mix(in srgb, currentColor var(--mute, 65%), transparent); }
+.pp[data-lim="tooltip"] .pp-meta .pp-lim { border-bottom: 1px dashed currentColor; cursor: help; }
+.pp[data-lim="inline"] .pp-lim { display: inline; }
 /* ---- sample input and output ---- */
 .pp[data-io="stacked"] .pp-io { grid-template-columns: 1fr; }
 .pp[data-io="tabs"] .pp-io { grid-template-columns: 1fr; }
