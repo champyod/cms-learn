@@ -75,7 +75,22 @@ IN
 
 `<tree>`, `<cache>`, `<vcpkg-checkout>` and `<vcpkg-installed>` are volumes or directories owned by
 uid/gid 1000. A fresh vcpkg cache builds the whole package tree inside the container on the first
-run; later runs reuse it.
+run; later runs reuse it. On a Windows runner the socket line is
+`-v //var/run/docker.sock:/var/run/docker.sock`: Docker Desktop reads the single-slash spelling as a
+host path under `C:\` and refuses it with `The system cannot find the path specified`.
+
+Prove which tree the gate is about to judge. `<tree>` may be a volume with no `.git`, so compare
+hashes rather than trust the copy date: make a manifest from the commit on the side that has git, and
+check it inside a container mounted at `/src` —
+
+```sh
+git -C <checkout> archive <commit> | tar -x -C <scratch>
+( cd <scratch> && find . -type f -print0 | xargs -0 sha256sum ) > manifest
+docker run --rm -i -w /src -v <tree>:/src alpine sha256sum -c - < manifest
+```
+
+Every line must read `OK`. One `FAILED` line means a different tree, not a flaky case — a verdict on
+a tree nobody can name is a verdict about nothing.
 
 ## The traps, and why the shape is this shape
 
@@ -110,6 +125,24 @@ run; later runs reuse it.
 - **The published static asset is generated, not committed.** `web/public/app.css` comes from
   `bun install --frozen-lockfile && bun run build:css`; a tree taken from `git archive` does not carry
   it.
+- **`--network host` is what lets the store proof reach its sibling.** `api_object_readers_e2e`
+  starts the object store as a container of the engine's, then talks to it at `127.0.0.1:` plus the
+  port that container published. In a bridged gate container that address is the gate's own loopback,
+  so three assertions fail with `Could not connect to server … 127.0.0.1:25571` while the sibling
+  container is running, and the api process is killed. Measured: a default-bridge run failed exactly
+  that way, and the host-network run of the same tree passed the case.
+- **A tree volume is only the commit it was copied from.** Two measured failures come from trusting
+  the path. A snapshot of an older tree reported `api/src/generation_page.cpp:122
+  performance-string-view-conversions`, which the tree's own commit does not have: red at `beccd34`,
+  clean at `7c7b544` — a red gate that says nothing about the tree the page names. And a volume
+  shared with another writer was overwritten mid-run with part of a newer commit, so the build failed
+  on `undefined reference to cms::generate::ask_again` with half the commit in place. Hash the
+  mounted tree against the commit before the run, and give a verdict a volume nobody else writes to.
+- **A crashed engine ends the run, not the recipe.** The Docker Desktop VM on the runner has died
+  mid-build before (`Bus error (core dumped)`, `rpc error: code = Unavailable … EOF`), and it can
+  also wedge after the run starts: the API then answers `500 Internal Server Error` on every route
+  while `wsl -l -v` still says the distro is `Running`. Nothing in the container is recoverable at
+  that point; the run is lost, and the machine has to be restarted before another one starts.
 
 ## What it produced on the runner
 
