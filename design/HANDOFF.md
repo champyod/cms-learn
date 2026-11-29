@@ -225,6 +225,13 @@ B="/path/to/writable/tmp"; BUN_TMPDIR="$B" BUN_INSTALL="$B/install" TMPDIR="$B" 
   every one rendered its strip with the expected chip count and no page error, and the pointer was
   restored to 34 afterwards. The sweep exercises the wiring, not each option — options were verified
   in their own rounds.
+- **The full gate's next wall is a dependency pin, not the branch.** Running the falsification step with
+  `HOME` redirected past the sandbox shows why it fails:
+  `schema tool refused: docs/dependencies.md pins pgschema 1.13.4, and no binary reporting that version was
+  found`. This machine has **pgschema 1.15.0**, and `tools/pinned-pgschema.sh` refuses any version but the
+  pin rather than reporting a false pass. So the gate needs pgschema 1.13.4 — an install, which is a host
+  action — and until then six falsification cases fail on the wrong reason, which is exactly what the pin
+  exists to prevent.
 - **The schema gate passes from a path without spaces — and its falsification step is what still
   blocks.** Copying the tree to `/tmp/g<epoch>/` and running `bun run gate` there gets past the step that
   always failed here:
