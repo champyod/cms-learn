@@ -52,7 +52,7 @@ createdb -h "$work" -p "$port" -U postgres taskformprobe >/dev/null 2>&1
 PGHOST="$work" PGPORT="$port" PGDATABASE=taskformprobe PGUSER=postgres \
   bash "$repo/tools/apply-plan.sh" >/dev/null 2>&1 || { echo "  [!!] apply-plan failed"; exit 1; }
 CMSLEARN_DATABASE_URL="host=$work port=$port dbname=taskformprobe user=postgres" \
-  "$seeder" --content "$repo/content" >/dev/null 2>&1 || { echo "  [!!] the seeder failed"; exit 1; }
+  env -u CMSLEARN_S3_ENDPOINT -u CMSLEARN_S3_REGION -u CMSLEARN_S3_BUCKET -u CMSLEARN_S3_ACCESS_KEY_ID -u CMSLEARN_S3_SECRET_ACCESS_KEY "$seeder" --content "$repo/content" >/dev/null 2>&1 || { echo "  [!!] the seeder failed"; exit 1; }
 
 cat > "$work/host.env" <<ENV
 CMSLEARN_LISTEN_ADDRESS=127.0.0.1

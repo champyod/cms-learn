@@ -66,7 +66,7 @@ PGHOST="$work" PGPORT="$port" PGDATABASE="$database" PGUSER=postgres \
   || { echo "  [!!] apply-plan failed"; tail -5 "$work/apply.log"; exit 1; }
 
 CMSLEARN_DATABASE_URL="host=$work port=$port dbname=$database user=postgres" \
-  timeout 120 "$seeder" --content "$repo/content" >"$work/seed.log" 2>&1 \
+  timeout 120 env -u CMSLEARN_S3_ENDPOINT -u CMSLEARN_S3_REGION -u CMSLEARN_S3_BUCKET -u CMSLEARN_S3_ACCESS_KEY_ID -u CMSLEARN_S3_SECRET_ACCESS_KEY "$seeder" --content "$repo/content" >"$work/seed.log" 2>&1 \
   || { echo "  [!!] the seeder failed"; tail -5 "$work/seed.log"; exit 1; }
 
 psql_db <<SQL >/dev/null || { echo "  [!!] fixture insert failed"; exit 1; }
