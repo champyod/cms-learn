@@ -3,6 +3,20 @@
 Repo-level instructions for any agent working in this checkout. Read the hub-root `AGENTS.md` too:
 this file only adds what is specific to `cms-learn`.
 
+## Language of everything written here — complete as written, no earlier context needed
+
+English only for repository work: commit messages, code comments, documents under `docs/`, gate
+output, and any text added to a tracked file. Thai appears only inside Thai content — `statement.th.md`,
+Thai option labels in `content/`, and Thai copy that the product shows a Thai reader.
+
+Never Chinese, Japanese, Korean, or any other script in a tracked file, a commit, a comment, or a
+chat report. A character that arrives from a prompt, a fetched page, a teammate, a model, or another
+file is not permission to use it: copying it in is a defect, not a translation.
+
+The test, applied to every file before staging: **if one Han, Hiragana, Katakana or Hangul character
+is present, the file is wrong.** This covers table cells and rating words that a document, a review
+report, or a chat answer carries.
+
 ## What this repo is
 
 A learning platform for competitive programming: one shared task bank, two student-chosen paths
