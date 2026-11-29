@@ -608,6 +608,25 @@ const APPLY = {
     if (!SM.includes(optId)) return taskPage({ energy: levelFor("energy") });
     return taskPage({ energy: levelFor("energy"), sm: optId, paragraph: STATEMENT });
   },
+  metaphor: (optId) => {
+    const M = {
+      console: { run: "Run", submit: "Submit", ok: "Accepted", frame: "" },
+      workbook: { run: "Check answer", submit: "Hand in", ok: "Correct", frame: "Exercise 4 · Shortest paths" },
+      classroom: { run: "Check my work", submit: "Hand in", ok: "Well done, that is correct", frame: "Lesson 4 · Shortest paths" },
+      dojo: { run: "Try it", submit: "Grade me", ok: "Cleared", frame: "Belt 3 · Shortest paths" },
+      textbook: { run: "Test the program", submit: "Submit", ok: "Correct", frame: "Section 4.2 · Shortest paths" },
+      instrument: { run: "Run sample", submit: "Send to judge", ok: "Within limits", frame: "" },
+      arcade: { run: "Go!", submit: "Send it", ok: "Nice one", frame: "Level 4" },
+      coach: { run: "Try it", submit: "Show my answer", ok: "That works — well done", frame: "" },
+      canvas: { run: "Run", submit: "Submit", ok: "Accepted", frame: "" },
+      hybrid: { run: "Run", submit: "Submit", ok: "Accepted", frame: "Guided mode · switch to operator" },
+    }[optId];
+    if (!M) return taskPage({ energy: levelFor("energy") });
+    let html = taskPage({ energy: levelFor("energy") });
+    html = html.replace(/>Run tests</g, `>${M.run}<`).replace(/>Submit</g, `>${M.submit}<`).replace(/>All tests passed\.?</g, `>${M.ok}<`);
+    if (M.frame) html = html.replace('<div class="pp-crumb">', `<div class="pp-frame">${M.frame}</div><div class="pp-crumb">`);
+    return html;
+  },
   "motion-level": (optId) => {
     const ML = ["none","micro","standard","expressive"];
     if (!ML.includes(optId)) return taskPage({ energy: levelFor("energy") });
