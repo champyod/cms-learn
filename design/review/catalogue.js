@@ -551,7 +551,7 @@ window.DESIGN_CATALOGUE = {
           kind: "hierarchy",
           mode: "single",
           options: [
-            { id: "size", name: "Size only", desc: "Three or four sizes, one weight.", theory: "The most robust channel: survives greyscale, translation and font fallback. Weak at small differences, so the scale has to be disciplined.", demo: { size: true, weight: false, color: false, spacing: true, rule: false } },
+            { id: "size", name: "Size only", desc: "Three or four sizes, one weight.", theory: "The most robust channel: survives greyscale, translation and font fallback. Weak at small differences, so the scale has to be disciplined.", demo: { size: true, weight: false, color: false, spacing: false, rule: false } },
             { id: "weight", name: "Weight only", desc: "One size, several weights.", theory: "Compact and elegant, and works well for Thai (no case to lean on). Needs a family with real weights; Arundina has one.", demo: { size: false, weight: true, color: false, spacing: false, rule: false } },
             { id: "spacing", name: "Space and grouping", desc: "Same type, separated by whitespace.", theory: "Pure Gestalt proximity: groups read without any styling. Costs vertical space and fails when content is dense.", demo: { size: false, weight: false, color: false, spacing: true, rule: false } },
             { id: "muted", name: "Ink vs muted ink", desc: "Primary text and a lower-contrast secondary.", theory: "Fast scanning and a quiet surface; muted text is the most common contrast failure, and it loses meaning in forced-colours mode.", demo: { size: false, weight: false, color: true, spacing: false, rule: false } },

@@ -98,7 +98,8 @@ page with real content**, changing with the answer.
 | 19 | display-face | **Trirong** — a Thai and Latin serif for titles only, taken with the era tension on record |
 | 20 | scale | **1.333 (perfect fourth)**: title 2.37× body, labels at 12 px, taken over the 1.25 recommendation |
 | 21 | base-size | **16 px** — the platform default, no mobile input zoom, label at 12 px |
-| 22 | measure | **unanswered — this is where the track resumes** |
+| 22 | measure | **Full width** — taken over every capped option, with 159 characters per line at the recorded base on record; the layout decision may narrow the column later |
+| 23 | hierarchy | **unanswered — this is where the track resumes** |
 
 Recorded verbatim in `design/review/answers.json`. The operator added a new dimension mid-track
 (#10) when they asked for palettes that are **best-fit on each ground separately** rather than one

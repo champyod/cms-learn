@@ -58,5 +58,8 @@
   ],
   "base-size": [
     "16"
+  ],
+  "measure": [
+    "full"
   ]
 }

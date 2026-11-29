@@ -386,6 +386,15 @@ function recordedScale(basePx) {
   };
 }
 
+/* Both hierarchy dimensions are combinations of the same five channels, so one
+ * renderer serves them; a channel that is off stops carrying weight of its own. */
+function channels(dimId, optId) {
+  const d = demoFor(dimId, optId);
+  if (!d) return taskPage({ energy: levelFor("energy") });
+  const on = ["size", "weight", "color", "spacing", "rule"].filter((k) => d[k]);
+  return taskPage({ energy: levelFor("energy"), extraClass: ["hier", ...on.map((k) => `h-${k}`)].join(" ") });
+}
+
 /* Each decision knows how to apply one of its options to the preview, keyed by the decision id.
  * A decision with no entry shows today's page, and the strip says so rather than pretending. */
 const APPLY = {
@@ -487,13 +496,8 @@ const APPLY = {
     if (!fonts) return taskPage({ energy: levelFor("energy") });
     return taskPage({ energy: levelFor("energy"), fonts });
   },
-  "colour-hierarchy": (optId) => {
-    const d = demoFor("colour-hierarchy", optId);
-    if (!d) return taskPage({ energy: levelFor("energy") });
-    const channels = ["size", "weight", "color", "spacing", "rule"].filter((k) => d[k]);
-    const extraClass = ["hier", ...channels.map((k) => `h-${k}`)].join(" ");
-    return taskPage({ energy: levelFor("energy"), extraClass });
-  },
+  "colour-hierarchy": (optId) => channels("colour-hierarchy", optId),
+  hierarchy: (optId) => channels("hierarchy", optId),
   "light-set": (optId) => {
     const d = demoFor("light-set", optId);
     if (!d) return taskPage({ energy: levelFor("energy") });
