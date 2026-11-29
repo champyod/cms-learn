@@ -280,6 +280,25 @@ A measurement defect is recorded with it: the first sweep reported the last eigh
 failures because it read the page before its `/current` fetch had rendered. Waiting for network idle
 turned that into 72/72, so the sweep method is part of the evidence.
 
+## What the rebuild actually touches
+
+Measured, not assumed. The templates do not read tokens directly; they use classes, and
+`web/app.css` maps twenty-eight token names into Tailwind and daisyUI variables:
+
+`--bg --surface --surface-2 --surface-3 --border --border-strong --text --muted --faint
+--accent --accent-ink --ok --warn --bad --info --font-mono --font-size --font-size-sm
+--font-size-xs --font-size-lg --font-size-xl --lh --lh-tight --tracking-label --s-1 --radius
+--border-w`
+
+`web/tokens.css` defines thirty-four: the same set plus `--accent-soft`, `--s-2` to `--s-6` and
+`--shadow`. So the rebuild is **two files** — the token file's values and, where a new role appears,
+one line of mapping — and no template changes for colour or type. That is what "the page templates
+are rebuilt from the record" means in this repo, and it is smaller than it sounds.
+
+One consequence: the record has roles the token file does not yet carry — a light face, the display
+face, the code face, a measure and two densities. Each needs a token name and a mapping line, which the
+rebuild must add rather than reuse another role's.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
