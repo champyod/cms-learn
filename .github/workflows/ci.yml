@@ -260,7 +260,12 @@ jobs:
   cpp-full:
     name: cpp full
     runs-on: ubuntu-latest
-    container: gcc:16.2.0-trixie
+    container:
+      image: gcc:16.2.0-trixie
+      # A job container does not get the host's docker, and the object store a case proves both readers against
+      # is a container image. The socket is the one docker interface a container can be given; the CLI that
+      # speaks to it is installed below, and the pin stays the one the deployment uses.
+      options: --volume /var/run/docker.sock:/var/run/docker.sock
     if: github.event_name != 'pull_request'
     env:
       VCPKG_ROOT: ${{ github.workspace }}/.vcpkg-root
@@ -271,6 +276,16 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends ${BUILD_TOOLS}
+
+      # The store proof starts chrislusf/seaweedfs through the daemon behind the mounted socket, and it
+      # refuses to skip when docker is present but the image is not: the pull is what makes the proof run.
+      - name: docker cli and the store image
+        run: |
+          curl -fsSL https://download.docker.com/linux/static/stable/x86_64/docker-27.5.1.tgz -o /tmp/docker.tgz
+          tar -xzf /tmp/docker.tgz -C /tmp
+          install -m 755 /tmp/docker/docker /usr/local/bin/docker
+          docker version --format '{{.Server.Version}}'
+          docker pull -q ''chrislusf/seaweedfs:4.51''
 
       - name: vcpkg checkout
         run: |
