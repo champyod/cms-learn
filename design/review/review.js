@@ -597,6 +597,28 @@ const APPLY = {
     const frame = shellFrame("top", "--ppw:1024px", tasksPage(ACTS));
     return frame;
   },
+  selection: (optId) => {
+    const rows = ["bfs", "graphs", "dynamic programming", "geometry"];
+    const ITEM = {
+      native: (t, on) => `<label class="sl-native"><input type="checkbox" ${on ? "checked" : ""} readonly><span>${t}</span></label>`,
+      custom: (t, on) => `<label class="sl-custom"><span class="sl-box ${on ? "on" : ""}">${on ? "✓" : ""}</span><span>${t}</span></label>`,
+      switch: (t, on) => `<label class="sl-switch"><span class="sl-track ${on ? "on" : ""}"><i></i></span><span>${t}</span></label>`,
+      "radio-cards": (t, on) => `<label class="sl-card ${on ? "on" : ""}"><span>${t}</span></label>`,
+      segmented: (t, on) => `<span class="sl-seg ${on ? "on" : ""}">${t}</span>`,
+      chips: (t, on) => `<span class="sl-chip ${on ? "on" : ""}">${t}</span>`,
+    }[optId];
+    if (!ITEM) return taskPage({ energy: levelFor("energy") });
+    const list = rows.map((t, i) => ITEM(t, i < 2)).join("");
+    const wrap = optId === "segmented" || optId === "chips" ? `<div class="sl-wrap">${list}</div>` : `<div class="sl-list">${list}</div>`;
+    const acts = `<span class="tl-h">Get a task</span>
+      <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
+      <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`;
+    const page = tasksPage(acts).replace(
+      /<main class="tl-main">.*<\/main>/s,
+      `<main class="tl-main"><h1 class="hm-h">Tasks</h1>${wrap}<div class="tl-empty">Pick a topic on the left to narrow the bank.</div></main>`,
+    );
+    return shellFrame("top", "--ppw:1024px", page);
+  },
   input: (optId) => {
     const FIELD = {
       outline: `<label class="in-f"><span class="in-l">Search tasks</span><input class="in-i in-outline" value="shortest path" readonly></label>`,
