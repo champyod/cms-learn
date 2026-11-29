@@ -313,16 +313,11 @@ jobs:
             set -euo pipefail
             [ "$(id -u)" = 0 ] || { echo "the root phase must run as root, not as $(id -un)" >&2; exit 1; }
             apt-get update -qq
-            # No service is meant to start in this container, and a postinst that tries to start one runs
-            # a child that cannot hold the dpkg lock. A policy that refuses every start keeps the install
-            # to unpacking, which is all this phase needs.
-            printf "#!/bin/sh\nexit 101\n" > /usr/sbin/policy-rc.d
+            printf "%s\n%s\n" "#!/bin/sh" "exit 101" > /usr/sbin/policy-rc.d
             chmod 0755 /usr/sbin/policy-rc.d
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq '"${BUILD_TOOLS}"'
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql-common postgresql-client
-            # The versioned server package, not the meta package: only the meta one creates a default
-            # cluster in a postinst, and this phase needs the binaries (initdb, pg_ctl) and no cluster.
-            server="$(apt-cache search --names-only '^postgresql-1[5-9]' | sort | tail -1 | cut -d' ' -f1)"
+            server="$(apt-cache search --names-only "^postgresql-1[5-9]" | sort | tail -1 | cut -d" " -f1)"
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${server:-postgresql}"
             if [ ! -d /src/.vcpkg-root/.git ]; then
               git clone --filter=blob:none https://github.com/microsoft/vcpkg /src/.vcpkg-root
@@ -333,7 +328,7 @@ jobs:
             echo "951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e848f  /tmp/bun.zip" | sha256sum -c -
             unzip -q -o /tmp/bun.zip -d /opt/bun
             ln -sf /opt/bun/bun-linux-x64/bun /usr/local/bin/bun
-            printf '#!/bin/sh\nexec /opt/bun/bun-linux-x64/bun x "$@"\n' > /usr/local/bin/bunx
+            printf "%s\n%s\n" "#!/bin/sh" "exec /opt/bun/bun-linux-x64/bun x \"\$@\"" > /usr/local/bin/bunx
             chmod 0755 /usr/local/bin/bunx
             bun --version
             id -u runner >/dev/null 2>&1 || useradd --create-home --uid 1000 runner
