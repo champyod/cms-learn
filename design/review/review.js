@@ -283,6 +283,7 @@ function taskPage(opts = {}) {
   const elevAttr = opts.elev ? ` data-elev="${opts.elev}"` : "";
   const texAttr = opts.tex ? ` data-tex="${opts.tex}"` : "";
   const btnAttr = opts.btn ? ` data-btn="${opts.btn}"` : "";
+  const ioAttr = opts.io ? ` data-io="${opts.io}"` : "";
   const fontVars = ["ui", "prose", "code", "title", "thai"].filter((k) => fonts[k]).map((k) => `--f-${k}:${fonts[k]}`).join(";");
   const scaleSource = opts.scale || recordedScale(Number((answers["base-size"] && answers["base-size"].sel[0]) || 14) || 14);
   const scaleVars = Object.entries(scaleSource).map(([k, v]) => `--${k}:${v}`).join(";");
@@ -294,7 +295,7 @@ function taskPage(opts = {}) {
   const styleWithFonts = extraVars
     ? (style ? style.replace(/ style="(.*)"$/, ` style="$1;${extraVars}"`) : ` style="${extraVars}"`)
     : style;
-  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${numAttr}${codeAttr}${gridAttr}${densityAttr}${spaceAttr}${radiusAttr}${printAttr}${elevAttr}${texAttr}${btnAttr}${styleWithFonts} data-lv="${energy}">
+  return `<div class="${extra}pp"${era}${groundAttr}${brandAttr}${pairAttr}${scaleAttr}${measureAttr}${numAttr}${codeAttr}${gridAttr}${densityAttr}${spaceAttr}${radiusAttr}${printAttr}${elevAttr}${texAttr}${btnAttr}${ioAttr}${styleWithFonts} data-lv="${energy}">
     <div class="pp-top">
       ${brand}
       <span class="pp-lang">ไทย / EN</span>
@@ -596,6 +597,11 @@ const APPLY = {
     if (!ACTS) return taskPage({ energy: levelFor("energy") });
     const frame = shellFrame("top", "--ppw:1024px", tasksPage(ACTS));
     return frame;
+  },
+  "sample-io": (optId) => {
+    const IO = ["side", "stacked", "tabs", "copy", "collapsible"];
+    if (!IO.includes(optId)) return taskPage({ energy: levelFor("energy") });
+    return taskPage({ energy: levelFor("energy"), io: optId });
   },
   "submit-placement": (optId) => {
     const act = `<span class="pp-submit" style="display:inline-block;padding:6px 14px;border-radius:3px;background:#10b981;color:#04150e;font-weight:600">Submit</span>`;
