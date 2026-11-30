@@ -27,6 +27,13 @@ if (scheme) {
   statements.push(["dark ground", "scheme", scheme.demo.dark.bg], ["dark ink", "scheme", scheme.demo.dark.ink], ["accent", "scheme", scheme.demo.dark.acc]);
   statements.push(["light ground", "scheme", scheme.demo.light.bg], ["light ink", "scheme", scheme.demo.light.ink], ["light accent", "scheme", scheme.demo.light.acc]);
 }
+/* The split muted-tone answer offers a quiet rule colour; the surface ramp owns every border tone,
+ * so if both are answered the ramp's value wins and the split's rule is a demonstration. */
+const mutedTone = chosen("muted-tone");
+if (mutedTone && mutedTone.demo && mutedTone.demo.rule) statements.push(["border tone", "muted-tone", mutedTone.demo.rule]);
+const rampDim = chosen("surface-ramp");
+if (rampDim && rampDim.demo && rampDim.demo.borderStrong) statements.push(["border tone", "surface-ramp", rampDim.demo.borderStrong]);
+
 const radiusDim = chosen("radius");
 if (radiusDim) statements.push(["corner radius", "radius", `${pick("radius")}px`]);
 const elev = chosen("elevation");
@@ -56,6 +63,7 @@ const OWNER = {
   "light ink": "light-set",
   "light accent": "light-set",
   "corner radius": "radius",
+  "border tone": "surface-ramp",
 };
 
 const conflicts = [];

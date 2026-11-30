@@ -537,6 +537,23 @@ Tested all four on a copy: the checker passes each one against the floor that an
 line stops being a thing to argue about and becomes a thing to pick. The record is still red today because
 nobody has picked yet.
 
+## Where the branch stands, in one table
+
+Every check the branch owns, at this head:
+
+| Check | Command | Result |
+|---|---|---|
+| record floors and conflicts | `check-record.mjs` | **red** — `dark/muted`, because `muted-tone` is unanswered |
+| docs against the record | `check-docs.mjs` | ok — eight quoted values, base and ratio agree |
+| tokens round-trip | `check-tokens.mjs` | ok — twelve derived values are the recorded ones |
+| cross-dimension roles | `check-consistency.mjs` | ok — three roles restated twice, each owned |
+| template coverage | `check-coverage.mjs` | **red** — ten class families rest on unanswered dimensions |
+| token write | `apply-tokens.mjs --check` | **refuses** — twelve names would be undefined |
+| content gate | `bun run validate` | ok — 33 topics, 2 tracks, 8 stages, 2 tasks, 17 edges |
+
+Three red lines, and every one of them names an unanswered dimension rather than a broken tool. That is
+the state to hand over: nothing left to build, nothing left to diagnose, and a list of questions.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a

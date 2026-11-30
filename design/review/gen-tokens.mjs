@@ -49,8 +49,12 @@ const spacing = option("spacing");
 const unresolved = [];
 const lines = [];
 
+/* The muted tone may be moved by its own decision, so the ground supplies the value unless the
+ * muted-tone answer has superseded it. */
+const mutedTone = option("muted-tone");
+const mutedValue = (mutedTone && mutedTone.demo && mutedTone.demo.muted) || (ground && ground.demo ? ground.demo.muted : undefined);
 if (ground && ground.demo) {
-  lines.push(`  --bg: ${ground.demo.bg};`, `  --text: ${ground.demo.ink};`, `  --muted: ${ground.demo.muted};`, `  --border: ${ground.demo.line};`);
+  lines.push(`  --bg: ${ground.demo.bg};`, `  --text: ${ground.demo.ink};`, `  --muted: ${mutedValue};`, `  --border: ${ground.demo.line};`);
 } else unresolved.push("dark ground, muted ink and border tone (ground)");
 
 if (accent && accent.demo) {
