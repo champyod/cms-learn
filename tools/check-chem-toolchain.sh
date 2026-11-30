@@ -102,6 +102,20 @@ print_environment() {
 
 # The root itself is the one entry the clear is supposed to remove, so both listings leave it out and
 # the comparison is about everything else.
+# The baseline is the only reason a caller can trust a clear, so a refusal names the difference instead
+# of only the verdict: an entry the run left behind is what the caller has to remove.
+print_difference() {
+  local label="$1" before="$2" after="$3" entry
+  [ "$before" = "$after" ] && return 0
+  printf '  %s differs from the baseline - a non-zero exit means the machine is not as it was found:\n' "$label"
+  for entry in $after; do
+    case " ${before} " in *" ${entry} "*) ;; *) printf '  + %s\n' "$entry" ;; esac
+  done
+  for entry in $before; do
+    case " ${after} " in *" ${entry} "*) ;; *) printf '  - %s\n' "$entry" ;; esac
+  done
+}
+
 home_entries() {
   (cd "$HOME" && ls -A) | grep -v -F -x "$(basename "$ROOT")" || true
 }
@@ -322,6 +336,7 @@ clear_all() {
   say "nothing of ours remains"
   local home_after cache_after
   home_after="$(home_entries | tr '\n' ' ')"
+  print_difference "the home directory" "$home_before" "$home_after"
   assert_that "the home directory holds the same entries as before the provision" \
     "$([ "$home_after" = "$home_before" ] && echo 1 || echo 0)" "${home_after}"
   if [ -d "${HOME}/.cache" ]; then
@@ -329,6 +344,7 @@ clear_all() {
   else
     cache_after="absent"
   fi
+  print_difference "the cache directory" "$cache_before" "$cache_after"
   assert_that "the cache directory holds the same entries as before the provision" \
     "$([ "$cache_after" = "$cache_before" ] && echo 1 || echo 0)" "${cache_after}"
   local changed="" digest path
