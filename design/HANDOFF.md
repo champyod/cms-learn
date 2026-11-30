@@ -200,15 +200,12 @@ Counted from `answers.json` and `catalogue.js`, not from memory:
 | 9 · Accessibility and language | 0 / 6 |
 | 10 · Information and content decisions | 1 / 7 |
 | 11 · Output and print | 0 / 1 |
-| 12 · Behaviour the record created | 0 / 2 |
-| **Total** | **33 / 72** |
+| 12 · Behaviour the record created | 0 / 5 |
+| **Total** | **33 / 75** |
 
-**One contradiction inside this file:** the table above the fold claims decision 1 (`metaphor`) as
-"operator console + IDE workspace (workbench)", but `answers.json` has no `metaphor` entry. The
-phrasing names two options at once — `console` (Operator console) and `canvas` (Blank IDE workspace) —
-with `hybrid` (Two modes: guide and operator) as the reading that fits "both". It is not guessed
-here; it is the first thing to confirm with the operator, and until it is confirmed the record is one
-dimension short of what this file says.
+Layer 12 holds the five dimensions that exist because the record created them: print, the collapse
+breakpoint, the credit economy, the code family and the surface ramp. Layers 2, 3 and 4 are closed.
+
 
 ## Gates: what can and cannot be proven here
 
