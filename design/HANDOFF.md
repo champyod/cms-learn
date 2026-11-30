@@ -447,6 +447,22 @@ The floor decides that role on its own.
 and `light-accent = #086043` from the owners. The rule is written down so a later reader cannot mistake
 a demonstration value for a decision.
 
+## The role nobody filled
+
+Decision 16 recorded three families. Two were filled — Trirong for titles (19), Inter and Prompt for
+prose (17, 18). **The code role was never filled**: no dimension asks which monospace sets the editor, and
+the record's `code-face` answer (25) is about how code is separated from prose, not which family it is
+set in.
+
+That is one visual question a build session would have to ask, so it is now dimension **73**:
+`code-family`, four candidates with their measured advances and weights — Commit Mono (the family the
+numerals decision already spends for digits), JetBrains Mono, IBM Plex Mono, and the shipped Arundina
+Sans Mono.
+
+Note what the generator does meanwhile: `gen-tokens.mjs` emits `--font-code: "Commit Mono"` because the
+numerals decision uses it. That is an inference, and the dimension now exists so the record can say it
+instead of the tool.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a

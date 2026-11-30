@@ -1644,6 +1644,24 @@ window.DESIGN_CATALOGUE = {
             { id: "priced-band", name: "Price rises with difficulty", desc: "Cheap in the band, dearer above it.", theory: "Charges for the value received: a task well above the current band costs more, which discourages farming hard tasks for rating; the price becomes a rule learners have to read before acting.", demo: { random: 5, fresh: 20 } },
           ],
         },
+        {
+          id: "code-family",
+          title: "The code family the pairing created",
+          scope: "learner",
+          question: "Which monospace family sets the editor and code blocks?",
+          why:
+            "Decision 16 created three roles — display, text and code — and only two were ever filled: Trirong for titles, Inter and Prompt for prose. The code role has no family in the record, which means a build session cannot set a line of code without asking. " +
+            "The numerals decision already spends Commit Mono for digits and measures it there; whether the same family sets the editor is this question, not an inference from that one.",
+          current: "Arundina Sans Mono, the shipped family, for every surface including code.",
+          kind: "type",
+          mode: "single",
+          options: [
+            { id: "commit", name: "Commit Mono", desc: "The family the digits already use.", theory: "One mono for digits and for code means every numeric column in the product has the same advance, which is what makes a verdict table and an editor line agree; it is OFL and carries one weight, so emphasis in code comes from size alone.", demo: { stack: "'Commit Mono', monospace", latinW: 432, weights: 1 } },
+            { id: "jetbrains", name: "JetBrains Mono", desc: "A coding face with more weights.", theory: "Two weights are available, so a comment and a keyword can differ by more than hue; its advance is the same 432 px as the others, so the counter-argument is licences and load, not metrics.", demo: { stack: "'JetBrains Mono', monospace", latinW: 432, weights: 2 } },
+            { id: "plex-mono", name: "IBM Plex Mono", desc: "The mono from the Plex family.", theory: "Belongs to a superfamily, so a later switch of the text face to Plex would leave the pair consistent; with Inter as the text face it buys nothing today.", demo: { stack: "'IBM Plex Mono', monospace", latinW: 432, weights: 2 } },
+            { id: "arundina", name: "Arundina Sans Mono", desc: "The shipped family, Thai and Latin in one.", theory: "The only candidate that sets Thai code comments in the same face as the Latin, which keeps a bilingual editor column aligned; it carries one weight and reads as prose when used at size, which is the cost it came with.", demo: { stack: "'Arundina Sans Mono', monospace", latinW: 434, weights: 1 } },
+          ],
+        },
       ],
     },
   ],
