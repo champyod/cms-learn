@@ -787,6 +787,18 @@ rendered 495 options across 76 decisions
 every option renders something different
 ```
 
+## Three sweeps, all clean
+
+Checked across all seventy-six decisions in a browser, each with a fresh store:
+
+| What | Result |
+|---|---|
+| a recorded answer appears pressed | every answered decision shows exactly its recorded option pressed |
+| the strip's position and title | `position / 76` and the catalogue's own title on every page |
+| the strip's state note | empty for an answered decision, "Nothing chosen yet" for an open one |
+
+So the instrument reports the record truthfully in the place the operator reads it first.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a

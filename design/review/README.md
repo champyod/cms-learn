@@ -70,6 +70,26 @@ Style choices that do not change the content model can be implemented directly o
 (`web/tokens.css` remains the single token source). Choices that reopen an invariant — a level on a
 task, a placeholder in place of missing content, a second palette — need the ADR first.
 
+## The record's shape
+
+A build session reads three files and needs no prose to parse them:
+
+```json
+// answers.json — one entry per decided dimension, holding the chosen option id(s).
+// A fields decision answers with more than one id; every other decision answers with exactly one.
+{ "ground": ["warm-dark"], "task-card": ["title", "difficulty"] }
+
+// deferrals.json — the reason a dimension is deliberately not decided.
+// check-record refuses a deferral with no line here, and a line whose dimension is answered.
+{ "radius": "the corner and the border weight are read together, so one waits for the other" }
+
+// conflicts.json — a chosen option that reopens an earlier decision, and what was accepted instead.
+{ "measure": [ { "reopens": "the reading window", "accepted": "full column width", "why": "…" } ] }
+```
+
+Every id in `answers.json` must exist in `catalogue.js`, and `check-record` fails when one does not,
+which is what stops the record drifting into names the option space never had.
+
 ## Files
 
 | File | Holds |
