@@ -59,8 +59,12 @@ fi
 if git -C "$repo" diff --quiet -- 'content/tasks/*/tests/manifest.json'; then
   ok "every committed manifest is what the reference produces"
 else
-  bad "every committed manifest is what the reference produces" \
-      "$(git -C "$repo" diff --stat -- 'content/tasks/*/tests/manifest.json' | tail -1)"
+  # A summary named how many files drifted and never which ones or how, which left the next reader to
+  # regenerate blindly. The names and the diff are the reason.
+  printf '  the manifests that drifted:\n'
+  git -C "$repo" diff --stat -- 'content/tasks/*/tests/manifest.json' | sed 's/^/    /'
+  git -C "$repo" diff -- 'content/tasks/*/tests/manifest.json' | head -40 | sed 's/^/    /'
+  bad "every committed manifest is what the reference produces" "see the diff above"
 fi
 
 # The plan's E5.3 falsification: swap the reference for a program that prints nothing. A case whose expected
