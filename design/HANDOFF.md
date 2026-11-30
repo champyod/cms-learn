@@ -403,6 +403,7 @@ Run all four before the closing commit; three are green and one is red on purpos
 | tokens round-trip | `node design/review/check-tokens.mjs` | ok — twelve derived values are the recorded ones |
 | content gate | `bun run validate` (needs a writable `TMPDIR`) | ok — 33 topics, 2 tracks, 8 stages, 4 levels, 2 tasks, 17 prerequisite edges |
 | cross-dimension roles | `node design/review/check-consistency.mjs` | ok — three roles restated twice, each resolving to the dimension that owns it |
+| template coverage | `node design/review/check-coverage.mjs` | **red by design** — 10 of 18 class families rest on an unanswered dimension, each named |
 
 The red one is not a defect to fix here: darkening the muted tone is a decision, and the record must not
 be edited to make a gate green. `gen-tokens.mjs` refuses to run while it is red, which is the chain
@@ -481,6 +482,29 @@ The test also caught a restated role the checker now resolves: the radius decisi
 and every elevation option demonstrates its own, so `radius=4px` against `elevation=2px` is a conflict
 that ownership settles — the radius dimension owns the corner, the elevation decision owns
 `--border-w`.
+
+## The "no visual question" claim is now a command
+
+`node design/review/check-coverage.mjs` reads the **672 classes** the twelve page templates actually use,
+groups them into **eighteen families**, and asks of each: has the record answered the dimension that owns
+this family? Eight do. Ten do not, and each names precisely which decision is missing:
+
+| Family | Classes | Open because |
+|---|---|---|
+| controls | 41 | button-prominence, button-form, input, selection |
+| panel | 16 | surface-ramp, elevation, radius |
+| rule | 9 | surface-ramp |
+| colour | 27 | surface-ramp, status-hues |
+| corner | 8 | radius |
+| interaction | 3 | motion-level, motion-timing |
+| link | 3 | button-prominence |
+| popover | 4 | button-prominence, selection |
+| layer | 1 | elevation |
+| prose | 2 | statement-mode |
+
+No family is unmapped any more: every class in the templates traces to a dimension, and the ones that are
+open are open because an answer is missing rather than because nobody asked. That is the difference
+between an incomplete record and an incomplete catalogue, and the script is what tells them apart.
 
 ## Resume here
 
