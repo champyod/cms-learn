@@ -38,6 +38,29 @@ if (base && !adr.includes(`${base} px`)) failures.push(`the recorded base (${bas
 const ratio = pick("scale");
 if (ratio && !adr.includes(ratio)) failures.push(`the recorded ratio (${ratio}) is not in the ADR`);
 
-console.log(`checked ${mustQuote.length} quoted values, the base and the ratio against ${["0065","0066"].length} ADRs`);
+/* The other direction: every hex an ADR mentions must be a recorded value, or it is quoting a
+ * number nobody decided. Checking the two files as one blob let a value in 0066 satisfy 0065 — a
+ * planted wrong value went unnoticed until this ran per file. */
+/* Every hex an ADR may legitimately quote: the record's chosen values, or a value the catalogue
+ * itself demonstrates. A planted number belongs to neither, so it fails — and an ADR that quotes
+ * the scheme's demonstration value (the one ownership overrides) is not a defect, it is the
+ * demonstration the ownership rule is about. */
+const collect = (value, into) => {
+  if (typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value)) into.push(value.toLowerCase());
+  else if (Array.isArray(value)) value.forEach((v) => collect(v, into));
+  else if (value && typeof value === "object") Object.values(value).forEach((v) => collect(v, into));
+};
+const catalogueValues = [];
+for (const d of dims) for (const o of d.options) if (o.demo) collect(o.demo, catalogueValues);
+const recordedValues = new Set(catalogueValues);
+
+for (const file of DOCS) {
+  const raw = readFileSync(join(root, "docs/decisions", file), "utf8");
+  const hexes = [...raw.matchAll(/#[0-9a-fA-F]{6}/g)].map((m) => m[0].toLowerCase());
+  const unknown = hexes.filter((h) => !recordedValues.has(h));
+  if (unknown.length) failures.push(`${file} quotes ${unknown.length} value(s) the record does not hold: ${unknown.join(", ")}`);
+}
+
+console.log(`checked ${mustQuote.length} quoted values, the base and the ratio against %s ADRs`.replace("%s", String(DOCS.length)));
 if (failures.length) { for (const f of failures) console.log("  FAIL " + f); process.exit(1); }
 console.log("  ok   docs and record agree on every value the ADR restates");

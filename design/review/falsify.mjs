@@ -1,0 +1,95 @@
+/* Prove each check can fail.
+ *
+ * The repo's own rule: a green gate with no falsification run is half the evidence. This plants one
+ * defect per check, on a copy of the tree, and asserts the check goes red for that reason.
+ *
+ * Run: node design/review/falsify.mjs
+ */
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { tmpdir } from "node:os";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, "..", "..");
+
+const run = (dir, script, args = []) => spawnSync(process.execPath, [join(dir, "design/review", script), ...args], { encoding: "utf8" });
+
+const CASES = [
+  {
+    name: "record: an id that is not a dimension",
+    script: "check-record.mjs",
+    plant(dir) {
+      const p = join(dir, "design/review/answers.json");
+      const a = JSON.parse(readFileSync(p, "utf8"));
+      a["no-such-dimension"] = ["whatever"];
+      writeFileSync(p, JSON.stringify(a, null, 2));
+    },
+    expect: /is recorded but no dimension carries it/,
+  },
+  {
+    name: "record: a deferral with no reason",
+    script: "check-record.mjs",
+    plant(dir) {
+      const p = join(dir, "design/review/answers.json");
+      const a = JSON.parse(readFileSync(p, "utf8"));
+      a.radius = [];
+      writeFileSync(p, JSON.stringify(a, null, 2));
+    },
+    expect: /deferred with no reason/,
+  },
+  {
+    name: "docs: an ADR that quotes the wrong value",
+    script: "check-docs.mjs",
+    plant(dir) {
+      const p = join(dir, "docs/decisions/0065-the-visual-direction-comes-from-the-record.md");
+      writeFileSync(p, readFileSync(p, "utf8").replace("#141210", "#101010"));
+    },
+    expect: /quotes .*the record does not hold|does not quote the recorded value/,
+  },
+  {
+    name: "tokens: a generator that drops a value the record holds",
+    script: "check-tokens.mjs",
+    plant(dir) {
+      const p = join(dir, "design/review/gen-tokens.mjs");
+      writeFileSync(p, readFileSync(p, "utf8").replace("--accent:", "--accent-renamed:"));
+    },
+    expect: /accent/, // the round-trip or the write check must notice
+  },
+  {
+    name: "templates: a bar missing the Progress link the record names",
+    script: "check-templates.mjs",
+    plant(dir) {
+      const p = join(dir, "design/pages/layout.tsx");
+      writeFileSync(p, readFileSync(p, "utf8").replace(/nav\.progress/g, "nav.progressOmitted"));
+    },
+    expect: /nav-ia/,
+  },
+  {
+    name: "coverage: a class no dimension owns",
+    script: "check-coverage.mjs",
+    plant(dir) {
+      const p = join(dir, "design/pages/tasks.tsx");
+      writeFileSync(p, readFileSync(p, "utf8").replace('className="', 'className="unowned-thing '));
+    },
+    expect: /no dimension owns it/,
+  },
+];
+
+let caught = 0;
+for (const c of CASES) {
+  const dir = mkdtempSync(join(tmpdir(), "falsify-"));
+  cpSync(root, dir, { recursive: true, filter: (src) => !src.includes(".git") && !src.includes("node_modules") });
+  c.plant(dir);
+  const result = run(dir, c.script);
+  const output = `${result.stdout || ""}${result.stderr || ""}`;
+  const wentRed = result.status !== 0;
+  const forTheReason = c.expect.test(output);
+  rmSync(dir, { recursive: true, force: true });
+  if (wentRed && forTheReason) { caught += 1; console.log(`  caught   ${c.name}`); }
+  else console.log(`  MISSED   ${c.name} — exit ${result.status}, ${wentRed ? "wrong reason" : "still green"}`);
+}
+
+console.log(`\n${caught}/${CASES.length} planted defects were caught for the right reason`);
+process.exit(caught === CASES.length ? 0 : 1);
