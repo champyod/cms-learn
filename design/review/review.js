@@ -849,6 +849,17 @@ const APPLY = {
     if (!MT.includes(optId)) return taskPage({ energy: levelFor("energy") });
     return taskPage({ energy: levelFor("energy"), mt: optId });
   },
+  "code-family": (optId) => {
+    const CODE = {
+      commit: "'Commit Mono', 'Noto Sans Thai', monospace",
+      jetbrains: "'JetBrains Mono', 'Noto Sans Thai', monospace",
+      "plex-mono": "'IBM Plex Mono', 'Noto Sans Thai', monospace",
+      arundina: "'Arundina Sans Mono', monospace",
+    }[optId];
+    if (!CODE) return taskPage({ energy: levelFor("energy") });
+    const base = fontsFromRecord();
+    return taskPage({ energy: levelFor("energy"), fonts: { ui: base.ui, prose: base.prose, code: CODE, title: base.title, thai: base.thai } });
+  },
   metaphor: (optId) => {
     const M = {
       console: { run: "Run", submit: "Submit", ok: "Accepted", frame: "" },
