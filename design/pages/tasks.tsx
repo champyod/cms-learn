@@ -98,29 +98,44 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
       </p>
 
       {when(mode, "has_tasks")}
-      <RepeatList
-        mode={mode}
-        tag="ul"
-        className="mt-6 grid gap-3"
-        alias="task"
-        collection="tasks"
-        items={data.tasks}
-        placeholder={placeholderTask}
-      >
-        {(task) => (
-          <li className="card border border-base-300 bg-base-200">
-            <div className="card-body flex-row items-center justify-between gap-3 p-4">
-              <a className="link link-hover font-medium" href={"/tasks/" + slot(mode, "task.id", task.id)}>
-                {slot(mode, "task.title", task.title)}
-              </a>
-              <span className="text-sm opacity-70">
-                {slot(mode, "difficulty_label", data.difficulty_label)}{" "}
+      {/* The recorded answer is a table with a header band and striped rows: a bank is read down
+          columns, and the header is what makes two rows comparable. The two columns the model carries
+          today are the title and the difficulty; topic and solved-state columns are named by the record
+          and need fields the fixture does not have yet. */}
+      <table className="table table-sm mt-6 w-full">
+        <thead>
+          <tr className="border-b border-base-300">
+            <th scope="col" className="text-left font-semibold">
+              {slot(mode, "task_label", data.heading)}
+            </th>
+            <th scope="col" className="w-28 text-right font-semibold">
+              {slot(mode, "difficulty_label", data.difficulty_label)}
+            </th>
+          </tr>
+        </thead>
+        <RepeatList
+          mode={mode}
+          tag="tbody"
+          className="[&_tr:nth-child(even)]:bg-base-200"
+          alias="task"
+          collection="tasks"
+          items={data.tasks}
+          placeholder={placeholderTask}
+        >
+          {(task) => (
+            <tr>
+              <td>
+                <a className="link link-hover font-medium" href={"/tasks/" + slot(mode, "task.id", task.id)}>
+                  {slot(mode, "task.title", task.title)}
+                </a>
+              </td>
+              <td className="text-right tabular-nums opacity-70">
                 {slot(mode, "task.difficulty", String(task.difficulty))}
-              </span>
-            </div>
-          </li>
-        )}
-      </RepeatList>
+              </td>
+            </tr>
+          )}
+        </RepeatList>
+      </table>
       {otherwise(mode)}
       <p className="mt-6 opacity-70">{slot(mode, "empty_label", data.empty_label)}</p>
       {endWhen(mode)}

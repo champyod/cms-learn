@@ -58,7 +58,9 @@ const FAMILIES = [
 /* A variant prefix (`sm:`, `hover:`, `dark:`) says when a class applies, not what it styles, so
  * it is stripped before the family is matched. Alignment and margin utilities belong to layout and
  * spacing, which keeps the audit from reporting a gap where there is only a prefix. */
-const bare = (c) => c.replace(/^[a-z]+:/, "");
+/* A variant can be a word or a bracketed selector, and either can stack, so both are stripped before
+ * the family is matched. A table's striped rows arrive as `[&_tr:nth-child(even)]:bg-base-200`. */
+const bare = (c) => c.replace(/^(\[[^\]]+\]|[a-z]+):/, "");
 const seen = new Map();
 for (const c of classes) {
   const fam = FAMILIES.find((f) => f.test.test(bare(c)));
