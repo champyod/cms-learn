@@ -38,6 +38,16 @@ fi
 # The desired-state diff is computed in a plan database. The schema container has no gateway, so pgschema
 # cannot fetch its embedded server there; the database being migrated is also the plan database.
 : "${PGHOST:?set PGHOST}" "${PGPORT:?set PGPORT}" "${PGDATABASE:?set PGDATABASE}" "${PGUSER:?set PGUSER}"
+# The plan is rendered FOR the deployment owner, and pgschema refuses a plan whose role is absent. The
+# deployment creates that role through roles.sql; a gate's own cluster does not, which is how three gates
+# reached a plan without it. Ensuring it here means no caller can, and the block is a no-op wherever
+# roles.sql has already run. The name comes from the same file the cluster helper reads, not a second list.
+owner="$(sed -n 's/^POSTGRES_USER=//p' "$repo/deploy/.env.example" 2>/dev/null | head -1)"
+[ -n "$owner" ] || die "deploy/.env.example names no POSTGRES_USER, so the plan owner cannot be ensured"
+if [ "$(psql -X -tAc "SELECT 1 FROM pg_roles WHERE rolname = '${owner}'")" != "1" ]; then
+  psql -X -q -v ON_ERROR_STOP=1 -c "CREATE ROLE \"${owner}\" LOGIN SUPERUSER" >/dev/null
+fi
+
 exec "$pgschema_bin" apply --file "$plan_dir/0001_init.sql" \
   --plan-host "$PGHOST" --plan-port "$PGPORT" --plan-db "$PGDATABASE" --plan-user "$PGUSER" \
   --auto-approve "$@"
