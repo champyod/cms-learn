@@ -735,6 +735,29 @@ nav-ia       CMS Learn Curriculum Tasks Progress ไทย / EN Sign in
 header-info  CMS Learn Curriculum Tasks Progress Search or ⌘K ไทย A
 ```
 
+## Every answered decision changes the page
+
+The operator's own standard is that a preview must be *"not any rendering effected"* — a choice that
+changes nothing is a silent no-op, and this track has produced several. So all thirty-three answered
+dimensions were opened twice, once rendering the record's answer and once a different option, and the
+stage's full content hashed:
+
+```
+every answered dimension changes the page when its answer changes
+```
+
+Two measurement traps found on the way, both worth knowing before repeating this:
+
+- A hash built from a **prefix** of the page reported four renderers as no-ops — spacing, measure, scale
+  and light-set. All four react; the change was one character inside the style attribute, past the
+  prefix, and the length was identical. Hashed whole, none is a no-op.
+- The probe that followed confirmed it directly: spacing moves `--sp-gap` from 12px to 24px, measure sets
+  `--measure` from none to 50ch, scale moves `--s-1` from 12px to 14.2px.
+
+How to run it: set `design/review/current.txt` to the dimension, load the root with the record, then again
+with `localStorage["cms-learn-design-review-v1"]` holding a different option for that dimension, and
+compare the stage's content whole — never a prefix. Restore `current.txt` afterwards.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
