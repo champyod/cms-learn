@@ -88,6 +88,15 @@ const CASES = [
     expect: /UNRESOLVED  ?dark ground/,
   },
   {
+    name: "docs: the handoff stating a smaller option space than the catalogue holds",
+    script: "check-docs.mjs",
+    plant(dir) {
+      const p = join(dir, "design/HANDOFF.md");
+      writeFileSync(p, readFileSync(p, "utf8").replace("twelve layers, 76 dimensions", "ten layers, 69 dimensions"));
+    },
+    expect: /HANDOFF\.md says ten layers, 69 dimensions/,
+  },
+  {
     name: "docs: the README recommending a server that cannot map the record",
     script: "check-docs.mjs",
     plant(dir) {

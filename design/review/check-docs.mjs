@@ -89,6 +89,18 @@ if (unlisted.length) failures.push(`README.md does not list ${unlisted.join(", "
 else passed.push(`README.md lists all ${onDisk.length} instrument files`);
 for (const f of phantom) failures.push(`README.md lists ${f}, which is not in design/review`);
 
+/* The handoff states the size of the option space in words. It said "ten layers, 69 dimensions"
+ * while the catalogue held twelve and seventy-six, so the first thing a reader learned was wrong. */
+const WORDS = ["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen"];
+const layerCount = window.DESIGN_CATALOGUE.layers.length;
+const dimCount = dims.length;
+const handoff = readFileSync(join(root, "design/HANDOFF.md"), "utf8");
+const stated = handoff.match(/([a-z]+) layers, (\d+) dimensions/i);
+if (!stated) failures.push("HANDOFF.md never states how many layers and dimensions the catalogue holds");
+else if (stated[1].toLowerCase() !== WORDS[layerCount] || Number(stated[2]) !== dimCount)
+  failures.push(`HANDOFF.md says ${stated[1]} layers, ${stated[2]} dimensions; the catalogue holds ${WORDS[layerCount]} and ${dimCount}`);
+else passed.push(`HANDOFF.md states ${WORDS[layerCount]} layers, ${dimCount} dimensions, as the catalogue holds`);
+
 console.log(`checked ${mustQuote.length} quoted values, the base and the ratio against %s ADRs`.replace("%s", String(DOCS.length)));
 for (const p2 of passed) console.log("  ok   " + p2);
 if (failures.length) { for (const f of failures) console.log("  FAIL " + f); process.exit(1); }
