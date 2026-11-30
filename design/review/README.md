@@ -70,6 +70,20 @@ Style choices that do not change the content model can be implemented directly o
 (`web/tokens.css` remains the single token source). Choices that reopen an invariant — a level on a
 task, a placeholder in place of missing content, a second palette — need the ADR first.
 
+## Who decides
+
+**Every design decision is a question call from the operator. One decision per call, never two in one.**
+
+An agent does not decide a design question, does not pick a row, and does not derive an answer from
+another decision — not even when the derivation looks forced by a floor or an earlier choice. What an
+agent may do is measure: state the candidates, render each one for real, put the ratio or the cost beside
+it, and ask.
+
+The previews come before the card: open the decision in the instrument, render every option, and show the
+real result in the chat. A card with no preview is a card the operator cannot answer.
+
+Nothing is bundled. If a question needs two answers, it is two calls.
+
 ## The record's shape
 
 A build session reads three files and needs no prose to parse them:
