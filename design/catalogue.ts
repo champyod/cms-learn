@@ -1,18 +1,17 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import settingsCatalogue from "../deploy/catalogue/settings.json";
 
 // The settings catalogue is the source of the form: the page renders whatever this file declares, so a key
 // enters the UI only by being in the catalogue, and a tier is enforced by the same declaration.
 export type SettingKind = "bool" | "int" | "text";
 export type SettingTier = "public" | "operator" | "secret";
 
-export interface SettingEntry {
-  key: string;
-  kind: SettingKind;
-  tier: SettingTier;
-  default: string;
-  reload: string;
-}
+type CatalogueEntry = (typeof settingsCatalogue)["settings"][number];
+
+export type SettingEntry = {
+  [K in keyof CatalogueEntry]: CatalogueEntry[K];
+};
+
+export type SettingsCatalogue = typeof settingsCatalogue;
 
 export interface SettingsFixture {
   site_name: string;
@@ -30,8 +29,7 @@ export function groupOf(key: string): string {
   return separator === -1 ? key : key.slice(0, separator);
 }
 
-const cataloguePath = join(import.meta.dir, "..", "deploy", "catalogue", "settings.json");
-const catalogue = JSON.parse(readFileSync(cataloguePath, "utf8")) as { settings: SettingEntry[] };
+const catalogue: SettingsCatalogue = settingsCatalogue;
 
 export const settingsFixture: SettingsFixture = {
   site_name: "CMS Learn",

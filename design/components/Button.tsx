@@ -7,8 +7,11 @@ export interface ButtonProps {
   children: React.ReactNode;
 }
 
-export function Button({ variant = "primary", size = "md", type = "submit", href, className = "", children }: ButtonProps) {
-  const classes = variant === "link" ? "link link-hover text-sm" : `btn btn-${size} btn-${variant}`;
+export function Button({ variant = "primary", size, type = "submit", href, className = "", children }: ButtonProps) {
+  const classes =
+    variant === "link"
+      ? "link link-hover text-sm"
+      : ["btn", size, `btn-${variant}`].filter((part) => part !== undefined).join(" ");
   const all = className === "" ? classes : `${classes} ${className}`;
   if (href !== undefined) {
     return (

@@ -16,7 +16,9 @@ import type { Mode } from "./slots.ts";
 
 // The registry is the single list of pages. The gate compares it against the templates on disk, so a page
 // without a generated template — or a template with no page — is a failure rather than a silent omission.
-export const pages: Record<string, (mode: Mode) => React.ReactElement> = {
+export type PageComponent = (mode: Mode) => React.ReactElement;
+
+export const pages: Record<string, PageComponent> = {
   admin_home: (mode) => <AdminHome mode={mode} data={adminFixture} />,
   admin_generate: (mode) => <AdminGenerate mode={mode} data={generateFixture} />,
   admin_models: (mode) => <AdminModels mode={mode} data={modelsFixture} />,

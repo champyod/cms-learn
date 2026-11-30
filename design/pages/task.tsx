@@ -76,7 +76,7 @@ export function Task({ mode, data }: { mode: Mode; data: TaskFixture }) {
           </div>
 
           {/* Outside the form: the submission must never depend on the island loading. */}
-          <script src="/static/island.js" defer />
+          {mode === "template" && <script src="/static/island.js" defer />}
 
           {/* One stream per open page: the server pushes the fragment when the verdict write happens, and
               without JavaScript the page simply keeps the pending line it rendered. */}
@@ -88,7 +88,7 @@ export function Task({ mode, data }: { mode: Mode; data: TaskFixture }) {
               <p className="opacity-70">{slot(mode, "verdict_pending", data.verdict_pending)}</p>
             </section>
           </div>
-          <script src="/static/verdict.js" defer />
+          {mode === "template" && <script src="/static/verdict.js" defer />}
         </>
       }
     />

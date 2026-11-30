@@ -145,8 +145,7 @@ const placeholderSetting: SettingEntry = {
   kind: "text",
   tier: "secret",
   default: "",
-  description_en: "",
-  description_th: "",
+  reload: "cold",
 };
 
 function Field({ mode, setting }: { mode: Mode; setting: SettingEntry }) {

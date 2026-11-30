@@ -10,6 +10,16 @@ import { Layout } from "./layout.tsx";
 // The state cell and the refusal are separate rows on purpose: a job that failed has both, and a reader
 // needs the sentence the step refused with, not only the word "failed".
 
+export interface GenerationJobRow {
+  id: string;
+  task_id: string;
+  state: string;
+  refusal: string;
+  has_refusal: boolean;
+  steps_line: string;
+  steps_done: string;
+}
+
 export interface GenerateFixture {
   site_name: string;
   heading: string;
@@ -158,7 +168,7 @@ function Body({ mode, data }: { mode: Mode; data: GenerateFixture }) {
         <p className="mt-4 opacity-70">{slot(mode, "empty_label", data.empty_label)}</p>
         {endWhen(mode)}
       </section>
-      <script src="/static/generation.js" defer />
+      {mode === "template" && <script src="/static/generation.js" defer />}
     </>
   );
 }
