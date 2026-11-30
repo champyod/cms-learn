@@ -78,6 +78,8 @@ TEST_CASE("the proof prompt asks for three theorems and refuses a shortcut", "[g
   CHECK(prompt->find("O(n)") != std::string::npos);
   CHECK(prompt->find("no Admitted") != std::string::npos);
   CHECK(prompt->find("max n: 2000") != std::string::npos);
+  // The syntax is shown, not guessed: the sample is a file the kernel accepts.
+  CHECK(prompt->find("Theorem example") != std::string::npos);
 }
 
 TEST_CASE("an empty answer is refused as proving nothing", "[generate]") {

@@ -27,6 +27,15 @@ constexpr std::string_view SHAPE =
     "Rules: no code fence. No Axiom, no Parameter, no Admitted, no admit, no Abort: a file that ends its goal with "
     "one of them is a claim with no argument behind it, and it is refused.\n";
 
+/// A file the kernel accepts, shown so the syntax is not guessed. It states what a proof of this assistant looks
+/// like end to end: the import, the scope, the theorem, and every tactic that closes it.
+constexpr std::string_view WORKED_EXAMPLE =
+    "\nA file this kernel accepts, so the syntax is not a guess:\n"
+    "From Stdlib Require Import ZArith.\n"
+    "Open Scope Z_scope.\n"
+    "Theorem example : forall a b : Z, 0 <= a -> 0 <= b -> 0 <= a + b.\n"
+    "Proof. intros a b Ha Hb. apply Z.add_nonneg_nonneg; assumption. Qed.\n";
+
 constexpr std::string_view SHORTCUTS[] = {"Admitted", "admit", "Abort", "Axiom", "Parameter"};
 
 /// @return Which shortcut @p source uses, or nothing when it states its goals honestly.
@@ -55,7 +64,7 @@ auto proof_prompt(const Specification& specification, std::string_view complexit
   if (!framed) {
     return std::unexpected(framed.error());
   }
-  return std::string{ROLE} + *framed + std::string{SHAPE};
+  return std::string{ROLE} + *framed + std::string{SHAPE} + std::string{WORKED_EXAMPLE};
 }
 
 auto proof_refusal(std::string_view source) -> Result<void> {
