@@ -67,6 +67,18 @@ const CASES = [
     expect: /nav-ia/,
   },
   {
+    name: "consistency: a restated role with no owner",
+    script: "check-consistency.mjs",
+    plant(dir) {
+      /* Removing the owner is the defect the ownership table prevents: without it the same role
+       * arrives with two values and nothing says which is the decision. */
+      const p = join(dir, "design/review/check-consistency.mjs");
+      const text = readFileSync(p, "utf8").replace(/  "dark ground": "ground",\n/, "");
+      writeFileSync(p, text);
+    },
+    expect: /UNRESOLVED  ?dark ground/,
+  },
+  {
     name: "coverage: a class no dimension owns",
     script: "check-coverage.mjs",
     plant(dir) {
