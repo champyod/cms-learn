@@ -105,6 +105,7 @@ else
 fi
 
 CMSLEARN_DATABASE_URL="$database_url" \
+  env -u CMSLEARN_S3_ENDPOINT -u CMSLEARN_S3_REGION -u CMSLEARN_S3_BUCKET -u CMSLEARN_S3_ACCESS_KEY_ID -u CMSLEARN_S3_SECRET_ACCESS_KEY \
   "$seeder" --content "$repo/content" >"$work/seed.log" 2>&1 \
   || { echo "  [!!] the seeder failed"; tail -5 "$work/seed.log"; exit 1; }
 imported="$(psql_db -c "SELECT count(*) FROM task_visibility")"
