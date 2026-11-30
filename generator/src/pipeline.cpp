@@ -20,12 +20,14 @@
 #include <cms/db/transaction.hpp>
 #include <cms/generate/planner.hpp>
 #include "json.hpp"
+#include "text.hpp"
 #include <cms/generate/sampler.hpp>
 
 namespace cms::generate {
 namespace {
 
 constexpr std::string_view SCORE_MODE_FIELD = "score_mode";
+constexpr std::string_view LANGUAGES_FIELD = "languages";
 constexpr std::string_view SCORE_MODE_BY_GROUPS = "subtasks";
 constexpr std::int16_t PLAN_STEP = 1;
 constexpr std::int16_t JUDGE_STEP = 2;
@@ -275,6 +277,34 @@ auto load_brief(cms::db::connection& database, const JobClaim& claim) -> Result<
                                    " counts its marks by " + brief.score_mode + ", and this pipeline builds a task " +
                                    "from its groups: set the score mode to " + std::string{SCORE_MODE_BY_GROUPS} +
                                    " to generate one"));
+  }
+
+  // The languages a draft declares are its own: a tag list on the task, so a task can be written in more than the
+  // languages its statement rows happen to be in. Each tag is resolved against the content below, which is what
+  // keeps a language's name out of this binary.
+  for (const auto& row : database(sqlpp::select(cms::db::taskFieldValues.value)
+                                      .from(cms::db::taskFieldValues)
+                                      .where(cms::db::taskFieldValues.taskId == claim.task_id &&
+                                             cms::db::taskFieldValues.taskVersion ==
+                                                 static_cast<std::int64_t>(claim.task_version) &&
+                                             cms::db::taskFieldValues.fieldKey == LANGUAGES_FIELD))) {
+    auto text = std::string{row.value};
+    if (text.size() >= 2 && text.front() == '"' && text.back() == '"') {
+      text = text.substr(1, text.size() - 2);
+    }
+    auto start = std::size_t{0};
+    while (start <= text.size()) {
+      const auto comma = text.find(',', start);
+      const auto piece = std::string{text.substr(start, comma == std::string::npos ? std::string::npos : comma - start)};
+      const auto tag = std::string{cms::generate::detail::trimmed(piece)};
+      if (!tag.empty() && std::find(brief.locales.begin(), brief.locales.end(), tag) == brief.locales.end()) {
+        brief.locales.emplace_back(tag);
+      }
+      if (comma == std::string::npos) {
+        break;
+      }
+      start = comma + 1;
+    }
   }
 
   for (const auto& row : database(sqlpp::select(cms::db::taskStatements.locale)
