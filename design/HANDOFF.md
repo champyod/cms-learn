@@ -957,6 +957,30 @@ Checked what the change relies on:
 Tailwind CLI is absent and the command fails with `Can't resolve 'tailwindcss' in …/web`. The classes are
 in families the compiler already emits, but the compiled output itself was not produced in this session.
 
+## The product's colours already come from the token file
+
+Checked before trusting the rebuild: `web/app.css` defines the daisyUI theme entirely in terms of token
+variables — `--color-base-100: var(--bg)`, `--color-primary: var(--accent)`, `--color-error: var(--bad)`,
+`--radius-field: var(--radius)`, `--border: var(--border-w)`. There is no second palette in the stylesheet,
+so a token rebuilt from the record reaches the product through this mapping and nothing has to be
+reconciled by hand.
+
+That also makes the eleven undefined names concrete rather than abstract. Each is referenced by the theme
+or the type scale, so a rebuild that leaves them out does not "lose a colour" loosely — it blanks these
+roles:
+
+| Undefined name | Referenced by |
+|---|---|
+| `--surface` `--surface-2` `--surface-3` | `--color-base-200/300`, `--color-neutral` |
+| `--ok` `--warn` `--bad` `--info` | `--color-success/warning/error/info` |
+| `--radius` | four radius roles |
+| `--border-w` | `--border` |
+| `--font-mono` | `--font-mono` |
+| `--border-strong` `--faint` | used directly by `app.css` |
+
+Which is why `apply-tokens` refuses rather than writing a file with blanks, and why the five open
+dimensions are the only thing between the record and a visible product change.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
