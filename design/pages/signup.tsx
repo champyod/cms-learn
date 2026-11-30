@@ -1,5 +1,6 @@
 import { slot, type Mode } from "../slots.ts";
 import type { SignupFixture } from "../fixtures.ts";
+import { Button } from "../components/Button.tsx";
 import { Layout } from "./layout.tsx";
 
 // The sign-up page. Like the sign-in form it writes no value attribute, so a refused submission is shown a
@@ -51,9 +52,7 @@ export function Signup({ mode, data }: { mode: Mode; data: SignupFixture }) {
                 required
               />
             </label>
-            <button className="btn btn-primary mt-2" type="submit">
-              {slot(mode, "submit_label", data.submit_label)}
-            </button>
+            <Button className="mt-2" size="sm">{slot(mode, "submit_label", data.submit_label)}</Button>
           </form>
 
           <p className="mt-6 text-sm">

@@ -1,5 +1,6 @@
 import { endWhen, otherwise, slot, when, type Mode } from "../slots.ts";
 import { RepeatList } from "../repeat.tsx";
+import { Button } from "../components/Button.tsx";
 import { Layout } from "./layout.tsx";
 
 // The generation screen (ADR 0062). A teacher writes a brief, and the page says where the job is: each of
@@ -113,9 +114,7 @@ function Body({ mode, data }: { mode: Mode; data: GenerateFixture }) {
             <span className="label-text">{slot(mode, "brief_label", data.brief_label)}</span>
             <textarea className="textarea textarea-bordered w-full" name="brief" rows={4} required />
           </label>
-          <button className="btn btn-primary w-fit" type="submit">
-            {slot(mode, "submit_label", data.submit_label)}
-          </button>
+          <Button className="w-fit">{slot(mode, "submit_label", data.submit_label)}</Button>
         </form>
       </section>
 

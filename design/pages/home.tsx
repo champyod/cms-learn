@@ -1,6 +1,7 @@
 import { endWhen, slot, when, type Mode } from "../slots.ts";
-import type { PageFixture, StageFixture, TrackFixture } from "../fixtures.ts";
 import { RepeatList } from "../repeat.tsx";
+import type { PageFixture, StageFixture, TrackFixture } from "../fixtures.ts";
+import { Button } from "../components/Button.tsx";
 import { Layout } from "./layout.tsx";
 
 // The curriculum page. Written once: every value goes through a slot, so the design gallery shows the
@@ -143,14 +144,13 @@ function StageList({
             {endWhen(mode)}
             {endWhen(mode)}
             {endWhen(mode)}
-            <a
-              className="btn btn-sm btn-primary mt-2"
-              href={
-                "/tasks?track=" + slot(mode, "track.id", "t") + "&stage=" + slot(mode, "stage.id", "s")
-              }
+            <Button
+              className="mt-2"
+              size="sm"
+              href={"/tasks?track=" + slot(mode, "track.id", "t") + "&stage=" + slot(mode, "stage.id", "s")}
             >
               {slot(mode, "start_label", data.start_label)}
-            </a>
+            </Button>
           </div>
         </li>
       )}

@@ -4,6 +4,7 @@
 // level table), so this page holds no copy of a band: the words and the numbers arrive in the model.
 import { endWhen, otherwise, slot, when, type Mode } from "../slots.ts";
 import type { LevelChoice, TaskListFixture, TaskListRow, TopicChoice } from "../fixtures.ts";
+import { Button } from "../components/Button.tsx";
 import { RepeatList } from "../repeat.tsx";
 import { Layout } from "./layout.tsx";
 
@@ -86,9 +87,9 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
           </RepeatList>
         </fieldset>
 
-        <button className="btn btn-sm btn-primary justify-self-start" type="submit">
+        <Button className="justify-self-start" size="sm">
           {slot(mode, "apply_label", data.apply_label)}
-        </button>
+        </Button>
       </form>
 
       <p className="mt-6 text-sm opacity-70">

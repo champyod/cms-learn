@@ -1,5 +1,6 @@
 import { endWhen, otherwise, slot, when, type Mode } from "../slots.ts";
 import { RepeatList } from "../repeat.tsx";
+import { Button } from "../components/Button.tsx";
 import { Layout } from "./layout.tsx";
 
 // The authoring form. Every control on this page comes from a row the database holds: the type picks which
@@ -153,12 +154,13 @@ export function AdminTaskForm({ mode, data }: { mode: Mode; data: TaskFormFixtur
             placeholder={placeholderType}
           >
             {(type) => (
-              <a
-                className="btn btn-sm btn-outline"
+              <Button
+                variant="outline"
+                size="sm"
                 href={"/admin/tasks/new?type_id=" + slot(mode, "type.id", type.id)}
               >
                 {slot(mode, "type.title", type.title)}
-              </a>
+              </Button>
             )}
           </RepeatList>
           {otherwise(mode)}
@@ -220,9 +222,7 @@ export function AdminTaskForm({ mode, data }: { mode: Mode; data: TaskFormFixtur
             <p className="opacity-70">{slot(mode, "no_fields_label", data.no_fields_label)}</p>
             {endWhen(mode)}
 
-            <button className="btn btn-primary w-fit" type="submit">
-              {slot(mode, "submit_label", data.submit_label)}
-            </button>
+            <Button className="w-fit">{slot(mode, "submit_label", data.submit_label)}</Button>
           </form>
           {endWhen(mode)}
         </>

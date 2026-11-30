@@ -1,6 +1,7 @@
 import { endWhen, loopEnd, loopStart, otherwise, slot, when, type Mode } from "../slots.ts";
 import type { AdminFixture, AdminFixtureRow, LearnerRow, RoleFixture } from "../fixtures.ts";
 import { RepeatList } from "../repeat.tsx";
+import { Button } from "../components/Button.tsx";
 import { Layout } from "./layout.tsx";
 
 // The administrator panel. One page, a roster and five forms, each worth one sentence: the server owns the
@@ -82,9 +83,7 @@ export function AdminHome({ mode, data }: { mode: Mode; data: AdminFixture }) {
               <Field mode={mode} label={slot(mode, "email_label", data.email_label)} name="email" kind="email" />
               <Field mode={mode} label={slot(mode, "level_label", data.level_label)} name="level_id" kind="text" />
               <Field mode={mode} label={slot(mode, "password_label", data.password_label)} name="password" kind="password" />
-              <button className="btn btn-primary mt-2" type="submit">
-                {slot(mode, "submit_label", data.submit_label)}
-              </button>
+              <Button className="mt-2">{slot(mode, "submit_label", data.submit_label)}</Button>
             </form>
 
             <form className="grid gap-4" action="/admin/create-admin" method="post">
@@ -93,27 +92,21 @@ export function AdminHome({ mode, data }: { mode: Mode; data: AdminFixture }) {
               <Field mode={mode} label={slot(mode, "handle_label", data.handle_label)} name="handle" kind="text" required />
               <Field mode={mode} label={slot(mode, "role_label", data.role_label)} name="roles" kind="text" />
               <Field mode={mode} label={slot(mode, "password_label", data.password_label)} name="password" kind="password" />
-              <button className="btn btn-primary mt-2" type="submit">
-                {slot(mode, "submit_label", data.submit_label)}
-              </button>
+              <Button className="mt-2">{slot(mode, "submit_label", data.submit_label)}</Button>
             </form>
 
             <form className="grid gap-4" action="/admin/approve" method="post">
               <input type="hidden" name="csrf_token" value={slot(mode, "csrf_token", data.csrf_token)} />
               <h2 className="text-lg font-semibold">{slot(mode, "approve_label", data.approve_label)}</h2>
               <Field mode={mode} label={slot(mode, "learner_id_label", data.learner_id_label)} name="learner_id" kind="text" required />
-              <button className="btn btn-primary mt-2" type="submit">
-                {slot(mode, "submit_label", data.submit_label)}
-              </button>
+              <Button className="mt-2">{slot(mode, "submit_label", data.submit_label)}</Button>
             </form>
 
             <form className="grid gap-4" action="/admin/revoke-admin" method="post">
               <input type="hidden" name="csrf_token" value={slot(mode, "csrf_token", data.csrf_token)} />
               <h2 className="text-lg font-semibold">{slot(mode, "revoke_admin_label", data.revoke_admin_label)}</h2>
               <Field mode={mode} label={slot(mode, "admin_id_label", data.admin_id_label)} name="admin_id" kind="text" required />
-              <button className="btn btn-primary mt-2" type="submit">
-                {slot(mode, "submit_label", data.submit_label)}
-              </button>
+              <Button className="mt-2">{slot(mode, "submit_label", data.submit_label)}</Button>
             </form>
 
             <form className="grid gap-4" action="/admin/issue-verification" method="post">
@@ -122,9 +115,7 @@ export function AdminHome({ mode, data }: { mode: Mode; data: AdminFixture }) {
                 {slot(mode, "issue_verification_label", data.issue_verification_label)}
               </h2>
               <Field mode={mode} label={slot(mode, "learner_id_label", data.learner_id_label)} name="learner_id" kind="text" required />
-              <button className="btn btn-primary mt-2" type="submit">
-                {slot(mode, "submit_label", data.submit_label)}
-              </button>
+              <Button className="mt-2">{slot(mode, "submit_label", data.submit_label)}</Button>
             </form>
 
         <section className="mt-10">
@@ -179,9 +170,7 @@ export function AdminHome({ mode, data }: { mode: Mode; data: AdminFixture }) {
               kind="text"
               required
             />
-            <button className="btn btn-primary w-fit" type="submit">
-              {slot(mode, "submit_label", data.submit_label)}
-            </button>
+            <Button className="w-fit">{slot(mode, "submit_label", data.submit_label)}</Button>
           </form>
         </section>
           </section>

@@ -1,5 +1,6 @@
 import { slot, type Mode } from "../slots.ts";
 import type { SigninFixture } from "../fixtures.ts";
+import { Button } from "../components/Button.tsx";
 import { Layout } from "./layout.tsx";
 
 // The sign-in page. Neither input carries a default: the form is written again empty on every visit, so a
@@ -41,9 +42,7 @@ export function Signin({ mode, data }: { mode: Mode; data: SigninFixture }) {
                 required
               />
             </label>
-            <button className="btn btn-primary mt-2" type="submit">
-              {slot(mode, "submit_label", data.submit_label)}
-            </button>
+            <Button className="mt-2" size="sm">{slot(mode, "submit_label", data.submit_label)}</Button>
           </form>
 
           <p className="mt-6 text-sm">

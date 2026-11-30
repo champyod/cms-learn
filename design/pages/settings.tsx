@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { endWhen, loopEnd, loopStart, otherwise, slot, when, type Mode } from "../slots.ts";
 import { groupOf, type SettingsFixture, type SettingEntry } from "../catalogue.ts";
 import { RepeatList } from "../repeat.tsx";
+import { Button } from "../components/Button.tsx";
 import { Layout } from "./layout.tsx";
 
 // The settings form, generated from the catalogue rather than written per key: adding a setting is a change
@@ -65,9 +66,7 @@ export function Settings({ mode, data }: { mode: Mode; data: SettingsFixture }) 
             >
               {(setting) => <Field mode={mode} setting={setting} />}
             </RepeatList>
-            <button className="btn btn-primary mt-2" type="submit">
-              {slot(mode, "submit_label", data.submit_label)}
-            </button>
+            <Button className="mt-2">{slot(mode, "submit_label", data.submit_label)}</Button>
           </form>
         </>
       }

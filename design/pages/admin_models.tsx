@@ -1,5 +1,6 @@
 import { endWhen, loopEnd, loopStart, otherwise, slot, when, type Mode } from "../slots.ts";
 import { RepeatList } from "../repeat.tsx";
+import { Button } from "../components/Button.tsx";
 import { Layout } from "./layout.tsx";
 import type { ModelRow, ModelsFixture } from "../fixtures.ts";
 
@@ -89,18 +90,18 @@ export function AdminModels({ mode, data }: { mode: Mode; data: ModelsFixture })
                         <input type="hidden" name="csrf_token" value={slot(mode, "csrf_token", data.csrf_token)} />
                         <input type="hidden" name="model" value={slot(mode, "model.name", model.name)} />
                         <input type="hidden" name="verb" value={verb(true)} />
-                        <button className="btn btn-xs" type="submit">
+                        <Button size="xs">
                           {actionLabel(true)}
-                        </button>
+                        </Button>
                       </form>
                       {when(mode, "not model.is_default")}
                       <form className="inline ms-1" action={slot(mode, "action", data.action)} method="post">
                         <input type="hidden" name="csrf_token" value={slot(mode, "csrf_token", data.csrf_token)} />
                         <input type="hidden" name="model" value={slot(mode, "model.name", model.name)} />
                         <input type="hidden" name="verb" value="default" />
-                        <button className="btn btn-xs btn-primary" type="submit">
+                        <Button size="xs">
                           {slot(mode, "pick_label", data.pick_label)}
-                        </button>
+                        </Button>
                       </form>
                       {endWhen(mode)}
                     </td>
@@ -150,9 +151,7 @@ export function AdminModels({ mode, data }: { mode: Mode; data: ModelsFixture })
                 <input className="checkbox" type="checkbox" name="is_default" value="true" />
                 <span className="label-text">{slot(mode, "make_default_label", data.make_default_label)}</span>
               </label>
-              <button className="btn btn-primary mt-2" type="submit">
-                {slot(mode, "add_label", data.add_label)}
-              </button>
+              <Button className="mt-2">{slot(mode, "add_label", data.add_label)}</Button>
             </form>
           </section>
         </>

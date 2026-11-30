@@ -1,5 +1,6 @@
 import { slot, type Mode } from "../slots.ts";
 import type { TaskFixture } from "../fixtures.ts";
+import { Button } from "../components/Button.tsx";
 import { Layout } from "./layout.tsx";
 
 // The task page. The form posts a plain `source` field, and that is the whole submission path: the editor
@@ -68,9 +69,7 @@ export function Task({ mode, data }: { mode: Mode; data: TaskFixture }) {
             {/* The island mounts here when its script loads. It replaces the textarea's presentation, never
                 the field: the name and value stay on the form. */}
             <div data-island="editor" data-field="source" hidden={mode === "template" ? undefined : true} />
-            <button className="btn btn-primary mt-3" type="submit">
-              {slot(mode, "submit_label", data.submit_label)}
-            </button>
+            <Button className="mt-3">{slot(mode, "submit_label", data.submit_label)}</Button>
           </form>
 
               </div>
