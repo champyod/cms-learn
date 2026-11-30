@@ -22,7 +22,9 @@ const CHECKS = [
   { dim: "header-info", file: "layout.tsx", want: "set-links-search", present: /type="search"|placeholder=.*(ค้นหา|ِsearch)/i, what: "a search field in the header" },
   /* All three, not one of three: the record says Curriculum, Tasks and Progress, and a check that
    * accepts any one of them reports a false green. */
-  { dim: "nav-ia", file: "layout.tsx", want: "three", present: /nav\.curriculum/, also: [/nav\.tasks/, /nav\.progress/], what: "Curriculum, Tasks and Progress links" },
+  /* Quoted slot keys, not bare prefixes: `nav.progressOmitted` contains `nav.progress`, so a plant
+   * that renames the key satisfied a prefix test and the check reported a divergence as a match. */
+  { dim: "nav-ia", file: "layout.tsx", want: "three", present: /"nav\.curriculum"/, also: [/"nav\.tasks"/, /"nav\.progress"/], what: "Curriculum, Tasks and Progress links" },
   { dim: "task-list", file: "tasks.tsx", want: "table", present: /<table|role="table"/, what: "a table for the bank" },
   { dim: "shell", file: "task.tsx", want: "split", present: /grid-cols-2|lg:grid/, what: "statement and editor side by side" },
   { dim: "home", file: "home.tsx", want: "map", present: /tracks|stages/, what: "the track map" },

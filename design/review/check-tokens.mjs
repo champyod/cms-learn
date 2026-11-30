@@ -41,7 +41,13 @@ const accent = option("accent");
 const light = option("light-set");
 const base = Number(pick("base-size"));
 const ratio = { "1.125": 1.125, "1.2": 1.2, "1.25": 1.25, "1.333": 1.333, "1.414": 1.414, "1.5": 1.5, "1.618": 1.618 }[pick("scale")];
-if (ground) { expected.push(["bg", ground.demo.bg], ["text", ground.demo.ink], ["muted", ground.demo.muted]); }
+if (ground) {
+  /* The muted tone may be moved by its own decision, so the expectation follows the same rule the
+   * generator follows: the muted-tone answer wins over the ground's demonstration value. */
+  const mutedTone = option("muted-tone");
+  const muted = (mutedTone && mutedTone.demo && mutedTone.demo.muted) || ground.demo.muted;
+  expected.push(["bg", ground.demo.bg], ["text", ground.demo.ink], ["muted", muted]);
+}
 if (accent) expected.push(["accent", accent.demo.bg], ["accent-ink", accent.demo.on]);
 if (light) { expected.push(["light-bg", light.demo.light.bg], ["light-accent", light.demo.light.acc]); }
 if (base && ratio) expected.push(["font-size", `${base}px`], ["font-size-sm", `${+(base / ratio).toFixed(1)}px`]);

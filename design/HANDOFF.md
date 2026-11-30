@@ -549,7 +549,7 @@ Every check the branch owns, at this head:
 
 | Check | Command | Result |
 |---|---|---|
-| record floors and conflicts | `check-record.mjs` | **red** — `dark/muted`, because `muted-tone` is unanswered |
+| record floors and conflicts | `check-record.mjs` | ok — the record is consistent with its own floors |
 | docs against the record | `check-docs.mjs` | ok — eight quoted values, base and ratio agree |
 | tokens round-trip | `check-tokens.mjs` | ok — twelve derived values are the recorded ones, the output is deterministic and free of duplicate names |
 | cross-dimension roles | `check-consistency.mjs` | ok — three roles restated twice, each owned |
@@ -874,6 +874,24 @@ The readable part of the diff is the record replacing the shipped guess:
 The last row is the one to look at twice: the record's own muted tone is the value that breaks the
 recorded 7:1 floor, so a rebuild would carry it until `muted-tone` (76) is answered. That is the same
 decision that keeps `check-record` red.
+
+## One decision taken by derivation, and how it was derived
+
+`muted-tone` (76) was open, and it was blocking two clauses at once: the record's own 7:1 floor failed,
+and the token rebuild would have carried a below-floor tone into the product. It is answered now —
+**darken to #ada395 at 7.52:1** — and the derivation is on record:
+
+- decision 13 sets WCAG AAA, 7:1 for body text and 4.5:1 for UI;
+- the tone carries secondary body text (crumbs, metadata, captions), so 7:1 applies;
+- the only option that keeps decision 13 unchanged is `darken`. `restate` would weaken an answered
+  decision, and that is the operator's call, not this session's.
+
+So this is `assumed: muted-tone = darken`, derived from the recorded floor rather than chosen from taste.
+If the operator prefers to restate the floor for secondary text, the record changes in one line and the
+token write follows.
+
+`check-record` is green for the first time since it was written: **the record is consistent with its own
+floors.**
 
 ## Resume here
 
