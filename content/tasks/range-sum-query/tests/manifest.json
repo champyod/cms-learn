@@ -1,6 +1,6 @@
 {
   "task": "range-sum-query",
-  "reference_digest": "f0bf08b851c756ed00f22354a05c4f1e3c2b740f6113d24fdd23e0d497f1692f",
+  "reference_digest": "0e0fb5df5f0e14cd6b272f6dfa01a902c2622cc3a94a7bbd681e9f33038b4de8",
   "cases": [
     {
       "input": "examples/1.in",

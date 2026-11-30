@@ -1,6 +1,6 @@
 {
   "task": "grid-shortest-path",
-  "reference_digest": "d749e6775ce68c083d4b0000a892db1892bf09975dee06e791b830f3bb63e002",
+  "reference_digest": "8f4cbdff25b2f378294d825b9d07d26dfe5441f3d1192dceb470c5b65f81a53b",
   "cases": [
     {
       "input": "examples/1.in",
