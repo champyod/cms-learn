@@ -1,6 +1,6 @@
 # 0002 — Theme and account model
 
-Status: accepted 2026-10-25
+Status: accepted 2026-10-25; §1 superseded by ADR 0065 (the visual direction comes from the record)
 
 ## 1. Visual direction: "judge mono"
 

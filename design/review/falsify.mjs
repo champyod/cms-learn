@@ -49,6 +49,15 @@ const CASES = [
     expect: /quotes .*the record does not hold|does not quote the recorded value/,
   },
   {
+    name: "docs: a superseded ADR with no pointer to its successor",
+    script: "check-docs.mjs",
+    plant(dir) {
+      const p = join(dir, "docs/decisions/0002-theme-and-auth.md");
+      writeFileSync(p, readFileSync(p, "utf8").replace("; §1 superseded by ADR 0065 (the visual direction comes from the record)", ""));
+    },
+    expect: /does not say it is superseded by 0065/,
+  },
+  {
     name: "tokens: a generator that drops a value the record holds",
     script: "check-tokens.mjs",
     plant(dir) {

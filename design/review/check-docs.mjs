@@ -29,6 +29,7 @@ if (accent) mustQuote.push(["accent", accent.demo.bg]);
 if (light) mustQuote.push(["light accent", light.demo.light.acc], ...(light.demo.light.status || []).map((h, i) => [`light status ${i + 1}`, h]));
 
 const failures = [];
+const passed = [];
 for (const [label, hex] of mustQuote) {
   if (!hex) continue;
   if (!adr.includes(String(hex).toLowerCase())) failures.push(`${label} ${hex} is recorded but the ADR does not quote it`);
@@ -61,6 +62,20 @@ for (const file of DOCS) {
   if (unknown.length) failures.push(`${file} quotes ${unknown.length} value(s) the record does not hold: ${unknown.join(", ")}`);
 }
 
+/* An ADR that a later one supersedes has to say so where a reader meets it first. 0002 described one
+ * monospace family, an olive ground and a 2px radius; 0065 replaces that paragraph, and 0002's own
+ * status line now points at it. A superseded ADR with no pointer is a doc that contradicts the record. */
+const superseded = [
+  { file: "0002-theme-and-auth.md", by: "0065" },
+];
+for (const s2 of superseded) {
+  const raw = readFileSync(join(root, "docs/decisions", s2.file), "utf8");
+  const status = raw.split("\n").slice(0, 6).join("\n");
+  if (status.includes(`superseded by ADR ${s2.by}`)) passed.push(`${s2.file} says it is superseded by ${s2.by}`);
+  else failures.push(`${s2.file} does not say it is superseded by ${s2.by}, which it is`);
+}
+
 console.log(`checked ${mustQuote.length} quoted values, the base and the ratio against %s ADRs`.replace("%s", String(DOCS.length)));
+for (const p2 of passed) console.log("  ok   " + p2);
 if (failures.length) { for (const f of failures) console.log("  FAIL " + f); process.exit(1); }
 console.log("  ok   docs and record agree on every value the ADR restates");
