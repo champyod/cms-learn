@@ -78,7 +78,7 @@ expected_topics=$(python3 -c "import json,sys;print(len(json.load(open(sys.argv[
   "$repo/content/topics.json" 2>/dev/null)
 expected_examples=$(find "$repo/content/tasks" -name '*.in' | wc -l)
 
-first="$("$seeder" --content "$repo/content" 2>&1)"
+first="$(env -u CMSLEARN_S3_ENDPOINT -u CMSLEARN_S3_REGION -u CMSLEARN_S3_BUCKET -u CMSLEARN_S3_ACCESS_KEY_ID -u CMSLEARN_S3_SECRET_ACCESS_KEY "$seeder" --content "$repo/content" 2>&1)"
 if [ $? -eq 0 ]; then ok "the first import succeeds"; else bad "the first import succeeds" "$first"; fi
 if [[ "$first" == *"(changed)"* ]]; then ok "the first import reports a change"; else bad "the first import reports a change" "$first"; fi
 
@@ -100,7 +100,7 @@ duplicates="$(psql_db 'SELECT count(*) FROM (SELECT id, version FROM tasks GROUP
 hashes="$(psql_db "SELECT count(*) FROM tasks WHERE content_hash !~ '^[0-9a-f]{64}\$'")"
 [ "$hashes" = "0" ] && ok "every task carries a sha-256 digest" || bad "every task carries a digest" "$hashes bad"
 
-second="$("$seeder" --content "$repo/content" 2>&1)"
+second="$(env -u CMSLEARN_S3_ENDPOINT -u CMSLEARN_S3_REGION -u CMSLEARN_S3_BUCKET -u CMSLEARN_S3_ACCESS_KEY_ID -u CMSLEARN_S3_SECRET_ACCESS_KEY "$seeder" --content "$repo/content" 2>&1)"
 if [[ "$second" == *"(unchanged)"* ]]; then ok "the second import of the same bank changes nothing"; \
   else bad "the second import changes nothing" "$second"; fi
 
@@ -112,7 +112,7 @@ version_after_second="$(psql_db 'SELECT version FROM content_seed')"
 [ "$(psql_db 'SELECT count(*) FROM tasks')" = "$tasks" ] \
   && ok "the second import left the task count alone" || bad "the second import left the task count alone" "it moved"
 
-third="$("$seeder" --content "$repo/content" 2>&1)"
+third="$(env -u CMSLEARN_S3_ENDPOINT -u CMSLEARN_S3_REGION -u CMSLEARN_S3_BUCKET -u CMSLEARN_S3_ACCESS_KEY_ID -u CMSLEARN_S3_SECRET_ACCESS_KEY "$seeder" --content "$repo/content" 2>&1)"
 [ "$(psql_db 'SELECT version FROM content_seed')" = "$version_after_first" ] \
   && ok "a third import still reports version $version_after_first" || bad "a third import is still a no-op" "$third"
 
