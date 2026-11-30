@@ -115,6 +115,15 @@ const CASES = [
     expect: /superseded palette|declares background without/,
   },
   {
+    name: "docs: the handoff's recorded count drifted from the record",
+    script: "check-docs.mjs",
+    plant(dir) {
+      const p = join(dir, "design/HANDOFF.md");
+      writeFileSync(p, readFileSync(p, "utf8").replace("| **Total** | **36 / 76** |", "| **Total** | **33 / 76** |"));
+    },
+    expect: /HANDOFF\.md states 33 of 76/,
+  },
+  {
     name: "catalogue: a dimension with no statement of the shipped state",
     script: "check-catalogue.mjs",
     plant(dir) {

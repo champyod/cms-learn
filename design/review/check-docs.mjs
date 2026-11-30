@@ -189,6 +189,21 @@ else if (readmeSize[1].toLowerCase() !== WORDS[layerCount] || Number(readmeSize[
   failures.push(`README.md says ${readmeSize[1]} layers, ${readmeSize[2]} dimensions, ${readmeSize[3]} options; the catalogue holds ${WORDS[layerCount]}, ${dimCount}, ${optionCount}`);
 else passed.push(`README.md states ${WORDS[layerCount]} layers, ${dimCount} dimensions, ${optionCount} options`);
 
+/* The handoff states how much of the record is done in three places, and every answered decision
+ * makes all three stale. The count is compared to the record rather than trusted. */
+const recorded = Object.entries(answers).filter(([, v]) => {
+  const chosen = Array.isArray(v) ? v : (v && v.sel) || [];
+  return chosen.length > 0;
+}).length;
+/* Only the lines that speak about the record: "76 of 76 render" counts previews, not decisions, and
+ * mistaking it for a record count made this check accuse the handoff of three wrong numbers. */
+const recordLines = handoffText.split("\n").filter((l) => /record|Total|dimensions need the operator/.test(l) && !/render|preview|carry/.test(l));
+const statedCounts = recordLines.flatMap((l) => [...l.matchAll(/(\d+)\s*(?:\/|of)\s*76/g)].map((m) => Number(m[1])));
+const wrongCounts = statedCounts.filter((n) => n !== recorded);
+if (!statedCounts.length) failures.push("HANDOFF.md never states how many decisions are recorded");
+else if (wrongCounts.length) failures.push(`HANDOFF.md states ${wrongCounts.join(", ")} of 76; the record holds ${recorded}`);
+else passed.push(`HANDOFF.md states ${recorded} of 76 in ${statedCounts.length} place(s)`);
+
 console.log(`checked ${mustQuote.length} quoted values, the base and the ratio against %s ADRs`.replace("%s", String(DOCS.length)));
 for (const p2 of passed) console.log("  ok   " + p2);
 if (failures.length) { for (const f of failures) console.log("  FAIL " + f); process.exit(1); }

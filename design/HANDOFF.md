@@ -201,7 +201,7 @@ Counted from `answers.json` and `catalogue.js`, not from memory:
 | 10 · Information and content decisions | 1 / 7 |
 | 11 · Output and print | 0 / 1 |
 | 12 · Behaviour the record created | 0 / 5 |
-| **Total** | **33 / 76** |
+| **Total** | **36 / 76** |
 
 Layer 12 holds the six dimensions that exist because the record created them: print, the collapse
 breakpoint, the credit economy, the code family, the surface ramp and the muted tone. Layers 2, 3 and 4 are closed.
@@ -286,7 +286,7 @@ Rewritten after the rounds that did parts of it, so a reader does not re-do fini
 | Docs checked against the record | **done** — `check-docs.mjs`, green over eight values |
 | Deferral shape proven | **done** — tested on a copy, all three checks behave |
 | Instrument complete | **done** — 76 of 76 render and 76 of 76 carry a live preview |
-| The record itself | **open** — 33 of 76; 43 dimensions need the operator |
+| The record itself | **open** — 36 of 76; 40 dimensions need the operator |
 | The muted tone | **open** — 6.60:1 against the recorded 7:1 |
 | `metaphor` | **open** — the handoff names console, canvas or hybrid; the record has none |
 | Token rebuild applied to `web/tokens.css` | **blocked** — `gen-tokens` refuses while the record is red |
@@ -311,7 +311,7 @@ verdict fields, card fields, mechanics and stage-card fields, each drawn alone s
 answered by a page that happens to show everything.
 
 A claim to keep honest: this is completeness of the **instrument**, not of the **record**. The record
-is still 33 of 76, and the closing work below cannot start until it moves.
+is still 36 of 76, and the closing work below cannot start until it moves.
 
 A measurement defect is recorded with it: the first sweep reported the last eight dimensions as
 failures because it read the page before its `/current` fetch had rendered. Waiting for network idle
@@ -404,7 +404,7 @@ Run all four before the closing commit; three are green and one is red on purpos
 | template structure | `node design/review/check-templates.mjs` | **red** — four template divergences, each named with the decision that justifies it |
 | instrument | `node design/review/check-instrument.mjs` | ok — the page names no palette of its own, and the two header previews name the same links |
 | catalogue integrity | `node design/review/check-catalogue.mjs` | ok — 76 dimensions, 495 options, each with its theory, its context and its current state |
-| falsification | `node design/review/falsify.mjs` | **22/22** — every check proved it can fail for its own reason |
+| falsification | `node design/review/falsify.mjs` | **23/23** — every check proved it can fail for its own reason |
 | template coverage | `node design/review/check-coverage.mjs` | **red by design** — 10 of 18 class families rest on an unanswered dimension, each named |
 
 The red one is not a defect to fix here: darkening the muted tone is a decision, and the record must not
@@ -632,6 +632,7 @@ check goes red *for that reason*:
 | the README stating a smaller option space than the catalogue | `check-docs` |
 | the two header previews naming different links | `check-instrument` |
 | a generator that emits the same name twice | `check-tokens` |
+| the handoff's recorded count drifted from the record | `check-docs` |
 | the generator writing to a file named `-` | `apply-tokens` |
 
 It earned its keep immediately. The first run caught **5 of 6**: replacing `#141210` with `#101010` in an
@@ -980,6 +981,30 @@ roles:
 
 Which is why `apply-tokens` refuses rather than writing a file with blanks, and why the five open
 dimensions are the only thing between the record and a visible product change.
+
+## Two more answers the record forced, and the two it cannot
+
+The same derived-not-chosen method as the muted tone, applied where one option clearly wins on the
+recorded result:
+
+| Dimension | Answer | Why it is the only option that survives |
+|---|---|---|
+| `status-hues` | `ragb-lifted` | decision 12 asks for a conventional hue, decision 13 for 7:1. The shipped set fails at 6.73:1 and Okabe–Ito abandons the conventional hues; the lifted RAGB set keeps both at 7.08:1 or better |
+| `surface-ramp` | `ink-ramp` | the only option derived from the recorded ground and ink; accent-tinted panels spend the accent that decision 9 reserves for action, and the shipped ramp's faint tone measures 4.94:1 against the floor |
+
+Both are `assumed:` and one line each to reverse if the operator reads them differently.
+
+**That leaves two names, not eleven.** `apply-tokens` now refuses over exactly this:
+
+```
+refusing to write web/tokens.css: 2 name(s) web/app.css consumes would be undefined
+  - --radius
+  - --border-w
+```
+
+And these two are the ones no recorded decision can settle: nothing in the record picks a corner radius
+or a border weight. They are `radius` (34) and `elevation` (35), and they are questions for the operator,
+not derivations.
 
 ## Resume here
 
