@@ -8,6 +8,13 @@
 set -uo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Usage: check-verify.sh [<verifier> [<references-dir>]] checks and never writes; check-verify.sh --write
+# is the only command that regenerates content/tasks/*/tests/manifest.json, and it says so when it runs.
+write_manifests=0
+if [ "${1:-}" = "--write" ]; then
+  write_manifests=1
+  shift
+fi
 verifier="${1:-$repo/build/safety/judge/cms_verify_task}"
 references="${2:-$repo/build/safety/references}"
 
@@ -35,13 +42,35 @@ for task_path in "$repo"/content/tasks/*/; do
   fi
   # A task's identity is the reference's bytes, not the path handed over, so the absolute path a caller has is the
   # one to pass: a manifest must not remember where the checkout sat.
-  if output="$("$verifier" "$task_path" "$reference" --identity "$identity" --write 2>&1)"; then
-    ok "$task: $output"
-    tasks=$((tasks + 1))
+  # The check compares and never writes: the verifier prints the manifest when --write is absent, so the
+  # committed file is judged against that output and running the gate cannot change the tree it judges.
+  if output="$("$verifier" "$task_path" "$reference" --identity "$identity" 2>&1)"; then
+    committed="$task_path/tests/manifest.json"
+    if diff -q <(printf '%s\n' "$output") "$committed" >/dev/null 2>&1; then
+      ok "$task: $output"
+      tasks=$((tasks + 1))
+    else
+      bad "$task verified against its reference" "the committed manifest is not what the reference produces"
+      diff -u "$committed" <(printf '%s\n' "$output") | head -20 | sed 's/^/    /'
+    fi
   else
     bad "$task verified against its reference" "$output"
   fi
 done
+
+if [ "$write_manifests" -eq 1 ]; then
+  # The one command allowed to touch the manifests, named as such in the usage above.
+  for task_path in "$repo"/content/tasks/*/; do
+    task="$(basename "$task_path")"
+    [ -f "$task_path/task.json" ] || continue
+    slug="${task//-/_}"
+    "$verifier" "$task_path" "$references/ref_${slug}_main" \
+      --identity "$task_path/solutions/main.cpp" --write >/dev/null 2>&1 \
+      || { echo "  [!!] could not write the manifest for $task" >&2; exit 1; }
+    echo "  wrote $task_path/tests/manifest.json"
+  done
+  exit 0
+fi
 
 [ "$tasks" -gt 0 ] && ok "$tasks task(s) were verified" || bad "at least one task was verified" "none"
 
