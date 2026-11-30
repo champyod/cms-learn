@@ -29,6 +29,19 @@ const CASES = [
     expect: /is recorded but no dimension carries it/,
   },
   {
+    name: "record: a fields answer holding an id that is not an option",
+    script: "check-record.mjs",
+    plant(dir) {
+      /* Fields decisions answer with a set, and the record's shape allows several ids. Nothing tested
+       * an invalid id inside such a set until this plant. */
+      const p = join(dir, "design/review/answers.json");
+      const a = JSON.parse(readFileSync(p, "utf8"));
+      a["task-card"] = ["title", "not-an-option"];
+      writeFileSync(p, JSON.stringify(a, null, 2));
+    },
+    expect: /not-an-option.*is not one of its options/,
+  },
+  {
     name: "record: a deferral with no reason",
     script: "check-record.mjs",
     plant(dir) {
