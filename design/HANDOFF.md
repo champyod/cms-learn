@@ -139,6 +139,7 @@ to screenshot a particular answer. **Delete it and its screenshots in the same t
 | 33 | spacing | **4 px base** — the shipped scale, reaching 24 and 32 px for the airy regime |
 | 34 | radius | **2 px, kept** — the shipped corner, unchanged |
 | 35 | elevation | **2 px border** — the operator chose the stronger rule; its tone still needs the surface ramp before the token write |
+| 36 | texture | **Fine noise** — a light 4% grain over the whole ground, one SVG tile, no asset pipeline |
 | 76 | muted-tone | **Darken** — `#ada395` at 7.52:1 clears the recorded 7:1 floor; restate would split the floor, rules-only moves the tone off text, and two tones adds a second quiet value |
 | — | page inventory | **Three surfaces, stated by the operator:** the map (home, USACO-style relative graph, choose topics), the curriculum (IOI-style listing), and the tasks page (list + topics multi-select on the side, plus a random task and a new task that cost credits, shown with a currency mark). |
 | — | shell refinement | **The split applies to an opened task only**: every other page is the bar plus the working column, with no editor pane. Stated by the operator while the home page was being judged. |
@@ -148,7 +149,7 @@ compare every row with the record.
 
 ## Where the track stands
 
-Recorded: 1-36, plus 68 (`header-info`, answered out of order because the bar decides the navigation)
+Recorded: 1-37, plus 68 (`header-info`, answered out of order because the bar decides the navigation)
 and 76 (`muted-tone`, answered out of order because it broke the recorded floor).
 
 Open gaps, all recorded and none guessed: print/A4 output (dimension 70); the 720 px collapse
@@ -165,7 +166,7 @@ now recorded rather than on the shipped one.
 `design/review/gen-tokens.mjs` reads `answers.json` and prints the tokens the record can
 produce, plus every role it cannot. Run `bun design/review/gen-tokens.mjs <out.css>`.
 
-At 36 answers it derives 37 declarations — ground, muted ink, border, accent and its label,
+At 37 answers it derives 37 declarations — ground, muted ink, border, accent and its label,
 the whole light face, the corner radius, the border weight and the type scale from the base and the
 ratio. It refuses to invent the rest and names it: the status hues (the recorded option carries no
 hues of its own), the surface ramp, the code family, texture, and every layer not yet decided. The
@@ -182,7 +183,7 @@ Counted from `answers.json` and `catalogue.js`, not from memory:
 | 2 · Colour | 9 / 9 |
 | 3 · Typography | 10 / 10 |
 | 4 · Layout and information architecture | 7 / 7 |
-| 5 · Space, shape and surface | 3 / 4 |
+| 5 · Space, shape and surface | 4 / 4 |
 | 6 · Components and controls | 0 / 9 |
 | 7 · The task page | 0 / 7 |
 | 8 · Motion and feedback | 0 / 4 |
@@ -190,7 +191,7 @@ Counted from `answers.json` and `catalogue.js`, not from memory:
 | 10 · Information and content decisions | 1 / 7 |
 | 11 · Output and print | 0 / 1 |
 | 12 · Behaviour the record created | 1 / 6 |
-| **Total** | **36 / 76** |
+| **Total** | **37 / 76** |
 
 Layer 12 holds the six dimensions that exist because the record created them: print, the collapse
 breakpoint, the credit economy, the code family, the surface ramp and the muted tone. Layers 2, 3 and 4
@@ -240,7 +241,7 @@ dimension.
 | Docs checked against the record | **done** — `check-docs.mjs` |
 | Deferral shape proven | **done** — tested on a copy, all three checks behave |
 | Instrument complete | **done** — 76 of 76 render and 76 of 76 carry a live preview |
-| The record itself | **open** — 36 of 76; 40 dimensions need the operator |
+| The record itself | **open** — 37 of 76; 39 dimensions need the operator |
 | The muted tone | **decided** — `#ada395` at 7.52:1 clears the recorded 7:1 floor |
 | The corner radius | **decided** — 2 px |
 | Surface separation | **decided** — a 2 px border |
@@ -261,7 +262,7 @@ option space the operator can click, from the palette pair to the stage card. Th
 type, the shell and the three surfaces, the shape layer, all nine components, the task page, print,
 motion, focus, text size, language, theme, metaphor, and finally the selection dimensions.
 
-This is completeness of the **instrument**, not of the **record**. The record is 36 of 76.
+This is completeness of the **instrument**, not of the **record**. The record is 37 of 76.
 
 ## What the rebuild actually touches
 
@@ -503,10 +504,9 @@ settled by the operator's own answer, and `check-record` went green again.
 
 1. Work in **its own worktree** on `learn/frontend/design`, not in a checkout of `main`.
 2. Run the instrument: `bun design/review/serve.mjs --port 8766`, open the root, and confirm it shows
-   the decision named in `design/review/current.txt` — currently **36, texture**.
+   the decision named in `design/review/current.txt` — currently **37, button-prominence**.
 3. Ask that dimension, one per turn, in `catalogue.js` order, until every dimension is answered or
-   deferred with a reason in `deferrals.json`. The open queue starts: `texture` (36),
-   `button-prominence` (37), `button-form` (38), `input` (39), `selection` (40), `table` (41),
+   deferred with a reason in `deferrals.json`. The open queue starts: `button-prominence` (37), `button-form` (38), `input` (39), `selection` (40), `table` (41),
    `difficulty` (42), `empty` (43) and the rest of layers 5 to 12. `metaphor` (1) is open too.
 4. Run every check before claiming anything green; while dimensions are open, `check-coverage` and
    `apply-tokens` are expected to be red, and each red line names an unanswered dimension.

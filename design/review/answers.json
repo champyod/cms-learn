@@ -106,5 +106,8 @@
   ],
   "elevation": [
     "thick"
+  ],
+  "texture": [
+    "noise"
   ]
 }
