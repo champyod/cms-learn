@@ -25,6 +25,8 @@ fi
 
 pass=0
 fail=0
+mismatched=0
+mismatched_tasks=""
 ok() { printf '  [ok]   %s\n' "$1"; pass=$((pass + 1)); }
 bad() { printf '  [!!]   %s — %s\n' "$1" "$2"; fail=$((fail + 1)); }
 
@@ -51,6 +53,8 @@ for task_path in "$repo"/content/tasks/*/; do
       tasks=$((tasks + 1))
     else
       bad "$task verified against its reference" "the committed manifest is not what the reference produces"
+      mismatched=$((mismatched + 1))
+      mismatched_tasks="${mismatched_tasks}${mismatched_tasks:+, }${task}"
       diff -u "$committed" <(printf '%s\n' "$output") | head -20 | sed 's/^/    /'
     fi
   else
@@ -88,15 +92,14 @@ else
       "the two spellings produced different manifests"
 fi
 
-if git -C "$repo" diff --quiet -- 'content/tasks/*/tests/manifest.json'; then
+# The summary reflects the comparison the loop already made: the verifier's own output against what is
+# committed. It used to ask git whether the working tree matched the commit - a different question, and a
+# vacuous one, because a manifest committed with a wrong digest leaves the working tree clean.
+if [ "$mismatched" -eq 0 ]; then
   ok "every committed manifest is what the reference produces"
 else
-  # A summary named how many files drifted and never which ones or how, which left the next reader to
-  # regenerate blindly. The names and the diff are the reason.
-  printf '  the manifests that drifted:\n'
-  git -C "$repo" diff --stat -- 'content/tasks/*/tests/manifest.json' | sed 's/^/    /'
-  git -C "$repo" diff -- 'content/tasks/*/tests/manifest.json' | head -40 | sed 's/^/    /'
-  bad "every committed manifest is what the reference produces" "see the diff above"
+  bad "every committed manifest is what the reference produces" \
+      "${mismatched} task(s) disagree: ${mismatched_tasks} (the diff above names the lines)"
 fi
 
 # The plan's E5.3 falsification: swap the reference for a program that prints nothing. A case whose expected
