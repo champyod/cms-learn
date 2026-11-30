@@ -52,8 +52,9 @@ PGHOST="$work" PGPORT="$port" PGDATABASE="$database" PGUSER=postgres \
   bash "$repo/tools/apply-plan.sh" >"$work/apply.log" 2>&1 \
   || { echo "  [!!] apply-plan failed"; tail -5 "$work/apply.log"; exit 1; }
 
-CMSLEARN_DATABASE_URL="host=$work port=$port dbname=$database user=postgres" \
-  seed_out="$(env -u CMSLEARN_S3_ENDPOINT -u CMSLEARN_S3_REGION -u CMSLEARN_S3_BUCKET -u CMSLEARN_S3_ACCESS_KEY_ID -u CMSLEARN_S3_SECRET_ACCESS_KEY "$seeder" --content "$repo/content" 2>&1)" \
+  seed_out="$(CMSLEARN_DATABASE_URL="host=$work port=$port dbname=$database user=postgres" \
+    env -u CMSLEARN_S3_ENDPOINT -u CMSLEARN_S3_REGION -u CMSLEARN_S3_BUCKET -u CMSLEARN_S3_ACCESS_KEY_ID -u CMSLEARN_S3_SECRET_ACCESS_KEY \
+    "$seeder" --content "$repo/content" 2>&1)" \
   || { echo "  [!!] the seeder failed: ${seed_out}"; exit 1; }
 
 # A learner and enough volume that the planner has a real choice.
