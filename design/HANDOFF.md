@@ -664,6 +664,22 @@ answer was filed by inventing a dimension rather than by capturing what the oper
 The strip now carries the field under the chips. Verified in a browser: typing stores `own`, clears the
 chips, and typing a chip again clears the text — so a decision never holds two answers.
 
+## The preview follows the record, measured
+
+Not read from the code — opened in a browser on the instrument and measured:
+
+| Role | What the page renders | Where it comes from |
+|---|---|---|
+| prose size | **16 px** | the recorded base size |
+| prose face | **Inter** | the recorded Latin face |
+| line height | **27.2 px** (1.7) | the Thai rule ADR 0002 keeps |
+| headings | **Trirong**, font loaded | the recorded display face |
+| code | **Arundina Sans Mono** | the shipped face, because `code-family` (73) is still open — an undecided role shows today's product instead of an invented one |
+
+The last row is the one worth keeping in mind: the instrument does not guess. A role the record has not
+decided renders what the product ships today, which is why `--font-code` is flagged as an inference in
+the generator and as an open dimension in the catalogue.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
