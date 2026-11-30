@@ -580,15 +580,17 @@ the decisions that change a template's **structure** against what `design/pages/
 
 | Decision | Template | State |
 |---|---|---|
-| header-info — search in the bar | `layout.tsx` | **diverges** — no search field |
-| nav-ia — three links | `layout.tsx` | **diverges** — Curriculum and Tasks are there, Progress is not | 
+| header-info — search in the bar | `layout.tsx` | matches — **implemented this session**, a search form before the language control |
+| nav-ia — three links | `layout.tsx` | matches — **implemented this session**, Curriculum, Tasks and Progress | 
 | task-list — a table | `tasks.tsx` | **diverges** — no table |
 | shell — split on a task page | `task.tsx` | **diverges** — no two-column pane |
 | home — the track map | `home.tsx` | matches |
 | nav-ia — an account menu | `layout.tsx` | matches — the dropdown exists |
 
-So the template work is **four named changes**, not an open-ended rebuild, and each one is justified by a
-decision already recorded. The count was three until the nav check was tightened: it accepted any one of
+Two of the four are **done**: the header now carries the recorded three links and the search field,
+in the recorded order, and the eleven templates were regenerated from the component rather than hand-edited.
+Two remain — the bank's table and the task page's split — and neither is blocked by an unanswered
+dimension, so they are the next build-session steps. The count was three until the nav check was tightened: it accepted any one of
 the three links, which reported a false green for a bar that is missing Progress. It is deliberately not done here: three of the decisions that shape the same
 pages — radius, elevation and the surface ramp — are unanswered, so a rebuild now would be redone once
 they land.

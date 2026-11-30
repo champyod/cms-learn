@@ -61,6 +61,20 @@ export function Layout({ mode, site_name, heading, body }: LayoutProps) {
             <a className="link link-hover" href="/tasks">
               {slot(mode, "nav.tasks", "แบบฝึกหัดทั้งหมด")}
             </a>
+            {/* The recorded navigation is Curriculum, Tasks and Progress, in that order, with the search
+                at the right immediately before the language control. */}
+            <a className="link link-hover" href="/progress">
+              {slot(mode, "nav.progress", "ความก้าวหน้า")}
+            </a>
+            <form className="flex items-center" action="/tasks" method="get" role="search">
+              <input
+                className="input input-sm w-56"
+                type="search"
+                name="q"
+                placeholder={slot(mode, "nav.search", "ค้นหาโจทย์")}
+                aria-label={slot(mode, "nav.search_label", "ค้นหาโจทย์")}
+              />
+            </form>
             <a className="btn btn-sm btn-primary" href="/signin">
               {slot(mode, "nav.sign_in", "เข้าสู่ระบบ")}
             </a>
