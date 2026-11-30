@@ -1662,6 +1662,24 @@ window.DESIGN_CATALOGUE = {
             { id: "arundina", name: "Arundina Sans Mono", desc: "The shipped family, Thai and Latin in one.", theory: "The only candidate that sets Thai code comments in the same face as the Latin, which keeps a bilingual editor column aligned; it carries one weight and reads as prose when used at size, which is the cost it came with.", demo: { stack: "'Arundina Sans Mono', monospace", latinW: 434, weights: 1 } },
           ],
         },
+        {
+          id: "surface-ramp",
+          title: "The surface ramp",
+          scope: "both",
+          question: "What are the panel tones a dark interface needs, and is the faint tone text or rule?",
+          why:
+            "The record states a ground, an ink, a muted tone and one border. `web/app.css` consumes five more names — surface, surface-2, surface-3, border-strong and faint — and a dark interface with editors, cards and wells needs them. " +
+            "Measured on the recorded warm ground: ink mixed at 4, 7 and 10 percent gives #1d1a18, #23211e and #2a2724, each only 1.08 to 1.26 against the ground, while the shipped faint tone #6d7759 measures 3.95:1 and fails even AA if it carries text.",
+          current: "An olive six-step ramp authored for #0f110c: surface #161a12 through #28301f, faint #6d7759 at 3.95:1 on the recorded ground.",
+          kind: "palette",
+          mode: "single",
+          options: [
+            { id: "ink-ramp", name: "Ink-mixed ramp, faint as text", desc: "Three steps of mixed ink, borders at 12 and 24 percent, faint bright enough for text.", theory: "Derived from two recorded values instead of hand-picked, so the ramp moves with the ground and the ink; the steps are 1.08 to 1.26 against the ground, which reads as a panel without drawing an outline.", demo: { surface: "#1d1a18", surface2: "#23211e", surface3: "#2a2724", border: "#2e2b28", borderStrong: "#373430", faint: "#ada395" } },
+            { id: "two-tone", name: "One panel tone", desc: "A single surface step; no second or third.", theory: "Fewer tones mean fewer ways for two panels to look nested; a page that needs to nest a card inside a card has nowhere to go, and the shipped templates do nest the editor inside a page.", demo: { surface: "#1d1a18", surface2: "#1d1a18", surface3: "#1d1a18", border: "#2e2b28", borderStrong: "#484540", faint: "#ada395" } },
+            { id: "accent-tint", name: "Accent-tinted panels", desc: "Panels carry a low accent tint instead of neutral ink.", theory: "Ties the surface to the recorded accent, so a panel reads as part of the product rather than as grey furniture; it spends the accent on decoration, which the one-accent answer reserves for action.", flag: "Touches decision 9: the accent marks what is actionable, and a panel is not actionable", demo: { surface: "#14231b", surface2: "#16281e", surface3: "#182f22", border: "#1d3a2a", borderStrong: "#2a5540", faint: "#ada395" } },
+            { id: "shipped-warm", name: "The shipped ramp, re-authored warm", desc: "Six steps at the shipped spacings, shifted to the warm ground.", theory: "Keeps the rhythm the templates were drawn against, so the editor, cards and wells keep their current nesting depth; its faint tone is #8c8271 at 4.94:1, which fails the recorded 7:1 floor if faint carries text.", flag: "Touches decision 13: faint at 4.94:1 is under the recorded 7:1 floor", demo: { surface: "#1b1815", surface2: "#221e1a", surface3: "#2a251f", border: "#322c25", borderStrong: "#4a4438", faint: "#8c8271" } },
+          ],
+        },
       ],
     },
   ],

@@ -406,7 +406,17 @@ body[data-wide] .wrap { max-width: 1840px; }
 .gm b, .sc b { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: #8f8878; font-weight: 600; }
 .gm span, .sc span { font-size: 13.5px; color: #ece5da; }
 .gm-note, .sc-note { font-size: 11.5px; color: #8f8878; line-height: 1.5; }
-/* ---- one statement section, one metric, at a time ---- */
+/* ---- the surface ramp ---- */
+.sr { padding: 18px 20px 24px; display: grid; gap: 14px; color: #ece5da; font-family: "Inter", "Prompt", sans-serif; }
+.sr-panels { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 10px; }
+.sr-panel { border: 1px solid #2e2b28; border-radius: 4px; padding: 26px 12px; display: grid; gap: 4px; font-size: 11.5px; color: #a3988a; }
+.sr-list { display: grid; gap: 6px; max-width: 420px; }
+.sr-sw { display: grid; grid-template-columns: 22px 110px auto; gap: 10px; align-items: center; font-size: 12px; color: #a3988a; }
+.sr-chip { width: 22px; height: 14px; border-radius: 2px; border: 1px solid #322c25; }
+.sr-k { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; }
+.sr-v { font-variant-numeric: tabular-nums; font-size: 11.5px; }
+.sr-faint { font-size: 12.5px; margin: 0; }
+/* ---- one statement section, one metric, at a time ---- *//* ---- one statement section, one metric, at a time ---- */
 .ss, .pm { margin-top: 16px; border: 1px solid #322c25; border-radius: 4px; padding: 14px 16px; display: grid; gap: 8px; max-width: 620px; background: #17140f; }
 .ss b, .pm b { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: #8f8878; font-weight: 600; }
 .ss span, .pm span { font-size: 13.5px; color: #ece5da; }

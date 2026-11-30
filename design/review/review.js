@@ -849,6 +849,27 @@ const APPLY = {
     if (!MT.includes(optId)) return taskPage({ energy: levelFor("energy") });
     return taskPage({ energy: levelFor("energy"), mt: optId });
   },
+  "surface-ramp": (optId) => {
+    const d = demoFor("surface-ramp", optId);
+    if (!d) return taskPage({ energy: levelFor("energy") });
+    const swatch = (label, value) => `<div class="sr-sw"><span class="sr-chip" style="background:${value}"></span><span class="sr-k">${label}</span><span class="sr-v">${value}</span></div>`;
+    const panel = (label, value) => `<div class="sr-panel" style="background:${value}"><span>${label}</span><span class="sr-v">${value}</span></div>`;
+    return `<div class="pp"><div class="sr">
+      <h1 class="hm-h">Surface ramp</h1>
+      <div class="sr-panels">
+        ${panel("Ground", "#141210")}
+        ${panel("Surface", d.surface)}
+        ${panel("Surface 2", d.surface2)}
+        ${panel("Surface 3", d.surface3)}
+      </div>
+      <div class="sr-list">
+        ${swatch("border", d.border)}
+        ${swatch("border-strong", d.borderStrong)}
+        ${swatch("faint (text?)", d.faint)}
+      </div>
+      <p class="sr-faint" style="color:${d.faint}">Secondary text in the faint tone — this is where 7:1 matters.</p>
+    </div></div>`;
+  },
   "code-family": (optId) => {
     const CODE = {
       commit: "'Commit Mono', 'Noto Sans Thai', monospace",
