@@ -938,6 +938,25 @@ So an option's consequence is beside the option, not inferred from the preview. 
 decisions for a leaked placeholder (`[object Object]`, `undefined`) and found none — my first version did
 leak one, on `radius`, because the effect function took the wrong argument.
 
+## The template change and the compiled stylesheet
+
+`web/app.css` is Tailwind source; `web/public/app.css` is built at deploy by `bun run build:css` and is not
+committed. So a newly used class only applies once that build runs, and a class the compiler never sees is
+a silent no-op — the failure this track keeps meeting.
+
+Checked what the change relies on:
+
+| Class | Already in a shipped template |
+|---|---|
+| `table` | yes, `admin_home.html` |
+| `grid-cols-2` | yes, `admin_home.html`, `home.html`, `progress.html` |
+| `lg:grid-cols-*` variant | yes, `home.html` builds `sm:grid-cols-2 lg:grid-cols-3` |
+| `border-b`, `text-left`, `text-right`, `tabular-nums` | yes, used across the templates |
+
+**Unverified:** `bun run build:css` could not run here — the worktree has no `node_modules`, so the
+Tailwind CLI is absent and the command fails with `Can't resolve 'tailwindcss' in …/web`. The classes are
+in families the compiler already emits, but the compiled output itself was not produced in this session.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
