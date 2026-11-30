@@ -57,7 +57,12 @@ if (accent && accent.demo) {
   lines.push(`  --accent: ${accent.demo.bg};`, `  --accent-ink: ${accent.demo.on};`);
 } else unresolved.push("accent and its label colour (accent)");
 
-if (status && status.demo && status.demo.colors) {
+/* The status decision is a rule and carries no hues; status-hues owns them. */
+const statusHues = option("status-hues");
+if (statusHues && statusHues.demo && statusHues.demo.colors) {
+  const [ok, warn, bad, info] = statusHues.demo.colors;
+  lines.push(`  --ok: ${ok};`, `  --warn: ${warn};`, `  --bad: ${bad};`, `  --info: ${info};`);
+} else if (status && status.demo && status.demo.colors) {
   const [ok, warn, bad, info] = status.demo.colors;
   lines.push(`  --ok: ${ok};`, `  --warn: ${warn};`, `  --bad: ${bad};`, `  --info: ${info};`);
 } else unresolved.push("status hues (status)");
@@ -81,6 +86,24 @@ if (latin && thai) {
   const thaiName = thai.name;
   lines.push("", `  --font-text: "${latinName}", "${thaiName}", sans-serif;`);
 } else unresolved.push("font stacks (latin-face, thai-face)");
+
+/* The surface ramp: five names web/app.css consumes and the record never stated. */
+const ramp = option("surface-ramp");
+if (ramp && ramp.demo) {
+  const d = ramp.demo;
+  lines.push("", "  /* the surface ramp, on the recorded ground */");
+  if (d.surface) lines.push(`  --surface: ${d.surface};`);
+  if (d.surface2) lines.push(`  --surface-2: ${d.surface2};`);
+  if (d.surface3) lines.push(`  --surface-3: ${d.surface3};`);
+  if (d.borderStrong) lines.push(`  --border-strong: ${d.borderStrong};`);
+  if (d.faint) lines.push(`  --faint: ${d.faint};`);
+}
+
+/* The code family the pairing created; font-mono is the shipped name for the same role. */
+const codeFamily = option("code-family");
+if (codeFamily && codeFamily.demo && codeFamily.demo.stack) {
+  lines.push(`  --font-mono: ${codeFamily.demo.stack};`);
+}
 
 if (measure) {
   const ch = Number(measure.demo && measure.demo.ch);

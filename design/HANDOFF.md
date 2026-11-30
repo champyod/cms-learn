@@ -463,21 +463,25 @@ Note what the generator does meanwhile: `gen-tokens.mjs` emits `--font-code: "Co
 numerals decision uses it. That is an inference, and the dimension now exists so the record can say it
 instead of the tool.
 
-## What the rebuild would still leave undefined, measured
+## What the rebuild would leave undefined, and what now answers it
 
-`web/app.css` consumes twenty-seven token names. The generator now emits thirty-five — it derives the
-spacing steps from the 4 px base and the line-heights and Latin tracking that ADR 0002's Thai rules keep
-— but **twelve names the app consumes would have no value after a rebuild**:
+`web/app.css` consumes twenty-seven token names; the generator emits thirty-five today, drawing the
+spacing steps from the 4 px base and the line-heights and Latin tracking that ADR 0002's Thai rules keep.
 
-| Name(s) | Why it is undefined |
+Twelve names are still undefined, and each one now has a dimension that would define it:
+
+| Name(s) | Answered by |
 |---|---|
-| `--ok --warn --bad --info` | the recorded status answer (`dual`) carries a *rule* — conventional hue plus a glyph — and no hues of its own |
-| `--radius --border-w` | radius (34) and elevation (35) are unanswered |
-| `--surface --surface-2 --surface-3 --border-strong --faint` | the record states a ground, an ink, a muted tone and one border; it never states a surface ramp |
-| `--font-mono` | the code family was dimension 73, added after the code role was found unfilled |
+| `--ok --warn --bad --info` | `status-hues` (75) — the recorded status rule carries no hues, and the shipped failure hue measures 6.73:1 |
+| `--surface --surface-2 --surface-3 --border-strong --faint` | `surface-ramp` (74) — five names the record never stated |
+| `--font-mono` | `code-family` (73) — the role the three-family answer created and never filled |
+| `--radius` | `radius` (34) |
+| `--border-w` | `elevation` (35) |
 
-The first two rows are decisions the operator still owes. The third is different and worth naming: **a
-surface ramp was never asked for**, and a dark interface with panels, cards and wells needs one.
+Proven on a copy of the tree with those four answered (`status-hues`, `surface-ramp`, `code-family`,
+`radius`): the generator emits **forty-six** names, every one of the twelve fills, and only `--border-w`
+remains — which is the elevation decision. Until those are answered the names stay undefined by design,
+because the alternative is the generator inventing values the record does not have.
 
 ## Resume here
 
