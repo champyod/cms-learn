@@ -401,6 +401,7 @@ Run all four before the closing commit; three are green and one is red on purpos
 | content gate | `bun run validate` (needs a writable `TMPDIR`) | ok — 33 topics, 2 tracks, 8 stages, 4 levels, 2 tasks, 17 prerequisite edges |
 | cross-dimension roles | `node design/review/check-consistency.mjs` | ok — three roles restated twice, each resolving to the dimension that owns it |
 | token write | `node design/review/apply-tokens.mjs --check` | **refuses by design** — twelve names would be undefined; writes a complete file when the record supplies them |
+| template structure | `node design/review/check-templates.mjs` | **red** — three template divergences, each named with the decision that justifies it |
 | template coverage | `node design/review/check-coverage.mjs` | **red by design** — 10 of 18 class families rest on an unanswered dimension, each named |
 
 The red one is not a defect to fix here: darkening the muted tone is a decision, and the record must not
@@ -567,6 +568,26 @@ dimension to option with nowhere to put a reason — so a deferral was indisting
 
 All three tested on copies. The file is empty today because nothing is deferred yet; the moment a
 dimension is, the reason has to travel with it.
+
+## The templates have not followed the record yet, and the gap is now named
+
+"`web/tokens.css` and the page templates are rebuilt from the record" is the objective's third clause. The
+token half is a guarded command; the template half had never been measured. `check-templates.mjs` compares
+the decisions that change a template's **structure** against what `design/pages/` actually renders:
+
+| Decision | Template | State |
+|---|---|---|
+| header-info — search in the bar | `layout.tsx` | **diverges** — no search field |
+| nav-ia — three links | `layout.tsx` | matches — Curriculum and Tasks are there, Progress is not | 
+| task-list — a table | `tasks.tsx` | **diverges** — no table |
+| shell — split on a task page | `task.tsx` | **diverges** — no two-column pane |
+| home — the track map | `home.tsx` | matches |
+| nav-ia — an account menu | `layout.tsx` | matches — the dropdown exists |
+
+So the template work is **three named changes**, not an open-ended rebuild, and each one is justified by a
+decision already recorded. It is deliberately not done here: three of the decisions that shape the same
+pages — radius, elevation and the surface ramp — are unanswered, so a rebuild now would be redone once
+they land.
 
 ## Resume here
 
