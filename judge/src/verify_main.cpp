@@ -15,7 +15,8 @@
 
 namespace {
 
-constexpr std::string_view USAGE = "usage: cms_verify_task <task-dir> <reference-exe> [--write]";
+constexpr std::string_view USAGE =
+    "usage: cms_verify_task <task-dir> <reference-exe> [--write] [--identity <file>]";
 
 auto fail(std::string_view message) -> int {
   try {
