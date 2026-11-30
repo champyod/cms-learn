@@ -111,7 +111,8 @@ page with real content**, changing with the answer.
 | 31 | home | **The map**, as a **relative graph of topics for choosing**, not a linear continue list — the operator rejected the continue pattern explicitly. Curriculum is the IOI-style listing; the tasks page is a separate surface |
 | 32 | task-list | **Table** — the bank is tabular data and a header band names its columns, taken over the one-rule list; the extra rules are on record |
 | 33 | spacing | **4 px base** — the shipped scale, reaching 24 and 32 px for the airy regime |
-| 34 | radius | **2 px, kept** — the shipped value, so 1 px hairlines keep reading as printed rules |
+| 34 | radius | **2 px, kept** — the shipped corner, unchanged |
+| 35 | elevation | **2 px border** — the operator chose the stronger rule; its tone still needs the surface ramp before the token write |
 | 76 | muted-tone | **Darken** — `#ada395` at 7.52:1 clears the recorded 7:1 floor; restate would split the floor, rules-only moves the tone off text, and two tones adds a second quiet value |
 | — | page inventory | **Three surfaces, stated by the operator:** the map (home, USACO-style relative graph, choose topics), the curriculum (IOI-style listing), and the tasks page (list + topics multi-select on the side, plus a random task and a new task that cost credits, shown with a currency mark). |
 | — | shell refinement | **The split applies to an opened task only**: every other page is the bar plus the working column, with no editor pane. Stated by the operator while the home page was being judged. |
@@ -164,7 +165,7 @@ to screenshot a particular answer. **Delete it and its screenshots in the same t
 
 ## Where the track stands (last updated with the muted tone)
 
-Recorded: 1-35, plus 68 (`header-info`, answered out of order because the bar decides the navigation) and 76 (`muted-tone`, answered out of order because it broke the recorded floor).
+Recorded: 1-36, plus 68 (`header-info`, answered out of order because the bar decides the navigation) and 76 (`muted-tone`, answered out of order because it broke the recorded floor).
 Open gaps, all recorded and none guessed: print/A4 output; the 720 collapse breakpoint; the credit economy
 that the tasks page already uses; the light face's muted tone, which no dimension covers.
 
@@ -178,7 +179,7 @@ now recorded rather than on the shipped one.
 `design/review/gen-tokens.mjs` reads `answers.json` and prints the tokens the record can
 produce, plus every role it cannot. Run `bun design/review/gen-tokens.mjs <out.css>`.
 
-At 35 answers it derives 36 declarations — ground, muted ink, border, accent and its label,
+At 36 answers it derives 37 declarations — ground, muted ink, border, accent and its label,
 the whole light face, and the type scale from the base and the ratio. It refuses to invent
 the rest and names it: the status hues (the recorded option carries no hues of its own),
 elevation and texture, and every layer not yet decided. The final
@@ -195,7 +196,7 @@ Counted from `answers.json` and `catalogue.js`, not from memory:
 | 2 · Colour | 9 / 9 |
 | 3 · Typography | 10 / 10 |
 | 4 · Layout and information architecture | 7 / 7 |
-| 5 · Space, shape and surface | 2 / 4 |
+| 5 · Space, shape and surface | 3 / 4 |
 | 6 · Components and controls | 0 / 9 |
 | 7 · The task page | 0 / 7 |
 | 8 · Motion and feedback | 0 / 4 |
@@ -203,7 +204,7 @@ Counted from `answers.json` and `catalogue.js`, not from memory:
 | 10 · Information and content decisions | 1 / 7 |
 | 11 · Output and print | 0 / 1 |
 | 12 · Behaviour the record created | 1 / 6 |
-| **Total** | **35 / 76** |
+| **Total** | **36 / 76** |
 
 Layer 12 holds the six dimensions that exist because the record created them: print, the collapse
 breakpoint, the credit economy, the code family, the surface ramp and the muted tone. Layers 2, 3 and 4 are closed.
@@ -288,7 +289,7 @@ Rewritten after the rounds that did parts of it, so a reader does not re-do fini
 | Docs checked against the record | **done** — `check-docs.mjs`, green over eight values |
 | Deferral shape proven | **done** — tested on a copy, all three checks behave |
 | Instrument complete | **done** — 76 of 76 render and 76 of 76 carry a live preview |
-| The record itself | **open** — 35 of 76; 41 dimensions need the operator |
+| The record itself | **open** — 36 of 76; 40 dimensions need the operator |
 | The muted tone | **decided** — `#ada395` at 7.52:1 clears the recorded 7:1 floor |
 | `metaphor` | **open** — the handoff names console, canvas or hybrid; the record has none |
 | Token rebuild applied to `web/tokens.css` | **blocked** — `gen-tokens` refuses while the record is red |
@@ -313,7 +314,7 @@ verdict fields, card fields, mechanics and stage-card fields, each drawn alone s
 answered by a page that happens to show everything.
 
 A claim to keep honest: this is completeness of the **instrument**, not of the **record**. The record
-is 35 of 76, and the closing work below cannot start until it moves.
+is 36 of 76, and the closing work below cannot start until it moves.
 
 A measurement defect is recorded with it: the first sweep reported the last eight dimensions as
 failures because it read the page before its `/current` fetch had rendered. Waiting for network idle
@@ -1099,7 +1100,7 @@ That answers the operator's rule in the strip itself: an option is never offered
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
    checkout of `main`: the branch is cut from `main` and its files must not land there by accident.
 2. Run the instrument: `bun design/review/serve.mjs --port 8766`, open the root, and confirm it shows
-   the decision named in `design/review/current.txt` — currently **35, elevation**.
+   the decision named in `design/review/current.txt` — currently **36, texture**.
 3. Ask that dimension, one per turn, in `catalogue.js` order, until every dimension is answered or
    deferred with a reason in `deferrals.json`. The open queue starts: `radius` (34), `elevation` (35),
    `texture` (36), `button-prominence` (37), `button-form` (38), `input` (39), `selection` (40),
