@@ -16,6 +16,13 @@ const root = join(here, "..", "..");
 
 const run = (dir, script, args = []) => spawnSync(process.execPath, [join(dir, "design/review", script), ...args], { encoding: "utf8" });
 
+/* A plant that depends on which dimensions are still open has to ask the copy it is editing. */
+const catalogueDims = (dir) => {
+  const w = {};
+  new Function("window", readFileSync(join(dir, "design/review/catalogue.js"), "utf8"))(w);
+  return w.DESIGN_CATALOGUE.layers.flatMap((l) => l.dimensions);
+};
+
 const CASES = [
   {
     name: "record: an id that is not a dimension",
@@ -180,10 +187,15 @@ const CASES = [
     name: "docs: an ADR claiming a dimension the record does not hold",
     script: "check-docs.mjs",
     plant(dir) {
+      /* The claimed dimension has to be one the record does not hold, and which ones those are moves
+       * as the operator answers, so the plant reads the copy's own record instead of naming one. */
+      const dims = catalogueDims(dir);
+      const answers = JSON.parse(readFileSync(join(dir, "design/review/answers.json"), "utf8"));
+      const open = dims.map((d, i) => ({ id: d.id, n: i + 1 })).find((d) => !answers[d.id]);
       const p = join(dir, "docs/decisions/0065-the-visual-direction-comes-from-the-record.md");
-      writeFileSync(p, readFileSync(p, "utf8").replace("| ground (7) |", "| radius (34) |"));
+      writeFileSync(p, readFileSync(p, "utf8").replace("| ground (7) |", `| ${open.id} (${open.n}) |`));
     },
-    expect: /0065 (restates radius|says radius)/,
+    expect: /0065 (restates|says) /,
   },
   {
     name: "docs: a decision row that states a question the record has not answered",
@@ -198,10 +210,15 @@ const CASES = [
     name: "docs: a resume step pointing at an already-answered dimension",
     script: "check-docs.mjs",
     plant(dir) {
+      /* Same reason: the pointer moves, so the plant keeps the number and swaps in an answered id. */
+      const dims = catalogueDims(dir);
+      const answers = JSON.parse(readFileSync(join(dir, "design/review/answers.json"), "utf8"));
+      const pointer = Number(readFileSync(join(dir, "design/review/current.txt"), "utf8").trim());
+      const answered = dims.find((d) => answers[d.id]);
       const p = join(dir, "design/HANDOFF.md");
-      writeFileSync(p, readFileSync(p, "utf8").replace("currently **34, radius**", "currently **19, display-face**"));
+      writeFileSync(p, readFileSync(p, "utf8").replace(/currently \*\*\d+, [a-z][a-z-]+\*\*/, `currently **${pointer}, ${answered.id}**`));
     },
-    expect: /already answered|resumes at 19/,
+    expect: /already answered/,
   },
   {
     name: "docs: the handoff stating a smaller option space than the catalogue holds",

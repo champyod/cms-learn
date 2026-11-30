@@ -13,7 +13,7 @@ two answers:
 | dark ground | `ground` = #141210 | `scheme` = #12140f |
 | dark ink | `ground` = #ece5da | `scheme` = #e6ead9 |
 | light accent | `light-set` = #086043 | `scheme` = #0a7d57 |
-| corner radius | `radius` = 4px | `elevation` = 2px |
+| corner radius | `radius` = 2px | `elevation` = 2px |
 | border tone | `surface-ramp` = #373430 | `muted-tone` = #8c8271 |
 
 ## The rule

@@ -100,5 +100,8 @@
   ],
   "muted-tone": [
     "darken"
+  ],
+  "radius": [
+    "2"
   ]
 }
