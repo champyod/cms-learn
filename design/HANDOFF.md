@@ -636,6 +636,24 @@ Twenty-four dimensions were also missing `current` — the line stating what the
 
 `check-catalogue.mjs` is the gate: duplicate ids, a dimension with fewer than two options, a missing question, and an option without its reason. Proved by planting an option with no theory.
 
+## Six decisions could not have been answered, and now can
+
+The catalogue holds six **fields** decisions — one answer is a *set*: which facts a task card carries, which sections a statement has, which metrics the record shows. Measured in a browser: clicking a second option **replaced** the first, so a record of three fields would have kept one and lost two without saying anything.
+
+The instrument now toggles for `mode: "multi"` and hands the whole set to the preview, and all six draw every chosen row instead of one. Verified end to end:
+
+```
+task-card            ok ["title","difficulty","rung"] rows 3
+statement-sections   ok ["statement","input","output"] rows 3
+verdict-fields       ok ["state","tests","per-test"] rows 3
+progress-metrics     ok ["attempts","solves","per-topic"] rows 3
+gamification         ok ["none","tokens","rungs"] rows 3
+stage-card           ok ["title","description","band"] rows 3
+6/6 fields decisions hold a set and draw it
+```
+
+A click that drops a choice is not a visual defect; it is a wrong record, and the operator would have had no way to notice.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a

@@ -406,7 +406,10 @@ body[data-wide] .wrap { max-width: 1840px; }
 .gm b, .sc b { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: #8f8878; font-weight: 600; }
 .gm span, .sc span { font-size: 13.5px; color: #ece5da; }
 .gm-note, .sc-note { font-size: 11.5px; color: #8f8878; line-height: 1.5; }
-/* ---- the muted tone ---- */
+/* ---- the fields decisions draw a set, so each row needs its own line ---- */
+.vf-row, .pm-row, .sc-row, .ss-row, .gm-row { display: grid; grid-template-columns: 150px minmax(0,1fr); gap: 12px; align-items: baseline; }
+.pm-row b, .sc-row b, .ss-row b, .gm-row b, .vf-k { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: #a3988a; }
+/* ---- the muted tone ---- *//* ---- the muted tone ---- */
 .mu { padding: 18px 20px 24px; display: grid; gap: 12px; color: #ece5da; font-family: "Inter", "Prompt", sans-serif; }
 .mu-line { font-size: 13.5px; }
 .mu-rule { height: 1px; }

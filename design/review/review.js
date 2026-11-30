@@ -610,7 +610,7 @@ const APPLY = {
     if (!SM.includes(optId)) return taskPage({ energy: levelFor("energy") });
     return taskPage({ energy: levelFor("energy"), sm: optId, paragraph: STATEMENT });
   },
-  gamification: (optId) => {
+  gamification: (optId, optIds) => {
     const G = {
       none: ["No mechanic", "Progress is the work itself: a task is solved or it is not."],
       tokens: ["Credits", "15 ◈ · earned by solving, spent on a random or a new task."],
@@ -621,16 +621,18 @@ const APPLY = {
       xp: ["Experience", "Level 7 · 340 of 500 to level 8."],
       daily: ["Daily challenge", "One task a day, chosen by the calendar."],
       unlock: ["Unlocks", "Stage 3 opens at 60% of stage 2."],
-    }[optId];
-    if (!G) return taskPage({ energy: levelFor("energy") });
-    const body = `<div class="gm"><b>${G[0]}</b><span>${G[1]}</span><div class="gm-note">One mechanic as a learner would meet it. The decision is which of these the product carries.</div></div>`;
+    };
+    const picked = (optIds || []).map((id) => G[id]).filter(Boolean);
+    if (!picked.length) return taskPage({ energy: levelFor("energy") });
+    const rows = picked.map(([k, v]) => `<div class="gm-row"><b>${k}</b><span>${v}</span></div>`).join("");
+    const body = `<div class="gm">${rows}<div class="gm-note">${picked.length} mechanics, as a learner would meet them. Click a chip to add or remove one.</div></div>`;
     const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`).replace(
       /<main class="tl-main">.*<\/main>/s,
       `<main class="tl-main"><h1 class="hm-h">Mechanic</h1>${body}</main>`,
     );
     return shellFrame("top", "--ppw:1024px", page);
   },
-  "stage-card": (optId) => {
+  "stage-card": (optId, optIds) => {
     const C = {
       title: ["Title", "Graphs"],
       description: ["Description", "Traversal, shortest paths, and the shapes they live in."],
@@ -641,16 +643,18 @@ const APPLY = {
       bar: ["Progress bar", "37% · a bar under the count"],
       empty: ["Honest empty state", "No task in the bank serves this stage yet."],
       unlock: ["Lock state", "Locked until stage 1 is finished."],
-    }[optId];
-    if (!C) return taskPage({ energy: levelFor("energy") });
-    const body = `<div class="sc"><b>${C[0]}</b><span>${C[1]}</span><div class="sc-note">One stage-card field as it would read. The decision is which of these a stage card carries.</div></div>`;
+    };
+    const picked = (optIds || []).map((id) => C[id]).filter(Boolean);
+    if (!picked.length) return taskPage({ energy: levelFor("energy") });
+    const rows = picked.map(([k, v]) => `<div class="sc-row"><b>${k}</b><span>${v}</span></div>`).join("");
+    const body = `<div class="sc">${rows}<div class="sc-note">${picked.length} stage-card fields, as a card would carry them. Click a chip to add or remove one.</div></div>`;
     const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`).replace(
       /<main class="tl-main">.*<\/main>/s,
       `<main class="tl-main"><h1 class="hm-h">Stage card field</h1>${body}</main>`,
     );
     return shellFrame("top", "--ppw:1024px", page);
   },
-  "statement-sections": (optId) => {
+  "statement-sections": (optId, optIds) => {
     const S = {
       statement: ["The statement", "You are given a grid of n rows and m columns."],
       input: ["Input", "The first line holds n and m."],
@@ -664,16 +668,18 @@ const APPLY = {
       source: ["Source", "TOI 2019, adapted"],
       editorial: ["Editorial", "A breadth-first search over cells."],
       tags: ["Tags", "bfs · queue · shortest path"],
-    }[optId];
-    if (!S) return taskPage({ energy: levelFor("energy") });
-    const body = `<div class="ss"><b>${S[0]}</b><span>${S[1]}</span><div class="ss-note">One statement section as it would read. The decision is which sections a statement has.</div></div>`;
+    };
+    const picked = (optIds || []).map((id) => S[id]).filter(Boolean);
+    if (!picked.length) return taskPage({ energy: levelFor("energy") });
+    const rows = picked.map(([k, v]) => `<div class="ss-row"><b>${k}</b><span>${v}</span></div>`).join("");
+    const body = `<div class="ss">${rows}<div class="ss-note">${picked.length} sections, as a statement would read them. Click a chip to add or remove one.</div></div>`;
     const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`).replace(
       /<main class="tl-main">.*<\/main>/s,
       `<main class="tl-main"><h1 class="hm-h">Statement section</h1>${body}</main>`,
     );
     return shellFrame("top", "--ppw:1024px", page);
   },
-  "progress-metrics": (optId) => {
+  "progress-metrics": (optId, optIds) => {
     const M = {
       attempts: ["Attempts", "48 submissions"],
       solves: ["Solves", "31 tasks solved"],
@@ -685,16 +691,18 @@ const APPLY = {
       recent: ["Recent", "last 5: AC, WA, AC, TLE, AC"],
       weakest: ["Weakest topic", "geometry, 3 of 11"],
       compare: ["Compared", "you are 12th of 40 in your cohort"],
-    }[optId];
-    if (!M) return taskPage({ energy: levelFor("energy") });
-    const body = `<div class="pm"><b>${M[0]}</b><span>${M[1]}</span><div class="pm-note">One progress metric as it would read. The decision is which metrics the record shows.</div></div>`;
+    };
+    const picked = (optIds || []).map((id) => M[id]).filter(Boolean);
+    if (!picked.length) return taskPage({ energy: levelFor("energy") });
+    const rows = picked.map(([k, v]) => `<div class="pm-row"><b>${k}</b><span>${v}</span></div>`).join("");
+    const body = `<div class="pm">${rows}<div class="pm-note">${picked.length} metrics, as the record would show them. Click a chip to add or remove one.</div></div>`;
     const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`).replace(
       /<main class="tl-main">.*<\/main>/s,
       `<main class="tl-main"><h1 class="hm-h">Progress metric</h1>${body}</main>`,
     );
     return shellFrame("top", "--ppw:1024px", page);
   },
-  "task-card": (optId) => {
+  "task-card": (optId, optIds) => {
     const FIELDS = {
       title: ["Title", "Shortest Path in a Grid"],
       difficulty: ["Difficulty", "1200"],
@@ -709,16 +717,18 @@ const APPLY = {
       limits: ["Limits", "1 s · 256 MB"],
       example: ["Example", "3 4 · .#.."],
       hints: ["Hints", "2 hints available"],
-    }[optId];
-    if (!FIELDS) return taskPage({ energy: levelFor("energy") });
-    const card = `<div class="tc"><div class="tc-row"><span class="tc-k">${FIELDS[0]}</span><span class="tc-v">${FIELDS[1]}</span></div><div class="tc-note">One card field, drawn as it would appear in the bank. The decision is which of these thirteen a card or row carries.</div></div>`;
+    };
+    const picked = (optIds || []).map((id) => FIELDS[id]).filter(Boolean);
+    if (!picked.length) return taskPage({ energy: levelFor("energy") });
+    const rows = picked.map(([k, v]) => `<div class="tc-row"><span class="tc-k">${k}</span><span class="tc-v">${v}</span></div>`).join("");
+    const card = `<div class="tc">${rows}<div class="tc-note">${picked.length} of thirteen fields, drawn as the bank would carry them. Click a chip to add or remove one.</div></div>`;
     const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`).replace(
       /<main class="tl-main">.*<\/main>/s,
       `<main class="tl-main"><h1 class="hm-h">Task card field</h1>${card}</main>`,
     );
     return shellFrame("top", "--ppw:1024px", page);
   },
-  "verdict-fields": (optId) => {
+  "verdict-fields": (optId, optIds) => {
     const F = {
       state: ["Verdict", "Wrong answer"],
       tests: ["Tests", "8 of 10 passed"],
@@ -731,9 +741,11 @@ const APPLY = {
       history: ["History", "3rd attempt on this task"],
       explain: ["Plain explanation", "Your route reaches the corner in 6 steps, not 5"],
       queue: ["Queue", "judged 4 s ago, position 1"],
-    }[optId];
-    if (!F) return taskPage({ energy: levelFor("energy") });
-    const body = `<div class="vf"><div class="vf-row"><span class="vf-k">${F[0]}</span><span class="vf-v">${F[1]}</span></div><div class="vf-note">One verdict field rendered as it would read. The decision is which of these a verdict carries.</div></div>`;
+    };
+    const picked = (optIds || []).map((id) => F[id]).filter(Boolean);
+    if (!picked.length) return taskPage({ energy: levelFor("energy") });
+    const rows = picked.map(([k, v]) => `<div class="vf-row"><span class="vf-k">${k}</span><span class="vf-v">${v}</span></div>`).join("");
+    const body = `<div class="vf">${rows}<div class="vf-note">${picked.length} verdict fields, rendered as a verdict would read them. Click a chip to add or remove one.</div></div>`;
     const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`).replace(
       /<main class="tl-main">.*<\/main>/s,
       `<main class="tl-main"><h1 class="hm-h">Verdict field</h1>${body}</main>`,
@@ -1376,8 +1388,9 @@ test 4  AC   0.01s   4MB</pre>`,
 };
 const previewable = (d) => typeof APPLY[d.id] === "function";
 
-function viewFor(d, optId) {
-  return previewable(d) && optId ? APPLY[d.id](optId) : taskPage({ energy: levelFor("energy") });
+function viewFor(d, optId, optIds) {
+  if (!previewable(d) || (!optId && !(optIds && optIds.length))) return taskPage({ energy: levelFor("energy") });
+  return APPLY[d.id](optId, optIds || (optId ? [optId] : []));
 }
 
 const strip = document.getElementById("strip");
@@ -1396,14 +1409,14 @@ function render() {
     </div>
     <div class="chips" role="group" aria-label="${esc(d.title)}">
       ${d.options.map((o) => `<button type="button" class="chip" data-opt="${esc(o.id)}"
-        aria-pressed="${chosen === o.id}" title="${esc(o.desc)}">${esc(o.name)}</button>`).join("")}
+        aria-pressed="${(answers[d.id] && answers[d.id].sel || []).includes(o.id)}" title="${esc(o.desc)}">${esc(o.name)}</button>`).join("")}
     </div>
     <div class="strip-note">${previewable(d)
       ? (chosen ? "" : "Nothing chosen yet — the page shows the product as it is today.")
       : "No live preview for this decision yet; the page below is today's product."}</div>`;
 
   document.body.toggleAttribute("data-wide", ["shell", "width", "grid", "density"].includes(d.id));
-  stage.innerHTML = viewFor(d, chosen);
+  stage.innerHTML = viewFor(d, chosen, (answers[d.id] && answers[d.id].sel) || []);
   if (d.id === "shell" && chosen === "split") {
     const editor = stage.querySelector(".sh-main .pp-ed");
     const pane = stage.querySelector(".sh-pane-right");
@@ -1418,7 +1431,13 @@ strip.addEventListener("click", (e) => {
   const d = DIMS[position - 1];
   const a = answerFor(d.id);
   const id = chip.dataset.opt;
-  a.sel = a.sel.length === 1 && a.sel[0] === id ? [] : [id];
+  /* A fields decision answers with a set: clicking a second option must add it, not replace the
+   * first. Single-choice dimensions keep the replace-and-untoggle behaviour. */
+  if (d.mode === "multi") {
+    a.sel = a.sel.includes(id) ? a.sel.filter((x) => x !== id) : [...a.sel, id];
+  } else {
+    a.sel = a.sel.length === 1 && a.sel[0] === id ? [] : [id];
+  }
   save();
   render();
 });
