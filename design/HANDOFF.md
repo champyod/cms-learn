@@ -582,18 +582,23 @@ the decisions that change a template's **structure** against what `design/pages/
 |---|---|---|
 | header-info — search in the bar | `layout.tsx` | matches — **implemented this session**, a search form before the language control |
 | nav-ia — three links | `layout.tsx` | matches — **implemented this session**, Curriculum, Tasks and Progress | 
-| task-list — a table | `tasks.tsx` | **diverges** — no table |
+| task-list — a table | `tasks.tsx` | matches — **implemented this session**, a header band and striped rows |
 | shell — split on a task page | `task.tsx` | **diverges** — no two-column pane |
 | home — the track map | `home.tsx` | matches |
 | nav-ia — an account menu | `layout.tsx` | matches — the dropdown exists |
 
-Two of the four are **done**: the header now carries the recorded three links and the search field,
-in the recorded order, and the eleven templates were regenerated from the component rather than hand-edited.
-Two remain — the bank's table and the task page's split — and neither is blocked by an unanswered
-dimension, so they are the next build-session steps. The count was three until the nav check was tightened: it accepted any one of
-the three links, which reported a false green for a bar that is missing Progress. It is deliberately not done here: three of the decisions that shape the same
-pages — radius, elevation and the surface ramp — are unanswered, so a rebuild now would be redone once
-they land.
+Three of the four are **done**: the header carries the recorded three links and the search field in the
+recorded order, and the bank is a table with a header band and striped rows. The eleven templates were
+regenerated from the component rather than edited by hand. One remains — the task page's split — and it
+is not blocked by an unanswered dimension.
+
+The count was three until the nav check was tightened: it accepted any one of the three links, which
+reported a false green for a bar missing Progress.
+
+**A model gap, not a design gap:** the recorded table names four columns (task, difficulty, topics, solved
+state) and the fixture carries the first two. The table renders those two until the model supplies the
+rest; the decision is made and the data is missing. The cosmetic half of the rebuild — radius, elevation
+and the surface ramp — still waits on three unanswered dimensions.
 
 ## The checks have a falsification run, because a green gate is half the evidence
 
