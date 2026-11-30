@@ -849,6 +849,18 @@ const APPLY = {
     if (!MT.includes(optId)) return taskPage({ energy: levelFor("energy") });
     return taskPage({ energy: levelFor("energy"), mt: optId });
   },
+  "muted-tone": (optId) => {
+    const d = demoFor("muted-tone", optId);
+    if (!d) return taskPage({ energy: levelFor("energy") });
+    const line = `<div class="mu-line" style="color:${d.muted}">Secondary text in the muted tone — crumbs, metadata, captions.</div>`;
+    const rule = d.rule ? `<div class="mu-rule" style="background:${d.rule}"></div><div class="mu-line" style="color:#a3988a;font-size:11.5px">A rule in the quiet tone: ${d.rule} at ${d.ruleRatio}:1 (non-text)</div>` : "";
+    return `<div class="pp"><div class="mu">
+      <h1 class="hm-h">The muted tone</h1>
+      ${line}
+      ${rule}
+      <div class="mu-meta">${d.muted} · ${d.ratio}:1 against ${d.floor}:1 floor${d.nonText ? " · non-text role" : ""}</div>
+    </div></div>`;
+  },
   "status-hues": (optId) => {
     const d = demoFor("status-hues", optId);
     if (!d) return taskPage({ energy: levelFor("energy") });

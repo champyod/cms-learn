@@ -201,10 +201,10 @@ Counted from `answers.json` and `catalogue.js`, not from memory:
 | 10 · Information and content decisions | 1 / 7 |
 | 11 · Output and print | 0 / 1 |
 | 12 · Behaviour the record created | 0 / 5 |
-| **Total** | **33 / 75** |
+| **Total** | **33 / 76** |
 
-Layer 12 holds the five dimensions that exist because the record created them: print, the collapse
-breakpoint, the credit economy, the code family and the surface ramp. Layers 2, 3 and 4 are closed.
+Layer 12 holds the six dimensions that exist because the record created them: print, the collapse
+breakpoint, the credit economy, the code family, the surface ramp and the muted tone. Layers 2, 3 and 4 are closed.
 
 
 ## Gates: what can and cannot be proven here
@@ -285,8 +285,8 @@ Rewritten after the rounds that did parts of it, so a reader does not re-do fini
 | Accepted conflicts written down | **done** — `conflicts.json`, validated by the record checker |
 | Docs checked against the record | **done** — `check-docs.mjs`, green over eight values |
 | Deferral shape proven | **done** — tested on a copy, all three checks behave |
-| Instrument complete | **done** — 72 of 72 dimensions previewable |
-| The record itself | **open** — 33 of 72; 39 dimensions need the operator |
+| Instrument complete | **done** — 76 of 76 render, 75 of 76 previewable; the last is `muted-tone` |
+| The record itself | **open** — 33 of 76; 43 dimensions need the operator |
 | The muted tone | **open** — 6.60:1 against the recorded 7:1 |
 | `metaphor` | **open** — the handoff names console, canvas or hybrid; the record has none |
 | Token rebuild applied to `web/tokens.css` | **blocked** — `gen-tokens` refuses while the record is red |
@@ -300,7 +300,7 @@ commit beside the ADRs, then run the gate.
 ## How much of the instrument is actually built
 
 Swept every dimension with the pointer moved one position at a time, waiting for the network to
-settle: **72 of 72 render, 0 failures, and 72 of 72 now carry a live preview.** The instrument is
+settle: **76 of 76 render, 0 failures, and 75 of 76 carry a live preview** — the exception is `muted-tone`, whose preview was added after that sweep. The instrument is
 complete — every dimension has an option space the operator can click, from the palette pair to the
 stage card.
 
@@ -311,7 +311,7 @@ verdict fields, card fields, mechanics and stage-card fields, each drawn alone s
 answered by a page that happens to show everything.
 
 A claim to keep honest: this is completeness of the **instrument**, not of the **record**. The record
-is still 33 of 72, and the closing work below cannot start until it moves.
+is still 33 of 76, and the closing work below cannot start until it moves.
 
 A measurement defect is recorded with it: the first sweep reported the last eight dimensions as
 failures because it read the page before its `/current` fetch had rendered. Waiting for network idle
