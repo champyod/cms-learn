@@ -702,6 +702,17 @@ judged in situ rather than argued from hexes.
 One asymmetry is deliberate and worth knowing: dark renders no judgement hues yet, because `status-hues`
 (75) is unanswered and the dark set has none recorded; the light face has them from the `light-set` answer.
 
+## The light face holds across every dimension
+
+Swept all seventy-six decisions with the OS in light and looked for a surface that stays dark inside the
+product page. Excluding the twelve dimensions whose subject *is* a face — ground, scheme, light-set,
+status-hues, accent, contrast and their neighbours, where a dark panel is the thing being compared —
+**none paints a dark surface.**
+
+The first sweep reported all seventy-six, which was a measurement error: a fully transparent
+`rgba(0, 0, 0, 0)` reads as black to a luminance test. Skipping alpha zero and the face comparisons is
+what turned the result into a real one.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
