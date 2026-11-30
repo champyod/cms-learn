@@ -849,6 +849,22 @@ const APPLY = {
     if (!MT.includes(optId)) return taskPage({ energy: levelFor("energy") });
     return taskPage({ energy: levelFor("energy"), mt: optId });
   },
+  "status-hues": (optId) => {
+    const d = demoFor("status-hues", optId);
+    if (!d) return taskPage({ energy: levelFor("energy") });
+    const [ok, warn, bad, info] = d.colors;
+    const [okR, warnR, badR, infoR] = d.ratios || [];
+    const cell = (mark, label, hue, detail, ratio) => `<div class="ss-cell" style="border-color:${hue}33;background:${hue}12">
+      <b style="color:${hue}">${mark} ${label}</b><span>${detail}</span>
+      ${ratio ? `<span class="ss-ratio">${hue} · ${ratio}:1</span>` : `<span class="ss-ratio">${hue}</span>`}</div>`;
+    return `<div class="pp"><div class="ss">
+      <h1 class="hm-h">Judgement hues</h1>
+      ${cell("✓", "Accepted", ok, "10 / 10 tests", okR)}
+      ${cell("!", "Warning", warn, "241 / 256 MB", warnR)}
+      ${cell("✕", "Wrong answer", bad, "test 24 of 30", badR)}
+      ${cell("i", "Queued", info, "position 3", infoR)}
+    </div></div>`;
+  },
   "surface-ramp": (optId) => {
     const d = demoFor("surface-ramp", optId);
     if (!d) return taskPage({ energy: levelFor("energy") });

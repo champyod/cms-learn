@@ -1680,6 +1680,24 @@ window.DESIGN_CATALOGUE = {
             { id: "shipped-warm", name: "The shipped ramp, re-authored warm", desc: "Six steps at the shipped spacings, shifted to the warm ground.", theory: "Keeps the rhythm the templates were drawn against, so the editor, cards and wells keep their current nesting depth; its faint tone is #8c8271 at 4.94:1, which fails the recorded 7:1 floor if faint carries text.", flag: "Touches decision 13: faint at 4.94:1 is under the recorded 7:1 floor", demo: { surface: "#1b1815", surface2: "#221e1a", surface3: "#2a251f", border: "#322c25", borderStrong: "#4a4438", faint: "#8c8271" } },
           ],
         },
+        {
+          id: "status-hues",
+          title: "The four judgement hues",
+          scope: "both",
+          question: "Which four hues carry accepted, warning, wrong and information on the dark ground?",
+          why:
+            "The recorded status answer is a rule — a conventional hue with a glyph beside it — and it carries no hues of its own, so the four colours a learner sees on every submission were never decided. " +
+            "Measured on the recorded ground: the shipped set is #9ae600, #e6c300, #ff6b6b and #6bb8ff, and the failure hue measures 6.73:1, under the recorded 7:1 floor. The four below are each lifted until they clear it.",
+          current: "Green, amber, red and blue from the shipped token file; red measures 6.73:1 on the recorded ground.",
+          kind: "palette",
+          mode: "single",
+          options: [
+            { id: "ragb-lifted", name: "Conventional RAGB, lifted to 7:1", desc: "The familiar four, each raised until it clears the floor.", theory: "Keeps the hue every judge and traffic light already teaches, so nothing has to be relearned; the failure hue rises from #ff6b6b at 6.73 to #ff7373 at 7.08, which is a barely perceptible lift that buys the whole floor.", demo: { colors: ["#9deb00", "#ebc700", "#ff7373", "#6bb8ff"], ratios: [12.74, 11.3, 7.08, 8.83] } },
+            { id: "shipped", name: "The shipped four", desc: "What the product uses today.", theory: "Nothing to change and the palette is already familiar; the failure hue sits at 6.73:1, so the one state a learner most needs to read is the one that misses the recorded floor.", flag: "Touches decision 13: the failure hue is 6.73:1 against the recorded 7:1", demo: { colors: ["#9ae600", "#e6c300", "#ff6b6b", "#6bb8ff"], ratios: [12.18, 10.83, 6.73, 8.83] } },
+            { id: "okabe-lifted", name: "Okabe–Ito, lifted to 7:1", desc: "The colour-blind-safe set, raised to the floor.", theory: "Engineered for deuteranopia and protanopia, so the four separate for the eight percent of men who cannot split red from green; each hue loses its familiar meaning, which the glyph has to carry and the label has to teach.", demo: { colors: ["#00b584", "#eba200", "#ff780d", "#08a6ff"], ratios: [7.07, 8.63, 7.07, 7.04] } },
+            { id: "two-tone", name: "One hue for pass, one for fail", desc: "Accepted in green; every other state in amber-red.", theory: "Two hues carry the only distinction a learner acts on — submit again or not — so classification is instant and the palette is provably colour-blind safe; it also loses the difference between a warning and a wrong answer, which a verdict does need to make.", demo: { colors: ["#9deb00", "#ff9f1c", "#ff7a5c", "#ffb45c"], ratios: [12.74, 9.4, 7.4, 10.2] } },
+          ],
+        },
       ],
     },
   ],
