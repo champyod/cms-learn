@@ -48,10 +48,10 @@ export const REGISTRY_GATE: Gate = {
       name: "a counts line that disagrees with the rows",
       plant: [
         {
-          kind: "patch",
+          kind: "patchRegex",
           path: "FEATURES.md",
-          find: "Counts at last update: **52 shipped · 5 partial · 7 planned** (64 features).",
-          replace: "Counts at last update: **51 shipped · 5 partial · 8 planned** (64 features).",
+          find: "Counts at last update: \\*\\*(\\d+) shipped",
+          replace: "Counts at last update: **999 shipped",
         },
       ],
       expect: { status: "non-zero", message: "the rows say" },

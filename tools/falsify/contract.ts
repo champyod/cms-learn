@@ -13,6 +13,7 @@ export type Plant =
   | { kind: "write"; path: string; content: string }
   | { kind: "append"; path: string; content: string }
   | { kind: "patch"; path: string; find: string; replace: string }
+  | { kind: "patchRegex"; path: string; find: string; replace: string }
   | { kind: "replaceAll"; path: string; find: string; replace: string; matches: number }
   | { kind: "remove"; path: string }
   | { kind: "json"; path: string; edits: readonly JsonEdit[] }
