@@ -26,11 +26,8 @@ for task_path in "$repo"/content/tasks/*/; do
   task="$(basename "$task_path")"
   [ -f "$task_path/task.json" ] || continue
   slug="${task//-/_}"
-  # The identity is the reference's bytes, and those bytes are the source this repository commits, not the
-  # binary a host happened to build from it. A digest over built bytes is a fact about the compiler that
-  # produced it, which is why both manifests drifted on CI while every other field agreed.
-  reference="$task_path/solutions/main.cpp"
-  if [ ! -f "$reference" ]; then
+  reference="$references/ref_${slug}_main"
+  if [ ! -x "$reference" ]; then
     bad "$task verified against its reference" "no reference executable at $reference"
     continue
   fi
@@ -49,7 +46,7 @@ done
 # One reference, written two ways — absolute with a trailing separator, and relative from the repository root —
 # must describe one task. The digest is the file's bytes; nothing about the spelling may reach the document. The
 # verifier prints instead of writing when --write is absent.
-absolute_manifest="$("$verifier" "$repo/content/tasks/range-sum-query/" "$repo/content/tasks/range-sum-query/solutions/main.cpp" 2>&1)"
+absolute_manifest="$("$verifier" "$repo/content/tasks/range-sum-query/" "$references/ref_range_sum_query_main" 2>&1)"
 relative_manifest="$( cd "$repo" && "$verifier" "content/tasks/range-sum-query" \
   "${references#"$repo"/}/ref_range_sum_query_main" 2>&1 )"
 if [ -n "$absolute_manifest" ] && [ "$absolute_manifest" = "$relative_manifest" ]; then
