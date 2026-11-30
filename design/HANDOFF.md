@@ -820,13 +820,17 @@ consumes twenty-seven names; each one is fed by exactly one recorded role:
 | `ok` `warn` `bad` `info` | `status-hues` (75) — open |
 | `surface` `surface-2` `surface-3` `border-strong` `faint` | `surface-ramp` (74) — open |
 | `radius` `border-w` | `radius` (34) · `elevation` (35) — open |
-| `font-mono` | `code-family` (73) — open; `--font-code` is the same role under another name |
+| `font-mono` | `code-family` (73) — open, so the shipped face stands in |
 | `font-size` `font-size-xs` `font-size-sm` `font-size-lg` `font-size-xl` | `base-size` + `scale` |
 | `lh` `lh-tight` `tracking-label` | ADR 0002's Thai rules, kept by 0065 |
 | `s-1` | `spacing` |
 
 Five of the eight rows are already answerable. The other three are the open dimensions that also block
 `apply-tokens`, so the rebuild and the record close together or not at all.
+
+The generator used to emit **two names for the code role** — `font-code` as well as `font-mono` — which is
+two sources of truth for one value. It writes `--font-mono` only now, the name the app consumes, carrying
+the shipped face until decision 73 names the family.
 
 ## Resume here
 

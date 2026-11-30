@@ -34,7 +34,9 @@ if (ground) { expected.push(["bg", ground.demo.bg], ["text", ground.demo.ink], [
 if (accent) expected.push(["accent", accent.demo.bg], ["accent-ink", accent.demo.on]);
 if (light) { expected.push(["light-bg", light.demo.light.bg], ["light-accent", light.demo.light.acc]); }
 if (base && ratio) expected.push(["font-size", `${base}px`], ["font-size-sm", `${+(base / ratio).toFixed(1)}px`]);
-if (option("code-face")) expected.push(["font-code", `"Commit Mono", ui-monospace, monospace`]);
+/* One name for the code role: `--font-mono`, which is what web/app.css consumes. The value is the
+ * shipped face until `code-family` (73) is answered. */
+if (option("code-face") && !option("code-family")) expected.push(["font-mono", `"Arundina Sans Mono", ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, monospace`]);
 if (option("density")) expected.push(["density-list", "8px"], ["density-statement", "16px"]);
 
 const failures = expected.filter(([name, want]) => value(name) !== want).map(([name, want]) => `${name}: generator ${value(name)} vs record ${want}`);

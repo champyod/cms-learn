@@ -121,8 +121,11 @@ const pairing = option("pairing");
 if (displayFace && String(displayFace.name).toLowerCase().includes("serif")) {
   lines.push(`  --font-display: ${displayFace.demo.title};`);
 }
-if (codeFace && pairing) {
-  lines.push(`  --font-code: "Commit Mono", ui-monospace, monospace;`);
+/* The role the three-family answer created is `code-family` (73); `web/app.css` calls the same role
+ * `--font-mono`, so that is the name it is written under. Emitting both would be two names for one
+ * value, which is the duplicate this generator already exists to prevent. */
+if (codeFace && pairing && !option("code-family")) {
+  lines.push("", "  /* the code family is unnamed in the record; this is the shipped face */", '  --font-mono: "Arundina Sans Mono", ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, monospace;');
 }
 if (pick("density")) {
   lines.push("", "  /* two density regimes on the 4 px base */", "  --density-list: 8px;", "  --density-statement: 16px;");
