@@ -799,6 +799,35 @@ Checked across all seventy-six decisions in a browser, each with a fresh store:
 
 So the instrument reports the record truthfully in the place the operator reads it first.
 
+## The token diff, and the name map a build session needs
+
+Deriving the tokens and diffing them against `web/tokens.css` gives **39 differences**. They fall in
+three groups, and the third is the one nobody had written down:
+
+| Group | Example |
+|---|---|
+| a recorded role changes | `bg` #0f110c → **#141210**, `text` #e4ead6 → **#ece5da**, `accent` #9ae600 → **#10b981**, `font-size` 14px → **16px** |
+| the record adds a role the file never had | `light-bg` #f7f8f3, `light-ok` #3e5d00, `font-display` Trirong, `measure` none, `density-statement` 16px |
+| the record cannot fill a name the app consumes | `surface`, `surface-2`, `surface-3`, `border-strong`, `faint`, `ok`, `warn`, `bad`, `info`, `radius`, `border-w`, `font-mono` |
+
+**The naming map**, which is what makes the rebuild mechanical rather than a guess. `web/app.css`
+consumes twenty-seven names; each one is fed by exactly one recorded role:
+
+| `app.css` name | Recorded source |
+|---|---|
+| `bg` `text` `border` `muted` | `ground`, `ground`, `ground`'s line, `muted-tone` |
+| `accent` `accent-ink` | `accent` |
+| `ok` `warn` `bad` `info` | `status-hues` (75) — open |
+| `surface` `surface-2` `surface-3` `border-strong` `faint` | `surface-ramp` (74) — open |
+| `radius` `border-w` | `radius` (34) · `elevation` (35) — open |
+| `font-mono` | `code-family` (73) — open; `--font-code` is the same role under another name |
+| `font-size` `font-size-xs` `font-size-sm` `font-size-lg` `font-size-xl` | `base-size` + `scale` |
+| `lh` `lh-tight` `tracking-label` | ADR 0002's Thai rules, kept by 0065 |
+| `s-1` | `spacing` |
+
+Five of the eight rows are already answerable. The other three are the open dimensions that also block
+`apply-tokens`, so the rebuild and the record close together or not at all.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
