@@ -511,7 +511,9 @@ between an incomplete record and an incomplete catalogue, and the script is what
 ## The last step is one command, and it refuses to lie
 
 `node design/review/apply-tokens.mjs` derives the token file from the record and checks every name
-`web/app.css` consumes before it writes anything. `--check` reports without touching the file.
+`web/app.css` consumes before it writes anything. `--check` reports without touching the file, and `--diff`
+shows the change a rebuild would make — including, while dimensions are open, which names would keep
+their shipped value and who owns them.
 
 On the record as it stands it **refuses**, naming all twelve names that would be undefined — a token file
 missing a name does not fail loudly, it renders as nothing, and the app silently loses a colour.
@@ -851,6 +853,27 @@ template file is ever opened in an editor. Three gates enforce it — `port-temp
 A build session reading the record now has the sequence: change the component, port, then run the three
 gates. That is what turned four recorded decisions into shipped markup in two rounds without a single
 hand-edited template.
+
+## The rebuild has a review step now
+
+`apply-tokens.mjs --diff` prints what a rebuild would change without writing anything, and while the
+record is incomplete it says so first: *"the record fills 35 names; 11 would keep their shipped value
+until answered"*, then the diff itself.
+
+The readable part of the diff is the record replacing the shipped guess:
+
+| name | shipped | record |
+|---|---|---|
+| `bg` | #0f110c | **#141210** |
+| `text` | #e4ead6 | **#ece5da** |
+| `accent` | #9ae600 | **#10b981** |
+| `border` | #2f3826 | **#322c25** |
+| `font-size` | 14px | **16px** |
+| `muted` | #97a381 | #a3988a |
+
+The last row is the one to look at twice: the record's own muted tone is the value that breaks the
+recorded 7:1 floor, so a rebuild would carry it until `muted-tone` (76) is answered. That is the same
+decision that keeps `check-record` red.
 
 ## Resume here
 
