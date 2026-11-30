@@ -150,7 +150,8 @@ lines.push("", "  /* the Thai rules from ADR 0002, kept by ADR 0065 */", "  --lh
 if (RATIO && BASE) lines.push(`  --font-size-xs: ${+(BASE / RATIO).toFixed(1)}px;`);
 else unresolved.push("spacing base (spacing)");
 
-if (radius) lines.push(`  --radius: ${pick("radius") === "pill" ? "999px" : `${pick("radius")}px`};`);
+if (pick("radius") === "mixed") unresolved.push("corner radius per role (radius = mixed: four names, a schema decision)");
+else if (radius) lines.push(`  --radius: ${pick("radius") === "pill" ? "999px" : `${pick("radius")}px`};`);
 
 /* The border weight belongs to the elevation decision: every one of its options states a width,
  * and the radius decision states only the corner. */

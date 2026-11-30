@@ -382,15 +382,18 @@ body[data-wide] .wrap { max-width: 1840px; }
 .pp[data-radius] .pp-submit { border-radius: var(--rad); }
 .pp[data-radius="pill"] .pp-diff,
 .pp[data-radius="pill"] .pp-topic,
+.pp[data-radius="pill"] .pp-tracks,
 .pp[data-radius="pill"] .pp-run,
 .pp[data-radius="pill"] .pp-submit { border-radius: 999px; }
-.pp[data-radius="mixed"] .pp-io pre,
+.pp[data-radius="mixed"] .pp-io pre { border-radius: 0; }
 .pp[data-radius="mixed"] .pp-ed,
-.pp[data-radius="mixed"] .pp-verdict { border-radius: var(--rad-panel); }
+.pp[data-radius="mixed"] .pp-run,
+.pp[data-radius="mixed"] .pp-submit { border-radius: 2px; }
+.pp[data-radius="mixed"] .pp-verdict,
+.pp[data-radius="mixed"] .pp-hint { border-radius: 4px; }
 .pp[data-radius="mixed"] .pp-diff,
 .pp[data-radius="mixed"] .pp-topic,
-.pp[data-radius="mixed"] .pp-run { border-radius: 2px; }
-.pp[data-radius="mixed"] .pp-submit { border-radius: 999px; }
+.pp[data-radius="mixed"] .pp-tracks { border-radius: 999px; }
 
 /* ---- spacing: one base unit, every gap a multiple of it ---- */
 .pp[data-space] .pp-body { gap: var(--sp-gap); padding: var(--sp-pad); }

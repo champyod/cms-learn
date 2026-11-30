@@ -221,7 +221,12 @@ const TOKEN_EFFECT = {
   ground: (d) => d && [`--bg: ${d.bg}`, `--text: ${d.ink}`, `--muted: ${d.muted}`, `--border: ${d.line}`],
   accent: (d) => d && [`--accent: ${d.bg}`, `--accent-ink: ${d.on}`],
   "muted-tone": (d) => d && [`--muted: ${d.muted}`],
-  radius: (_d, id) => [`--radius: ${id === "pill" ? "999px" : `${id}px`}`],
+  radius: (_d, id) =>
+    id === "mixed"
+      ? ["--radius-table: 0px", "--radius-well: 2px", "--radius-card: 4px", "--radius-badge: 999px"]
+      : id === "pill"
+        ? ["--radius-field: 999px", "--radius-box: 2px"]
+        : [`--radius: ${id}px`],
   elevation: (d) => d && [`--border-w: ${d.border}px`],
   "surface-ramp": (d) => d && [
     ["--surface", d.surface], ["--surface-2", d.surface2], ["--surface-3", d.surface3],
@@ -373,7 +378,7 @@ function taskPage(opts = {}) {
   const measureVars = `--measure:${opts.measure || recordedMeasure()}`;
   const numVars = opts.num ? `--num:${opts.num}` : "";
   const spaceVars = opts.space ? `--sp-gap:${opts.space.gap};--sp-pad:${opts.space.pad}` : "";
-  const radiusVars = opts.radius ? `--rad:${opts.radius === "pill" ? "999px" : `${opts.radius}px`};--rad-panel:${opts.radius === "mixed" ? "4px" : "2px"}` : "";
+  const radiusVars = opts.radius ? `--rad:${opts.radius === "pill" || opts.radius === "mixed" ? "2px" : `${opts.radius}px`};--rad-panel:${opts.radius === "mixed" ? "4px" : "2px"}` : "";
   /* The stylesheet holds no palette of its own, so the page needs the recorded ground, ink and body
    * size as variables. They come from the record, never from a default in the CSS. */
   const baseSize = (answers["base-size"] && answers["base-size"].sel[0]) || "16";
