@@ -1,5 +1,5 @@
 /* Checks the record against the floors the operator recorded, so a later answer
- * cannot quietly break one. Run: node design/review/check-record.mjs */
+ * cannot quietly break one. Run: bun design/review/check-record.mjs */
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

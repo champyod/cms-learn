@@ -2,7 +2,7 @@
  * dimension that needed to show something showed its own values. Where two dimensions restate
  * the same role with different values, a build reading the record gets two answers and has to
  * guess. This reports those, and nothing else: it never picks a winner.
- * Run: node design/review/check-consistency.mjs */
+ * Run: bun design/review/check-consistency.mjs */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

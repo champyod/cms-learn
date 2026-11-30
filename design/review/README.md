@@ -11,7 +11,7 @@ The shipped product is unchanged by anything in this directory.
 Serve it with its own server, which is in this directory:
 
 ```bash
-node design/review/serve.mjs --port 8766
+bun design/review/serve.mjs --port 8766
 ```
 
 `/` answers with the page, `/current` with the pointer and `/answers` with the record, so the page
@@ -84,6 +84,20 @@ real result in the chat. A card with no preview is a card the operator cannot an
 
 Nothing is bundled. If a question needs two answers, it is two calls.
 
+## The runner
+
+Every script here runs on **bun**, the same runner the repository already uses for its own tools. They are
+dependency-free `.mjs` files, so bun executes them with no install step and no second toolchain:
+
+```bash
+bun design/review/serve.mjs --port 8766
+bun design/review/check-record.mjs
+bun design/review/apply-tokens.mjs --check
+```
+
+`gen-tokens.mjs` and `apply-tokens.mjs` spawn their children with `process.execPath`, so a bun parent runs
+bun children and nothing falls back to another interpreter.
+
 ## The record's shape
 
 A build session reads three files and needs no prose to parse them:
@@ -135,16 +149,16 @@ that can change the preview; a decision with no entry shows today's page and say
 The checks are the track's own gate. Run them before claiming anything green:
 
 ```bash
-node design/review/check-instrument.mjs
-node design/review/check-catalogue.mjs
-node design/review/check-record.mjs
-node design/review/check-docs.mjs
-node design/review/check-tokens.mjs
-node design/review/check-consistency.mjs
-node design/review/check-coverage.mjs
-node design/review/check-templates.mjs
-node design/review/apply-tokens.mjs --check
-node design/review/falsify.mjs
+bun design/review/check-instrument.mjs
+bun design/review/check-catalogue.mjs
+bun design/review/check-record.mjs
+bun design/review/check-docs.mjs
+bun design/review/check-tokens.mjs
+bun design/review/check-consistency.mjs
+bun design/review/check-coverage.mjs
+bun design/review/check-templates.mjs
+bun design/review/apply-tokens.mjs --check
+bun design/review/falsify.mjs
 ```
 
 A red check is expected while dimensions are open: what matters is that each red line names an

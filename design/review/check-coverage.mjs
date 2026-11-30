@@ -4,7 +4,7 @@
  * whether the dimension that owns each family has been answered. A family whose owner is
  * unanswered is a question a build session would have to ask, and is reported as one.
  *
- * Run: node design/review/check-coverage.mjs
+ * Run: bun design/review/check-coverage.mjs
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";

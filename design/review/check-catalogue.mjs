@@ -5,7 +5,7 @@
  * that leaves two dimensions sharing an id, or a dimension with a single option (an option space of
  * one is not a question).
  *
- * Run: node design/review/check-catalogue.mjs
+ * Run: bun design/review/check-catalogue.mjs
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";

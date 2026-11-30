@@ -4,7 +4,7 @@
  * the decisions that change a template's structure — not its colours, which come from tokens — and
  * reports each one as matching, or as a divergence naming the file and the dimension.
  *
- * Run: node design/review/check-templates.mjs
+ * Run: bun design/review/check-templates.mjs
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";

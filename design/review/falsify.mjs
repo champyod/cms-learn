@@ -3,7 +3,7 @@
  * The repo's own rule: a green gate with no falsification run is half the evidence. This plants one
  * defect per check, on a copy of the tree, and asserts the check goes red for that reason.
  *
- * Run: node design/review/falsify.mjs
+ * Run: bun design/review/falsify.mjs
  */
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -131,10 +131,14 @@ const CASES = [
     name: "docs: the handoff's recorded count drifted from the record",
     script: "check-docs.mjs",
     plant(dir) {
+      /* The wrong number is computed from the record, so the plant cannot go stale when a decision
+       * is answered or withdrawn. */
+      const answers = JSON.parse(readFileSync(join(dir, "design/review/answers.json"), "utf8"));
+      const recorded = Object.values(answers).filter((v) => (Array.isArray(v) ? v.length : (v && v.sel || []).length) > 0).length;
       const p = join(dir, "design/HANDOFF.md");
-      writeFileSync(p, readFileSync(p, "utf8").replace("| **Total** | **36 / 76** |", "| **Total** | **33 / 76** |"));
+      writeFileSync(p, readFileSync(p, "utf8").replace(`| **Total** | **${recorded} / 76** |`, `| **Total** | **${recorded - 1} / 76** |`));
     },
-    expect: /HANDOFF\.md states 33 of 76/,
+    expect: /HANDOFF\.md states [0-9]+ of 76/,
   },
   {
     name: "catalogue: a dimension with no statement of the shipped state",
@@ -213,7 +217,7 @@ const CASES = [
     script: "check-docs.mjs",
     plant(dir) {
       const p = join(dir, "design/review/README.md");
-      writeFileSync(p, readFileSync(p, "utf8").replace("node design/review/serve.mjs --port 8766", "python3 -m http.server 8766"));
+      writeFileSync(p, readFileSync(p, "utf8").replace("bun design/review/serve.mjs --port 8766", "python3 -m http.server 8766"));
     },
     expect: /still recommends a plain static server|does not say to run/,
   },

@@ -6,7 +6,7 @@
  * stylesheet shipped the olive ground, the lime accent and a 14 px body after the record had replaced
  * all three.
  *
- * Run: node design/review/check-instrument.mjs
+ * Run: bun design/review/check-instrument.mjs
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";

@@ -1,6 +1,6 @@
 /* Writes web/tokens.css from the record, and refuses when the record cannot yet fill it.
  *
- * Run: node design/review/apply-tokens.mjs [--check]
+ * Run: bun design/review/apply-tokens.mjs [--check]
  *
  * The refusal is the point: a token file missing a name web/app.css consumes does not fail loudly,
  * it renders as nothing, so the app loses a colour and nobody is told. This checks the names before
@@ -43,7 +43,7 @@ const refuse = () => {
 };
 
 const header = `/* cms-learn design tokens — generated from design/review/answers.json.
- * Do not edit by hand: change the record and run node design/review/apply-tokens.mjs.
+ * Do not edit by hand: change the record and run bun design/review/apply-tokens.mjs.
  * The direction and its reasons live in docs/decisions/0065-*.md. */
 `;
 const body = header + css.trimEnd() + "\n";

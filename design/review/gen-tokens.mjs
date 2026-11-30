@@ -1,5 +1,5 @@
 /* Reads the record and prints the tokens it can derive, plus every role it cannot.
- * Run with: node design/review/gen-tokens.mjs [out.css]
+ * Run with: bun design/review/gen-tokens.mjs [out.css]
  * It never writes web/tokens.css itself: the rebuild is a reviewed step, and this
  * file exists to prove the record can produce it. */
 import { readFileSync, writeFileSync } from "node:fs";

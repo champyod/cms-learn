@@ -1,6 +1,6 @@
 /* The instrument's server: one address, three mappings, no query string.
  *
- *   node design/review/serve.mjs [--port 8766] [--root <repo>] [--fonts <dir>]
+ *   bun design/review/serve.mjs [--port 8766] [--root <repo>] [--fonts <dir>]
  *
  * `/` answers with index.html, `/current` with current.txt and `/answers` with answers.json,
  * so the page keeps one address and advancing the review is a one-number edit. When a directory

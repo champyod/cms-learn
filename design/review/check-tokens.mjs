@@ -1,6 +1,6 @@
 /* Round-trips the record through the generator: what gen-tokens emits must be exactly
  * what answers.json says, so a hand-edited tokens.css cannot drift from the record.
- * Run: node design/review/check-tokens.mjs */
+ * Run: bun design/review/check-tokens.mjs */
 import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";

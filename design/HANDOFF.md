@@ -147,7 +147,7 @@ under SC 1.4.11. Which reading binds the <=tokens-> must be settled before the c
 Serve the instrument with its own server, which is in the repo:
 
 ```bash
-node design/review/serve.mjs --port 8766
+bun design/review/serve.mjs --port 8766
 ```
 
 `/` answers with `index.html`, `/current` with `current.txt` and `/answers` with `answers.json`, so the
@@ -174,7 +174,7 @@ now recorded rather than on the shipped one.
 ## The rebuild is derivable, not retyped
 
 `design/review/gen-tokens.mjs` reads `answers.json` and prints the tokens the record can
-produce, plus every role it cannot. Run `node design/review/gen-tokens.mjs <out.css>`.
+produce, plus every role it cannot. Run `bun design/review/gen-tokens.mjs <out.css>`.
 
 At 33 answers it derives 22 declarations — ground, muted ink, border, accent and its label,
 the whole light face, and the type scale from the base and the ratio. It refuses to invent
@@ -262,7 +262,7 @@ B="/path/to/writable/tmp"; BUN_TMPDIR="$B" BUN_INSTALL="$B/install" TMPDIR="$B" 
 
 ## The record has its own gate now, and it fails on one value
 
-`node design/review/check-record.mjs` holds the record to the floors the operator recorded and
+`bun design/review/check-record.mjs` holds the record to the floors the operator recorded and
 exits non-zero when one is broken. At thirty-three answers it passes everything except this:
 
 - **`dark/muted` — 6.60:1 against the 7:1 floor.** The muted tone is #a3988a on #141210, taken
@@ -379,7 +379,7 @@ and it turns four spoken decisions into four written ones.
 
 ## The docs are checked against the record
 
-`node design/review/check-docs.mjs` reads ADR 0065 and the record and asserts that the two say the same
+`bun design/review/check-docs.mjs` reads ADR 0065 and the record and asserts that the two say the same
 thing: every recorded hex the ADR restates is quoted, the base size is stated as recorded, and the ratio
 named is the recorded one. It is clean today over eight quoted values, the base and the ratio.
 
@@ -395,17 +395,17 @@ Run all four before the closing commit; three are green and one is red on purpos
 
 | Check | Command | Result |
 |---|---|---|
-| record floors and conflicts | `node design/review/check-record.mjs` | **1 failure**: `dark/muted 6.60:1` against the 7:1 floor — the record's own contradiction, waiting on the operator |
-| docs against the record | `node design/review/check-docs.mjs` | ok — eight quoted values, the base and the ratio agree |
-| tokens round-trip | `node design/review/check-tokens.mjs` | ok — twelve derived values are the recorded ones |
+| record floors and conflicts | `bun design/review/check-record.mjs` | **1 failure**: `dark/muted 6.60:1` against the 7:1 floor — the record's own contradiction, waiting on the operator |
+| docs against the record | `bun design/review/check-docs.mjs` | ok — eight quoted values, the base and the ratio agree |
+| tokens round-trip | `bun design/review/check-tokens.mjs` | ok — twelve derived values are the recorded ones |
 | content gate | `bun run validate` (needs a writable `TMPDIR`) | ok — 33 topics, 2 tracks, 8 stages, 4 levels, 2 tasks, 17 prerequisite edges |
-| cross-dimension roles | `node design/review/check-consistency.mjs` | ok — three roles restated twice, each resolving to the dimension that owns it |
-| token write | `node design/review/apply-tokens.mjs --check` | **refuses by design** — twelve names would be undefined; writes a complete file when the record supplies them |
-| template structure | `node design/review/check-templates.mjs` | **red** — four template divergences, each named with the decision that justifies it |
-| instrument | `node design/review/check-instrument.mjs` | ok — the page names no palette of its own, and the two header previews name the same links |
-| catalogue integrity | `node design/review/check-catalogue.mjs` | ok — 76 dimensions, 495 options, each with its theory, its context and its current state |
-| falsification | `node design/review/falsify.mjs` | **23/23** — every check proved it can fail for its own reason |
-| template coverage | `node design/review/check-coverage.mjs` | **red by design** — 10 of 18 class families rest on an unanswered dimension, each named |
+| cross-dimension roles | `bun design/review/check-consistency.mjs` | ok — three roles restated twice, each resolving to the dimension that owns it |
+| token write | `bun design/review/apply-tokens.mjs --check` | **refuses by design** — twelve names would be undefined; writes a complete file when the record supplies them |
+| template structure | `bun design/review/check-templates.mjs` | **red** — four template divergences, each named with the decision that justifies it |
+| instrument | `bun design/review/check-instrument.mjs` | ok — the page names no palette of its own, and the two header previews name the same links |
+| catalogue integrity | `bun design/review/check-catalogue.mjs` | ok — 76 dimensions, 495 options, each with its theory, its context and its current state |
+| falsification | `bun design/review/falsify.mjs` | **23/23** — every check proved it can fail for its own reason |
+| template coverage | `bun design/review/check-coverage.mjs` | **red by design** — 10 of 18 class families rest on an unanswered dimension, each named |
 
 The red one is not a defect to fix here: darkening the muted tone is a decision, and the record must not
 be edited to make a gate green. `gen-tokens.mjs` refuses to run while it is red, which is the chain
@@ -429,7 +429,7 @@ open.
 ## A role stated twice, and the rule that settles it
 
 The record states some roles more than once, because each dimension that needed to show something
-showed its own values. Measured with `node design/review/check-consistency.mjs`:
+showed its own values. Measured with `bun design/review/check-consistency.mjs`:
 
 | Role | Stated by the owning dimension | Demonstrated by another |
 |---|---|---|
@@ -487,7 +487,7 @@ that ownership settles — the radius dimension owns the corner, the elevation d
 
 ## The "no visual question" claim is now a command
 
-`node design/review/check-coverage.mjs` reads the **672 classes** the twelve page templates actually use,
+`bun design/review/check-coverage.mjs` reads the **672 classes** the twelve page templates actually use,
 groups them into **eighteen families**, and asks of each: has the record answered the dimension that owns
 this family? Eight do. Ten do not, and each names precisely which decision is missing:
 
@@ -510,7 +510,7 @@ between an incomplete record and an incomplete catalogue, and the script is what
 
 ## The last step is one command, and it refuses to lie
 
-`node design/review/apply-tokens.mjs` derives the token file from the record and checks every name
+`bun design/review/apply-tokens.mjs` derives the token file from the record and checks every name
 `web/app.css` consumes before it writes anything. `--check` reports without touching the file, and `--diff`
 shows the change a rebuild would make — including, while dimensions are open, which names would keep
 their shipped value and who owns them.
@@ -522,8 +522,8 @@ On a copy of the tree with the five missing dimensions answered it **wrote `web/
 names, all twenty-seven consumed names covered. So the closing step is:
 
 1. answer `status-hues`, `surface-ramp`, `code-family`, `radius`, `elevation` (and settle the muted tone)
-2. `node design/review/apply-tokens.mjs`
-3. `node design/review/check-tokens.mjs` and `node design/review/check-docs.mjs`
+2. `bun design/review/apply-tokens.mjs`
+3. `bun design/review/check-tokens.mjs` and `bun design/review/check-docs.mjs`
 4. `bun run gate` from a space-free path with a writable `HOME` and pgschema 1.13.4
 5. commit beside ADR 0065
 
@@ -605,7 +605,7 @@ and the surface ramp — still waits on three unanswered dimensions.
 
 ## The checks have a falsification run, because a green gate is half the evidence
 
-`node design/review/falsify.mjs` plants one defect per check on a **copy** of the tree and asserts the
+`bun design/review/falsify.mjs` plants one defect per check on a **copy** of the tree and asserts the
 check goes red *for that reason*:
 
 ```
@@ -1096,7 +1096,7 @@ That answers the operator's rule in the strip itself: an option is never offered
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
    checkout of `main`: the branch is cut from `main` and its files must not land there by accident.
-2. Run the instrument: `node design/review/serve.mjs --port 8766`, open the root, and confirm it shows
+2. Run the instrument: `bun design/review/serve.mjs --port 8766`, open the root, and confirm it shows
    the decision named in `design/review/current.txt` — currently **34, radius**.
 3. Ask that dimension, one per turn, in `catalogue.js` order, until every dimension is answered or
    deferred with a reason in `deferrals.json`. The open queue starts: `radius` (34), `elevation` (35),
@@ -1106,7 +1106,7 @@ That answers the operator's rule in the strip itself: an option is never offered
    answered; the record has no entry for it.
 4. Run the eight checks before claiming anything green; while dimensions are open, three of them are
    expected to be red, and each red line names an unanswered dimension rather than a defect.
-5. After the last dimension: `node design/review/apply-tokens.mjs`, then `check-tokens` and
+5. After the last dimension: `bun design/review/apply-tokens.mjs`, then `check-tokens` and
    `check-docs`, then the four template divergences `check-templates` names, then `bun run gate` from a
    space-free path with a writable `HOME` and pgschema 1.13.4.
 

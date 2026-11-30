@@ -1,6 +1,6 @@
 /* The docs and the record must say the same thing. ADR 0065 restates the recorded direction,
  * so every value it quotes has to be a recorded one and every value it quotes must be there.
- * Run: node design/review/check-docs.mjs */
+ * Run: bun design/review/check-docs.mjs */
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -80,7 +80,7 @@ for (const s2 of superseded) {
 const readme = readFileSync(join(here, "README.md"), "utf8");
 const listed = new Set([...readme.matchAll(/`([a-z0-9.-]+\.(?:mjs|json|txt|html|js|md))`/gi)].map((m) => m[1]));
 const onDisk = readdirSync(here).filter((f) => /\.(mjs|json|txt|html|js|md)$/.test(f));
-if (!readme.includes("node design/review/serve.mjs")) failures.push("README.md does not say to run design/review/serve.mjs, which is the only server that maps /current and /answers");
+if (!readme.includes("bun design/review/serve.mjs")) failures.push("README.md does not say to run design/review/serve.mjs, which is the only server that maps /current and /answers");
 else passed.push("README.md names the instrument's own server");
 if (/python3 -m http\.server|\bserve the repo root\b/i.test(readme)) failures.push("README.md still recommends a plain static server, which does not map /current or /answers");
 const unlisted = onDisk.filter((f) => !listed.has(f));
