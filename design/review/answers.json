@@ -97,14 +97,5 @@
   ],
   "spacing": [
     "4"
-  ],
-  "muted-tone": [
-    "darken"
-  ],
-  "status-hues": [
-    "ragb-lifted"
-  ],
-  "surface-ramp": [
-    "ink-ramp"
   ]
 }

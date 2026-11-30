@@ -1030,6 +1030,24 @@ step waits on pgschema 1.13.4, which this machine does not have.
 **Two red lines, both naming an unanswered decision:** the eight class families, and the two token names.
 Nothing red names a defect in the tools.
 
+## The rule that now governs this track
+
+**Every design decision is a question call. One decision per call. Nothing is decided by derivation, by a
+round of mine, or inside another change.**
+
+That rule arrived after three answers had been recorded by deriving them from other recorded decisions —
+`muted-tone`, `status-hues`, `surface-ramp` — and all three were withdrawn. The record is back to 33 of 76
+and `check-record` is red again, on purpose: the quiet tone breaks the recorded floor and only the
+operator's answer may settle it.
+
+Two pieces of work were also withdrawn because they decided details nobody had been asked about: the
+`topics` and `state` columns added to the bank table, whose column list is recorded but whose labels and
+content are information design, and therefore a question.
+
+What remains true: the four template decisions already recorded are implemented, the instrument renders
+every option, and the checks hold. What waits: every open decision, asked one at a time with previews in
+the chat before the card.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
