@@ -713,6 +713,10 @@ The first sweep reported all seventy-six, which was a measurement error: a fully
 `rgba(0, 0, 0, 0)` reads as black to a luminance test. Skipping alpha zero and the face comparisons is
 what turned the result into a real one.
 
+A sweep also leaves `current.txt` where its last page stopped — twice now, and `check-docs` caught it
+both times with `HANDOFF.md resumes at 34 but current.txt holds 40`. Restore it to the resume target
+after any browser sweep.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
