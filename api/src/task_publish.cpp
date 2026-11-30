@@ -35,7 +35,7 @@ struct Group {
 
 template <typename T = void>
 auto refusal(std::string_view message) -> Result<T> {
-  return std::unexpected(Error::make(ErrorCode::invalid_argument, std::string{message}));
+  return std::unexpected(Error::make(ErrorCode::invalid_argument, message));
 }
 
 auto bound_or_absent(const object& group, std::string_view key) -> Result<std::optional<std::int64_t>> {
