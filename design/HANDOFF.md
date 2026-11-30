@@ -400,6 +400,7 @@ Run all four before the closing commit; three are green and one is red on purpos
 | tokens round-trip | `node design/review/check-tokens.mjs` | ok — twelve derived values are the recorded ones |
 | content gate | `bun run validate` (needs a writable `TMPDIR`) | ok — 33 topics, 2 tracks, 8 stages, 4 levels, 2 tasks, 17 prerequisite edges |
 | cross-dimension roles | `node design/review/check-consistency.mjs` | ok — three roles restated twice, each resolving to the dimension that owns it |
+| token write | `node design/review/apply-tokens.mjs --check` | **refuses by design** — twelve names would be undefined; writes a complete file when the record supplies them |
 | template coverage | `node design/review/check-coverage.mjs` | **red by design** — 10 of 18 class families rest on an unanswered dimension, each named |
 
 The red one is not a defect to fix here: darkening the muted tone is a decision, and the record must not
@@ -502,6 +503,23 @@ this family? Eight do. Ten do not, and each names precisely which decision is mi
 No family is unmapped any more: every class in the templates traces to a dimension, and the ones that are
 open are open because an answer is missing rather than because nobody asked. That is the difference
 between an incomplete record and an incomplete catalogue, and the script is what tells them apart.
+
+## The last step is one command, and it refuses to lie
+
+`node design/review/apply-tokens.mjs` derives the token file from the record and checks every name
+`web/app.css` consumes before it writes anything. `--check` reports without touching the file.
+
+On the record as it stands it **refuses**, naming all twelve names that would be undefined — a token file
+missing a name does not fail loudly, it renders as nothing, and the app silently loses a colour.
+
+On a copy of the tree with the five missing dimensions answered it **wrote `web/tokens.css`**: forty-seven
+names, all twenty-seven consumed names covered. So the closing step is:
+
+1. answer `status-hues`, `surface-ramp`, `code-family`, `radius`, `elevation` (and settle the muted tone)
+2. `node design/review/apply-tokens.mjs`
+3. `node design/review/check-tokens.mjs` and `node design/review/check-docs.mjs`
+4. `bun run gate` from a space-free path with a writable `HOME` and pgschema 1.13.4
+5. commit beside ADR 0065
 
 ## Resume here
 
