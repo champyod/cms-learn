@@ -27,6 +27,10 @@ for (const layer of layers) {
     if (dimensionIds.has(d.id)) problems.push(`duplicate dimension id "${d.id}"`);
     dimensionIds.add(d.id);
     if (!d.question || !d.question.trim()) problems.push(`${d.id}: no question`);
+    /* The protocol states the context before the question, and `current` is that context: what the
+     * product does today. A dimension without it asks the operator to weigh options against nothing. */
+    if (!d.why || !d.why.trim()) problems.push(`${d.id}: no context (why)`);
+    if (!d.current || !d.current.trim()) problems.push(`${d.id}: no current-state line`);
     if (!Array.isArray(d.options) || d.options.length < 2) problems.push(`${d.id}: fewer than two options`);
     const optionIds = new Set();
     for (const o of d.options || []) {

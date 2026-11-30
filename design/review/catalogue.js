@@ -86,6 +86,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "Energy is carried by saturation, contrast, motion and density together. A learning tool that " +
             "is too calm reads as a reference document; too charged and it competes with the problem text.",
+          current: "The shipped pages carry no expression of their own: daisyUI defaults on a lime accent, and nothing states whether the product should feel sharp, calm or dense.",
           kind: "energy",
           mode: "single",
           options: [
@@ -104,6 +105,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "This decides microcopy, error language, empty states and even iconography. Mixed register is " +
             "the most common reason an interface feels assembled rather than designed.",
+          current: "The shipped screens are a conventional dashboard — labelled panels, a top bar, no signal that the product is aimed at people who already write code.",
           kind: "scale5",
           mode: "single",
           options: [
@@ -123,6 +125,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "The idiom supplies the default rules for spacing, borders, type and motion. Choosing one is " +
             "what makes a set of screens look like one product; mixing two is what makes it look templated.",
+          current: "The shipped build uses utility classes and the current daisyUI release, so it reads as a product of its own time rather than a chosen era.",
           kind: "plain",
           mode: "single",
           options: [
@@ -148,6 +151,7 @@ window.DESIGN_CATALOGUE = {
             "Voice is the cheapest personality and the hardest to change later, because it touches every " +
             "template and every translation. Thai and English must carry the same voice, not a translation " +
             "of one.",
+          current: "The shipped copy is formal Thai with system phrasing (เข้าสู่ระบบ, แบบฝึกหัดทั้งหมด); no rule yet says how the product should sound.",
           kind: "plain",
           mode: "single",
           options: [
@@ -169,6 +173,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "A mark in the header is navigation; a mark in the hero is branding. The two compete for " +
             "attention with the learner's actual task, especially on the home page where the next action lives.",
+          current: "The bar prints the site name as plain text with no mark, no icon and no lockup.",
           kind: "logo",
           mode: "single",
           options: [
@@ -251,6 +256,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "Every additional brand colour is a new thing the eye must classify. The classification cost " +
             "is paid on every screen, while the benefit is usually paid once, on a marketing page.",
+          current: "The shipped tokens carry lime as the accent and then four more hues for status, so the interface already spends five colours on meaning.",
           kind: "plain",
           mode: "single",
           options: [
@@ -270,6 +276,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "A single accent cannot serve both grounds: lime passes on near-black and fails on cream. A palette " +
             "pair states the dark set and the light set separately, so neither theme is an inversion of the other.",
+          current: "The shipped palette is one light olive set, a lime accent and four status hues; there is no dark set to compare against.",
           kind: "scheme",
           mode: "single",
           options: [
@@ -347,6 +354,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "A theme is not one decision but two: which ground, and who decides. A user toggle doubles " +
             "the surfaces to test; following the OS costs nothing but takes the choice away.",
+          current: "One theme only: layout.tsx sets data-theme=\"cms\" and nothing reads the OS preference.",
           kind: "plain",
           mode: "single",
           options: [
@@ -367,6 +375,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "This is the difference between a page that reads as a designed document and one that reads " +
             "as a colour-coded dashboard. It also decides whether the design survives greyscale printing.",
+          current: "The shipped hierarchy leans on colour first: links, badges and buttons are told apart by hue before size or spacing.",
           kind: "hierarchy",
           mode: "single",
           options: [
@@ -484,6 +493,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "A scale is what makes hierarchy look intentional. Ratios under ~1.15 produce sizes that read " +
             "as mistakes; large ratios waste vertical space and make a dense task page feel like a landing page.",
+          current: "The shipped sizes are 11, 12, 14, 17 and 22 px — a hand-picked set rather than a ratio, and the body size is 14 px while the record asks for 16.",
           kind: "scale",
           mode: "single",
           options: [
@@ -588,6 +598,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "A judge constantly mixes prose and code in the same sentence. If they share a face and size, " +
             "the reader has to parse which is which; if they differ too much, the line wobbles.",
+          current: "The shipped editor sets code in a mono face inside a tinted panel, and prose elsewhere; the difference is a family swap plus a background.",
           kind: "typepair",
           mode: "single",
           options: [
@@ -833,6 +844,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "Texture is the fastest way to give a product atmosphere and the fastest way to reduce text " +
             "contrast. On a judge, it also competes with the code, which is already a dense texture.",
+          current: "No texture anywhere: every surface is a flat token colour, and the reduced-motion block exists but nothing on the page moves.",
           kind: "texture",
           mode: "single",
           options: [
@@ -886,6 +898,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "Shape carries the implied weight of the action. It is also where Fitts's law bites: on a " +
             "phone the submit target is the single most important hit area in the product.",
+          current: "The shipped buttons are daisyUI's default rectangle with a 2 px radius; no form rule distinguishes a primary action from a quiet one.",
           kind: "button",
           mode: "single",
           options: [
@@ -927,6 +940,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "Choice controls are where accessibility is most often lost: a custom switch that is not a " +
             "checkbox is invisible to assistive technology unless it is built correctly.",
+          current: "The shipped selection controls are daisyUI checkboxes and radios at their defaults; nothing states how a chosen row should look.",
           kind: "selection",
           mode: "single",
           options: [
@@ -946,6 +960,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "A verdict table and a progress table are read by scanning down a column. Row treatment decides " +
             "whether the eye stays on one row or slips into the next.",
+          current: "The bank is rendered as rows in a list, not a table, and only the editor area scrolls horizontally.",
           kind: "table",
           mode: "single",
           options: [
@@ -1006,6 +1021,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "Most cms-learn pages are a server round trip, and a judge verdict can take seconds. Feedback " +
             "under the Doherty threshold feels instant; past it, the shape of the feedback changes the perceived wait.",
+          current: "Nothing on the shipped pages states that work is in progress beyond htmx swapping content in place.",
           kind: "state",
           mode: "single",
           options: [
@@ -1115,6 +1131,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "Submit is irreversible in the learner's mind even when it is not, and it is the highest-consequence " +
             "target on the page. Placement trades reach (Fitts) against accidental submission.",
+          current: "The Submit control sits at the top of the editor panel, at the far right of its toolbar, and stays there while the page scrolls.",
           kind: "plain",
           mode: "single",
           options: [
@@ -1154,6 +1171,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "Samples are the fastest way to understand a statement, and the first thing a learner copies. " +
             "Their layout decides whether a statement reads as a document or a form.",
+          current: "Samples render as two plain code blocks under a heading, with no input/output pairing rule and no copy affordance.",
           kind: "io",
           mode: "single",
           options: [
@@ -1201,6 +1219,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "Every animation is a promise that something changed. In a study tool, a long animation is " +
             "felt as latency even when the data arrived instantly (Doherty).",
+          current: "There is no authored motion: templates carry no transition classes, and only the reduced-motion guard in the token file acknowledges it.",
           kind: "motion",
           mode: "single",
           options: [
@@ -1218,6 +1237,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "Duration is perceived as responsiveness and easing is perceived as weight. Linear motion " +
             "reads as mechanical; very long ease-out tails read as lag.",
+          current: "No timing is recorded anywhere; daisyUI and Tailwind defaults would apply if anything animated.",
           kind: "motion",
           mode: "single",
           options: [
@@ -1236,6 +1256,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "Progress is the main motivational signal in the product, and the goal-gradient effect says " +
             "a visible goal accelerates effort. Animation can amplify that or turn it into noise.",
+          current: "Nothing animates progress: a count changes when htmx swaps it, and no bar or number transitions.",
           kind: "motion",
           mode: "single",
           options: [
@@ -1254,6 +1275,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "Sound is the highest-arousal feedback channel and the only one a classroom of thirty cannot " +
             "ignore. It is also entirely optional on the web, so the cost is mostly cultural.",
+          current: "The shipped product makes no sound at all, on success or on failure.",
           kind: "plain",
           mode: "single",
           options: [
@@ -1340,6 +1362,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "WCAG requires 200% resize without loss. Browser zoom is the baseline; an in-product control is " +
             "a convenience that must not fight the browser's own zoom.",
+          current: "Text size is fixed at the shipped 14 px body with four smaller and larger steps; there is no user control and no honouring of the browser's own preference.",
           kind: "textsize",
           mode: "single",
           options: [
@@ -1358,6 +1381,7 @@ window.DESIGN_CATALOGUE = {
           why:
             "A theme switch is a preference, not a task. Placement decides whether it is discoverable " +
             "without becoming a permanent distraction in the header.",
+          current: "There is no toggle: the theme is set once in the document and the user cannot change it.",
           kind: "plain",
           mode: "single",
           options: [

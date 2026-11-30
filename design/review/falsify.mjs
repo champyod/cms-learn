@@ -88,6 +88,15 @@ const CASES = [
     expect: /UNRESOLVED  ?dark ground/,
   },
   {
+    name: "catalogue: a dimension with no statement of the shipped state",
+    script: "check-catalogue.mjs",
+    plant(dir) {
+      const p = join(dir, "design/review/catalogue.js");
+      writeFileSync(p, readFileSync(p, "utf8").replace('current: "The bar prints the site name as plain text', 'note: "The bar prints the site name as plain text'));
+    },
+    expect: /logo: no current-state line/,
+  },
+  {
     name: "catalogue: an option with no design-theory reason",
     script: "check-catalogue.mjs",
     plant(dir) {
