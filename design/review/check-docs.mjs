@@ -120,6 +120,19 @@ else if (stated[1].toLowerCase() !== WORDS[layerCount] || Number(stated[2]) !== 
   failures.push(`HANDOFF.md says ${stated[1]} layers, ${stated[2]} dimensions; the catalogue holds ${WORDS[layerCount]} and ${dimCount}`);
 else passed.push(`HANDOFF.md states ${WORDS[layerCount]} layers, ${dimCount} dimensions, as the catalogue holds`);
 
+/* Every row of the decisions table either names an answered dimension or says it is unanswered.
+ * A row that states a decision the record does not hold is the worst kind of doc: it reads settled. */
+const rows = [...handoffText.matchAll(/^\| (\d+) \| ([a-z0-9-]+) \| ([^\n]*)/gm)];
+let stale = 0;
+for (const [, num, id, text] of rows) {
+  if (!dims.some((d) => d.id === id)) { failures.push(`HANDOFF.md row ${num} names "${id}", which is not a dimension`); stale += 1; continue; }
+  const isAnswered = pick(id) !== "";
+  const saysOpen = /unanswered|not in the record/i.test(text);
+  if (!isAnswered && !saysOpen) { failures.push(`HANDOFF.md row ${num} (${id}) states a decision the record does not hold`); stale += 1; }
+  if (isAnswered && saysOpen) { failures.push(`HANDOFF.md row ${num} (${id}) says it is unanswered, but the record holds it`); stale += 1; }
+}
+if (!stale) passed.push(`HANDOFF.md's ${rows.length} decision rows agree with the record`);
+
 console.log(`checked ${mustQuote.length} quoted values, the base and the ratio against %s ADRs`.replace("%s", String(DOCS.length)));
 for (const p2 of passed) console.log("  ok   " + p2);
 if (failures.length) { for (const f of failures) console.log("  FAIL " + f); process.exit(1); }
