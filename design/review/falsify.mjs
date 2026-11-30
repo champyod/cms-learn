@@ -88,6 +88,15 @@ const CASES = [
     expect: /UNRESOLVED  ?dark ground/,
   },
   {
+    name: "docs: an ADR claiming a dimension the record does not hold",
+    script: "check-docs.mjs",
+    plant(dir) {
+      const p = join(dir, "docs/decisions/0065-the-visual-direction-comes-from-the-record.md");
+      writeFileSync(p, readFileSync(p, "utf8").replace("| ground (7) |", "| radius (34) |"));
+    },
+    expect: /0065 (restates radius|says radius)/,
+  },
+  {
     name: "docs: a decision row that states a question the record has not answered",
     script: "check-docs.mjs",
     plant(dir) {

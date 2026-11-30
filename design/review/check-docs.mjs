@@ -133,6 +133,23 @@ for (const [, num, id, text] of rows) {
 }
 if (!stale) passed.push(`HANDOFF.md's ${rows.length} decision rows agree with the record`);
 
+/* ADR 0065 restates one row per dimension, each ending `id (N)`. Every such claim must point at a
+ * dimension that exists at that position and is actually recorded. */
+const adrPath = join(root, "docs/decisions/0065-the-visual-direction-comes-from-the-record.md");
+const adrRows = [...readFileSync(adrPath, "utf8").matchAll(/^\|(.+?)\|(.+?)\|(.+?)\|$/gm)]
+  .map((m) => m[3].trim())
+  .map((cell) => cell.match(/^([a-z0-9-]+)\s*\((\d+)\)$/))
+  .filter(Boolean)
+  .map((m) => ({ id: m[1], n: Number(m[2]) }));
+let wrongClaims = 0;
+for (const c of adrRows) {
+  const at = dims.findIndex((d) => d.id === c.id) + 1;
+  if (at === 0) { failures.push(`0065 claims dimension "${c.id}", which does not exist`); wrongClaims += 1; }
+  else if (at !== c.n) { failures.push(`0065 says ${c.id} is dimension ${c.n}; it is ${at}`); wrongClaims += 1; }
+  else if (pick(c.id) === "") { failures.push(`0065 restates ${c.id}, which the record does not hold`); wrongClaims += 1; }
+}
+if (!wrongClaims) passed.push(`0065's ${adrRows.length} dimension claims match the record`);
+
 console.log(`checked ${mustQuote.length} quoted values, the base and the ratio against %s ADRs`.replace("%s", String(DOCS.length)));
 for (const p2 of passed) console.log("  ok   " + p2);
 if (failures.length) { for (const f of failures) console.log("  FAIL " + f); process.exit(1); }
