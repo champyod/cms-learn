@@ -20,12 +20,13 @@ drift, and the drift is invisible until someone renders a page and sees yesterda
 mode turns that into a failure that names the page, and the registry gate turns a deleted or renamed
 component into a failure rather than a stale template still serving the old markup.
 
-## What this session did under it
+## How a decision reaches the product
 
-Four recorded decisions were implemented in one session — the three-link bar with its search field, the
-bank as a table, the split task page — by editing the component and regenerating all eleven templates.
-Every time, the sequence was: change the page, port, then run the registry gate, the content gate and the
-template comparison. No template file was opened in an editor.
+Four recorded decisions are already in the product this way — the three-link bar with its search field,
+the bank as a table, the split task page and the account menu. Each was made by editing the component
+and regenerating all eleven templates. The sequence is always the same: change the page, port, then run
+the registry gate, the content gate and the template comparison. No template file is opened in an
+editor.
 
 ## Consequences
 
