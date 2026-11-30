@@ -79,7 +79,8 @@ fi
 # verifier prints instead of writing when --write is absent.
 absolute_manifest="$("$verifier" "$repo/content/tasks/range-sum-query/" "$references/ref_range_sum_query_main" --identity "$repo/content/tasks/range-sum-query/solutions/main.cpp" 2>&1)"
 relative_manifest="$( cd "$repo" && "$verifier" "content/tasks/range-sum-query" \
-  "${references#"$repo"/}/ref_range_sum_query_main" 2>&1 )"
+  "${references#"$repo"/}/ref_range_sum_query_main" \
+  --identity "content/tasks/range-sum-query/solutions/main.cpp" 2>&1 )"
 if [ -n "$absolute_manifest" ] && [ "$absolute_manifest" = "$relative_manifest" ]; then
   ok "a reference's digest names its bytes, not the path it was found at"
 else
