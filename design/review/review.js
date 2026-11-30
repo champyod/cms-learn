@@ -233,6 +233,16 @@ const TOKEN_EFFECT = {
   "base-size": (_d, id) => [`--font-size: ${id}px`],
 };
 
+/* The reason an option wins or loses belongs beside the option, not in a tooltip: the record's third
+ * rule is that every option is proposed with its design-theory reason. The line shows the chosen one and
+ * falls back to the pointer's. */
+function whyLine(dim, optId) {
+  const picked = optId || "";
+  const o = picked ? OPTION.get(`${dim.id}:${picked}`) : undefined;
+  if (!o) return "";
+  return `<div class="strip-why"><span>why</span> ${esc(o.theory)}${o.flag ? ` <b class="strip-flag">reopens: ${esc(o.flag)}</b>` : ""}</div>`;
+}
+
 function tokenEffect(dim, optId) {
   const f = TOKEN_EFFECT[dim.id];
   if (!f || !optId) return "";
@@ -1493,10 +1503,11 @@ function render() {
       ${d.options.map((o) => `<button type="button" class="chip" data-opt="${esc(o.id)}"
         aria-pressed="${(answers[d.id] && answers[d.id].sel || []).includes(o.id)}" title="${esc(o.desc)}">${esc(o.name)}</button>`).join("")}
     </div>
+    ${whyLine(d, chosen)}
+    ${tokenEffect(d, chosen)}
     <div class="own"><label class="own-l">Or write your own answer
       <input class="own-i" type="text" value="${esc((answers[d.id] && answers[d.id].own) || "")}"
         placeholder="Free text — typing here replaces the choice above"></label></div>
-    ${tokenEffect(d, chosen)}
     <div class="strip-note">${previewable(d)
       ? (chosen || (answers[d.id] && answers[d.id].own) ? "" : "Nothing chosen yet — the page shows the product as it is today.")
       : "No live preview for this decision yet; the page below is today's product."}</div>`;

@@ -1079,6 +1079,19 @@ Until one of them is chosen, the decisions with five or more options cannot be a
 where the track now stands: eleven token names blocked behind `radius` and `elevation`, and forty-three
 decisions behind the same wall.
 
+## Every option now shows why it wins or loses, and what it writes
+
+The strip carries two lines under the chips, in this order:
+
+| Line | What it says |
+|---|---|
+| **why** | the option's own design-theory reason, and an amber `reopens:` note when the option contradicts an earlier decision |
+| **writes** | the token declarations that choice would produce |
+
+Measured on the judgement-hues decision: the chosen row states *"keeps the hue every judge and traffic light already teaches… rises from #ff6b6b at 6.73 to #ff7373 at 7.08"* and writes `--ok --warn --bad --info` with their values. The order is chips, why, writes, then the free-text field, so the reasoning sits before the input that overrides it.
+
+That answers the operator's rule in the strip itself: an option is never offered without its reason, and the reason is never in a tooltip.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
