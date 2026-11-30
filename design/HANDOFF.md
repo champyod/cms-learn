@@ -554,6 +554,20 @@ Every check the branch owns, at this head:
 Three red lines, and every one of them names an unanswered dimension rather than a broken tool. That is
 the state to hand over: nothing left to build, nothing left to diagnose, and a list of questions.
 
+## A deferral has to say why
+
+The objective allows a dimension to be *deliberately deferred*, and `answers.json` is a map from
+dimension to option with nowhere to put a reason — so a deferral was indistinguishable from a hole.
+`design/review/deferrals.json` holds the reasons and `check-record` now enforces the pairing:
+
+- an empty answer with no line in `deferrals.json` → **fails** (`"radius" is deferred with no reason`)
+- an empty answer with a reason → passes (`deferred with a recorded reason`)
+- a reason left behind on a dimension that was later answered → **fails** (`carries a deferral reason
+  but the dimension is answered`)
+
+All three tested on copies. The file is empty today because nothing is deferred yet; the moment a
+dimension is, the reason has to travel with it.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a

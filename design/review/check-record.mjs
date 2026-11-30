@@ -22,6 +22,26 @@ const checks = [];
 const fail = (id, text) => failures.push(`${id}: ${text}`);
 const pass = (id, text) => checks.push(`${id}: ${text}`);
 
+/* A deferral is a legal answer, but the objective requires it to carry a reason, and answers.json
+ * is a map from dimension to option with nowhere to put one. Any dimension answered with an empty
+ * list must have a line in deferrals.json, or the deferral is a hole rather than a decision. */
+const deferralsPath = join(here, "deferrals.json");
+const deferrals = existsSync(deferralsPath) ? JSON.parse(readFileSync(deferralsPath, "utf8")) : {};
+for (const [id, value] of Object.entries(answers)) {
+  const chosen = Array.isArray(value) ? value : value.sel || [];
+  if (chosen.length === 0) {
+    const reason = deferrals[id];
+    if (!reason || !String(reason).trim()) fail("deferrals", `"${id}" is deferred with no reason in deferrals.json`);
+    else pass("deferrals/" + id, "deferred with a recorded reason");
+  }
+}
+const strayDeferrals = Object.keys(deferrals).filter((id) => {
+  const v = answers[id];
+  const chosen = Array.isArray(v) ? v : (v && v.sel) || [];
+  return chosen.length > 0;
+});
+for (const id of strayDeferrals) fail("deferrals", `"${id}" carries a deferral reason but the dimension is answered`);
+
 for (const [id, value] of Object.entries(answers)) {
   if (!dims.some((d) => d.id === id)) fail("ids", `"${id}" is recorded but no dimension carries it`);
   const chosen = Array.isArray(value) ? value : value.sel || [];
