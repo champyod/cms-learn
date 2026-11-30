@@ -285,7 +285,7 @@ Rewritten after the rounds that did parts of it, so a reader does not re-do fini
 | Accepted conflicts written down | **done** — `conflicts.json`, validated by the record checker |
 | Docs checked against the record | **done** — `check-docs.mjs`, green over eight values |
 | Deferral shape proven | **done** — tested on a copy, all three checks behave |
-| Instrument complete | **done** — 76 of 76 render, 75 of 76 previewable; the last is `muted-tone` |
+| Instrument complete | **done** — 76 of 76 render and 76 of 76 carry a live preview |
 | The record itself | **open** — 33 of 76; 43 dimensions need the operator |
 | The muted tone | **open** — 6.60:1 against the recorded 7:1 |
 | `metaphor` | **open** — the handoff names console, canvas or hybrid; the record has none |
@@ -300,7 +300,7 @@ commit beside the ADRs, then run the gate.
 ## How much of the instrument is actually built
 
 Swept every dimension with the pointer moved one position at a time, waiting for the network to
-settle: **76 of 76 render, 0 failures, and 75 of 76 carry a live preview** — the exception is `muted-tone`, whose preview was added after that sweep. The instrument is
+settle: **76 of 76 render, 0 failures, and 76 of 76 carry a live preview** — the last one, `muted-tone`, was added after that sweep and confirmed by opening it. The instrument is
 complete — every dimension has an option space the operator can click, from the palette pair to the
 stage card.
 
