@@ -8,11 +8,15 @@ The shipped product is unchanged by anything in this directory.
 
 ## Open it
 
-Serve the repo root and visit `/design/review/`:
+Serve it with its own server, which is in this directory:
 
 ```bash
-python3 -m http.server 8766
+node design/review/serve.mjs --port 8766
 ```
+
+`/` answers with the page, `/current` with the pointer and `/answers` with the record, so the page
+keeps one address. A plain static server does not do those three mappings, and a bind that fails
+because a stale server holds the port exits quietly — the page then looks stale.
 
 The page is **one live preview**: a strip naming the current decision and its choices, and below it
 the real product page. Click a choice and the page changes; nothing is rendered twice, and there is no

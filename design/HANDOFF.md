@@ -402,7 +402,7 @@ Run all four before the closing commit; three are green and one is red on purpos
 | cross-dimension roles | `node design/review/check-consistency.mjs` | ok — three roles restated twice, each resolving to the dimension that owns it |
 | token write | `node design/review/apply-tokens.mjs --check` | **refuses by design** — twelve names would be undefined; writes a complete file when the record supplies them |
 | template structure | `node design/review/check-templates.mjs` | **red** — four template divergences, each named with the decision that justifies it |
-| falsification | `node design/review/falsify.mjs` | **10/10** — every check proved it can fail for its own reason |
+| falsification | `node design/review/falsify.mjs` | **11/11** — every check proved it can fail for its own reason |
 | template coverage | `node design/review/check-coverage.mjs` | **red by design** — 10 of 18 class families rest on an unanswered dimension, each named |
 
 The red one is not a defect to fix here: darkening the muted tone is a decision, and the record must not
@@ -597,7 +597,7 @@ they land.
 check goes red *for that reason*:
 
 ```
-10/10 planted defects were caught for the right reason
+11/11 planted defects were caught for the right reason
 ```
 
 | Planted defect | Caught by |
@@ -611,6 +611,7 @@ check goes red *for that reason*:
 | an ownership rule removed, so a restated role has no owner | `check-consistency` |
 | a superseded ADR with no pointer to its successor | `check-docs` |
 | a new instrument file the README does not list | `check-docs` |
+| the README recommending a server that cannot map the record | `check-docs` |
 | the generator writing to a file named `-` | `apply-tokens` |
 
 It earned its keep immediately. The first run caught **5 of 6**: replacing `#141210` with `#101010` in an

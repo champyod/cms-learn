@@ -80,6 +80,9 @@ for (const s2 of superseded) {
 const readme = readFileSync(join(here, "README.md"), "utf8");
 const listed = new Set([...readme.matchAll(/`([a-z0-9.-]+\.(?:mjs|json|txt|html|js|md))`/gi)].map((m) => m[1]));
 const onDisk = readdirSync(here).filter((f) => /\.(mjs|json|txt|html|js|md)$/.test(f));
+if (!readme.includes("node design/review/serve.mjs")) failures.push("README.md does not say to run design/review/serve.mjs, which is the only server that maps /current and /answers");
+else passed.push("README.md names the instrument's own server");
+if (/python3 -m http\.server|\bserve the repo root\b/i.test(readme)) failures.push("README.md still recommends a plain static server, which does not map /current or /answers");
 const unlisted = onDisk.filter((f) => !listed.has(f));
 const phantom = [...listed].filter((f) => !onDisk.includes(f) && f !== "AGENTS.md");
 if (unlisted.length) failures.push(`README.md does not list ${unlisted.join(", ")}`);

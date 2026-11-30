@@ -88,6 +88,15 @@ const CASES = [
     expect: /UNRESOLVED  ?dark ground/,
   },
   {
+    name: "docs: the README recommending a server that cannot map the record",
+    script: "check-docs.mjs",
+    plant(dir) {
+      const p = join(dir, "design/review/README.md");
+      writeFileSync(p, readFileSync(p, "utf8").replace("node design/review/serve.mjs --port 8766", "python3 -m http.server 8766"));
+    },
+    expect: /still recommends a plain static server|does not say to run/,
+  },
+  {
     name: "docs: a new instrument file the README does not list",
     script: "check-docs.mjs",
     plant(dir) {
