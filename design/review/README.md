@@ -18,6 +18,10 @@ node design/review/serve.mjs --port 8766
 keeps one address. A plain static server does not do those three mappings, and a bind that fails
 because a stale server holds the port exits quietly — the page then looks stale.
 
+The page follows the theme decision: opened in a light OS it renders the recorded light set, opened in a
+dark one it renders the dark set. Both faces come from `answers.json`, never from a scheme written into
+the stylesheet.
+
 Free text sits under the chips, because an option list is a hypothesis about the answer and the
 answer may be none of them: typing replaces the choice, and a chip click clears the text, so the record
 never holds two answers for one decision.

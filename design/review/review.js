@@ -20,6 +20,8 @@ const answerFor = (id) => {
   if (!Array.isArray(a.sel)) a.sel = [];
   return a;
 };
+/* The recorded choice for a dimension, readable outside a renderer. */
+const answerPick = (id) => (answers[id] && answers[id].sel && answers[id].sel[0]) || "";
 const isDecided = (d) => {
   const a = answers[d.id];
   return !!a && (a.sel.length > 0 || (a.own || "").trim() !== "");
@@ -205,6 +207,24 @@ function demoFor(dimId, optId) {
 
 const CONTRAST_MUTE = { aa: "62%", aaa: "80%", "aa-body": "72%", max: "92%" };
 
+/* The theme decision says how many grounds exist and which one wins: `os` follows the reader, a
+ * fixed answer picks one. The light values are the recorded light set, so the page shows what the
+ * record says rather than a scheme invented here. */
+function preferredScheme() {
+  const t = answerPick("theme");
+  if (t === "light") return "light";
+  if (t === "dark") return "dark";
+  return window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+}
+
+/* The recorded light face: ground, ink, accent and the four judgement hues that clear 7:1 on it. */
+function lightFace() {
+  /* demoFor returns the demo itself, not the option, so the light face is on it directly. */
+  const d = demoFor("light-set", answerPick("light-set"));
+  const light = d && d.light;
+  return light ? { ground: { bg: light.bg, ink: light.ink }, accent: { bg: light.acc, on: light.inkOn }, status: light.status } : null;
+}
+
 function cssFor(ground, accent, status, mute) {
   const parts = [];
   if (ground) parts.push(`background-color:${ground.bg}`, `color:${ground.ink}`);
@@ -244,11 +264,14 @@ function taskPage(opts = {}) {
   const submitLabel = reg ? reg.submit : v ? v.submit : "Submit";
   const eraId = opts.era || pick("era");
   const groundId = opts.groundId !== undefined ? opts.groundId : pick("ground");
-  const g = opts.ground !== undefined ? opts.ground : demoFor("ground", groundId || "olive");
-  const acc = opts.accent !== undefined ? opts.accent : demoFor("accent", pick("accent"));
+  /* A scheme-specific answer wins over the dark defaults, so the page under review is the face the
+   * reader is actually in. */
+  const face = opts.face !== undefined ? opts.face : (preferredScheme() === "light" ? lightFace() : null);
+  const g = opts.ground !== undefined ? opts.ground : (face ? face.ground : demoFor("ground", groundId || "olive"));
+  const acc = opts.accent !== undefined ? opts.accent : (face ? face.accent : demoFor("accent", pick("accent")));
   const statusId = opts.statusId !== undefined ? opts.statusId : pick("status");
   const statusRaw = opts.status !== undefined ? opts.status : demoFor("status", statusId);
-  const statusDemo = statusRaw && statusRaw.colors ? statusRaw.colors : statusRaw;
+  const statusDemo = face && face.status ? face.status : statusRaw && statusRaw.colors ? statusRaw.colors : statusRaw;
   const logo = opts.logo || pick("logo") || "mark-word";
   const brandId = opts.brandId !== undefined ? opts.brandId : pick("brand-colours") || pick("accent-count");
   const brandAttr = brandId ? ` data-brand="${brandId}"` : "";

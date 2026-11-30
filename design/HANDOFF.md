@@ -693,10 +693,14 @@ Anyone copying that block, or opening the file to implement from it, would have 
 palette. The rule now names nothing of its own: background, ink, family and size all come from
 `var(--pp-…)` set from the record, and `check-instrument.mjs` fails when any of them is a literal again.
 
-**Known limit, stated rather than hidden:** the product page renders in the recorded dark set only. The
-`theme` decision says follow the OS, and the light set is recorded, but the previews have not been
-re-authored on the light ground, so light-face values are judged in the `light-set` preview rather than
-in situ.
+**The light face renders too.** The theme decision says follow the OS, and the page now does: opened with
+`prefers-color-scheme: light` it renders the recorded light set — ground `#f7f8f3`, ink `#161a12`, accent
+`#086043`, and the four light judgement hues from the `light-set` answer (`--ok: #3e5d00`). Opened dark it
+renders the dark set. Both verified in a browser with no page errors, so a light-face question can now be
+judged in situ rather than argued from hexes.
+
+One asymmetry is deliberate and worth knowing: dark renders no judgement hues yet, because `status-hues`
+(75) is unanswered and the dark set has none recorded; the light face has them from the `light-set` answer.
 
 ## Resume here
 
