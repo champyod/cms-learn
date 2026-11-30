@@ -14,7 +14,10 @@ namespace cms::generate {
 namespace {
 
 constexpr long CONNECT_TIMEOUT_SECONDS = 10;
-constexpr long CALL_TIMEOUT_SECONDS = 300;
+/// A proof is a long answer: measured on a real task, a model writing one exceeded the three hundred seconds a
+/// ordinary answer gets. The bound is the client's patience, not a target, so it is raised for every call rather
+/// than for one stage.
+constexpr long CALL_TIMEOUT_SECONDS = 900;
 
 struct CurlDeleter {
   void operator()(CURL* handle) const { curl_easy_cleanup(handle); }

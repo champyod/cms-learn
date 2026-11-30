@@ -397,8 +397,10 @@ auto run_pipeline(ModelClient& client, cms::db::connection& database, std::strin
   // A deployment with a prover establishes the algorithm's properties before any statement is written; one without
   // records no proof, and the certificate it later carries says nothing about them.
   if (ports.prover != nullptr) {
-    const auto proof = write_proof(client, answer->specification, chosen_of(*judged).plan.intended_complexity,
-                                   *ports.prover);
+    // The proof is asked of the stage's own model when a deployment names one: a stage that needs an argument and a
+    // stage that needs strict JSON are not always served by the same model.
+    const auto proof = write_proof(ports.proof_model != nullptr ? *ports.proof_model : client, answer->specification,
+                                   chosen_of(*judged).plan.intended_complexity, *ports.prover);
     if (!proof) {
       return std::unexpected(refuse(SPECIFICATION_STEP, "the proof", proof.error()));
     }
