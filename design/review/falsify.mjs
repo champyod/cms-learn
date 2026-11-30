@@ -88,6 +88,15 @@ const CASES = [
     expect: /UNRESOLVED  ?dark ground/,
   },
   {
+    name: "tokens: a generator that emits the same name twice",
+    script: "check-tokens.mjs",
+    plant(dir) {
+      const p = join(dir, "design/review/gen-tokens.mjs");
+      writeFileSync(p, readFileSync(p, "utf8").replace('lines.push(`  --font-size-xs:', 'lines.push(`  --space: 4px;`, `  --font-size-xs:'));
+    },
+    expect: /duplicate name|round-trip/,
+  },
+  {
     name: "instrument: the two header previews naming different links",
     script: "check-instrument.mjs",
     plant(dir) {

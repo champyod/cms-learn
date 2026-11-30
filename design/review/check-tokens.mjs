@@ -21,8 +21,19 @@ const out = join(dir, "candidate.css");
 const gen = spawnSync(process.execPath, [join(here, "gen-tokens.mjs"), "--allow-invalid", out], { encoding: "utf8" });
 if (!readFileSync(out, "utf8").includes(":root")) { console.error("generator produced no :root block"); process.exit(1); }
 const css = readFileSync(out, "utf8");
-rmSync(dir, { recursive: true, force: true });
 
+
+/* A generated file has to be the same file every run and a file a parser can read: the rebuild is a
+ * build step, and a build step whose output wobbles is not build-ready. */
+const second = join(dir, "second.css");
+const rerun = spawnSync(process.execPath, [join(here, "gen-tokens.mjs"), "--allow-invalid", second], { encoding: "utf8" });
+const again = readFileSync(second, "utf8");
+if (again !== css) { console.error("the generator is not deterministic: two runs differ"); process.exit(1); }
+const decls = [...css.matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)].map((m) => m[1]);
+if (new Set(decls).size !== decls.length) { console.error("the generator emits a duplicate name"); process.exit(1); }
+if ((css.match(/\{/g) || []).length !== (css.match(/\}/g) || []).length) { console.error("the generated block has unbalanced braces"); process.exit(1); }
+
+rmSync(dir, { recursive: true, force: true });
 const value = (name) => { const m = css.match(new RegExp(`--${name}:\\s*([^;]+);`)); return m ? m[1].trim() : null; };
 const expected = [];
 const ground = option("ground");

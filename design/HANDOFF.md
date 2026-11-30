@@ -404,7 +404,7 @@ Run all four before the closing commit; three are green and one is red on purpos
 | template structure | `node design/review/check-templates.mjs` | **red** — four template divergences, each named with the decision that justifies it |
 | instrument | `node design/review/check-instrument.mjs` | ok — the page names no palette of its own, and the two header previews name the same links |
 | catalogue integrity | `node design/review/check-catalogue.mjs` | ok — 76 dimensions, 495 options, each with its theory, its context and its current state |
-| falsification | `node design/review/falsify.mjs` | **21/21** — every check proved it can fail for its own reason |
+| falsification | `node design/review/falsify.mjs` | **22/22** — every check proved it can fail for its own reason |
 | template coverage | `node design/review/check-coverage.mjs` | **red by design** — 10 of 18 class families rest on an unanswered dimension, each named |
 
 The red one is not a defect to fix here: darkening the muted tone is a decision, and the record must not
@@ -549,7 +549,7 @@ Every check the branch owns, at this head:
 |---|---|---|
 | record floors and conflicts | `check-record.mjs` | **red** — `dark/muted`, because `muted-tone` is unanswered |
 | docs against the record | `check-docs.mjs` | ok — eight quoted values, base and ratio agree |
-| tokens round-trip | `check-tokens.mjs` | ok — twelve derived values are the recorded ones |
+| tokens round-trip | `check-tokens.mjs` | ok — twelve derived values are the recorded ones, the output is deterministic and free of duplicate names |
 | cross-dimension roles | `check-consistency.mjs` | ok — three roles restated twice, each owned |
 | template coverage | `check-coverage.mjs` | **red** — ten class families rest on unanswered dimensions |
 | token write | `apply-tokens.mjs --check` | **refuses** — twelve names would be undefined |
@@ -621,6 +621,7 @@ check goes red *for that reason*:
 | an ownership row that swaps the owner's value with the demonstration | `check-docs` |
 | the README stating a smaller option space than the catalogue | `check-docs` |
 | the two header previews naming different links | `check-instrument` |
+| a generator that emits the same name twice | `check-tokens` |
 | the generator writing to a file named `-` | `apply-tokens` |
 
 It earned its keep immediately. The first run caught **5 of 6**: replacing `#141210` with `#101010` in an
