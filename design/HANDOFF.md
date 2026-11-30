@@ -1048,6 +1048,37 @@ What remains true: the four template decisions already recorded are implemented,
 every option, and the checks hold. What waits: every open decision, asked one at a time with previews in
 the chat before the card.
 
+## The wall the rule meets: nine decisions have more options than a card can carry
+
+The operator's rule is that every design decision is a question call, and the record forbids pruning. The
+card tool caps a question at **four options** — measured, not assumed:
+
+```
+FAIL question[0].options: has 9 options; keep at most 4
+```
+
+Nine open decisions carry more than four:
+
+| Decision | Options |
+|---|---|
+| `radius` | 9 (0, 2, 4, 6, 8, 12, 16, pill, mixed) |
+| `metaphor` | 9 |
+| `elevation` | 8 |
+| `texture`, `button-form`, `input`, `selection`, `table`, `motion-level` | 5 to 7 each |
+
+So the rule and the tool disagree. Three ways out, and each is the operator's to choose:
+
+1. **Ask in the instrument, not the card.** The page already renders every option live; the operator picks
+   there and names the option in chat. No pruning, one decision per turn, no card.
+2. **A card of families, then a card of the chosen family.** Two calls for one decision, and card one
+   carries four family labels rather than four raw options.
+3. **A card with four options and a free-text row.** All nine are rendered in the chat above it; the card
+   offers the four the record can defend plus "write my own".
+
+Until one of them is chosen, the decisions with five or more options cannot be asked at all, which is
+where the track now stands: eleven token names blocked behind `radius` and `elevation`, and forty-three
+decisions behind the same wall.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
