@@ -18,6 +18,10 @@ node design/review/serve.mjs --port 8766
 keeps one address. A plain static server does not do those three mappings, and a bind that fails
 because a stale server holds the port exits quietly — the page then looks stale.
 
+Free text sits under the chips, because an option list is a hypothesis about the answer and the
+answer may be none of them: typing replaces the choice, and a chip click clears the text, so the record
+never holds two answers for one decision.
+
 The page is **one live preview**: a strip naming the current decision and its choices, and below it
 the real product page. Click a choice and the page changes; nothing is rendered twice, and there is no
 index, layer list or navigation panel. The review moves one decision per screen, in chat, and the page

@@ -654,6 +654,16 @@ stage-card           ok ["title","description","band"] rows 3
 
 A click that drops a choice is not a visual defect; it is a wrong record, and the operator would have had no way to notice.
 
+## Free text was promised and missing
+
+The protocol says free text is always available, and the answer model has carried an `own` field since
+the start — but the strip had no control for it, so a question answered with none of the options could
+not be recorded at all. That happened once already: the palette pair came back as free text, and the
+answer was filed by inventing a dimension rather than by capturing what the operator typed.
+
+The strip now carries the field under the chips. Verified in a browser: typing stores `own`, clears the
+chips, and typing a chip again clears the text — so a decision never holds two answers.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a

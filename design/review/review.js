@@ -1411,8 +1411,11 @@ function render() {
       ${d.options.map((o) => `<button type="button" class="chip" data-opt="${esc(o.id)}"
         aria-pressed="${(answers[d.id] && answers[d.id].sel || []).includes(o.id)}" title="${esc(o.desc)}">${esc(o.name)}</button>`).join("")}
     </div>
+    <div class="own"><label class="own-l">Or write your own answer
+      <input class="own-i" type="text" value="${esc((answers[d.id] && answers[d.id].own) || "")}"
+        placeholder="Free text — typing here replaces the choice above"></label></div>
     <div class="strip-note">${previewable(d)
-      ? (chosen ? "" : "Nothing chosen yet — the page shows the product as it is today.")
+      ? (chosen || (answers[d.id] && answers[d.id].own) ? "" : "Nothing chosen yet — the page shows the product as it is today.")
       : "No live preview for this decision yet; the page below is today's product."}</div>`;
 
   document.body.toggleAttribute("data-wide", ["shell", "width", "grid", "density"].includes(d.id));
@@ -1424,6 +1427,21 @@ function render() {
   }
   stage.setAttribute("data-dim", d.id);
 }
+
+/* Free text is always available: an option list is a hypothesis about the answer, and the answer
+ * may be none of them. Typing clears the chips so the record holds one answer, not two. */
+strip.addEventListener("input", (e) => {
+  const input = e.target.closest(".own-i");
+  if (!input) return;
+  const d = DIMS[position - 1];
+  const a = answerFor(d.id);
+  a.own = input.value;
+  if (a.own.trim()) a.sel = [];
+  save();
+  stage.innerHTML = viewFor(d, a.sel[0] || "", a.sel);
+  stage.setAttribute("data-dim", d.id);
+  strip.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", "false"));
+});
 
 strip.addEventListener("click", (e) => {
   const chip = e.target.closest(".chip");
@@ -1438,6 +1456,7 @@ strip.addEventListener("click", (e) => {
   } else {
     a.sel = a.sel.length === 1 && a.sel[0] === id ? [] : [id];
   }
+  if (a.sel.length) a.own = "";
   save();
   render();
 });
