@@ -841,6 +841,17 @@ The generator used to emit **two names for the code role** — `font-code` as we
 two sources of truth for one value. It writes `--font-mono` only now, the name the app consumes, carrying
 the shipped face until decision 73 names the family.
 
+## The rule the template work followed
+
+`docs/decisions/0067-the-templates-are-output-not-source.md` records what this session did four times
+without writing it down: `design/pages/*.tsx` is the source, `api/templates/*.html` is generated, and no
+template file is ever opened in an editor. Three gates enforce it — `port-templates --check`,
+`check:registry`, and this repo's template comparison in `check-templates.mjs`.
+
+A build session reading the record now has the sequence: change the component, port, then run the three
+gates. That is what turned four recorded decisions into shipped markup in two rounds without a single
+hand-edited template.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
