@@ -758,6 +758,35 @@ How to run it: set `design/review/current.txt` to the dimension, load the root w
 with `localStorage["cms-learn-design-review-v1"]` holding a different option for that dimension, and
 compare the stage's content whole — never a prefix. Restore `current.txt` afterwards.
 
+## Every option now renders something different
+
+All **495 options across 76 decisions** were rendered one at a time and their pages hashed. At the start,
+**nine pairs were identical** — the operator could not have told them apart:
+
+| Decision | Identical pair | Why |
+|---|---|---|
+| `metaphor` | canvas ≡ console | both said "Run" and "Submit" with no frame; wording alone was the only difference |
+| `theme` | os ≡ toggle ≡ toggle-only ≡ per-page ≡ hc-mode ≡ light | the renderer drew *all three* grounds for every policy |
+| `print` | route ≡ sheet | the route was aliased straight to the sheet |
+| `breakpoint` | container ≡ 720-tabs | the container option was aliased to the tabs layout |
+| `status` | custom ≡ thai | both carried no palette, so both drew a colourless page |
+
+Each is fixed and measured:
+
+- the **canvas** drops the bar and the breadcrumb — a bare workspace against a console with chrome
+- each **theme policy** draws its own statement: one ground, the OS pair, the pair plus a switch, per-page
+  split, or three grounds with high contrast
+- the **print route** carries the running footer that print routes have
+- the **container query** collapses inside a narrow panel using `@container`, which is the only thing
+  that separates it from a media query
+- **thai** and **custom** now carry measured palettes, gold-forward at 7.75:1 and hand-tested at 9.20:1 on
+  the recorded ground
+
+```
+rendered 495 options across 76 decisions
+every option renders something different
+```
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a

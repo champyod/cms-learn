@@ -357,6 +357,15 @@ body[data-wide] .wrap { max-width: 1840px; }
   .sh-split.sh-col-600-tabs .sh-pane-right { display: none; }
   .sh-split.sh-col-600-tabs .sh-tabs { display: flex; }
 }
+/* A container query adapts to the panel it is in, not to the window: the same markup collapses inside
+ * a narrow container while the page around it stays wide. */
+.sh-split.sh-col-container { container-type: inline-size; }
+@container (max-width: 720px) {
+  .sh-split.sh-col-container .sh-body { grid-template-columns: minmax(0, 1fr); }
+  .sh-split.sh-col-container .sh-pane-right { display: none; }
+  .sh-split.sh-col-container .sh-tabs { display: flex; }
+}
+.sh-split.sh-col-container .sh-narrow { width: 420px; }
 .sh-tabs { display: none; gap: 6px; padding: 8px 12px; border-bottom: 1px solid #322c25; font-size: 11.5px; color: #a3988a; }
 .sh-tabs span { border: 1px solid #322c25; border-radius: 3px; padding: 2px 9px; }
 .sh-tabs span.on { border-color: #10b981; color: #10c98b; }
@@ -408,7 +417,10 @@ body[data-wide] .wrap { max-width: 1840px; }
 .gm b, .sc b { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: #8f8878; font-weight: 600; }
 .gm span, .sc span { font-size: 13.5px; color: #ece5da; }
 .gm-note, .sc-note { font-size: 11.5px; color: #8f8878; line-height: 1.5; }
-/* ---- free text is always available beside the options ---- */
+/* ---- a decision shown as cases ---- */
+.case-note { margin-top: 10px; font-size: 12px; color: #a3988a; max-width: 60ch; }
+.theme-sw { display: inline-block; padding: 2px 8px; border: 1px solid #322c25; border-radius: 3px; color: #ece5da; }
+/* ---- free text is always available beside the options ---- *//* ---- free text is always available beside the options ---- */
 .own { margin: 10px 0 0; }
 .own-l { display: block; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: #6d7759; }
 .own-i { width: 100%; margin-top: 5px; background: #141210; border: 1px solid #322c25; border-radius: 3px; color: #ece5da; font: inherit; font-size: 13px; padding: 6px 9px; }

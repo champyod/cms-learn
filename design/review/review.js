@@ -183,16 +183,31 @@ const OPTION = new Map();
 C.layers.forEach((l) => l.dimensions.forEach((d) => d.options.forEach((o) => OPTION.set(`${d.id}:${o.id}`, o))));
 
 /* A theme policy is about how many grounds exist, so the three possible grounds are shown. */
-function themeCases() {
-  const ground = (bg, ink, label) => `<div class="case"><div class="case-h">${label}</div>
+/* Each policy is a statement about how many grounds exist and which one wins, so each draws that
+ * statement and nothing else. Drawing all three grounds for every option made six policies render the
+ * same page, which is not a preview of a decision. */
+function themeCases(optId) {
+  const ground = (bg, ink, label, note) => `<div class="case"><div class="case-h">${label}</div>
     <div class="pp mini" style="background:${bg};color:${ink}">
       <div class="pp-verdict"><b>✓ Accepted</b><span>10 / 10 tests</span></div>
-    </div></div>`;
-  return `<div class="cases">
-    ${ground("#141210", "#ece5da", "Dark (chosen ground)")}
-    ${ground("#faf6ee", "#1b1a17", "Light")}
-    ${ground("#ffffff", "#000000", "High contrast")}
-  </div>`;
+    </div>${note ? `<div class="case-n">${note}</div>` : ""}</div>`;
+  const DARK = ground("#141210", "#ece5da", "Dark (chosen ground)");
+  const LIGHT = ground("#f7f8f3", "#161a12", "Light (recorded light set)");
+  const CONTRAST = ground("#ffffff", "#000000", "High contrast, no mid-tones");
+  const SWITCH = `<div class="case-n"><span class="theme-sw">● Dark</span> / Light — one control, remembered per account</div>`;
+  const CASES = {
+    dark: [DARK, "One ground, and no control to leave it."],
+    light: [LIGHT, "One ground, and no control to leave it."],
+    os: [DARK + LIGHT, "The reader's OS decides; nothing is stored."],
+    toggle: [DARK + LIGHT + SWITCH, "The OS decides until the reader overrides, then the choice is remembered."],
+    "toggle-only": [DARK + SWITCH, "A visible switch, dark by default, no OS following."],
+    "per-page": [ground("#f7f8f3", "#161a12", "Statement — light"), ground("#141210", "#ece5da", "Editor and verdict — dark"), "Two grounds on one page, split by role."],
+    "hc-mode": [DARK + LIGHT + CONTRAST, "A third theme with no mid-tones, for readers who need it."],
+  };
+  const entry = CASES[optId];
+  if (!entry) return "";
+  const [panels, note] = entry;
+  return `<div class="cases">${panels}</div><div class="case-note">${note}</div>`;
 }
 
 function levelFor(dimId) {
@@ -966,6 +981,12 @@ const APPLY = {
     if (!M) return taskPage({ energy: levelFor("energy") });
     let html = taskPage({ energy: levelFor("energy") });
     html = html.replace(/>Run tests</g, `>${M.run}<`).replace(/>Submit</g, `>${M.submit}<`).replace(/>All tests passed\.?</g, `>${M.ok}<`);
+    /* Wording alone cannot separate a console from a canvas: both say "Run" and "Submit". The canvas
+     * is a bare workspace, so it drops the bar and the breadcrumb entirely — a structural difference
+     * the eye reads before any word. */
+    if (optId === "canvas") {
+      html = html.replace(/<div class="pp-top">[\s\S]*<\/div>/,"").replace(/<div class="pp-crumb">[\s\S]*<\/div>/,"");
+    }
     if (M.frame) html = html.replace('<div class="pp-crumb">', `<div class="pp-frame">${M.frame}</div><div class="pp-crumb">`);
     return html;
   },
@@ -1222,7 +1243,11 @@ test 4  AC   0.01s   4MB</pre>`,
   print: (optId) => {
     const MODE = { sheet: "sheet", page: "page", none: "none", route: "sheet" }[optId];
     if (!MODE) return taskPage({ energy: levelFor("energy") });
-    return taskPage({ energy: levelFor("energy"), printMode: MODE, paragraph: STATEMENT });
+    const html = taskPage({ energy: levelFor("energy"), printMode: MODE, paragraph: STATEMENT });
+    /* A route is not a second sheet: it is the same sheet served with the running footer that print
+     * routes carry, which is the only thing that differs and the only thing a page can show. */
+    if (optId !== "route") return html;
+    return html.replace(/<div class="pp-body">/, `<div class="pp-body"><div class="pp-route">/task/42/print · served as a sheet, not the editor</div>`);
   },
   breakpoint: (optId) => {
     const CLS = {
@@ -1230,7 +1255,7 @@ test 4  AC   0.01s   4MB</pre>`,
       "720-stack": "sh-col-720-stack",
       "900-stack": "sh-col-900-stack",
       "600-tabs": "sh-col-600-tabs",
-      container: "sh-col-720-tabs",
+      "container": "sh-col-container",
     }[optId];
     if (!CLS) return taskPage({ energy: levelFor("energy") });
     const tabs = `<div class="sh-tabs"><span class="on">Statement</span><span>Editor</span></div>`;
