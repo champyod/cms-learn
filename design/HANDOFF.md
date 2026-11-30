@@ -401,7 +401,7 @@ Run all four before the closing commit; three are green and one is red on purpos
 | content gate | `bun run validate` (needs a writable `TMPDIR`) | ok — 33 topics, 2 tracks, 8 stages, 4 levels, 2 tasks, 17 prerequisite edges |
 | cross-dimension roles | `node design/review/check-consistency.mjs` | ok — three roles restated twice, each resolving to the dimension that owns it |
 | token write | `node design/review/apply-tokens.mjs --check` | **refuses by design** — twelve names would be undefined; writes a complete file when the record supplies them |
-| template structure | `node design/review/check-templates.mjs` | **red** — three template divergences, each named with the decision that justifies it |
+| template structure | `node design/review/check-templates.mjs` | **red** — four template divergences, each named with the decision that justifies it |
 | template coverage | `node design/review/check-coverage.mjs` | **red by design** — 10 of 18 class families rest on an unanswered dimension, each named |
 
 The red one is not a defect to fix here: darkening the muted tone is a decision, and the record must not
@@ -578,14 +578,15 @@ the decisions that change a template's **structure** against what `design/pages/
 | Decision | Template | State |
 |---|---|---|
 | header-info — search in the bar | `layout.tsx` | **diverges** — no search field |
-| nav-ia — three links | `layout.tsx` | matches — Curriculum and Tasks are there, Progress is not | 
+| nav-ia — three links | `layout.tsx` | **diverges** — Curriculum and Tasks are there, Progress is not | 
 | task-list — a table | `tasks.tsx` | **diverges** — no table |
 | shell — split on a task page | `task.tsx` | **diverges** — no two-column pane |
 | home — the track map | `home.tsx` | matches |
 | nav-ia — an account menu | `layout.tsx` | matches — the dropdown exists |
 
-So the template work is **three named changes**, not an open-ended rebuild, and each one is justified by a
-decision already recorded. It is deliberately not done here: three of the decisions that shape the same
+So the template work is **four named changes**, not an open-ended rebuild, and each one is justified by a
+decision already recorded. The count was three until the nav check was tightened: it accepted any one of
+the three links, which reported a false green for a bar that is missing Progress. It is deliberately not done here: three of the decisions that shape the same
 pages — radius, elevation and the surface ramp — are unanswered, so a rebuild now would be redone once
 they land.
 
