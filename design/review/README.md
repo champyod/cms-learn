@@ -66,7 +66,35 @@ task, a placeholder in place of missing content, a second palette — need the A
 | `catalogue.js` | the option space: layers, dimensions, options, theory notes, invariant flags |
 | `answers.json` | decisions taken so far, published beside the page so it opens on the current record |
 | `current.txt` | which decision the page is showing, one number |
+| `deferrals.json` | the reason for a dimension deliberately deferred, because an empty answer cannot carry one |
+| `conflicts.json` | conflicts the operator accepted, each naming the decision it reopens |
+| `serve.mjs` | the server: `/` is the page, `/current` and `/answers` are the record |
+| `gen-tokens.mjs` | derives the tokens the record can produce and names the roles it cannot |
+| `apply-tokens.mjs` | writes `web/tokens.css` from the record, refusing when a name the app consumes would be undefined |
+| `check-record.mjs` | the record against its own floors, its ids, and its deferrals |
+| `check-docs.mjs` | the ADRs against the record, in both directions |
+| `check-tokens.mjs` | the derived tokens against the record |
+| `check-consistency.mjs` | a role stated twice, resolved to the dimension that owns it |
+| `check-coverage.mjs` | every class the templates use, traced to a dimension that answers it |
+| `check-templates.mjs` | the decisions that change a template's structure, against what the templates render |
+| `falsify.mjs` | one planted defect per check, proving each can fail |
 | `README.md` | this protocol |
 
 `catalogue.js` is data only and decides nothing. `review.js` holds one `APPLY` entry per decision
 that can change the preview; a decision with no entry shows today's page and says so in the strip.
+
+The checks are the track's own gate. Run them before claiming anything green:
+
+```bash
+node design/review/check-record.mjs
+node design/review/check-docs.mjs
+node design/review/check-tokens.mjs
+node design/review/check-consistency.mjs
+node design/review/check-coverage.mjs
+node design/review/check-templates.mjs
+node design/review/apply-tokens.mjs --check
+node design/review/falsify.mjs
+```
+
+A red check is expected while dimensions are open: what matters is that each red line names an
+unanswered dimension rather than a defect in the tools.

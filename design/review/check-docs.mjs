@@ -1,7 +1,7 @@
 /* The docs and the record must say the same thing. ADR 0065 restates the recorded direction,
  * so every value it quotes has to be a recorded one and every value it quotes must be there.
  * Run: node design/review/check-docs.mjs */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -74,6 +74,17 @@ for (const s2 of superseded) {
   if (status.includes(`superseded by ADR ${s2.by}`)) passed.push(`${s2.file} says it is superseded by ${s2.by}`);
   else failures.push(`${s2.file} does not say it is superseded by ${s2.by}, which it is`);
 }
+
+/* The review README describes the instrument's own files. A file it does not name is one a later
+ * reader will not find, and a file it names that is gone is worse. */
+const readme = readFileSync(join(here, "README.md"), "utf8");
+const listed = new Set([...readme.matchAll(/`([a-z0-9.-]+\.(?:mjs|json|txt|html|js|md))`/gi)].map((m) => m[1]));
+const onDisk = readdirSync(here).filter((f) => /\.(mjs|json|txt|html|js|md)$/.test(f));
+const unlisted = onDisk.filter((f) => !listed.has(f));
+const phantom = [...listed].filter((f) => !onDisk.includes(f) && f !== "AGENTS.md");
+if (unlisted.length) failures.push(`README.md does not list ${unlisted.join(", ")}`);
+else passed.push(`README.md lists all ${onDisk.length} instrument files`);
+for (const f of phantom) failures.push(`README.md lists ${f}, which is not in design/review`);
 
 console.log(`checked ${mustQuote.length} quoted values, the base and the ratio against %s ADRs`.replace("%s", String(DOCS.length)));
 for (const p2 of passed) console.log("  ok   " + p2);

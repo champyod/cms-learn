@@ -88,6 +88,14 @@ const CASES = [
     expect: /UNRESOLVED  ?dark ground/,
   },
   {
+    name: "docs: a new instrument file the README does not list",
+    script: "check-docs.mjs",
+    plant(dir) {
+      writeFileSync(join(dir, "design/review/unlisted-thing.mjs"), "// a file nobody documented\n");
+    },
+    expect: /does not list unlisted-thing\.mjs/,
+  },
+  {
     name: "litter: the generator writing to a file named '-'",
     script: "apply-tokens.mjs",
     plant(dir) {
