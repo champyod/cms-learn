@@ -164,9 +164,9 @@ const CASES = [
     script: "check-docs.mjs",
     plant(dir) {
       const p = join(dir, "design/HANDOFF.md");
-      writeFileSync(p, readFileSync(p, "utf8").replace(/\| 34 \| radius \| [^\n]*/, "| 34 | radius | 2 px, the shipped corner |"));
+      writeFileSync(p, readFileSync(p, "utf8").replace(/^\| 34 \| radius \|.*$/m, "| 34 | no-such-dimension | 2 px, the shipped corner |"));
     },
-    expect: /row 34 .*states a decision the record does not hold/,
+    expect: /names "no-such-dimension", which is not a dimension/,
   },
   {
     name: "docs: a resume step pointing at an already-answered dimension",

@@ -893,6 +893,33 @@ token write follows.
 `check-record` is green for the first time since it was written: **the record is consistent with its own
 floors.**
 
+## The closing sequence, walked end to end on a copy
+
+Instead of trusting that the closing steps compose, a copy of the tree had the five token-critical
+dimensions and `metaphor` answered, and the whole sequence was run:
+
+```
+apply-tokens        wrote web/tokens.css — 46 names, all 27 consumed names covered
+check-record        ok
+check-tokens        ok
+check-consistency   ok
+check-templates     ok
+```
+
+Two things the walk taught, and both now binding on the closing commit:
+
+1. **The handoff rows must be updated after the answers.** `check-docs` failed with
+   `HANDOFF.md row 1 (metaphor) says it is unanswered, but the record holds it` and the same for
+   `radius` — the drift check doing its job. Order: answer, then apply-tokens, then update the rows,
+   then run the checks.
+2. **A falsification case was too dependent on the record's size.** The planted "decision row" defect
+   replaced row 34 and expected it to fail for stating an unanswered decision; once that dimension was
+   answered, the plant no longer reproduced the defect. It now plants a row naming a dimension that
+   does not exist, which fails whatever the record holds.
+
+`check-coverage` stayed red in the copy because the component dimensions were still open, which is
+correct: five families rest on decisions the walk did not answer.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
