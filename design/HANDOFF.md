@@ -402,6 +402,7 @@ Run all four before the closing commit; three are green and one is red on purpos
 | docs against the record | `node design/review/check-docs.mjs` | ok — eight quoted values, the base and the ratio agree |
 | tokens round-trip | `node design/review/check-tokens.mjs` | ok — twelve derived values are the recorded ones |
 | content gate | `bun run validate` (needs a writable `TMPDIR`) | ok — 33 topics, 2 tracks, 8 stages, 4 levels, 2 tasks, 17 prerequisite edges |
+| cross-dimension roles | `node design/review/check-consistency.mjs` | ok — three roles restated twice, each resolving to the dimension that owns it |
 
 The red one is not a defect to fix here: darkening the muted tone is a decision, and the record must not
 be edited to make a gate green. `gen-tokens.mjs` refuses to run while it is red, which is the chain
