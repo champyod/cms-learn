@@ -27,6 +27,10 @@ if (scheme) {
   statements.push(["dark ground", "scheme", scheme.demo.dark.bg], ["dark ink", "scheme", scheme.demo.dark.ink], ["accent", "scheme", scheme.demo.dark.acc]);
   statements.push(["light ground", "scheme", scheme.demo.light.bg], ["light ink", "scheme", scheme.demo.light.ink], ["light accent", "scheme", scheme.demo.light.acc]);
 }
+const radiusDim = chosen("radius");
+if (radiusDim) statements.push(["corner radius", "radius", `${pick("radius")}px`]);
+const elev = chosen("elevation");
+if (elev && elev.demo && Number.isFinite(Number(elev.demo.radius))) statements.push(["corner radius", "elevation", `${elev.demo.radius}px`]);
 const lightSet = chosen("light-set");
 if (lightSet) statements.push(["light ground", "light-set", lightSet.demo.light.bg], ["light ink", "light-set", lightSet.demo.light.ink], ["light accent", "light-set", lightSet.demo.light.acc]);
 
@@ -51,6 +55,7 @@ const OWNER = {
   "light ground": "light-set",
   "light ink": "light-set",
   "light accent": "light-set",
+  "corner radius": "radius",
 };
 
 const conflicts = [];

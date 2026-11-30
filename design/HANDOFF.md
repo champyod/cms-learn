@@ -463,25 +463,24 @@ Note what the generator does meanwhile: `gen-tokens.mjs` emits `--font-code: "Co
 numerals decision uses it. That is an inference, and the dimension now exists so the record can say it
 instead of the tool.
 
-## What the rebuild would leave undefined, and what now answers it
+## The rebuild is proven end to end, on a copy
 
-`web/app.css` consumes twenty-seven token names; the generator emits thirty-five today, drawing the
-spacing steps from the 4 px base and the line-heights and Latin tracking that ADR 0002's Thai rules keep.
+Until this was tested, "the record can produce the token file" was a claim. On a copy of the tree with
+five dimensions answered — the four named ones plus `elevation` — the generator emits **forty-seven
+names and leaves nothing that `web/app.css` consumes undefined**:
 
-Twelve names are still undefined, and each one now has a dimension that would define it:
+```
+emits 47 | missing: NONE
+radius: 4px | border-w: 2px
+```
 
-| Name(s) | Answered by |
-|---|---|
-| `--ok --warn --bad --info` | `status-hues` (75) — the recorded status rule carries no hues, and the shipped failure hue measures 6.73:1 |
-| `--surface --surface-2 --surface-3 --border-strong --faint` | `surface-ramp` (74) — five names the record never stated |
-| `--font-mono` | `code-family` (73) — the role the three-family answer created and never filled |
-| `--radius` | `radius` (34) |
-| `--border-w` | `elevation` (35) |
+The five that complete it: `status-hues` (75), `surface-ramp` (74), `code-family` (73), `radius` (34)
+and `elevation` (35). Everything else already comes from the thirty-three recorded answers.
 
-Proven on a copy of the tree with those four answered (`status-hues`, `surface-ramp`, `code-family`,
-`radius`): the generator emits **forty-six** names, every one of the twelve fills, and only `--border-w`
-remains — which is the elevation decision. Until those are answered the names stay undefined by design,
-because the alternative is the generator inventing values the record does not have.
+The test also caught a restated role the checker now resolves: the radius decision states the corner
+and every elevation option demonstrates its own, so `radius=4px` against `elevation=2px` is a conflict
+that ownership settles — the radius dimension owns the corner, the elevation decision owns
+`--border-w`.
 
 ## Resume here
 

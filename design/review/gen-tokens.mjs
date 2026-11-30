@@ -144,6 +144,13 @@ if (RATIO && BASE) lines.push(`  --font-size-xs: ${+(BASE / RATIO).toFixed(1)}px
 else unresolved.push("spacing base (spacing)");
 
 if (radius) lines.push(`  --radius: ${pick("radius") === "pill" ? "999px" : `${pick("radius")}px`};`);
+
+/* The border weight belongs to the elevation decision: every one of its options states a width,
+ * and the radius decision states only the corner. */
+const elev = option("elevation");
+if (elev && elev.demo && Number.isFinite(Number(elev.demo.border)) && pick("radius")) {
+  lines.push(`  --border-w: ${Number(elev.demo.border)}px;`);
+}
 else unresolved.push("corner radius (radius)");
 
 unresolved.push("elevation, texture (their own decisions)", "component shapes, states, motion, access and information layers");
