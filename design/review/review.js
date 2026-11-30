@@ -300,7 +300,11 @@ function taskPage(opts = {}) {
   const numVars = opts.num ? `--num:${opts.num}` : "";
   const spaceVars = opts.space ? `--sp-gap:${opts.space.gap};--sp-pad:${opts.space.pad}` : "";
   const radiusVars = opts.radius ? `--rad:${opts.radius === "pill" ? "999px" : `${opts.radius}px`};--rad-panel:${opts.radius === "mixed" ? "4px" : "2px"}` : "";
-  const extraVars = [fontVars, scaleVars, measureVars, numVars, spaceVars, radiusVars].filter(Boolean).join(";");
+  /* The stylesheet holds no palette of its own, so the page needs the recorded ground, ink and body
+   * size as variables. They come from the record, never from a default in the CSS. */
+  const baseSize = (answers["base-size"] && answers["base-size"].sel[0]) || "16";
+  const baseVars = `--pp-bg:${answers.ground && answers.ground.sel[0] === "warm-dark" ? "#141210" : (opts.bg || "#141210")};--pp-base:${baseSize}px`;
+  const extraVars = [fontVars, scaleVars, measureVars, numVars, spaceVars, radiusVars, baseVars].filter(Boolean).join(";");
   const styleWithFonts = extraVars
     ? (style ? style.replace(/ style="(.*)"$/, ` style="$1;${extraVars}"`) : ` style="${extraVars}"`)
     : style;

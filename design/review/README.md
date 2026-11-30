@@ -80,6 +80,7 @@ task, a placeholder in place of missing content, a second palette — need the A
 | `serve.mjs` | the server: `/` is the page, `/current` and `/answers` are the record |
 | `gen-tokens.mjs` | derives the tokens the record can produce and names the roles it cannot |
 | `apply-tokens.mjs` | writes `web/tokens.css` from the record, refusing when a name the app consumes would be undefined |
+| `check-instrument.mjs` | the instrument itself: the product page must take its ground, ink, type and size from the record, never name a palette of its own |
 | `check-catalogue.mjs` | the option space itself: ids, question, at least two options, and the design-theory reason every option must carry |
 | `check-record.mjs` | the record against its own floors, its ids, and its deferrals |
 | `check-docs.mjs` | the ADRs against the record, in both directions |
@@ -96,6 +97,7 @@ that can change the preview; a decision with no entry shows today's page and say
 The checks are the track's own gate. Run them before claiming anything green:
 
 ```bash
+node design/review/check-instrument.mjs
 node design/review/check-catalogue.mjs
 node design/review/check-record.mjs
 node design/review/check-docs.mjs

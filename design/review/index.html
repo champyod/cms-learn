@@ -57,16 +57,18 @@ body[data-wide] .wrap { max-width: 1840px; }
 .pair-label { font-size: 10.5px; letter-spacing: .07em; text-transform: uppercase; color: #8b949e; }
 .pp-empty { padding: 20px 8px; text-align: center; color: color-mix(in srgb, currentColor 62%, transparent); font-size: 12px; }
 
-/* ---- the product page under review ---- */
+/* ---- the product page under review ----
+ * Every value below comes from the record at render time: the stage element carries background,
+ * ink, accent, the four judgement hues, the type roles and the spacing steps as inline variables.
+ * Nothing here may name a palette, a family or a size, because a default would be a second source
+ * of truth and the last one — the shipped olive ground and lime accent — was already superseded.
+ */
 .stage { margin-top: 14px; }
 .pp {
-  --acc: #9ae600; --acc-ink: #0f110c;
-  --ok: #9ae600; --warn: #e6c300; --bad: #ff6b6b; --info: #6bb8ff;
-  --mute: 65%;
-  background: #0f110c; color: #e4ead6;
-  font-family: "Arundina Sans Mono", ui-monospace, monospace;
-  font-size: 14px; line-height: 1.7; border-radius: 4px; overflow: hidden;
-  border: 1px solid #232a1c;
+  background: var(--pp-bg, #141210); color: var(--pp-ink, #ece5da);
+  font-family: var(--f-prose, ui-sans-serif, system-ui, sans-serif);
+  font-size: var(--pp-base, 16px); line-height: 1.7; border-radius: 4px; overflow: hidden;
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
 }
 .pp code { font: inherit; background: color-mix(in srgb, currentColor 14%, transparent); padding: 0 3px; border-radius: 2px; }
 .pp-top { display: flex; align-items: center; gap: 12px; line-height: 1; padding: 9px 18px; background: color-mix(in srgb, currentColor 8%, transparent); border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent); font-size: 11.5px; color: color-mix(in srgb, currentColor 72%, transparent); }

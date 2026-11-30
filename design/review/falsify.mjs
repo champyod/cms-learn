@@ -88,6 +88,15 @@ const CASES = [
     expect: /UNRESOLVED  ?dark ground/,
   },
   {
+    name: "instrument: the product page naming its own palette again",
+    script: "check-instrument.mjs",
+    plant(dir) {
+      const p = join(dir, "design/review/index.html");
+      writeFileSync(p, readFileSync(p, "utf8").replace("background: var(--pp-bg, #141210); color: var(--pp-ink, #ece5da);", "background: #0f110c; color: #e4ead6;"));
+    },
+    expect: /superseded palette|declares background without/,
+  },
+  {
     name: "catalogue: a dimension with no statement of the shipped state",
     script: "check-catalogue.mjs",
     plant(dir) {

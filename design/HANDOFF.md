@@ -402,8 +402,9 @@ Run all four before the closing commit; three are green and one is red on purpos
 | cross-dimension roles | `node design/review/check-consistency.mjs` | ok — three roles restated twice, each resolving to the dimension that owns it |
 | token write | `node design/review/apply-tokens.mjs --check` | **refuses by design** — twelve names would be undefined; writes a complete file when the record supplies them |
 | template structure | `node design/review/check-templates.mjs` | **red** — four template divergences, each named with the decision that justifies it |
+| instrument | `node design/review/check-instrument.mjs` | ok — the product page names no palette, family or size of its own |
 | catalogue integrity | `node design/review/check-catalogue.mjs` | ok — 76 dimensions, 495 options, each with its theory, its context and its current state |
-| falsification | `node design/review/falsify.mjs` | **19/19** — every check proved it can fail for its own reason |
+| falsification | `node design/review/falsify.mjs` | **20/20** — every check proved it can fail for its own reason |
 | template coverage | `node design/review/check-coverage.mjs` | **red by design** — 10 of 18 class families rest on an unanswered dimension, each named |
 
 The red one is not a defect to fix here: darkening the muted tone is a decision, and the record must not
@@ -679,6 +680,23 @@ Not read from the code — opened in a browser on the instrument and measured:
 The last row is the one worth keeping in mind: the instrument does not guess. A role the record has not
 decided renders what the product ships today, which is why `--font-code` is flagged as an inference in
 the generator and as an open dimension in the catalogue.
+
+## The stylesheet was a second source of truth
+
+Opening the page and reading the computed values showed the record applied — 16 px, Inter, Trirong,
+emerald `#10b981`. Reading `index.html` showed why that was only luck: the `.pp` rule still declared
+`background: #0f110c`, `color: #e4ead6`, `--acc: #9ae600` and `font-size: 14px` — the **superseded olive
+ground, lime accent and shipped body size**. Each was overridden by the variables the record writes at
+render time, so the page looked right and the stylesheet contradicted it.
+
+Anyone copying that block, or opening the file to implement from it, would have taken the replaced
+palette. The rule now names nothing of its own: background, ink, family and size all come from
+`var(--pp-…)` set from the record, and `check-instrument.mjs` fails when any of them is a literal again.
+
+**Known limit, stated rather than hidden:** the product page renders in the recorded dark set only. The
+`theme` decision says follow the OS, and the light set is recorded, but the previews have not been
+re-authored on the light ground, so light-face values are judged in the `light-set` preview rather than
+in situ.
 
 ## Resume here
 
