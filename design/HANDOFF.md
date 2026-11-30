@@ -422,6 +422,30 @@ say which ones are still open rather than failing on the shape. What it will not
 without a reason: that belongs in the handoff's count, where a reader can see why each open dimension is
 open.
 
+## A role stated twice, and the rule that settles it
+
+The record states some roles more than once, because each dimension that needed to show something
+showed its own values. Measured with `node design/review/check-consistency.mjs`:
+
+| Role | Stated by the owning dimension | Demonstrated by another |
+|---|---|---|
+| dark ground | `ground` = **#141210** | `scheme` = #12140f |
+| dark ink | `ground` = **#ece5da** | `scheme` = #e6ead9 |
+| light accent | `light-set` = **#086043** | `scheme` = #0a7d57 |
+
+The rule, read off the catalogue rather than chosen: **a dimension whose whole subject is one role
+owns it; a dimension that only had to show something to make its point does not.** The ground dimension
+is titled "The ground" and its scope is the base surface; the light-set dimension exists because the
+pair could not author the light face.
+
+One of the three is not even a matter of ownership: the scheme's light accent **#0a7d57 measures 4.82:1**
+on the light ground and fails the recorded 7:1 floor, while the light-set's **#086043 measures 7.12:1**.
+The floor decides that role on its own.
+
+`gen-tokens.mjs` already follows the rule — `check-tokens` round-trips `bg = #141210`, `text = #ece5da`
+and `light-accent = #086043` from the owners. The rule is written down so a later reader cannot mistake
+a demonstration value for a decision.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
