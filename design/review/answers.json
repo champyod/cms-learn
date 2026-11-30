@@ -109,5 +109,8 @@
   ],
   "texture": [
     "noise"
+  ],
+  "button-prominence": [
+    "solid"
   ]
 }
