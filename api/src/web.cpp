@@ -19,6 +19,9 @@ namespace {
 constexpr std::string_view THAI = "th";
 constexpr std::string_view ENGLISH = "en";
 
+constexpr std::string_view LOCALE_LABEL_THAI = "ไทย";
+constexpr std::string_view LOCALE_LABEL_ENGLISH = "English";
+
 /// The navigation and footer words the shell needs in both languages. Kept here rather than in a template
 /// so one call site decides what a missing word falls back to.
 struct Words {
@@ -204,6 +207,11 @@ auto shell_model(const Locale& locale, std::string_view site_name, const LevelVi
   data["locale"] = locale.code;
   data["other_locale"] = locale.other;
   data["other_locale_label"] = std::string{other_words.heading};
+  data["has_current_locale"] = true;
+  data["current_locale_label"] = std::string{words.heading};
+  data["locales"] = nlohmann::json::array(
+      {{{"code", THAI}, {"label", LOCALE_LABEL_THAI}, {"is_current", locale.code == THAI}},
+       {{"code", ENGLISH}, {"label", LOCALE_LABEL_ENGLISH}, {"is_current", locale.code == ENGLISH}}});
   data["site_name"] = std::string{site_name};
   data["is_signed_in"] = false;
   data["nav"] = {{"curriculum", std::string{words.curriculum}},
