@@ -161,6 +161,10 @@ unresolved.push("elevation, texture (their own decisions)", "component shapes, s
 
 const css = `/* Derived from design/review/answers.json by gen-tokens.mjs.\n * Not a replacement for web/tokens.css: this is what the record can produce today. */\n:root {\n${lines.join("\n")}\n}\n`;
 const out = process.argv.slice(2).find((a) => !a.startsWith("--"));
+if (out === "-") {
+  console.error("refusing to write to a file literally named \"-\": pass a real path, or omit it to print only.");
+  process.exit(2);
+}
 if (out) writeFileSync(out, css);
 
 console.log(`answered ${Object.keys(answers).length} of ${dims.length} dimensions`);

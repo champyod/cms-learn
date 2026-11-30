@@ -88,6 +88,17 @@ const CASES = [
     expect: /UNRESOLVED  ?dark ground/,
   },
   {
+    name: "litter: the generator writing to a file named '-'",
+    script: "apply-tokens.mjs",
+    plant(dir) {
+      /* apply-tokens used to shell out with a temp path; passing "-" made the generator create a
+       * file literally called "-" in the working tree. The guard turns that into a usage error. */
+      const p = join(dir, "design/review/gen-tokens.mjs");
+      writeFileSync(p, readFileSync(p, "utf8").replace(/if \(out === "-"\) \{[\s\S]*?process.exit\(2\);\n\}/, ""));
+    },
+    expect: /refusing to write|:root/,
+  },
+  {
     name: "coverage: a class no dimension owns",
     script: "check-coverage.mjs",
     plant(dir) {
