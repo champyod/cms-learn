@@ -16,7 +16,10 @@ namespace cms::judge {
 /// The reference is what "verified" means here: a case whose expected output the reference does not
 /// produce is a broken case, and no manifest is written for it. That is the whole point of the check —
 /// a task whose examples disagree with its own solution must not reach a learner.
+/// @param identity The file whose bytes become reference_digest; empty means the reference itself, which
+/// keeps every two-argument caller — and the manifest that predates this argument — behaving as before.
 [[nodiscard]] Result<Manifest> verify_task(const std::filesystem::path& task_dir,
-                                           const std::filesystem::path& reference);
+                                           const std::filesystem::path& reference,
+                                           const std::filesystem::path& identity = {});
 
 }  // namespace cms::judge

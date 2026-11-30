@@ -142,7 +142,8 @@ auto check_case(const std::filesystem::path& task_dir, const std::filesystem::pa
 
 }  // namespace
 
-auto verify_task(const std::filesystem::path& task_dir, const std::filesystem::path& reference)
+auto verify_task(const std::filesystem::path& task_dir, const std::filesystem::path& reference,
+                 const std::filesystem::path& identity)
     -> Result<Manifest> {
   const auto inputs = case_paths(task_dir);
   if (inputs.empty()) {
@@ -152,7 +153,8 @@ auto verify_task(const std::filesystem::path& task_dir, const std::filesystem::p
 
   // The identity is the reference's bytes, not the string that names where they sit: a clone of this checkout at
   // another path holds the same task, and a manifest that moved with the directory would say otherwise.
-  const auto reference_bytes = read_text(reference);
+  const auto identity_path = identity.empty() ? reference : identity;
+  const auto reference_bytes = read_text(identity_path);
   if (!reference_bytes) {
     return std::unexpected(reference_bytes.error());
   }

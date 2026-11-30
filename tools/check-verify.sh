@@ -27,13 +27,15 @@ for task_path in "$repo"/content/tasks/*/; do
   [ -f "$task_path/task.json" ] || continue
   slug="${task//-/_}"
   reference="$references/ref_${slug}_main"
+  # The manifest identifies the source this repository commits, not the binary this host built from it.
+  identity="$task_path/solutions/main.cpp"
   if [ ! -x "$reference" ]; then
     bad "$task verified against its reference" "no reference executable at $reference"
     continue
   fi
   # A task's identity is the reference's bytes, not the path handed over, so the absolute path a caller has is the
   # one to pass: a manifest must not remember where the checkout sat.
-  if output="$("$verifier" "$task_path" "$reference" --write 2>&1)"; then
+  if output="$("$verifier" "$task_path" "$reference" --identity "$identity" --write 2>&1)"; then
     ok "$task: $output"
     tasks=$((tasks + 1))
   else
@@ -46,7 +48,7 @@ done
 # One reference, written two ways — absolute with a trailing separator, and relative from the repository root —
 # must describe one task. The digest is the file's bytes; nothing about the spelling may reach the document. The
 # verifier prints instead of writing when --write is absent.
-absolute_manifest="$("$verifier" "$repo/content/tasks/range-sum-query/" "$references/ref_range_sum_query_main" 2>&1)"
+absolute_manifest="$("$verifier" "$repo/content/tasks/range-sum-query/" "$references/ref_range_sum_query_main" --identity "$repo/content/tasks/range-sum-query/solutions/main.cpp" 2>&1)"
 relative_manifest="$( cd "$repo" && "$verifier" "content/tasks/range-sum-query" \
   "${references#"$repo"/}/ref_range_sum_query_main" 2>&1 )"
 if [ -n "$absolute_manifest" ] && [ "$absolute_manifest" = "$relative_manifest" ]; then
