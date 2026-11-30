@@ -94,7 +94,7 @@ auto answer_json(std::string_view input_shape = "n_then_values", std::int64_t mi
   return "{\"input\": \"n, then n integers\", \"output\": \"their sum\", \"input_shape\": \"" +
          std::string{input_shape} + "\", \"bounds\": {\"min_n\": " + std::to_string(min_n) +
          ", \"max_n\": " + std::to_string(max_n) + ", \"value_min\": -1000000000, \"value_max\": 1000000000}, "
-         "\"subtasks\": [{\"position\": 1, \"points\": 100, \"max_n\": 100}], \"oracle\": " +
+         "\"subtasks\": [{\"position\": 1, \"method_class\": \"n\", \"max_n\": 100}], \"oracle\": " +
          json_string(oracle) + "}";
 }
 
@@ -186,7 +186,7 @@ TEST_CASE("a subtask bound that is not an integer is refused by name, never read
   const auto answer = cms::generate::parse_specification_answer(
       R"({"input": "n, then n integers", "output": "their sum", "input_shape": "n_then_values",)"
       R"("bounds": {"min_n": 1, "max_n": 200000, "value_min": -1000000000, "value_max": 1000000000},)"
-      R"("subtasks": [{"position": 1, "points": 100, "max_n": "200000"}], "oracle": "int main() { return 0; }"})",
+      R"("subtasks": [{"position": 1, "method_class": "n", "max_n": "200000"}], "oracle": "int main() { return 0; }"})",
       call());
 
   REQUIRE(!answer.has_value());
@@ -214,17 +214,18 @@ TEST_CASE("groups are refused for a task that does not score by them", "[generat
   CHECK(answer.error().message.find("subtasks") != std::string::npos);
 }
 
-TEST_CASE("groups whose points do not add up to 100 are refused, naming the total", "[generate]") {
+TEST_CASE("a group carries the method class that earns it, and no typed points", "[generate]") {
   const auto answer = cms::generate::parse_specification_answer(
       R"({"input": "n, then n integers", "output": "their sum", "input_shape": "n_then_values",)"
       R"("bounds": {"min_n": 1, "max_n": 200000, "value_min": -1000000000, "value_max": 1000000000},)"
-      R"("subtasks": [{"position": 1, "points": 60, "max_n": 100},)"
-      R"({"position": 2, "points": 60, "min_n": 1000}], "oracle": "int main() { return 0; }"})",
+      R"("subtasks": [{"position": 1, "method_class": "n", "points": 60, "max_n": 100}],)"
+      R"("oracle": "int main() { return 0; }"})",
       call());
 
-  REQUIRE(!answer.has_value());
-  CHECK(answer.error().message.find("120") != std::string::npos);
-  CHECK(answer.error().message.find("100") != std::string::npos);
+  REQUIRE(answer.has_value());
+  CHECK(answer->specification.subtasks[0].method_class == "n");
+  // The number the plan typed is ignored: the pipeline derives it from the class and the weights.
+  CHECK(answer->specification.subtasks[0].points == 0);
 }
 
 TEST_CASE("one model call produces the specification, the derived limit and the oracle", "[generate]") {
@@ -236,7 +237,9 @@ TEST_CASE("one model call produces the specification, the derived limit and the 
   CHECK(answer->specification.input == "n, then n integers");
   CHECK(answer->specification.subtasks.size() == 1);
   CHECK(answer->specification.subtasks[0].bounds.max_n == 100);
-  CHECK(answer->specification.subtasks[0].points == 100);
+  CHECK(answer->specification.subtasks[0].method_class == "n");
+  // Derived by the pipeline, not typed by the model: nothing to read here yet.
+  CHECK(answer->specification.subtasks[0].points == 0);
   CHECK(answer->limit.time_limit_ms == 100);
   CHECK(answer->oracle_source.find("int main") != std::string::npos);
   CHECK(answer->call.prompt_version == "spec-v1");

@@ -92,8 +92,8 @@ int main() {
 )";
 
 auto specification(std::vector<SubtaskConstraint> subtasks = {
-                       SubtaskConstraint{.position = 1, .bounds = cms::SubtaskBounds{.max_n = 100}},
-                       SubtaskConstraint{.position = 2, .bounds = cms::SubtaskBounds{.max_n = 100000}}})
+                       SubtaskConstraint{.position = 1, .method_class = "n", .bounds = cms::SubtaskBounds{.max_n = 100}},
+                       SubtaskConstraint{.position = 2, .method_class = "n", .bounds = cms::SubtaskBounds{.max_n = 100000}}})
     -> Specification {
   return Specification{.input = "n, then n integers",
                        .output = "their sum",
@@ -122,7 +122,7 @@ auto answer_with(std::vector<std::string> partials, std::string_view reference =
 
 TEST_CASE("cases come from the typed bounds: inside the subtask, and one step beyond it", "[generate]") {
   const auto cases = cms::generate::subtask_cases(
-      specification(), SubtaskConstraint{.position = 1, .bounds = cms::SubtaskBounds{.max_n = 100}});
+      specification(), SubtaskConstraint{.position = 1, .method_class = "n", .bounds = cms::SubtaskBounds{.max_n = 100}});
 
   REQUIRE(cases.has_value());
   REQUIRE(cases->inside.size() == 2);
@@ -137,7 +137,7 @@ TEST_CASE("cases come from the typed bounds: inside the subtask, and one step be
 
 TEST_CASE("a subtask that admits every case the task admits names no case outside it, and is refused", "[generate]") {
   const auto cases = cms::generate::subtask_cases(
-      specification(), SubtaskConstraint{.position = 1, .bounds = cms::SubtaskBounds{
+      specification(), SubtaskConstraint{.position = 1, .method_class = "n", .bounds = cms::SubtaskBounds{
                                                           .min_n = 1, .max_n = 200000, .value_min = 3,
                                                           .value_max = 3}});
 
@@ -147,7 +147,7 @@ TEST_CASE("a subtask that admits every case the task admits names no case outsid
 
 TEST_CASE("the reference is refused when it disagrees with the oracle, and the sentence names the case", "[generate]") {
   const auto cases = cms::generate::admissible_cases(
-      specification(), SubtaskConstraint{.position = 1, .bounds = cms::SubtaskBounds{.max_n = 100}});
+      specification(), SubtaskConstraint{.position = 1, .method_class = "n", .bounds = cms::SubtaskBounds{.max_n = 100}});
   REQUIRE(cases.has_value());
   const auto answer = answer_with({std::string{SUM_PROGRAM}, std::string{SUM_PROGRAM}}, WRONG_PROGRAM);
 
@@ -161,7 +161,7 @@ TEST_CASE("the reference is refused when it disagrees with the oracle, and the s
 
 TEST_CASE("a reference that exits non-zero is a refusal, not a different answer", "[generate]") {
   const auto cases = cms::generate::admissible_cases(
-      specification(), SubtaskConstraint{.position = 1, .bounds = cms::SubtaskBounds{.max_n = 100}});
+      specification(), SubtaskConstraint{.position = 1, .method_class = "n", .bounds = cms::SubtaskBounds{.max_n = 100}});
   REQUIRE(cases.has_value());
   const auto answer = answer_with({std::string{SUM_PROGRAM}, std::string{SUM_PROGRAM}}, EXIT_PROGRAM);
 
@@ -175,7 +175,7 @@ TEST_CASE("a reference that exits non-zero is a refusal, not a different answer"
 
 TEST_CASE("a partial that passes everything is refused, because it is not a partial", "[generate]") {
   const auto cases = cms::generate::admissible_cases(
-      specification(), SubtaskConstraint{.position = 1, .bounds = cms::SubtaskBounds{.max_n = 100}});
+      specification(), SubtaskConstraint{.position = 1, .method_class = "n", .bounds = cms::SubtaskBounds{.max_n = 100}});
   REQUIRE(cases.has_value());
   const auto answer = answer_with({std::string{SUM_PROGRAM}, std::string{SUM_PROGRAM}});
 
@@ -188,7 +188,7 @@ TEST_CASE("a partial that passes everything is refused, because it is not a part
 
 TEST_CASE("a partial that loses the case beyond its bound earns its proof", "[generate]") {
   const auto cases = cms::generate::admissible_cases(
-      specification(), SubtaskConstraint{.position = 1, .bounds = cms::SubtaskBounds{.max_n = 100}});
+      specification(), SubtaskConstraint{.position = 1, .method_class = "n", .bounds = cms::SubtaskBounds{.max_n = 100}});
   REQUIRE(cases.has_value());
   const auto answer = answer_with({std::string{HUNDRED_PROGRAM}, std::string{HUNDRED_THOUSAND_PROGRAM}});
 
@@ -204,7 +204,7 @@ TEST_CASE("a partial that loses the case beyond its bound earns its proof", "[ge
 
 TEST_CASE("a subtask with no solution is refused by name, with its position", "[generate]") {
   const auto cases = cms::generate::admissible_cases(
-      specification(), SubtaskConstraint{.position = 1, .bounds = cms::SubtaskBounds{.max_n = 100}});
+      specification(), SubtaskConstraint{.position = 1, .method_class = "n", .bounds = cms::SubtaskBounds{.max_n = 100}});
   REQUIRE(cases.has_value());
   const auto answer = answer_with({std::string{HUNDRED_PROGRAM}});
 
@@ -216,7 +216,7 @@ TEST_CASE("a subtask with no solution is refused by name, with its position", "[
 
 TEST_CASE("a solution that does not compile is refused by name, with its position", "[generate]") {
   const auto cases = cms::generate::admissible_cases(
-      specification(), SubtaskConstraint{.position = 1, .bounds = cms::SubtaskBounds{.max_n = 100}});
+      specification(), SubtaskConstraint{.position = 1, .method_class = "n", .bounds = cms::SubtaskBounds{.max_n = 100}});
   REQUIRE(cases.has_value());
   const auto answer = answer_with({std::string{"int main() { this is not C++ }"}, std::string{HUNDRED_PROGRAM}});
 
@@ -262,7 +262,7 @@ TEST_CASE("step 5 records one row per program in one transaction",
   auto store = cms::generate::test::MemoryStore{};
   auto sink = cms::generate::SqlSolutionSink{*cms::generate::test::live_client(), store};
   const auto cases = cms::generate::admissible_cases(
-      specification(), SubtaskConstraint{.position = 1, .bounds = cms::SubtaskBounds{.max_n = 100}});
+      specification(), SubtaskConstraint{.position = 1, .method_class = "n", .bounds = cms::SubtaskBounds{.max_n = 100}});
   REQUIRE(cases.has_value());
   const auto answer = answer_with({std::string{HUNDRED_PROGRAM}, std::string{HUNDRED_THOUSAND_PROGRAM}});
   const auto proofs = cms::generate::check_solutions(answer, specification(), SUM_PROGRAM, *cases, 1000);

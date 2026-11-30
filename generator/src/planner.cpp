@@ -34,11 +34,11 @@ constexpr std::string_view ANSWER_SHAPE =
     "Each subtask is a group that admits fewer cases than the task: it must narrow at least one bound — a smaller "
     "max_n, a larger min_n, a smaller value_max or a larger value_min — because a subtask that admits every case "
     "the task admits is the whole task and is refused, and no two subtasks may admit the same set of cases.\n"
-    "Subtask keys position, points, min_n, max_n, value_min and value_max are whole numbers: leave out a bound the group "
+    "Subtask keys position, min_n, max_n, value_min and value_max are whole numbers: leave out a bound the group "
     "does not narrow instead of writing null or a string, and never write an expression in a numeric field.\n"
-    "Each subtask's \"points\" is what that group is worth, and the points of every subtask must add up to exactly "
-    "100, because the task scores by its groups: state the number you would defend, and give the harder group "
-    "the larger share.";
+    "Each subtask's \"method_class\" names the cost class of the method that earns it, written exactly as one of "
+    "O(1), O(log n), O(n), O(n log n), O(n log^2 n), O(n^2), O(n^2 log n), O(n^3), O(n sqrt n) or O(2^n): the group "
+    "is worth what its method is worth, and the points are derived from that class, not chosen here.";
 
 constexpr std::string_view ROLE =
     "You plan one competitive-programming task for a school judge. You do not write it.";

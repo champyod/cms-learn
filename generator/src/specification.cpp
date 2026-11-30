@@ -1,5 +1,7 @@
 #include <cms/generate/specification.hpp>
 
+#include "text.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <exception>
@@ -37,8 +39,6 @@ constexpr std::int16_t PROOF_STEP = 3;
 constexpr std::int64_t BYTES_PER_VALUE = 8;
 constexpr std::int64_t BYTES_PER_MB = 1024 * 1024;
 
-/// The whole of a task's score, which its groups divide between them.
-constexpr std::int64_t SUBTASK_POINTS_TOTAL = 100;
 /// The one score mode that lets a task carry groups, as the field's own choices name it.
 constexpr std::string_view SUBTASK_SCORE_MODE = "subtasks";
 /// @return @p names as one list, so a refusal can name every missing fact in one message.
@@ -125,15 +125,11 @@ auto read_subtasks(const simdjson::dom::object& object, std::vector<SubtaskConst
     if (!position) {
       return std::unexpected(refuse("a subtask names no position"));
     }
-    // The task's groups must add up to 100 points, and only the plan knows what each one is worth: a specification
-    // that leaves the number out gives a reader no way to score the task, and a default would decide it silently.
-    const auto points = detail::field_integer(subtask, "points");
-    if (!points) {
-      return std::unexpected(refuse("subtask " + std::to_string(*position) + " states no points"));
-    }
-    if (*points <= 0) {
-      return std::unexpected(refuse("subtask " + std::to_string(*position) + " is worth " +
-                                    std::to_string(*points) + " points, and a group must be worth more than none"));
+    // The points are not typed any more: a group states which class of method earns it, and the pipeline derives
+    // what it is worth from the weights in content. A class left out gives the group no score.
+    const auto method_class = detail::field_text(subtask, "method_class");
+    if (!method_class || detail::trimmed(*method_class).empty()) {
+      return std::unexpected(refuse("subtask " + std::to_string(*position) + " names no method class"));
     }
     auto bounds = cms::SubtaskBounds{};
     for (const auto& [name, target] : {std::pair{"min_n", &bounds.min_n}, std::pair{"max_n", &bounds.max_n},
@@ -146,7 +142,8 @@ auto read_subtasks(const simdjson::dom::object& object, std::vector<SubtaskConst
       *target = *value;
     }
     into.push_back(SubtaskConstraint{.position = static_cast<std::int32_t>(*position),
-                                    .points = static_cast<std::int32_t>(*points),
+                                    .points = 0,
+                                    .method_class = std::string{detail::trimmed(*method_class)},
                                     .bounds = bounds});
   }
   return {};
@@ -205,17 +202,8 @@ auto parse_specification_answer(std::string_view answer, const ModelCall& call,
             return std::unexpected(refuse("subtask " + std::to_string(subtask.position) + ": " + *refused));
           }
         }
-        // A task scores by its groups, so their points are the whole of its 100: groups that add up to anything else
-        // describe a task nobody can be graded on, and the refusal names both numbers rather than only the difference.
-        auto points = std::int64_t{0};
-        for (const auto& subtask : parsed.specification.subtasks) {
-          points += subtask.points;
-        }
-        if (!parsed.specification.subtasks.empty() && points != SUBTASK_POINTS_TOTAL) {
-          return std::unexpected(refuse("the subtasks are worth " + std::to_string(points) + " points and a task is scored "
-                                        "out of " + std::to_string(SUBTASK_POINTS_TOTAL) +
-                                        ", so the groups do not describe a task anyone can be graded on"));
-        }
+        // The points arrive from the weights once every group names its method class, and the pipeline checks then
+        // that they add up to the whole score.
         const auto oracle = detail::field_text(object, "oracle");
         if (!oracle || oracle->empty()) {
           return std::unexpected(refuse("the specification answer carries no oracle program to check"));
@@ -242,15 +230,17 @@ auto specification_prompt(const CandidatePlan& chosen, std::string_view score_mo
          " \"output\": \"<what it writes, in words>\",\n"
          " \"input_shape\": \"n_then_values\",\n"
          " \"bounds\": {\"min_n\": <int>, \"max_n\": <int>, \"value_min\": <int>, \"value_max\": <int>},\n"
-         " \"subtasks\": [{\"position\": <int>, \"points\": <int>, \"min_n\": <int?>, \"max_n\": <int?>,\n"
+         " \"subtasks\": [{\"position\": <int>, \"method_class\": <one of the ten forms>, \"min_n\": <int?>,\n"
+         "               \"max_n\": <int?>, \"value_min\": <int?>, \"value_max\": <int?>}],\n"
          "               \"value_min\": <int?>, \"value_max\": <int?>}],\n"
          " \"oracle\": \"<a complete C++17 program: reads the input shape, prints the answer>\"}\n"
          "A subtask's bounds narrow the task's own: every field is optional, an absent field is the task's value, at\n"
          "least one field must be present, and no field may leave the task's bound.\n"
          "Leave out a bound the group does not narrow, instead of writing null or a string in its place: a null is\n"
          "refused, because a reader cannot tell it from a bound the group never had.\n"
-         "Every subtask states the points it is worth, and the points of all subtasks together must add up to\n"
-         "exactly 100, because the task is scored by its groups.\n" +
+         "Every subtask names the cost class of the method that earns it, written exactly as one of O(1), O(log n),\n"
+         "O(n), O(n log n), O(n log^2 n), O(n^2), O(n^2 log n), O(n^3), O(n sqrt n) or O(2^n). Do not state points:\n"
+         "what a group is worth is derived from that class and the weights in content, not chosen by you.\n" +
          (score_mode.empty() || score_mode == SUBTASK_SCORE_MODE
               ? std::string{"This task is scored by its groups, so state at least one subtask.\n"}
               : std::string{"This task counts its marks by "} + std::string{score_mode} +

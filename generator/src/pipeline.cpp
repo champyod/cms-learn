@@ -2,6 +2,8 @@
 
 #include <cms/generate/proof.hpp>
 
+#include <cms/generate/scoring.hpp>
+
 #include <algorithm>
 #include <cstdint>
 #include <fstream>
@@ -376,7 +378,7 @@ auto run_pipeline(ModelClient& client, cms::db::connection& database, std::strin
   }
   report.steps.emplace_back("judge");
 
-  const auto answer = specify_step3(client, chosen_of(*judged).plan, brief->score_mode);
+  auto answer = specify_step3(client, chosen_of(*judged).plan, brief->score_mode);
   if (!answer) {
     return std::unexpected(refuse(SPECIFICATION_STEP, "specification", answer.error()));
   }
@@ -388,6 +390,28 @@ auto run_pipeline(ModelClient& client, cms::db::connection& database, std::strin
   if (!checked) {
     return std::unexpected(refuse(SPECIFICATION_STEP, "specification", checked.error()));
   }
+  // A group is worth what its method is worth: every group names the cost class that earns it, and the pipeline
+  // spends the whole score across those classes from the weights in content. No task types its own numbers.
+  if (!answer->specification.subtasks.empty()) {
+    const auto weights = read_scoring_weights(facts.content_root);
+    if (!weights) {
+      return std::unexpected(refuse(SPECIFICATION_STEP, "the scoring weights", weights.error()));
+    }
+    auto classes = std::vector<std::string>{};
+    for (const auto& subtask : answer->specification.subtasks) {
+      // The model writes the class the way the cost vocabulary is spelled, `O(n)`; the weights are keyed by the
+      // form itself, `n`, and one normalisation serves both readers.
+      classes.push_back(cms::generate::canonical_form(subtask.method_class));
+    }
+    const auto points = derive_points(classes, *weights);
+    if (!points) {
+      return std::unexpected(refuse(SPECIFICATION_STEP, "the scoring weights", points.error()));
+    }
+    for (std::size_t index = 0; index < answer->specification.subtasks.size(); ++index) {
+      answer->specification.subtasks[index].points = (*points)[index];
+    }
+  }
+
   const auto recorded_specification = ports.specifications.record(claim.id, *answer, *checked);
   if (!recorded_specification) {
     return std::unexpected(refuse(SPECIFICATION_STEP, "specification", recorded_specification.error()));

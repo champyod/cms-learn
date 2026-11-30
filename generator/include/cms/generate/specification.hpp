@@ -27,8 +27,10 @@ using Bounds = cms::TaskBounds;
 /// @brief One subtask's typed constraint: what makes its group smaller than the whole task (ADR 0033, 0041).
 struct SubtaskConstraint {
   std::int32_t position{0};
-  /// @brief What the group is worth, as the plan states it. The groups must add up to 100.
+  /// @brief What the group is worth, derived from the method class by the pipeline. The groups add up to 100.
   std::int32_t points{0};
+  /// @brief The cost class of the method that earns this group, as the plan states it.
+  std::string method_class;
   cms::SubtaskBounds bounds;
 };
 
@@ -75,6 +77,13 @@ inline constexpr std::int64_t OPERATIONS_PER_MILLISECOND = 100'000;
 
 /// @brief The operations a complexity names at @p n, or a refusal naming the form this step cannot read.
 [[nodiscard]] auto operations_at(std::string_view complexity, std::int64_t n) -> Result<double>;
+
+/// @brief @p complexity as the canonical key the cost table uses: trimmed, without the `O(...)` wrapper, and with
+/// every run of spaces collapsed to one.
+///
+/// One rule, read by both the limit derivation and the scoring weights, so a class the limiter accepts is never
+/// unknown to the weights for a spelling reason.
+[[nodiscard]] auto canonical_form(std::string_view complexity) -> std::string;
 
 /// @brief Derives the one limit pair from @p complexity at @p bounds, and states the derivation.
 ///

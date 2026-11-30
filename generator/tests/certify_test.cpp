@@ -288,7 +288,7 @@ auto insert_artefact(cms::db::connection& database, std::int64_t job, std::int16
 auto specification_json() -> std::string {
   return R"({"input":"n then n values","output":"their sum","input_shape":"n_then_values",)"
          R"("bounds":{"min_n":1,"max_n":30,"value_min":0,"value_max":9},)"
-         R"("subtasks":[{"position":1,"points":50,"max_n":10},{"position":2,"points":50,"max_n":20}]})";
+         R"("subtasks":[{"position":1, "method_class": "n","points":50,"max_n":10},{"position":2, "method_class": "n","points":50,"max_n":20}]})";
 }
 
 /// What a case substitutes into the complete fixture: the reference's source, the checker's source, and the limits
@@ -495,8 +495,8 @@ TEST_CASE("the specification row is written and read by one definition", "[certi
       .input = "n then n values",
       .output = "their sum",
       .bounds = {.min_n = 1, .max_n = 30, .value_min = 0, .value_max = 9},
-      .subtasks = {SubtaskConstraint{.position = 1, .bounds = cms::SubtaskBounds{.max_n = 10}},
-                   SubtaskConstraint{.position = 2, .bounds = cms::SubtaskBounds{.max_n = 20}}}});
+      .subtasks = {SubtaskConstraint{.position = 1, .method_class = "n", .bounds = cms::SubtaskBounds{.max_n = 10}},
+                   SubtaskConstraint{.position = 2, .method_class = "n", .bounds = cms::SubtaskBounds{.max_n = 20}}}});
 
   const auto read = cms::generate::read_specification(written);
 
@@ -517,7 +517,7 @@ TEST_CASE("the specification row is written and read by one definition", "[certi
 TEST_CASE("a stored specification that lost a fact is refused by name", "[certify]") {
   const auto read = cms::generate::read_specification(
       R"({"input":"n then n values","input_shape":"n_then_values","bounds":{"min_n":1,"max_n":30,"value_min":0,)"
-      R"("value_max":9},"subtasks":[{"position":1,"points":100,"max_n":10}]})");
+      R"("value_max":9},"subtasks":[{"position":1, "method_class": "n","points":100,"max_n":10}]})");
 
   REQUIRE(!read.has_value());
   CHECK(read.error().message.find("missing") != std::string::npos);
@@ -528,7 +528,7 @@ TEST_CASE("a stored subtask bound that is not an integer is refused by name", "[
   const auto read = cms::generate::read_specification(
       R"({"input":"n then n values","output":"their sum","input_shape":"n_then_values",)"
       R"("bounds":{"min_n":1,"max_n":30,"value_min":0,"value_max":9},)"
-      R"("subtasks":[{"position":1,"points":100,"max_n":"10"}]})");
+      R"("subtasks":[{"position":1, "method_class": "n","points":100,"max_n":"10"}]})");
 
   REQUIRE(!read.has_value());
   CHECK(read.error().message.find("max_n") != std::string::npos);
@@ -571,7 +571,7 @@ int main() {
                                                                  .value_min = 3,
                                                                  .value_max = 3},
                                                       .subtasks = {SubtaskConstraint{
-                                                          .position = 1,
+                                                          .position = 1, .method_class = "n",
                                                           .bounds = cms::SubtaskBounds{.max_n = 4}}}},
         .generator_source = generator,
         .checker_source = "",
@@ -632,7 +632,7 @@ int main() {
                                                                    .value_min = 3,
                                                                    .value_max = 3},
                                                         .subtasks = {SubtaskConstraint{
-                                                            .position = 1,
+                                                            .position = 1, .method_class = "n",
                                                             .bounds = cms::SubtaskBounds{.max_n = 4}}}},
           .generator_source = generator,
           .checker_source = "",
@@ -1197,4 +1197,38 @@ TEST_CASE("a refusal names the reference file the task declares", "[certify][liv
   const auto undeclared = cms::generate::certify_task(database, undeclared_root, undeclared_id, 1, COMMIT);
   REQUIRE(!undeclared.has_value());
   CHECK(undeclared.error().message.find("declares no verification.reference_solution") != std::string::npos);
+}
+
+TEST_CASE("a group that narrows nothing still survives the round trip", "[generate]") {
+  // Every bounds field absent: the members of that object must still be joined without a trailing comma, or the
+  // artefact is invalid JSON and the next step that reads it refuses a specification it wrote itself.
+  const auto written = cms::generate::specification_json(cms::generate::Specification{
+      .input = "n then n values",
+      .output = "their sum",
+      .bounds = {.min_n = 1, .max_n = 30, .value_min = 0, .value_max = 9},
+      .subtasks = {SubtaskConstraint{.position = 1, .points = 0, .method_class = "n",
+                                     .bounds = cms::SubtaskBounds{}}}});
+
+  // The group narrows nothing, which the reader refuses by name; what matters is that the refusal is about the
+  // narrowing and not about the text: a writer that left a trailing comma would fail here as "not valid JSON".
+  const auto read = cms::generate::read_specification(written);
+
+  REQUIRE(!read.has_value());
+  CHECK(read.error().message.find("not valid JSON") == std::string::npos);
+  const auto said_narrows = read.error().message.find("narrows") != std::string::npos;
+  const auto said_at_least_one = read.error().message.find("at least one") != std::string::npos;
+  CHECK((said_narrows || said_at_least_one));
+}
+
+TEST_CASE("a stored answer that states no points still reads, because the points are derived", "[generate]") {
+  // The artefact keeps the model's own words: with the class replacing the number, a raw answer carries no points.
+  const auto read = cms::generate::read_specification(
+      R"({"input":"n then n values","output":"their sum","input_shape":"n_then_values",)"
+      R"("bounds":{"min_n":1,"max_n":30,"value_min":0,"value_max":9},)"
+      R"("subtasks":[{"position":1,"method_class":"n","max_n":10}]})");
+
+  REQUIRE(read.has_value());
+  REQUIRE(read->subtasks.size() == 1);
+  CHECK(read->subtasks[0].method_class == "n");
+  CHECK(read->subtasks[0].points == 0);
 }

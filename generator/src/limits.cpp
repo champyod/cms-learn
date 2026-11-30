@@ -61,12 +61,12 @@ auto operations_at_canonical(std::string_view form, double n) -> std::optional<d
 
 }  // namespace
 
-auto operations_at(std::string_view complexity, std::int64_t n) -> Result<double> {
+auto canonical_form(std::string_view complexity) -> std::string {
   auto form = std::string{complexity};
   const auto open = form.find_first_not_of(" \t");
   const auto close = form.find_last_not_of(" \t");
   if (open == std::string::npos) {
-    return std::unexpected(refuse("the plan names no complexity to derive a limit from"));
+    return {};
   }
   form = form.substr(open, close - open + 1);
   if (form.size() > 2 && form.starts_with("O(") && form.ends_with(')')) {
@@ -81,6 +81,14 @@ auto operations_at(std::string_view complexity, std::int64_t n) -> Result<double
       continue;
     }
     spaced.push_back(character);
+  }
+  return spaced;
+}
+
+auto operations_at(std::string_view complexity, std::int64_t n) -> Result<double> {
+  const auto spaced = canonical_form(complexity);
+  if (spaced.empty()) {
+    return std::unexpected(refuse("the plan names no complexity to derive a limit from"));
   }
   const auto known = operations_at_canonical(spaced, static_cast<double>(n));
   if (!known) {

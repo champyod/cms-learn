@@ -126,7 +126,7 @@ auto specification() -> Specification {
   spec.input = "n, then n integers";
   spec.output = "their sum";
   spec.bounds = cms::generate::Bounds{.min_n = 2, .max_n = 5, .value_min = -3, .value_max = 7};
-  spec.subtasks = {SubtaskConstraint{.position = 1, .bounds = cms::SubtaskBounds{.max_n = 3}}};
+  spec.subtasks = {SubtaskConstraint{.position = 1, .method_class = "n", .bounds = cms::SubtaskBounds{.max_n = 3}}};
   return spec;
 }
 

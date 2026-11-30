@@ -40,7 +40,9 @@ stays below 50, a strong one passes 50, and the cheapest method that also surviv
 
 - a group carries the cost class its solver must have, instead of a typed number;
 - the specification derives the points from that class and the weights in content;
-- a group whose class is missing is refused by name.
+- a group whose class is missing is refused by name;
+- the class is read through the same normalisation the limit derivation uses, so `O(n)` and `n` are one
+  key rather than two spellings of the same class.
 
 ## What it does not change
 

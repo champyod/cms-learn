@@ -134,9 +134,9 @@ auto specification() -> Specification {
                        .output = "their sum",
                        .bounds = {.min_n = 1, .max_n = 200000, .value_min = 3, .value_max = 3},
                        .subtasks = {cms::generate::SubtaskConstraint{
-                                        .position = 1, .bounds = cms::SubtaskBounds{.max_n = 100}},
+                                        .position = 1, .method_class = "n", .bounds = cms::SubtaskBounds{.max_n = 100}},
                                     cms::generate::SubtaskConstraint{
-                                        .position = 2, .bounds = cms::SubtaskBounds{.max_n = 200000}}}};
+                                        .position = 2, .method_class = "n", .bounds = cms::SubtaskBounds{.max_n = 200000}}}};
 }
 
 auto call(std::int32_t index) -> ModelCall {
@@ -300,8 +300,7 @@ TEST_CASE("a partial accepted everywhere is refused: its points are not measured
 
 TEST_CASE("a subtask whose narrowing leaves the task's bounds is refused by name", "[generate]") {
   auto spec = specification();
-  spec.subtasks = {cms::generate::SubtaskConstraint{.position = 1,
-                                                     .bounds = cms::SubtaskBounds{.max_n = 300000}}};
+  spec.subtasks = {cms::generate::SubtaskConstraint{.position = 1, .method_class = "n", .bounds = cms::SubtaskBounds{.max_n = 300000}}};
   const auto cases = cms::generate::build_cases(spec, CONSTANT_GENERATOR, SUM_REFERENCE, 1000);
 
   REQUIRE(!cases.has_value());
