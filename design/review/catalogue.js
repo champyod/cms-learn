@@ -713,7 +713,7 @@ window.DESIGN_CATALOGUE = {
           kind: "plain",
           mode: "single",
           options: [
-            { id: "three", name: "Three plain links", desc: "Curriculum · Tasks · Profile.", theory: "The smallest honest map, and the current shape. Little room for future surfaces without a redesign." },
+            { id: "three", name: "Three plain links", desc: "Curriculum · Tasks · Progress.", theory: "The smallest honest map, and the current shape. Little room for future surfaces without a redesign." },
             { id: "five", name: "Five plain links", desc: "Curriculum · Tasks · Progress · Hints · Profile.", theory: "Everything reachable in one click; five is where a header starts to feel like a menu bar on a laptop." },
             { id: "sidebar", name: "Sidebar tree", desc: "Tracks and stages always visible at left.", theory: "Persistent context and excellent recognition (the learner sees where they are); costs width on the very pages that need it most." },
             { id: "search", name: "Search-first", desc: "A prominent task search, with destinations secondary.", theory: "Matches information-scent behaviour for users who know what they want; a beginner with no task name has nothing to type." },

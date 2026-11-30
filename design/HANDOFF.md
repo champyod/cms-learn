@@ -717,6 +717,23 @@ A sweep also leaves `current.txt` where its last page stopped — twice now, and
 both times with `HANDOFF.md resumes at 34 but current.txt holds 40`. Restore it to the resume target
 after any browser sweep.
 
+## Two previews of one bar disagreed
+
+Checking the recorded structural answers against what the page renders turned up one real defect among
+three apparent ones. Two of my probes were wrong — the nav draws into `.sh-bar`, not `.pp-top`, and its
+search is a span rather than an input — but the third was true: **`nav-ia` drew Profile as the third link
+while `header-info` drew Progress.**
+
+The record says Progress twice: the handoff's row 30 has the operator's own words ("Curriculum, Tasks,
+Progress on the left, then the search at the right"), and `header-info`'s `set-links-search` draws it.
+`nav-ia`'s option text still carried Profile from before the bar was refined, and the renderer followed
+the stale text. Both now say Progress, verified by reading the bar in a browser:
+
+```
+nav-ia       CMS Learn Curriculum Tasks Progress ไทย / EN Sign in
+header-info  CMS Learn Curriculum Tasks Progress Search or ⌘K ไทย A
+```
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a

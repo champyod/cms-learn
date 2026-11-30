@@ -1325,7 +1325,9 @@ test 4  AC   0.01s   4MB</pre>`,
   "nav-ia": (optId) => {
     const right = '<span class="sh-spacer"></span><span>ไทย / EN</span><span>Sign in</span>';
     const BAR = {
-      three: `<div class="sh-bar"><b>CMS Learn</b><span>Curriculum</span><span>Tasks</span><span>Profile</span>${right}</div>`,
+      /* The third link is Progress, which is what the header decision records and what the
+       * header-info preview draws: two previews of one bar may not disagree. */
+      three: `<div class="sh-bar"><b>CMS Learn</b><span>Curriculum</span><span>Tasks</span><span>Progress</span>${right}</div>`,
       five: `<div class="sh-bar"><b>CMS Learn</b><span>Curriculum</span><span>Tasks</span><span>Progress</span><span>Hints</span><span>Profile</span>${right}</div>`,
       search: `<div class="sh-bar"><b>CMS Learn</b><span class="sh-search">Search tasks…</span>${right}</div>`,
       hub: `<div class="sh-bar"><b>CMS Learn</b><span>Home</span>${right}</div>`,
