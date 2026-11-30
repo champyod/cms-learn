@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -54,5 +55,10 @@ class Prover {
 [[nodiscard]] auto write_proof(ModelClient& client, const Specification& specification,
                                std::string_view complexity, Prover& prover, std::size_t attempts = 3)
     -> Result<ProofAnswer>;
+
+/// @brief A prover that runs @p command in this worker's own environment, with the proof file appended to it.
+///
+/// The command is the deployment's, so the image that provides the proof assistant is the deployment's too.
+[[nodiscard]] auto make_process_prover(std::string command) -> std::unique_ptr<Prover>;
 
 }  // namespace cms::generate

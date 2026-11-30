@@ -27,6 +27,15 @@ constexpr auto REQUIRED_KEYS = std::array{
     RequiredKey{"CMSLEARN_SEAL_KEY", &ModelConfig::seal_key},
 };
 
+struct OptionalKey {
+  std::string_view variable;
+  std::string ModelConfig::*member;
+};
+
+constexpr auto OPTIONAL_KEYS = std::array{
+    OptionalKey{"CMSLEARN_PROVER_COMMAND", &ModelConfig::prover_command},
+};
+
 }  // namespace
 
 auto environment_lookup() -> std::function<std::string(std::string_view)> {
@@ -58,6 +67,9 @@ auto read_model_config(const std::function<std::string(std::string_view)>& looku
     }
     return std::unexpected(Error::make(ErrorCode::invalid_argument,
                                        "the generator worker is missing its configuration: " + named));
+  }
+  for (const auto& key : OPTIONAL_KEYS) {
+    config.*(key.member) = lookup(key.variable);
   }
   return config;
 }

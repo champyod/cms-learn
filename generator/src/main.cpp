@@ -5,6 +5,7 @@
 #include <cms/generate/certify.hpp>
 #include <cms/generate/config.hpp>
 #include <cms/generate/pipeline.hpp>
+#include <cms/generate/proof.hpp>
 #include <cms/generate/specification.hpp>
 
 #include <array>
@@ -94,6 +95,11 @@ auto run(const cms::generate::ModelConfig& config) -> int {
   auto solution_sink = cms::generate::SqlSolutionSink{*client, **store};
   auto test_plan_sink = cms::generate::SqlTestPlanSink{*client, **store};
   auto certifier = cms::generate::SqlCertifier{*certifier_client, **store, config.commit_id};
+  // A deployment with no prover records no proof and claims nothing about the algorithm's properties; one that names
+  // the command runs it here, in this process's own environment, the way the compiler that builds a program does.
+  const auto prover = config.prover_command.empty()
+                          ? std::unique_ptr<cms::generate::Prover>{}
+                          : cms::generate::make_process_prover(config.prover_command);
   const auto ports = cms::generate::PipelinePorts{.client = *client,
                                                   .store = **store,
                                                   .candidates = candidate_sink,
@@ -102,7 +108,8 @@ auto run(const cms::generate::ModelConfig& config) -> int {
                                                   .statements = statement_sink,
                                                   .solutions = solution_sink,
                                                   .test_plans = test_plan_sink,
-                                                  .certifier = certifier};
+                                                  .certifier = certifier,
+                                                  .prover = prover.get()};
   // The vocabulary and the locale names are content (ADR 0056), read from the root the deployment names, so no
   // language is decided in this binary.
   const auto facts = cms::generate::RunnerFacts{.content_root = std::filesystem::path{config.content_root}};

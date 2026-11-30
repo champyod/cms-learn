@@ -30,6 +30,10 @@ struct ModelConfig {
   std::string content_root;
   std::string commit_id;
   std::string seal_key;
+  /// The command that checks a proof file, or nothing when this deployment has no prover. It runs in this process's
+  /// own environment, the way the compiler that builds a program does, because a proof file is model-written text
+  /// and is already handled as untrusted input.
+  std::string prover_command;
 };
 
 /// @brief Reads the worker's configuration from the environment.
