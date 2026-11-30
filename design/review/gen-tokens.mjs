@@ -156,10 +156,9 @@ else if (radius) lines.push(`  --radius: ${pick("radius") === "pill" ? "999px" :
 /* The border weight belongs to the elevation decision: every one of its options states a width,
  * and the radius decision states only the corner. */
 const elev = option("elevation");
-if (elev && elev.demo && Number.isFinite(Number(elev.demo.border)) && pick("radius")) {
+if (elev && elev.demo && Number.isFinite(Number(elev.demo.border))) {
   lines.push(`  --border-w: ${Number(elev.demo.border)}px;`);
 }
-else unresolved.push("corner radius (radius)");
 
 unresolved.push("elevation, texture (their own decisions)", "component shapes, states, motion, access and information layers");
 
