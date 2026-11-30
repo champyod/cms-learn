@@ -402,7 +402,8 @@ Run all four before the closing commit; three are green and one is red on purpos
 | cross-dimension roles | `node design/review/check-consistency.mjs` | ok — three roles restated twice, each resolving to the dimension that owns it |
 | token write | `node design/review/apply-tokens.mjs --check` | **refuses by design** — twelve names would be undefined; writes a complete file when the record supplies them |
 | template structure | `node design/review/check-templates.mjs` | **red** — four template divergences, each named with the decision that justifies it |
-| falsification | `node design/review/falsify.mjs` | **17/17** — every check proved it can fail for its own reason |
+| catalogue integrity | `node design/review/check-catalogue.mjs` | ok — 76 dimensions, 495 options, each with its theory |
+| falsification | `node design/review/falsify.mjs` | **18/18** — every check proved it can fail for its own reason |
 | template coverage | `node design/review/check-coverage.mjs` | **red by design** — 10 of 18 class families rest on an unanswered dimension, each named |
 
 The red one is not a defect to fix here: darkening the muted tone is a decision, and the record must not
@@ -624,6 +625,14 @@ It earned its keep immediately. The first run caught **5 of 6**: replacing `#141
 ADR stayed green, because `check-docs` read the two ADRs as one blob and a value in the other file
 satisfied the search. The check now reads every hex each ADR mentions and refuses any the catalogue does
 not hold — which is also what makes the scheme's demonstration values legitimate rather than defects.
+
+## Every option now carries its design-theory reason
+
+The track's third rule is that every option is proposed with the design-theory reason it wins or loses. Measured against the catalogue, **65 options had a name and a description but no theory** — every option of the six selection dimensions (`task-card`, `statement-sections`, `verdict-fields`, `progress-metrics`, `gamification`, `stage-card`). Those questions would have been asked with no rationale stated, which is the one thing the operator asked never to happen.
+
+All 65 are written now, each specific to this product: a row that shows a pass rate goes stale in a cached template; a leaderboard leaks which accounts exist in a product with minors; naming the next task turns a map into an instruction; a broken streak can make a learner quit.
+
+`check-catalogue.mjs` is the gate: duplicate ids, a dimension with fewer than two options, a missing question, and an option without its reason. Proved by planting an option with no theory.
 
 ## Resume here
 

@@ -88,6 +88,15 @@ const CASES = [
     expect: /UNRESOLVED  ?dark ground/,
   },
   {
+    name: "catalogue: an option with no design-theory reason",
+    script: "check-catalogue.mjs",
+    plant(dir) {
+      const p = join(dir, "design/review/catalogue.js");
+      writeFileSync(p, readFileSync(p, "utf8").replace(', theory: "Indispensable: without it a row identifies nothing.', ', note: "Indispensable: without it a row identifies nothing.'));
+    },
+    expect: /task-card\/title: no design-theory reason/,
+  },
+  {
     name: "docs: the README stating a smaller option space than the catalogue",
     script: "check-docs.mjs",
     plant(dir) {
