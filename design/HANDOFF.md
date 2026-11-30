@@ -112,10 +112,12 @@ page with real content**, changing with the answer.
 | 32 | task-list | **Table** — the bank is tabular data and a header band names its columns, taken over the one-rule list; the extra rules are on record |
 | 33 | spacing | **4 px base** — the shipped scale, reaching 24 and 32 px for the airy regime |
 | 34 | radius | **unanswered — this is where the track resumes** |
+| 76 | muted-tone | **Darken** — `#ada395` at 7.52:1 clears the recorded 7:1 floor; restate would split the floor, rules-only moves the tone off text, and two tones adds a second quiet value |
 | — | page inventory | **Three surfaces, stated by the operator:** the map (home, USACO-style relative graph, choose topics), the curriculum (IOI-style listing), and the tasks page (list + topics multi-select on the side, plus a random task and a new task that cost credits, shown with a currency mark). |
 | — | shell refinement | **The split applies to an opened task only**: every other page is the bar plus the working column, with no editor pane. Stated by the operator while the home page was being judged. |
 | — | gap: print | **No dimension covers print or saved output**, and the operator asked for A4 on save. Needs its own decision before the track can claim a build-ready record. |
 | — | gap: collapse | **No dimension covers the breakpoint** at which the split pane becomes a mobile view; the operator named 720 px. Needs its own decision. |
+| — | gap: light muted | **No dimension covers the light face's muted tone**; `--muted` carries the dark ground's value only, so the light face's secondary text has no recorded value. Needs its own decision or a deferral. |
 | — | layer note | **The type layer is closed** (16-25). Colour closed at 14, hierarchy at 15. What remains is layout, shape, components, the task page, motion, access and information. |
 
 
@@ -160,11 +162,11 @@ Headless runs use a fresh profile, so localStorage does not persist between them
 `design/review/__seed.html` that writes the state from `location.hash` and redirects to `/` is the way
 to screenshot a particular answer. **Delete it and its screenshots in the same turn.**
 
-## Where the track stands (last updated at decision 33)
+## Where the track stands (last updated with the muted tone)
 
-Recorded: 1-33, plus 68 (`header-info`, answered out of order because the bar decides the navigation).
+Recorded: 1-34, plus 68 (`header-info`, answered out of order because the bar decides the navigation) and 76 (`muted-tone`, answered out of order because it broke the recorded floor).
 Open gaps, all recorded and none guessed: print/A4 output; the 720 collapse breakpoint; the credit economy
-that the tasks page already uses.
+that the tasks page already uses; the light face's muted tone, which no dimension covers.
 
 The instrument now draws more than the task page: the home map, the tasks bank with a topic filter and
 credit actions, and the shell in eight shapes. Every preview stands on the record — faces, sizes, measure,
@@ -176,7 +178,7 @@ now recorded rather than on the shipped one.
 `design/review/gen-tokens.mjs` reads `answers.json` and prints the tokens the record can
 produce, plus every role it cannot. Run `bun design/review/gen-tokens.mjs <out.css>`.
 
-At 33 answers it derives 22 declarations — ground, muted ink, border, accent and its label,
+At 34 answers it derives 35 declarations — ground, muted ink, border, accent and its label,
 the whole light face, and the type scale from the base and the ratio. It refuses to invent
 the rest and names it: the status hues (the recorded option carries no hues of its own),
 the corner radius, elevation and texture, and every layer not yet decided. The final
@@ -200,8 +202,8 @@ Counted from `answers.json` and `catalogue.js`, not from memory:
 | 9 · Accessibility and language | 0 / 6 |
 | 10 · Information and content decisions | 1 / 7 |
 | 11 · Output and print | 0 / 1 |
-| 12 · Behaviour the record created | 0 / 5 |
-| **Total** | **33 / 76** |
+| 12 · Behaviour the record created | 1 / 6 |
+| **Total** | **34 / 76** |
 
 Layer 12 holds the six dimensions that exist because the record created them: print, the collapse
 breakpoint, the credit economy, the code family, the surface ramp and the muted tone. Layers 2, 3 and 4 are closed.
@@ -286,8 +288,8 @@ Rewritten after the rounds that did parts of it, so a reader does not re-do fini
 | Docs checked against the record | **done** — `check-docs.mjs`, green over eight values |
 | Deferral shape proven | **done** — tested on a copy, all three checks behave |
 | Instrument complete | **done** — 76 of 76 render and 76 of 76 carry a live preview |
-| The record itself | **open** — 33 of 76; 43 dimensions need the operator |
-| The muted tone | **open** — 6.60:1 against the recorded 7:1 |
+| The record itself | **open** — 34 of 76; 42 dimensions need the operator |
+| The muted tone | **decided** — `#ada395` at 7.52:1 clears the recorded 7:1 floor |
 | `metaphor` | **open** — the handoff names console, canvas or hybrid; the record has none |
 | Token rebuild applied to `web/tokens.css` | **blocked** — `gen-tokens` refuses while the record is red |
 | ADR for the credit economy (72) | **blocked** — the dimension is unanswered |
@@ -311,7 +313,7 @@ verdict fields, card fields, mechanics and stage-card fields, each drawn alone s
 answered by a page that happens to show everything.
 
 A claim to keep honest: this is completeness of the **instrument**, not of the **record**. The record
-is still 33 of 76, and the closing work below cannot start until it moves.
+is 34 of 76, and the closing work below cannot start until it moves.
 
 A measurement defect is recorded with it: the first sweep reported the last eight dimensions as
 failures because it read the page before its `/current` fetch had rendered. Waiting for network idle
@@ -1036,9 +1038,9 @@ Nothing red names a defect in the tools.
 round of mine, or inside another change.**
 
 That rule arrived after three answers had been recorded by deriving them from other recorded decisions —
-`muted-tone`, `status-hues`, `surface-ramp` — and all three were withdrawn. The record is back to 33 of 76
-and `check-record` is red again, on purpose: the quiet tone breaks the recorded floor and only the
-operator's answer may settle it.
+`muted-tone`, `status-hues`, `surface-ramp` — and all three were withdrawn. The record went back to the answers taken in conversation only,
+and `check-record` turned red again, on purpose: the quiet tone broke the recorded floor and only the
+operator's answer could settle it. It is settled now, on the muted-tone row.
 
 Two pieces of work were also withdrawn because they decided details nobody had been asked about: the
 `topics` and `state` columns added to the bank table, whose column list is recorded but whose labels and
