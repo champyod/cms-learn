@@ -2,7 +2,9 @@
  * dimension as a strip of choices over a real page, so the preview is the product and there is
  * nothing else to navigate.
  *
- * ?i=N picks the dimension (1-based); with no parameter it opens the first unanswered one.
+ * The page has one address. It reads /current to learn which decision is on screen, so advancing the
+ * review is a one-number edit and no query string ever appears. If /current cannot be read it falls
+ * back to the first undecided dimension.
  */
 const C = window.DESIGN_CATALOGUE;
 const STORE_KEY = "cms-learn-design-review-v1";
