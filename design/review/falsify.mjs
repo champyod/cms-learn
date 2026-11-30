@@ -88,6 +88,15 @@ const CASES = [
     expect: /UNRESOLVED  ?dark ground/,
   },
   {
+    name: "docs: an ownership row that swaps the owner's value with the demonstration",
+    script: "check-docs.mjs",
+    plant(dir) {
+      const p = join(dir, "docs/decisions/0066-a-dimension-owns-the-role-that-is-its-subject.md");
+      writeFileSync(p, readFileSync(p, "utf8").replace("| dark ground | `ground` = #141210 | `scheme` = #12140f |", "| dark ground | `ground` = #12140f | `scheme` = #141210 |"));
+    },
+    expect: /0066 says dark ground/,
+  },
+  {
     name: "docs: an ADR claiming a dimension the record does not hold",
     script: "check-docs.mjs",
     plant(dir) {

@@ -150,6 +150,35 @@ for (const c of adrRows) {
 }
 if (!wrongClaims) passed.push(`0065's ${adrRows.length} dimension claims match the record`);
 
+/* 0066 states, per role, which dimension owns the value and what the other demonstrates. Both sides
+ * are catalogue values, so a doc that swapped them would pass a "is this hex known" check while
+ * saying the opposite of the rule. Each row is checked against the field the role actually lives in. */
+const ROLE_FIELD = {
+  "dark ground": (o) => o && o.demo && o.demo.bg,
+  "dark ink": (o) => o && o.demo && o.demo.ink,
+  "light accent": (o) => o && o.demo && o.demo.light && o.demo.light.acc,
+  "corner radius": () => (pick("radius") ? `${pick("radius")}px` : undefined),
+  "border tone": (o) => o && o.demo && o.demo.borderStrong,
+};
+const ownerRows = [...readFileSync(join(root, "docs/decisions/0066-a-dimension-owns-the-role-that-is-its-subject.md"), "utf8")
+  .matchAll(/^\| (.+?) \| `([a-z0-9-]+)` = ([^ |]+) \| `([a-z0-9-]+)` = ([^ |]+) \|$/gm)]
+  .map((m) => ({ role: m[1].trim(), owner: m[2], ownerValue: m[3].trim(), other: m[4], otherValue: m[5].trim() }));
+let ownershipClaims = 0;
+let ownershipChecked = 0;
+for (const r of ownerRows) {
+  const field = ROLE_FIELD[r.role];
+  if (!field) continue;
+  const expected = field(option(r.owner));
+  if (!expected) continue;          /* the owning dimension is unanswered, so the doc's claim is a
+                                       statement about the catalogue, not the record */
+  ownershipChecked += 1;
+  if (String(expected).toLowerCase() !== r.ownerValue.toLowerCase()) {
+    failures.push(`0066 says ${r.role} is owned by ${r.owner} at ${r.ownerValue}; ${r.owner} records ${expected}`);
+    ownershipClaims += 1;
+  }
+}
+if (!ownershipClaims && ownershipChecked) passed.push(`0066's ${ownershipChecked} ownership rows quote the owner's recorded value`);
+
 console.log(`checked ${mustQuote.length} quoted values, the base and the ratio against %s ADRs`.replace("%s", String(DOCS.length)));
 for (const p2 of passed) console.log("  ok   " + p2);
 if (failures.length) { for (const f of failures) console.log("  FAIL " + f); process.exit(1); }
