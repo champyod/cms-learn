@@ -34,6 +34,9 @@ struct ModelConfig {
   /// own environment, the way the compiler that builds a program does, because a proof file is model-written text
   /// and is already handled as untrusted input.
   std::string prover_command;
+  /// The model a proof is asked of, when it differs from the model the other stages use. Empty means one model for
+  /// every stage, which is what a deployment with a single capable record wants.
+  std::string proof_model;
 };
 
 /// @brief Reads the worker's configuration from the environment.

@@ -85,6 +85,36 @@ auto RecordBackedClient::complete(std::string_view prompt) -> Result<Completion>
   return adapter_->complete(prompt);
 }
 
+namespace {
+
+/// @brief Reads the effective record and replaces its model, keeping every other fact.
+auto overridden_record(cms::db::connection& database, std::string model_id) -> Result<ModelRecord> {
+  const auto record = read_effective_model(database);
+  if (!record) {
+    return std::unexpected(record.error());
+  }
+  auto overridden = *record;
+  overridden.model_id = std::move(model_id);
+  return overridden;
+}
+
+}  // namespace
+
+auto RecordBackedClient::with_model(std::shared_ptr<const cms::db::connection_config> config,
+                                    std::string prompt_version, std::int64_t seed, std::string model_id)
+    -> std::unique_ptr<ModelClient> {
+  auto database = cms::db::connection{*config};
+  const auto record = overridden_record(database, std::move(model_id));
+  if (!record) {
+    return nullptr;
+  }
+  auto built = make_model_client(*record, prompt_version, seed);
+  if (!built) {
+    return nullptr;
+  }
+  return std::move(*built);
+}
+
 auto ask_again(ModelClient& client, std::string_view prompt) -> Result<Completion> {
   auto last = client.complete(prompt);
   for (std::size_t attempt = 1; !last && attempt < MAX_CALL_ATTEMPTS; ++attempt) {

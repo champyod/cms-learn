@@ -34,6 +34,7 @@ struct OptionalKey {
 
 constexpr auto OPTIONAL_KEYS = std::array{
     OptionalKey{"CMSLEARN_PROVER_COMMAND", &ModelConfig::prover_command},
+    OptionalKey{"CMSLEARN_PROOF_MODEL", &ModelConfig::proof_model},
 };
 
 }  // namespace

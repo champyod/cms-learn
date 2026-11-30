@@ -85,6 +85,9 @@ struct PipelinePorts {
   /// The kernel check, or nothing when this deployment has no prover: a job without one records no proof and its
   /// certificate claims nothing about the algorithm's properties, which is a fact a reader can see.
   Prover* prover{nullptr};
+  /// The model a proof is asked of, when a deployment needs a different one for that stage; absent means the model
+  /// every other stage uses.
+  ModelClient* proof_model{nullptr};
 };
 
 /// @brief What the runner needs that is neither a model call nor a row: the content root it reads two files from.
