@@ -402,9 +402,9 @@ Run all four before the closing commit; three are green and one is red on purpos
 | cross-dimension roles | `node design/review/check-consistency.mjs` | ok — three roles restated twice, each resolving to the dimension that owns it |
 | token write | `node design/review/apply-tokens.mjs --check` | **refuses by design** — twelve names would be undefined; writes a complete file when the record supplies them |
 | template structure | `node design/review/check-templates.mjs` | **red** — four template divergences, each named with the decision that justifies it |
-| instrument | `node design/review/check-instrument.mjs` | ok — the product page names no palette, family or size of its own |
+| instrument | `node design/review/check-instrument.mjs` | ok — the page names no palette of its own, and the two header previews name the same links |
 | catalogue integrity | `node design/review/check-catalogue.mjs` | ok — 76 dimensions, 495 options, each with its theory, its context and its current state |
-| falsification | `node design/review/falsify.mjs` | **20/20** — every check proved it can fail for its own reason |
+| falsification | `node design/review/falsify.mjs` | **21/21** — every check proved it can fail for its own reason |
 | template coverage | `node design/review/check-coverage.mjs` | **red by design** — 10 of 18 class families rest on an unanswered dimension, each named |
 
 The red one is not a defect to fix here: darkening the muted tone is a decision, and the record must not
@@ -620,6 +620,7 @@ check goes red *for that reason*:
 | an ADR restating a dimension the record does not hold | `check-docs` |
 | an ownership row that swaps the owner's value with the demonstration | `check-docs` |
 | the README stating a smaller option space than the catalogue | `check-docs` |
+| the two header previews naming different links | `check-instrument` |
 | the generator writing to a file named `-` | `apply-tokens` |
 
 It earned its keep immediately. The first run caught **5 of 6**: replacing `#141210` with `#101010` in an

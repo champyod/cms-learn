@@ -88,6 +88,15 @@ const CASES = [
     expect: /UNRESOLVED  ?dark ground/,
   },
   {
+    name: "instrument: the two header previews naming different links",
+    script: "check-instrument.mjs",
+    plant(dir) {
+      const p = join(dir, "design/review/review.js");
+      writeFileSync(p, readFileSync(p, "utf8").replace("three: `<div class=\"sh-bar\"><b>CMS Learn</b><span>Curriculum</span><span>Tasks</span><span>Progress</span>", "three: `<div class=\"sh-bar\"><b>CMS Learn</b><span>Curriculum</span><span>Tasks</span><span>Profile</span>"));
+    },
+    expect: /nav-ia draws .*header-info draws/,
+  },
+  {
     name: "instrument: the product page naming its own palette again",
     script: "check-instrument.mjs",
     plant(dir) {
