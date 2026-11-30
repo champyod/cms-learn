@@ -158,20 +158,21 @@ with open(path, "w") as handle:
     json.dump(data, handle, ensure_ascii=False, indent=2)
 PY_ADD
 
-if "$seeder" --content "$work/content" >/dev/null 2>&1; then
+third_route="$(env -u CMSLEARN_S3_ENDPOINT -u CMSLEARN_S3_REGION -u CMSLEARN_S3_BUCKET -u CMSLEARN_S3_ACCESS_KEY_ID -u CMSLEARN_S3_SECRET_ACCESS_KEY "$seeder" --content "$work/content" 2>&1)"
+if [ $? -eq 0 ]; then
   ok "a third route imports without a code change"
 else
-  bad "a third route imports without a code change" "the seeder refused the extra track"
+  bad "a third route imports without a code change" "$third_route"
 fi
 [ "$(psql_db 'SELECT count(*) FROM tracks')" = "$((expected_tracks + 1))" ] \
   && ok "the third route is in the database" \
   || bad "the third route is in the database" "$(psql_db 'SELECT count(*) FROM tracks') track(s)"
 
-"$seeder" --content "$repo/content" >/dev/null 2>&1
+original_again="$(env -u CMSLEARN_S3_ENDPOINT -u CMSLEARN_S3_REGION -u CMSLEARN_S3_BUCKET -u CMSLEARN_S3_ACCESS_KEY_ID -u CMSLEARN_S3_SECRET_ACCESS_KEY "$seeder" --content "$repo/content" 2>&1)"
 [ "$(psql_db 'SELECT count(*) FROM tracks')" = "$expected_tracks" ] \
   && ok "re-importing the original removes the route the data dropped" \
   || bad "re-importing the original removes the dropped route" \
-        "$(psql_db 'SELECT count(*) FROM tracks') track(s) left"
+        "$(psql_db 'SELECT count(*) FROM tracks') track(s) left; the seeder said: $original_again"
 
 printf '\n%s assertion(s) behaved, %s did not\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
