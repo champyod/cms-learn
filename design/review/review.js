@@ -215,6 +215,32 @@ function levelFor(dimId) {
   return ENERGY[chosen] ?? TODAY_ENERGY;
 }
 
+/* What a choice would write into the token file. The strip says it under the chips, so an option's
+ * consequence is visible beside the option itself instead of being inferred from the preview. */
+const TOKEN_EFFECT = {
+  ground: (d) => d && [`--bg: ${d.bg}`, `--text: ${d.ink}`, `--muted: ${d.muted}`, `--border: ${d.line}`],
+  accent: (d) => d && [`--accent: ${d.bg}`, `--accent-ink: ${d.on}`],
+  "muted-tone": (d) => d && [`--muted: ${d.muted}`],
+  radius: (_d, id) => [`--radius: ${id === "pill" ? "999px" : `${id}px`}`],
+  elevation: (d) => d && [`--border-w: ${d.border}px`],
+  "surface-ramp": (d) => d && [
+    ["--surface", d.surface], ["--surface-2", d.surface2], ["--surface-3", d.surface3],
+    ["--border-strong", d.borderStrong], ["--faint", d.faint],
+  ].filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`),
+  "status-hues": (d) => d && d.colors && ["--ok", "--warn", "--bad", "--info"].map((k, i) => `${k}: ${d.colors[i]}`),
+  "code-family": (d) => d && [`--font-mono: ${d.stack}`],
+  spacing: (_d, id) => [1, 2, 3, 4, 6, 8].map((n, i) => `--s-${i + 1}: ${n * Number(id)}px`),
+  "base-size": (_d, id) => [`--font-size: ${id}px`],
+};
+
+function tokenEffect(dim, optId) {
+  const f = TOKEN_EFFECT[dim.id];
+  if (!f || !optId) return "";
+  const out = f(demoFor(dim.id, optId), optId);
+  if (!out || !out.length) return "";
+  return `<div class="strip-effect"><span>writes</span> ${out.map((v) => `<code>${esc(v)}</code>`).join(" ")}</div>`;
+}
+
 function demoFor(dimId, optId) {
   const o = OPTION.get(`${dimId}:${optId}`);
   return o ? o.demo : undefined;
@@ -1470,6 +1496,7 @@ function render() {
     <div class="own"><label class="own-l">Or write your own answer
       <input class="own-i" type="text" value="${esc((answers[d.id] && answers[d.id].own) || "")}"
         placeholder="Free text — typing here replaces the choice above"></label></div>
+    ${tokenEffect(d, chosen)}
     <div class="strip-note">${previewable(d)
       ? (chosen || (answers[d.id] && answers[d.id].own) ? "" : "Nothing chosen yet — the page shows the product as it is today.")
       : "No live preview for this decision yet; the page below is today's product."}</div>`;

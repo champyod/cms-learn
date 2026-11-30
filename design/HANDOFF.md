@@ -920,6 +920,24 @@ Two things the walk taught, and both now binding on the closing commit:
 `check-coverage` stayed red in the copy because the component dimensions were still open, which is
 correct: five families rest on decisions the walk did not answer.
 
+## The strip says what a choice writes
+
+Under the chips, a chosen option now names the tokens it would put in the file:
+
+| Decision | The line it shows |
+|---|---|
+| `radius` | `--radius: 4px` |
+| `elevation` | `--border-w: 1px` |
+| `spacing` | `--s-1: 4px … --s-6: 32px` |
+| `ground` | `--bg: #141210 --text: #ece5da --muted: #a3988a --border: #322c25` |
+| `surface-ramp` | all five surface names with their values |
+| `status-hues` | `--ok … --info` with the four lifted hues |
+| `code-family` | `--font-mono: 'Commit Mono', monospace` |
+
+So an option's consequence is beside the option, not inferred from the preview. Swept all seventy-six
+decisions for a leaked placeholder (`[object Object]`, `undefined`) and found none — my first version did
+leak one, on `radius`, because the effect function took the wrong argument.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
