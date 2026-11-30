@@ -1006,6 +1006,30 @@ And these two are the ones no recorded decision can settle: nothing in the recor
 or a border weight. They are `radius` (34) and `elevation` (35), and they are questions for the operator,
 not derivations.
 
+## The state at this head, every line measured
+
+Run at the top of this file's own layer, not remembered:
+
+| Check | Exit | Result |
+|---|---|---|
+| `check-catalogue` | 0 | 76 dimensions, 495 options, each with question, context, current state and theory |
+| `check-record` | 0 | the record is consistent with its own floors |
+| `check-docs` | 0 | docs and record agree, in both directions |
+| `check-tokens` | 0 | twelve values round-trip, output deterministic and duplicate-free |
+| `check-consistency` | 0 | every role stated twice resolves to its owner |
+| `check-coverage` | 1 | **eight** class families still rest on unanswered dimensions |
+| `check-templates` | 0 | templates follow every decided structure |
+| `check-instrument` | 0 | the page names no palette of its own; the two header previews agree |
+| `apply-tokens --check` | 1 | refuses — **two** names would be undefined: `--radius`, `--border-w` |
+| `falsify` | 0 | 23 of 23 planted defects caught |
+
+Repo gates: `validate`, `check:registry`, `check:references`, `vocab:gate` and
+`port-templates --check` all pass; the schema gate passes from a space-free path, and its falsification
+step waits on pgschema 1.13.4, which this machine does not have.
+
+**Two red lines, both naming an unanswered decision:** the eight class families, and the two token names.
+Nothing red names a defect in the tools.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
