@@ -463,6 +463,22 @@ Note what the generator does meanwhile: `gen-tokens.mjs` emits `--font-code: "Co
 numerals decision uses it. That is an inference, and the dimension now exists so the record can say it
 instead of the tool.
 
+## What the rebuild would still leave undefined, measured
+
+`web/app.css` consumes twenty-seven token names. The generator now emits thirty-five — it derives the
+spacing steps from the 4 px base and the line-heights and Latin tracking that ADR 0002's Thai rules keep
+— but **twelve names the app consumes would have no value after a rebuild**:
+
+| Name(s) | Why it is undefined |
+|---|---|
+| `--ok --warn --bad --info` | the recorded status answer (`dual`) carries a *rule* — conventional hue plus a glyph — and no hues of its own |
+| `--radius --border-w` | radius (34) and elevation (35) are unanswered |
+| `--surface --surface-2 --surface-3 --border-strong --faint` | the record states a ground, an ink, a muted tone and one border; it never states a surface ramp |
+| `--font-mono` | the code family was dimension 73, added after the code role was found unfilled |
+
+The first two rows are decisions the operator still owes. The third is different and worth naming: **a
+surface ramp was never asked for**, and a dark interface with panels, cards and wells needs one.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a

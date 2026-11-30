@@ -105,7 +105,19 @@ if (pick("breakpoint")) {
 }
 else unresolved.push("prose measure (measure)");
 
-if (spacing) lines.push(`  --space: ${pick("spacing")}px;`);
+if (spacing) {
+  const unit = Number(pick("spacing"));
+  lines.push(`  --space: ${unit}px;`);
+  /* The shipped scale is 1, 2, 3, 4, 6 and 8 units, which is the 34 -> 40 mapping
+   * web/tokens.css already carries; it is derived, not copied. */
+  const steps = [1, 2, 3, 4, 6, 8];
+  steps.forEach((n, i) => lines.push(`  --s-${i + 1}: ${n * unit}px;`));
+}
+
+/* The Thai rules survive ADR 0002 §1, so the line-heights and the Latin tracking are
+ * recorded even though the type layer's other values are new. */
+lines.push("", "  /* the Thai rules from ADR 0002, kept by ADR 0065 */", "  --lh: 1.7;", "  --lh-tight: 1.5;", "  --tracking-label: 0.08em;");
+if (RATIO && BASE) lines.push(`  --font-size-xs: ${+(BASE / RATIO).toFixed(1)}px;`);
 else unresolved.push("spacing base (spacing)");
 
 if (radius) lines.push(`  --radius: ${pick("radius") === "pill" ? "999px" : `${pick("radius")}px`};`);
