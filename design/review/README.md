@@ -1,8 +1,3 @@
-> **Starting a new session?** Read `design/BRIEF.md` first: the end goal, the workflow, how to ask, and
-> the state of the track in one page.
-
-# The frontend review
-
 # Design review studio
 
 A decision instrument for the whole frontend, not a proposal. It exists because every visual choice in

@@ -1094,11 +1094,6 @@ That answers the operator's rule in the strip itself: an option is never offered
 
 ## Resume here
 
-**A new session starts at `design/BRIEF.md`** — the end goal, the workflow, the asking protocol and the
-current state in one page. This file is the long memory behind it.
-
-
-
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
    checkout of `main`: the branch is cut from `main` and its files must not land there by accident.
 2. Run the instrument: `node design/review/serve.mjs --port 8766`, open the root, and confirm it shows
