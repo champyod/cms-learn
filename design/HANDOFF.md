@@ -402,7 +402,7 @@ Run all four before the closing commit; three are green and one is red on purpos
 | cross-dimension roles | `node design/review/check-consistency.mjs` | ok — three roles restated twice, each resolving to the dimension that owns it |
 | token write | `node design/review/apply-tokens.mjs --check` | **refuses by design** — twelve names would be undefined; writes a complete file when the record supplies them |
 | template structure | `node design/review/check-templates.mjs` | **red** — four template divergences, each named with the decision that justifies it |
-| falsification | `node design/review/falsify.mjs` | **12/12** — every check proved it can fail for its own reason |
+| falsification | `node design/review/falsify.mjs` | **13/13** — every check proved it can fail for its own reason |
 | template coverage | `node design/review/check-coverage.mjs` | **red by design** — 10 of 18 class families rest on an unanswered dimension, each named |
 
 The red one is not a defect to fix here: darkening the muted tone is a decision, and the record must not
@@ -597,7 +597,7 @@ they land.
 check goes red *for that reason*:
 
 ```
-12/12 planted defects were caught for the right reason
+13/13 planted defects were caught for the right reason
 ```
 
 | Planted defect | Caught by |
@@ -613,6 +613,7 @@ check goes red *for that reason*:
 | a new instrument file the README does not list | `check-docs` |
 | the README recommending a server that cannot map the record | `check-docs` |
 | the handoff stating a smaller option space than the catalogue holds | `check-docs` |
+| a resume step pointing at an already-answered dimension | `check-docs` |
 | the generator writing to a file named `-` | `apply-tokens` |
 
 It earned its keep immediately. The first run caught **5 of 6**: replacing `#141210` with `#101010` in an
@@ -624,15 +625,19 @@ not hold — which is also what makes the scheme's demonstration values legitima
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a
    checkout of `main`: the branch is cut from `main` and its files must not land there by accident.
-2. Start the server, open the root, confirm it shows decision 19.
-3. Finish decision 19 (display-face): big titles only. It must sit beside Inter and Prompt, and it
-   has to cover Thai itself or the Thai side has to be named with it. Faces are served from a scratch
-   directory outside the tree; nothing font-related is in the repo.
-4. **The gap decision 16 created is now dimension 19:** three families leaves the display role
-   unnamed, and the preview of that option showed a serif in it — a choice the renderer made, not the
-   operator. It is inserted right after the Thai face, which is where its dependencies exist: the
-   display face has to sit beside Inter and Prompt, and it has to cover Thai or name a Thai side.
-4. Then continue **one dimension per turn**, in `catalogue.js` order, for all 68.
+2. Run the instrument: `node design/review/serve.mjs --port 8766`, open the root, and confirm it shows
+   the decision named in `design/review/current.txt` — currently **34, radius**.
+3. Ask that dimension, one per turn, in `catalogue.js` order, until every dimension is answered or
+   deferred with a reason in `deferrals.json`. The open queue starts: `radius` (34), `elevation` (35),
+   `texture` (36), `button-prominence` (37), `button-form` (38), `input` (39), `selection` (40),
+   `table` (41), `difficulty` (42), `empty` (43) and the rest of layers 5 to 12.
+   `metaphor` (1) is open too and is the one dimension this file's earlier session believed had been
+   answered; the record has no entry for it.
+4. Run the eight checks before claiming anything green; while dimensions are open, three of them are
+   expected to be red, and each red line names an unanswered dimension rather than a defect.
+5. After the last dimension: `node design/review/apply-tokens.mjs`, then `check-tokens` and
+   `check-docs`, then the four template divergences `check-templates` names, then `bun run gate` from a
+   space-free path with a writable `HOME` and pgschema 1.13.4.
 
 ## Repo rules that bite this track
 

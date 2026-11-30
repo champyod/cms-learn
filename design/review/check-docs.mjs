@@ -91,11 +91,30 @@ for (const f of phantom) failures.push(`README.md lists ${f}, which is not in de
 
 /* The handoff states the size of the option space in words. It said "ten layers, 69 dimensions"
  * while the catalogue held twelve and seventy-six, so the first thing a reader learned was wrong. */
+/* The handoff states the size of the option space in words. It said "ten layers, 69 dimensions"
+ * while the catalogue held twelve and seventy-six, so the first thing a reader learned was wrong. */
+const handoffText = readFileSync(join(root, "design/HANDOFF.md"), "utf8");
+/* The resume section is what a fresh session follows. It named a dimension that had long since been
+ * answered, so a reader would have re-asked a settled question. It must point at the dimension the
+ * pointer holds, and that dimension must still be unanswered. */
+const pointer = Number(readFileSync(join(here, "current.txt"), "utf8").trim());
+const resume = handoffText.match(/confirm it shows[\s\S]{0,120}?(\d+),\s*([a-z][a-z-]+)/i);
+if (!resume) failures.push("HANDOFF.md's resume step does not name a dimension and its number");
+else {
+  const [num, id] = [Number(resume[1]), resume[2]];
+  if (num !== pointer) failures.push(`HANDOFF.md resumes at ${num} but current.txt holds ${pointer}`);
+  else if (pick(id) !== "") failures.push(`HANDOFF.md resumes at ${num} (${id}), which is already answered`);
+  else if (!dims.some((d) => d.id === id)) failures.push(`HANDOFF.md resumes at ${id}, which is not a dimension`);
+  else passed.push(`HANDOFF.md resumes at ${pointer} (${id}), which is open`);
+}
+
 const WORDS = ["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen"];
 const layerCount = window.DESIGN_CATALOGUE.layers.length;
 const dimCount = dims.length;
-const handoff = readFileSync(join(root, "design/HANDOFF.md"), "utf8");
-const stated = handoff.match(/([a-z]+) layers, (\d+) dimensions/i);
+
+
+
+const stated = handoffText.match(/([a-z]+) layers, (\d+) dimensions/i);
 if (!stated) failures.push("HANDOFF.md never states how many layers and dimensions the catalogue holds");
 else if (stated[1].toLowerCase() !== WORDS[layerCount] || Number(stated[2]) !== dimCount)
   failures.push(`HANDOFF.md says ${stated[1]} layers, ${stated[2]} dimensions; the catalogue holds ${WORDS[layerCount]} and ${dimCount}`);

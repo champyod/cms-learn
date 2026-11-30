@@ -88,6 +88,15 @@ const CASES = [
     expect: /UNRESOLVED  ?dark ground/,
   },
   {
+    name: "docs: a resume step pointing at an already-answered dimension",
+    script: "check-docs.mjs",
+    plant(dir) {
+      const p = join(dir, "design/HANDOFF.md");
+      writeFileSync(p, readFileSync(p, "utf8").replace("currently **34, radius**", "currently **19, display-face**"));
+    },
+    expect: /already answered|resumes at 19/,
+  },
+  {
     name: "docs: the handoff stating a smaller option space than the catalogue holds",
     script: "check-docs.mjs",
     plant(dir) {
