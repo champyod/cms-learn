@@ -521,6 +521,22 @@ names, all twenty-seven consumed names covered. So the closing step is:
 4. `bun run gate` from a space-free path with a writable `HOME` and pgschema 1.13.4
 5. commit beside ADR 0065
 
+## The one red check is now a question, not a wall
+
+`check-record` failed on `dark/muted` because one recorded value breaks another. That made it a wall no
+answer could cross. It is dimension **76** now, `muted-tone`, with four routes and the floor each implies:
+
+| Answer | Muted | Floor it is judged against |
+|---|---|---|
+| darken | `#ada395` | 7:1 — 7.52 clears it |
+| restate | `#a398a8`… `#a3988a` | 4.5:1 for secondary text — 6.60 clears it |
+| rules-only | `#a3988a` | **3:1**, because a rule is not text (SC 1.4.11) |
+| split | `#ada395` for text, `#8c8271` for rules | 7:1 for the text side |
+
+Tested all four on a copy: the checker passes each one against the floor that answer declares, so the red
+line stops being a thing to argue about and becomes a thing to pick. The record is still red today because
+nobody has picked yet.
+
 ## Resume here
 
 1. Fetch and check out `learn/frontend/design`, and do the work in **its own worktree**, not in a

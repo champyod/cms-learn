@@ -1698,6 +1698,24 @@ window.DESIGN_CATALOGUE = {
             { id: "two-tone", name: "One hue for pass, one for fail", desc: "Accepted in green; every other state in amber-red.", theory: "Two hues carry the only distinction a learner acts on — submit again or not — so classification is instant and the palette is provably colour-blind safe; it also loses the difference between a warning and a wrong answer, which a verdict does need to make.", demo: { colors: ["#9deb00", "#ff9f1c", "#ff7a5c", "#ffb45c"], ratios: [12.74, 9.4, 7.4, 10.2] } },
           ],
         },
+        {
+          id: "muted-tone",
+          title: "The muted tone against the contrast floor",
+          scope: "both",
+          question: "The muted tone measures 6.60:1 and the floor is 7:1 — which gives way?",
+          why:
+            "One value in the record breaks another: the ground decision's muted tone is #a3988a, which measures 6.60:1 on #141210, and the contrast decision set 7:1 for text. " +
+            "The tone carries secondary text — crumbs, metadata, captions — after the rank decision, so one of the two has to move, and neither moves by itself.",
+          current: "Muted #a3988a at 6.60:1, kept as text by the shipped tokens, while the record asks for 7:1.",
+          kind: "palette",
+          mode: "single",
+          options: [
+            { id: "darken", name: "Darken the tone to clear 7:1", desc: "Muted becomes #ada395 at 7.52:1.", theory: "Keeps the floor where it is and the tone stays available for text; the cost is that a secondary tone only 7.52:1 from the ground is visibly less quiet, which is what a muted tone exists to be.", demo: { muted: "#ada395", ratio: 7.52, floor: 7 } },
+            { id: "restate", name: "Restate the floor for secondary text", desc: "Muted stays #a3988a; text at 4.5:1 is allowed for secondary roles.", theory: "Keeps the quiet tone and makes the record say what it already does; the cost is that the floor stops being one number, and a reader can no longer check a single value against it.", demo: { muted: "#a3988a", ratio: 6.6, floor: 4.5 } },
+            { id: "rules-only", name: "Muted stops carrying text", desc: "Muted becomes a rule and border tone; text uses ink and the darker body tone only.", theory: "The floor is untouched and the tone keeps its quiet role as a divider; the cost is that crumbs and metadata lose their own tone and must borrow body ink, which flattens the rank the text hierarchy just set.", demo: { muted: "#a3988a", ratio: 6.6, floor: 3, nonText: true } },
+            { id: "split", name: "Two tones: quiet text and quiet rule", desc: "Text gets #ada395 at 7.52:1; rules keep #8c8271 at 4.94:1.", theory: "Each role gets the value its floor allows, and a build no longer has to guess which of the two a call site means; the cost is one more token and a rule about when to use which.", demo: { muted: "#ada395", rule: "#8c8271", ratio: 7.52, ruleRatio: 4.94, floor: 7 } },
+          ],
+        },
       ],
     },
   ],

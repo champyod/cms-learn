@@ -65,8 +65,13 @@ const accent = option("accent");
 if (ground && accent) {
   const r = ratio(ground.demo.ink, ground.demo.bg);
   r >= FLOOR.text ? pass("dark/ink", `${r.toFixed(2)}:1 against the ${FLOOR.text}:1 floor`) : fail("dark/ink", `${r.toFixed(2)}:1 is under ${FLOOR.text}:1`);
-  const rm = ratio(ground.demo.muted, ground.demo.bg);
-  rm >= FLOOR.text ? pass("dark/muted", `${rm.toFixed(2)}:1`) : fail("dark/muted", `${rm.toFixed(2)}:1 is under ${FLOOR.text}:1`);
+  const mutedAnswer = option("muted-tone");
+  const mutedValue = (mutedAnswer && mutedAnswer.demo && mutedAnswer.demo.muted) || ground.demo.muted;
+  const mutedFloor = (mutedAnswer && mutedAnswer.demo && Number(mutedAnswer.demo.floor)) || FLOOR.text;
+  const rm = ratio(mutedValue, ground.demo.bg);
+  rm >= mutedFloor
+    ? pass("dark/muted", `${mutedValue} ${rm.toFixed(2)}:1 against its ${mutedFloor}:1 floor`)
+    : fail("dark/muted", `${mutedValue} ${rm.toFixed(2)}:1 is under ${mutedFloor}:1${mutedAnswer ? "" : " (muted-tone unanswered: the recorded tone breaks the recorded floor)"}`);
   const ra = ratio(accent.demo.bg, ground.demo.bg);
   ra >= FLOOR.text ? pass("dark/accent", `${ra.toFixed(2)}:1`) : fail("dark/accent", `${ra.toFixed(2)}:1 is under ${FLOOR.text}:1 where the accent carries text`);
 }
