@@ -28,22 +28,29 @@ export function Task({ mode, data }: { mode: Mode; data: TaskFixture }) {
             {slot(mode, "task.memory_reserved_mb", String(data.memory_reserved_mb))} MB
           </p>
 
-          <article className="prose mt-6 max-w-none">
+          {/* The recorded shell is split on the task page only: the statement and examples on the left,
+              the editor and its verdict on the right, so a learner reads and types without scrolling
+              past one to reach the other. Below the large breakpoint it stacks. */}
+          <div className="mt-6 grid gap-8 lg:grid-cols-2">
+            <div>
+              <article className="prose max-w-none">
             <div dangerouslySetInnerHTML={{ __html: slot(mode, "task.statement", data.statement) }} />
           </article>
 
-          <section className="mt-6">
-            <h2 className="text-lg font-semibold">{slot(mode, "example_label", data.example_label)}</h2>
+              <section className="mt-6">
+                <h2 className="text-lg font-semibold">{slot(mode, "example_label", data.example_label)}</h2>
             <pre className="mt-2 overflow-x-auto rounded border border-base-300 bg-base-200 p-3 text-sm">
               {slot(mode, "task.example_input", data.example_input)}
             </pre>
             <pre className="mt-2 overflow-x-auto rounded border border-base-300 bg-base-200 p-3 text-sm">
               {slot(mode, "task.example_output", data.example_output)}
             </pre>
-          </section>
+              </section>
+            </div>
 
-          <form
-            className="mt-8"
+            <div>
+              <form
+            className="mt-0"
             method="post"
             action={slot(mode, "submit_action", "/tasks/" + data.task_id + "/submit")}
           >
@@ -65,6 +72,9 @@ export function Task({ mode, data }: { mode: Mode; data: TaskFixture }) {
               {slot(mode, "submit_label", data.submit_label)}
             </button>
           </form>
+
+              </div>
+          </div>
 
           {/* Outside the form: the submission must never depend on the island loading. */}
           <script src="/static/island.js" defer />
