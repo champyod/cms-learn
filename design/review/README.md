@@ -32,11 +32,12 @@ would make every option look worse than "what already exists" and bias the answe
 
 ## What is in it
 
-Ten layers, 67 dimensions, 464 options. Each option carries the design-theory lens it trades on
+Twelve layers, 76 dimensions, 495 options. Each option carries the design-theory lens it trades on
 (Hick, Fitts, Gestalt, WCAG, reading measure, goal gradient, split attention, and so on), and each
 dimension carries a short comparison and, where one exists, what the shipped product does today.
 
-Counts are generated from `catalogue.js`, so they cannot drift from what is rendered.
+Counts are read from `catalogue.js` and checked by `check-docs`, which fails when this sentence and
+the catalogue disagree.
 
 ## How to answer
 

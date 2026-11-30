@@ -88,6 +88,15 @@ const CASES = [
     expect: /UNRESOLVED  ?dark ground/,
   },
   {
+    name: "docs: the README stating a smaller option space than the catalogue",
+    script: "check-docs.mjs",
+    plant(dir) {
+      const p = join(dir, "design/review/README.md");
+      writeFileSync(p, readFileSync(p, "utf8").replace("Twelve layers, 76 dimensions, 495 options.", "Ten layers, 67 dimensions, 464 options."));
+    },
+    expect: /README\.md says ten layers, 67 dimensions, 464 options/i,
+  },
+  {
     name: "docs: an ownership row that swaps the owner's value with the demonstration",
     script: "check-docs.mjs",
     plant(dir) {

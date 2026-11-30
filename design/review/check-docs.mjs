@@ -179,6 +179,16 @@ for (const r of ownerRows) {
 }
 if (!ownershipClaims && ownershipChecked) passed.push(`0066's ${ownershipChecked} ownership rows quote the owner's recorded value`);
 
+/* The README states the size of the option space in words and numbers. It said "ten layers, 67
+ * dimensions, 464 options" while the catalogue held twelve, seventy-six and four hundred and
+ * ninety-five, and its own next sentence claimed those counts "cannot drift". */
+const optionCount = dims.reduce((n, d) => n + d.options.length, 0);
+const readmeSize = readme.match(/([a-z]+) layers, (\d+) dimensions, (\d+) options/i);
+if (!readmeSize) failures.push("README.md never states how large the option space is");
+else if (readmeSize[1].toLowerCase() !== WORDS[layerCount] || Number(readmeSize[2]) !== dimCount || Number(readmeSize[3]) !== optionCount)
+  failures.push(`README.md says ${readmeSize[1]} layers, ${readmeSize[2]} dimensions, ${readmeSize[3]} options; the catalogue holds ${WORDS[layerCount]}, ${dimCount}, ${optionCount}`);
+else passed.push(`README.md states ${WORDS[layerCount]} layers, ${dimCount} dimensions, ${optionCount} options`);
+
 console.log(`checked ${mustQuote.length} quoted values, the base and the ratio against %s ADRs`.replace("%s", String(DOCS.length)));
 for (const p2 of passed) console.log("  ok   " + p2);
 if (failures.length) { for (const f of failures) console.log("  FAIL " + f); process.exit(1); }
