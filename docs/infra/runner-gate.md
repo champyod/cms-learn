@@ -219,3 +219,12 @@ before the gate can judge anything, and each one fails in a way that names somet
 
 A from-scratch dependency build is hours on a four-core runner, and `openssl` is the long pole, so
 leave the volumes in place between runs: the second run reuses them and the gate takes minutes.
+
+## Carrying results out of the toolchain root
+
+A harness that builds on the lab host and needs its output after the run copies that output out of `~/.chem`
+before the clear, because the clear removes the whole root. It must then remove its own copy before it calls
+`tools/check-chem-toolchain.sh clear`: the tool compares the home directory with the baseline it recorded
+before provisioning, and an entry that was not there makes the clear refuse - correctly, because leaving the
+machine as it was found is the only reason the tool exists. The tool never learns to tolerate entries outside
+the root; the carrier removes them instead.
