@@ -677,15 +677,20 @@ body[data-wide] .wrap { max-width: 1840px; }
 .sl-chip.on { border-color: #10b981; color: #10b981; background: #10b98114; }
 .in-f { display: grid; gap: 6px; margin-top: 14px; max-width: 420px; }
 .in-f.in-float { position: relative; padding-top: 10px; }
-.in-f.in-float .in-l { position: absolute; top: 0; left: 10px; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: #8f8878; }
-.in-l { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: #8f8878; }
-.in-i { font: inherit; font-size: 13.5px; color: #ece5da; background: transparent; padding: 8px 10px; border-radius: 3px; }
+.in-f.in-float .in-l { position: absolute; top: 0; left: 10px; font-size: 10.5px; color: #a3988a; }
+/* The label is the field's name; uppercase with tracking turns a Thai label into a legibility problem. */
+.in-l { font-size: 11px; color: #a3988a; }
+.in-i { font: inherit; font-size: 13.5px; color: #ece5da; background: transparent; padding: 8px 10px; border-radius: var(--rad, 2px); }
 .in-outline { border: 1px solid #4a4438; }
 .in-underline { border: 0; border-bottom: 1px solid #4a4438; border-radius: 0; padding-left: 2px; }
-.in-filled { border: 0; background: #1c1915; }
+.in-filled { border: 0; background: #23211e; }
 .in-short { max-width: 240px; }
 .in-row { display: flex; gap: 10px; align-items: center; margin-top: 16px; }
-.in-prompt { display: flex; gap: 8px; align-items: center; margin-top: 16px; border-bottom: 1px solid #2f2a22; padding-bottom: 6px; max-width: 520px; }
+.in-prompt { display: flex; gap: 8px; align-items: center; margin-top: 16px; border-bottom: 1px solid #4a4438; padding: 2px 2px 6px; max-width: 520px; }
+.in-prompt .in-i { flex: 1; padding: 4px 2px; }
+.in-prompt-box { border: 1px solid #4a4438; border-bottom: 1px solid #4a4438; border-radius: var(--rad, 2px); padding: 6px 10px; background: #1c1915; }
+.in-f .in-prompt { margin-top: 0; }
+.in-prompt .in-i::placeholder { color: #8f8878; opacity: 1; }
 .in-caret { color: #10b981; }
 .in-bare { border: 0; padding: 0; flex: 1; }
 .in-seg { display: inline-flex; border: 1px solid #4a4438; border-radius: 3px; overflow: hidden; margin-top: 14px; font-size: 12px; color: #a3988a; }

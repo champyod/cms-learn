@@ -170,7 +170,9 @@ const CASES = [
     script: "check-docs.mjs",
     plant(dir) {
       const p = join(dir, "design/review/README.md");
-      writeFileSync(p, readFileSync(p, "utf8").replace("Twelve layers, 76 dimensions, 495 options.", "Ten layers, 67 dimensions, 464 options."));
+      /* The count the README states moves with the catalogue, so the plant replaces whatever sentence
+       * the copy holds rather than a number that was true once. */
+      writeFileSync(p, readFileSync(p, "utf8").replace(/Twelve layers, 76 dimensions, \d+ options\./, "Ten layers, 67 dimensions, 464 options."));
     },
     expect: /README\.md says ten layers, 67 dimensions, 464 options/i,
   },

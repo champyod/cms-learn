@@ -115,5 +115,8 @@
   ],
   "button-form": [
     "rect"
+  ],
+  "input": [
+    "prompt-placeholder-chevron"
   ]
 }
