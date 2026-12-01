@@ -1,10 +1,23 @@
-import { slot, type Mode } from "../slots.ts";
+import { loopEnd, loopStart, slot, type Mode } from "../slots.ts";
 import type { SignupFixture } from "../fixtures.ts";
 import { Layout } from "./layout.tsx";
 
 // The sign-up page. Like the sign-in form it writes no value attribute, so a refused submission is shown a
 // message and never the password that was typed.
-export function Signup({ mode, data }: { mode: Mode; data: SignupFixture }) {
+export interface OrganisationOption {
+  id: string;
+  name: string;
+}
+
+export function Signup({
+  mode,
+  data,
+  organisations,
+}: {
+  mode: Mode;
+  data: SignupFixture;
+  organisations: OrganisationOption[];
+}) {
   return (
     <Layout
       mode={mode}
@@ -40,6 +53,28 @@ export function Signup({ mode, data }: { mode: Mode; data: SignupFixture }) {
                 autoComplete="username"
                 required
               />
+            </label>
+            <label className="form-control">
+              <span className="label-text">{slot(mode, "organisation_label", "โรงเรียน")}</span>
+              <select className="select select-bordered w-full" name="organisation_id">
+                <option value="">{slot(mode, "no_organisation_label", "ไม่ใช่โรงเรียนในรายการ")}</option>
+                {mode === "template" ? (
+                  <>
+                    {loopStart(mode, "organisation", "organisations")}
+                    <option
+                      value={slot(mode, "organisation.id", "")}
+                    >{slot(mode, "organisation.name", "")}</option>
+                    {loopEnd(mode)}
+                  </>
+                ) : null}
+                {mode === "design"
+                  ? organisations.map((organisation) => (
+                      <option key={organisation.id} value={organisation.id}>
+                        {organisation.name}
+                      </option>
+                    ))
+                  : null}
+              </select>
             </label>
             <label className="form-control">
               <span className="label-text">{slot(mode, "password_label", data.password_label)}</span>

@@ -4,6 +4,7 @@ import { adminFixture, homeFixture, modelsFixture, signinFixture, signupFixture,
 import { AdminHome } from "./pages/admin_home.tsx";
 import { AdminGenerate, generateFixture } from "./pages/admin_generate.tsx";
 import { AdminModels } from "./pages/admin_models.tsx";
+import { AdminOrgs, orgsFixture } from "./pages/admin_orgs.tsx";
 import { AdminTaskForm, taskFormFixture } from "./pages/admin_task_form.tsx";
 import { Home } from "./pages/home.tsx";
 import { Progress, progressFixture } from "./pages/progress.tsx";
@@ -20,12 +21,21 @@ export const pages: Record<string, (mode: Mode) => React.ReactElement> = {
   admin_home: (mode) => <AdminHome mode={mode} data={adminFixture} />,
   admin_generate: (mode) => <AdminGenerate mode={mode} data={generateFixture} />,
   admin_models: (mode) => <AdminModels mode={mode} data={modelsFixture} />,
+  admin_orgs: (mode) => <AdminOrgs mode={mode} data={orgsFixture} />,
   admin_task_form: (mode) => <AdminTaskForm mode={mode} data={taskFormFixture} />,
   home: (mode) => <Home mode={mode} data={homeFixture} />,
   progress: (mode) => <Progress mode={mode} data={progressFixture} />,
   settings: (mode) => <Settings mode={mode} data={settingsFixture} />,
   signin: (mode) => <Signin mode={mode} data={signinFixture} />,
-  signup: (mode) => <Signup mode={mode} data={signupFixture} />,
+  signup: (mode) => (
+    <Signup
+      mode={mode}
+      data={signupFixture}
+      organisations={[
+        { id: "a0000001-1111-4111-8111-0000000000aa", name: "MWIT" },
+      ]}
+    />
+  ),
   task: (mode) => <Task mode={mode} data={taskFixture} />,
   tasks: (mode) => <Tasks mode={mode} data={taskListFixture} />,
 };
