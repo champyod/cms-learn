@@ -143,9 +143,10 @@ const CASES = [
       const answers = JSON.parse(readFileSync(join(dir, "design/review/answers.json"), "utf8"));
       const recorded = Object.values(answers).filter((v) => (Array.isArray(v) ? v.length : (v && v.sel || []).length) > 0).length;
       const p = join(dir, "design/HANDOFF.md");
-      writeFileSync(p, readFileSync(p, "utf8").replace(`| **Total** | **${recorded} / 76** |`, `| **Total** | **${recorded - 1} / 76** |`));
+      const total = catalogueDims(dir).length;
+      writeFileSync(p, readFileSync(p, "utf8").replace(`— ${recorded} of ${total};`, `— ${recorded - 1} of ${total};`));
     },
-    expect: /HANDOFF\.md states [0-9]+ of 76/,
+    expect: /HANDOFF\.md states [0-9]+ of [0-9]+; the record holds/,
   },
   {
     name: "catalogue: a dimension with no statement of the shipped state",
@@ -172,7 +173,7 @@ const CASES = [
       const p = join(dir, "design/review/README.md");
       /* The count the README states moves with the catalogue, so the plant replaces whatever sentence
        * the copy holds rather than a number that was true once. */
-      writeFileSync(p, readFileSync(p, "utf8").replace(/Twelve layers, 76 dimensions, \d+ options\./, "Ten layers, 67 dimensions, 464 options."));
+      writeFileSync(p, readFileSync(p, "utf8").replace(/Twelve layers, \d+ dimensions, \d+ options\./, "Ten layers, 67 dimensions, 464 options."));
     },
     expect: /README\.md says ten layers, 67 dimensions, 464 options/i,
   },
@@ -227,7 +228,7 @@ const CASES = [
     script: "check-docs.mjs",
     plant(dir) {
       const p = join(dir, "design/HANDOFF.md");
-      writeFileSync(p, readFileSync(p, "utf8").replace("twelve layers, 76 dimensions", "ten layers, 69 dimensions"));
+      writeFileSync(p, readFileSync(p, "utf8").replace(/twelve layers, \d+ dimensions/i, "ten layers, 69 dimensions"));
     },
     expect: /HANDOFF\.md says ten layers, 69 dimensions/,
   },

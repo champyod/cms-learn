@@ -6,6 +6,10 @@
  * so the page keeps one address and advancing the review is a one-number edit. When a directory
  * of preview-only faces is given it is served under `/preview-fonts/`; nothing about it is written
  * into the tracked page.
+ *
+ * `--host` defaults to loopback. Pass the address of a private network interface to reach the
+ * instrument from another device on that network; the record is readable, so the address decides
+ * who can read it.
  */
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -20,6 +24,7 @@ const arg = (name, fallback) => {
 
 const root = resolve(arg("root", join(here, "..", "..")));
 const port = Number(arg("port", "8766"));
+const host = arg("host", "127.0.0.1");
 const fontDir = arg("fonts", "");
 const review = join(root, "design/review");
 
@@ -47,4 +52,4 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(port, "127.0.0.1", () => console.log(`instrument at http://127.0.0.1:${port}/ (root ${root})`));
+server.listen(port, host, () => console.log(`instrument at http://${host}:${port}/ (root ${root})`));

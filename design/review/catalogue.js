@@ -940,6 +940,24 @@ window.DESIGN_CATALOGUE = {
           ],
         },
         {
+          id: "topic-chooser",
+          title: "The topic chooser",
+          scope: "learner",
+          question: "How does a learner find and hold a topic?",
+          why:
+            "The topics page lists every topic and the tasks page filters by them, and nothing in the record says how a learner finds one out of thirty-three or what a chosen one looks like while they search for the next. " +
+            "The operator described the To: field of an email compose window; these are its builds, each drawn on the tasks page with the result list the choice actually filters.",
+          current: "The topic column is a fixed checkbox list of five topics; there is no search, no suggestion, and no token.",
+          kind: "chooser",
+          mode: "single",
+          options: [
+            { id: "token-tokens-above", name: "Tokens above the input", desc: "Chosen topics in the bar, then the typing area.", theory: "The email convention everyone already knows: the chips sit where the recipients would, and the caret waits after them; the bar grows downward as topics are added, which pushes the result list down with it.", demo: { style: "tokens-above" } },
+            { id: "token-tokens-below", name: "Input above, tokens below", desc: "The typing row first, the chosen tokens under it.", theory: "Keeps the input at a fixed place no matter how many topics are chosen, so the caret never moves; the chosen set sits nearer the list it filters, which is where a learner checks it.", demo: { style: "tokens-below" } },
+            { id: "token-in-bar", name: "Tokens inside one search bar", desc: "One field holding tokens and the caret together.", theory: "The most compact of the four and the closest to a terminal prompt: tokens ride inside the search field itself; inside a 300 px column the field gets narrow quickly and the placeholder loses its room.", demo: { style: "in-bar" } },
+            { id: "token-tokens-above-search", name: "Tokens, then a separate search", desc: "A token row and its own search box for the task list.", theory: "Separates choosing a topic from searching task names, which are two different questions; it spends a second search box on a page that already has one in the header.", demo: { style: "tokens-above-search" } },
+          ],
+        },
+        {
           id: "selection",
           title: "Selection controls",
           scope: "both",
@@ -957,6 +975,9 @@ window.DESIGN_CATALOGUE = {
             { id: "radio-cards", name: "Radio cards", desc: "Each choice is a full card.", theory: "Large targets and room for a description (Fitts + recognition); takes a lot of vertical space for more than four options.", demo: { type: "radio-cards" } },
             { id: "segmented", name: "Segmented control", desc: "Mutually exclusive options in one track.", theory: "Shows all choices and the current one at once; beyond four options the segments get too narrow to read, and it is easily mistaken for tabs.", demo: { type: "segmented" } },
             { id: "chips", name: "Chips", desc: "Multi-select tokens that wrap.", theory: "Best for many short options (topics, tags) and shows selection without a dropdown; chips are frequently mistaken for navigation, and removing one needs a clear control.", demo: { type: "chips" } },
+            { id: "token-field", name: "Token field", desc: "Type to search, accept a suggestion, the topic becomes a token with an ×.", theory: "The email To: field, chosen for the same reason there: the vocabulary is long and unknown, so recognition beats recall, and the chosen set stays visible as tokens; it needs the suggestion list, keyboard handling and an empty state, which is the most machinery of any option here.", demo: { type: "token-field" } },
+            { id: "search-list", name: "Typed search, list below", desc: "A search box and the matching topics listed underneath.", theory: "Keeps the search box it replaces and lists every match, so the choice is read rather than guessed; when nothing is typed it shows all topics, which is useful until the vocabulary grows past a screen.", demo: { type: "search-list" } },
+            { id: "browse-tokens", name: "Browse list, tokens above", desc: "All topics always listed; the chosen ones sit above it as tokens.", theory: "The chosen set is visible at the same time as everything not yet chosen, so a learner can see what is left; every unused topic takes a row, which on a long vocabulary is most of the page.", demo: { type: "browse-tokens" } },
           ],
         },
         {

@@ -198,11 +198,14 @@ const recorded = Object.entries(answers).filter(([, v]) => {
 /* Only the lines that speak about the record: "76 of 76 render" counts previews, not decisions, and
  * mistaking it for a record count made this check accuse the handoff of three wrong numbers. */
 const recordLines = handoffText.split("\n").filter((l) => /record|Total|dimensions need the operator/.test(l) && !/render|preview|carry/.test(l));
-const statedCounts = recordLines.flatMap((l) => [...l.matchAll(/(\d+)\s*(?:\/|of)\s*76/g)].map((m) => Number(m[1])));
+const dimensionCount = dims.length;
+const statedCounts = recordLines.flatMap((l) => [...l.matchAll(/(\d+)\s*(?:\/|of)\s*(\d+)/g)]
+  .filter((m) => Number(m[2]) === dimensionCount)
+  .map((m) => Number(m[1])));
 const wrongCounts = statedCounts.filter((n) => n !== recorded);
 if (!statedCounts.length) failures.push("HANDOFF.md never states how many decisions are recorded");
-else if (wrongCounts.length) failures.push(`HANDOFF.md states ${wrongCounts.join(", ")} of 76; the record holds ${recorded}`);
-else passed.push(`HANDOFF.md states ${recorded} of 76 in ${statedCounts.length} place(s)`);
+else if (wrongCounts.length) failures.push(`HANDOFF.md states ${wrongCounts.join(", ")} of ${dimensionCount}; the record holds ${recorded}`);
+else passed.push(`HANDOFF.md states ${recorded} of ${dimensionCount} in ${statedCounts.length} place(s)`);
 
 console.log(`checked ${mustQuote.length} quoted values, the base and the ratio against %s ADRs`.replace("%s", String(DOCS.length)));
 for (const p2 of passed) console.log("  ok   " + p2);

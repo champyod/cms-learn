@@ -118,5 +118,8 @@
   ],
   "input": [
     "prompt-placeholder-chevron"
+  ],
+  "topic-chooser": [
+    "token-tokens-below"
   ]
 }

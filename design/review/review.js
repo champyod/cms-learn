@@ -540,9 +540,22 @@ function shellFrame(type, extraVars, page = taskPage({ energy: levelFor("energy"
 
 /* The tasks page with the recorded treatments: a topic filter, the get-a-task
  * block the caller supplies, and the table the record chose for the bank. */
-function tasksPage(actsHtml) {
+/* The topic chooser replaces the topic column, because the column and the chooser were both
+ * showing the same topics: the left column listed them and the main area drew them again. */
+const TOKEN_UI = {
+  "token-tokens-above": () => `<div class="tk-bar"><span class="tk-t">bfs<span class="tk-x">×</span></span><span class="tk-t">graphs<span class="tk-x">×</span></span><input class="tk-i" data-probe="type" placeholder="Add a topic" readonly></div>`,
+  "token-tokens-below": () => `<div class="tk-bar"><input class="tk-i" data-probe="type" placeholder="Add a topic" readonly></div><div class="tk-bar-chips"><span class="tk-t">bfs<span class="tk-x">×</span></span><span class="tk-t">graphs<span class="tk-x">×</span></span></div>`,
+  "token-in-bar": () => `<div class="tl-search-holder"><input class="tl-search-tk" data-probe="type" placeholder="Topics: bfs × · add a topic" readonly><span class="tk-t tk-mini">bfs<span class="tk-x">×</span></span><span class="tk-t tk-mini">graphs<span class="tk-x">×</span></span></div>`,
+  "token-tokens-above-search": (label) => `<div class="tk-bar"><span class="tk-t">bfs<span class="tk-x">×</span></span><span class="tk-t">graphs<span class="tk-x">×</span></span></div><div class="tl-search-holder-tk"><input class="tk-i" data-probe="type" placeholder="${label || "Search tasks"}" readonly></div>`,
+};
+
+function tasksPage(actsHtml, chooserHtml) {
   const rows = [["Shortest Path in a Grid", "1200", "bfs", "solved"], ["Range Sum Queries", "1400", "graphs", "open"], ["Bracket Matching", "900", "strings", "open"], ["Area of a Polygon", "1600", "geometry", "locked"]];
-  const side = `<aside class="tl-side">
+  /* The list is what the chooser leaves: two topics chosen, so the rows carry one of them. */
+  const shown = rows.filter((r) => r[2] === "bfs" || r[2] === "graphs");
+  const side = chooserHtml
+    ? `<aside class="tl-side tl-side-tk"><span class="tl-h">Topics</span>${chooserHtml}${actsHtml}</aside>`
+    : `<aside class="tl-side">
       <span class="tl-h">Topics</span>
       <span class="tl-topic"><span class="tl-box on">✓</span>bfs</span>
       <span class="tl-topic"><span class="tl-box on">✓</span>graphs</span>
@@ -551,10 +564,12 @@ function tasksPage(actsHtml) {
       <span class="tl-topic"><span class="tl-box"></span>strings</span>
       ${actsHtml}
     </aside>`;
-  const table = `<div class="tl-table"><div class="tl-row head"><span>Task</span><span>Difficulty</span><span>Topic</span><span>State</span></div>` +
-    rows.map((r) => `<div class="tl-row"><span>${r[0]}</span><span class="tl-dim">${r[1]}</span><span class="tl-dim">${r[2]}</span><span class="tl-dim">${r[3]}</span></div>`).join("") + `</div>`;
+  const counts = `<p class="tl-count">${shown.length} tasks match the chosen topics</p>`;
+  const table = counts + `<div class="tl-table"><div class="tl-row head"><span>Task</span><span>Difficulty</span><span>Topic</span><span>State</span></div>` +
+    shown.map((r) => `<div class="tl-row"><span>${r[0]}</span><span class="tl-dim">${r[1]}</span><span class="tl-dim">${r[2]}</span><span class="tl-dim">${r[3]}</span></div>`).join("") + `</div>`;
   return `<div class="pp"><div class="tl">${side}<main class="tl-main"><h1 class="hm-h">Tasks</h1>${table}</main></div></div>`;
 }
+
 
 /* Each decision knows how to apply one of its options to the preview, keyed by the decision id.
  * A decision with no entry shows today's page, and the strip says so rather than pretending. */
@@ -1162,6 +1177,14 @@ test 4  AC   0.01s   4MB</pre>`,
     page = page.replace(/<span class="tl-dim">(\d{3,4})<\/span>/g, (_m, v) => `<span class="tl-dim">${mark(v)}</span>`);
     return shellFrame("top", "--ppw:1024px", page);
   },
+  "topic-chooser": (optId) => {
+    const ui = TOKEN_UI[optId];
+    if (!ui) return tasksPage("");
+    const suggestions = `<div class="tk-sug" data-probe="suggestions" role="listbox"><span role="option">Dynamic programming</span><span role="option">Geometry</span><span role="option">Number theory</span><span role="option">Strings</span></div>`;
+    return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span><span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`, ui("Search the bank") + suggestions);
+  },
+  /* The topic chooser sits beside the selection styles, not instead of them: one decision asks how a
+   * chosen topic is found, the other asks how a choice is drawn. */
   selection: (optId) => {
     const rows = ["bfs", "graphs", "dynamic programming", "geometry"];
     const ITEM = {
