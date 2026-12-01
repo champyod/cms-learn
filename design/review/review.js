@@ -543,7 +543,7 @@ function shellFrame(type, extraVars, page = taskPage({ energy: levelFor("energy"
 /* The topic chooser replaces the topic column, because the column and the chooser were both
  * showing the same topics: the left column listed them and the main area drew them again. */
 const TOKEN_UI = {
-  "token-tokens-above": () => `<div class="tk-bar"><span class="tk-t">bfs<span class="tk-x">×</span></span><span class="tk-t">graphs<span class="tk-x">×</span></span><input class="tk-i" data-probe="type" placeholder="Add a topic" readonly></div>`,
+  "token-tokens-above": () => `<div class="tk-bar"><span class="tk-t">bfs<span class="tk-x">×</span></span><span class="tk-t">graphs<span class="tk-x">×</span></span><input class="tk-i" data-probe="type" placeholder="Filter topics" readonly></div>`,
   "token-tokens-below": () => `<div class="tk-bar"><input class="tk-i" data-probe="type" placeholder="Add a topic" readonly></div><div class="tk-bar-chips"><span class="tk-t">bfs<span class="tk-x">×</span></span><span class="tk-t">graphs<span class="tk-x">×</span></span></div>`,
   "token-in-bar": () => `<div class="tl-search-holder"><input class="tl-search-tk" data-probe="type" placeholder="Topics: bfs × · add a topic" readonly><span class="tk-t tk-mini">bfs<span class="tk-x">×</span></span><span class="tk-t tk-mini">graphs<span class="tk-x">×</span></span></div>`,
   "token-tokens-above-search": (label) => `<div class="tk-bar"><span class="tk-t">bfs<span class="tk-x">×</span></span><span class="tk-t">graphs<span class="tk-x">×</span></span></div><div class="tl-search-holder-tk"><input class="tk-i" data-probe="type" placeholder="${label || "Search tasks"}" readonly></div>`,
@@ -1185,15 +1185,20 @@ test 4  AC   0.01s   4MB</pre>`,
     return shellFrame("top", "--ppw:1024px", page);
   },
   "topic-chooser": (optId) => {
-    const ui = TOKEN_UI[optId];
+    if (optId !== "tokens-above-filtered-list") return tasksPage("");
+    const ui = TOKEN_UI["token-tokens-above"];
     if (!ui) return tasksPage("");
-    /* Nothing is typed yet, so the column lists the topics to suggest; once a topic is chosen the
-     * result list below takes that place, and the two never stand side by side. */
-    const resting = optId === "token-tokens-above" || optId === "token-tokens-below" || optId === "token-tokens-above-search";
-    const suggestions = resting
-      ? `<div class="tk-sug" data-probe="suggestions" role="listbox"><span role="option">Dynamic programming</span><span role="option">Geometry</span><span role="option">Number theory</span><span role="option">Strings</span></div>`
-      : "";
-    return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span><span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`, ui("Search the bank") + suggestions, !resting);
+    /* One list, filtered by the caret, with an empty caret meaning no filter. The list is the bank's
+     * own row shape, so a topic row and the topic column share one component instead of two. */
+    const list = `<div class="tk-list" data-probe="topic-list" role="listbox">
+      <label class="tk-row-item"><input type="checkbox" checked readonly><span>bfs</span></label>
+      <label class="tk-row-item"><input type="checkbox" checked readonly><span>graphs</span></label>
+      <label class="tk-row-item"><input type="checkbox" readonly><span>dynamic programming</span></label>
+      <label class="tk-row-item"><input type="checkbox" readonly><span>geometry</span></label>
+      <label class="tk-row-item"><input type="checkbox" readonly><span>number theory</span></label>
+      <label class="tk-row-item"><input type="checkbox" readonly><span>strings</span></label>
+    </div>`;
+    return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span><span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`, ui("Filter topics") + list);
   },
   /* The topic chooser sits beside the selection styles, not instead of them: one decision asks how a
    * chosen topic is found, the other asks how a choice is drawn. */

@@ -943,18 +943,14 @@ window.DESIGN_CATALOGUE = {
           id: "topic-chooser",
           title: "The topic chooser",
           scope: "learner",
-          question: "How does a learner find and hold a topic?",
+          question: "How does the topic filter find, hold and list a topic?",
           why:
-            "The topics page lists every topic and the tasks page filters by them, and nothing in the record says how a learner finds one out of thirty-three or what a chosen one looks like while they search for the next. " +
-            "The operator described the To: field of an email compose window; these are its builds, each drawn on the tasks page with the result list the choice actually filters.",
+            "The tasks page filters by thirty-three topics and the column is narrow. Typing to filter a checkbox list is how a learner finds a topic they cannot name from memory, and how several topics are held at once without a second control.",
           current: "The topic column is a fixed checkbox list of five topics; there is no search, no suggestion, and no token.",
           kind: "chooser",
           mode: "single",
           options: [
-            { id: "token-tokens-above", name: "Tokens above the input", desc: "Chosen topics in the bar, then the typing area.", theory: "The email convention everyone already knows: the chips sit where the recipients would, and the caret waits after them; the bar grows downward as topics are added, which pushes the result list down with it.", demo: { style: "tokens-above" } },
-            { id: "token-tokens-below", name: "Input above, tokens below", desc: "The typing row first, the chosen tokens under it.", theory: "Keeps the input at a fixed place no matter how many topics are chosen, so the caret never moves; the chosen set sits nearer the list it filters, which is where a learner checks it.", demo: { style: "tokens-below" } },
-            { id: "token-in-bar", name: "Tokens inside one search bar", desc: "One field holding tokens and the caret together.", theory: "The most compact of the four and the closest to a terminal prompt: tokens ride inside the search field itself; inside a 300 px column the field gets narrow quickly and the placeholder loses its room.", demo: { style: "in-bar" } },
-            { id: "token-tokens-above-search", name: "Tokens, then a separate search", desc: "A token row and its own search box for the task list.", theory: "Separates choosing a topic from searching task names, which are two different questions; it spends a second search box on a page that already has one in the header.", demo: { style: "tokens-above-search" } },
+            { id: "tokens-above-filtered-list", name: "Tokens above a filtered checkbox list", desc: "Chosen topics in a bar; the caret after them filters the checkbox list under it.", theory: "One list serves both finding and choosing: typing narrows it, a click holds the topic, and the held topics rise into the bar as tokens with an x. An empty caret means no filter, so the list is never empty by accident; the list is the same batch of rows the bank already draws, so there is one row component rather than two.", demo: { style: "tokens-above-filtered-list" } },
           ],
         },
         {

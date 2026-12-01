@@ -15,6 +15,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const window = {};
 new Function("window", readFileSync(join(here, "catalogue.js"), "utf8"))(window);
 const layers = window.DESIGN_CATALOGUE.layers;
+const answers = JSON.parse(readFileSync(join(here, "answers.json"), "utf8"));
 
 const problems = [];
 const dimensionIds = new Set();
@@ -31,7 +32,10 @@ for (const layer of layers) {
      * product does today. A dimension without it asks the operator to weigh options against nothing. */
     if (!d.why || !d.why.trim()) problems.push(`${d.id}: no context (why)`);
     if (!d.current || !d.current.trim()) problems.push(`${d.id}: no current-state line`);
-    if (!Array.isArray(d.options) || d.options.length < 2) problems.push(`${d.id}: fewer than two options`);
+    /* A dimension the operator has settled in their own words may hold one option: the record then says
+     * what was chosen, not what could have been. An open dimension still needs a real choice. */
+    const isRecorded = Array.isArray(answers[d.id]) && answers[d.id].length > 0;
+    if (!Array.isArray(d.options) || d.options.length < (isRecorded ? 1 : 2)) problems.push(`${d.id}: fewer than two options`);
     const optionIds = new Set();
     for (const o of d.options || []) {
       options += 1;

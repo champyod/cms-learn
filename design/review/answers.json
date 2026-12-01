@@ -120,6 +120,9 @@
     "prompt-placeholder-chevron"
   ],
   "topic-chooser": [
-    "token-tokens-above"
+    "tokens-above-filtered-list"
+  ],
+  "table": [
+    "sticky"
   ]
 }
