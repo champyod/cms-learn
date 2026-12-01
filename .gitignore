@@ -33,3 +33,6 @@ CLAUDE.local.md
 
 # Pentest run state: scope, board and evidence are machine-local
 .pentest/
+
+# Rendered previews are one-use and never tracked: each is deleted after it is shown.
+design/preview/

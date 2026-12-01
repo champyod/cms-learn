@@ -1192,8 +1192,8 @@ test 4  AC   0.01s   4MB</pre>`,
       custom: (t, on) => `<label class="sl-custom"><span class="sl-box ${on ? "on" : ""}">${on ? "✓" : ""}</span><span>${t}</span></label>`,
       switch: (t, on) => `<label class="sl-switch"><span class="sl-track ${on ? "on" : ""}"><i></i></span><span>${t}</span></label>`,
       "radio-cards": (t, on) => `<label class="sl-card ${on ? "on" : ""}"><span>${t}</span></label>`,
-      segmented: (t, on) => `<span class="sl-seg ${on ? "on" : ""}">${t}</span>`,
-      chips: (t, on) => `<span class="sl-chip ${on ? "on" : ""}">${t}</span>`,
+      segmented: (t, on) => `<span class="sl-seg ${on ? "on" : ""}">${on ? "✓ " : ""}${t}</span>`,
+      chips: (t, on) => `<span class="sl-chip ${on ? "on" : ""}">${on ? "✓ " : ""}${t}</span>`,
     }[optId];
     if (!ITEM) return taskPage({ energy: levelFor("energy") });
     const list = rows.map((t, i) => ITEM(t, i < 2)).join("");
