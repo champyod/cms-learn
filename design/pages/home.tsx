@@ -1,6 +1,7 @@
 import { endWhen, slot, when, type Mode } from "../slots.ts";
 import { RepeatList } from "../repeat.tsx";
 import type { PageFixture, StageFixture, TrackFixture } from "../fixtures.ts";
+import { useLocale } from "../locale.tsx";
 import { Button } from "../components/Button.tsx";
 import { Layout } from "./layout.tsx";
 
@@ -45,6 +46,11 @@ export function Home({ mode, data }: { mode: Mode; data: PageFixture }) {
 }
 
 function Body({ mode, data }: { mode: Mode; data: PageFixture }) {
+  const locale = useLocale();
+  const trackTitle = (track: TrackFixture): string =>
+    locale === "en" && track.title_en ? track.title_en : track.title_th;
+  const trackDescription = (track: TrackFixture): string =>
+    locale === "en" && track.description_en ? track.description_en : track.description_th;
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight">{slot(mode, "heading", data.heading)}</h1>
@@ -61,11 +67,11 @@ function Body({ mode, data }: { mode: Mode; data: PageFixture }) {
       >
         {(track) => (
           <section className="mt-10" id={slot(mode, "track.id", track.id)}>
-            <h2 className="text-xl font-semibold">{slot(mode, "track.title", track.title_th)}</h2>
+            <h2 className="text-xl font-semibold">{slot(mode, "track.title", trackTitle(track))}</h2>
             <p className="mt-1 opacity-70">
-              {slot(mode, "track.description", track.description_th)}
+              {slot(mode, "track.description", trackDescription(track))}
             </p>
-            <StageList mode={mode} data={data} stages={track.stages} />
+            <StageList mode={mode} data={data} stages={track.stages} locale={locale} />
           </section>
         )}
       </RepeatList>
@@ -77,10 +83,12 @@ function StageList({
   mode,
   data,
   stages,
+  locale,
 }: {
   mode: Mode;
   data: PageFixture;
   stages: StageFixture[];
+  locale: "th" | "en";
 }) {
   return (
     <RepeatList
@@ -95,7 +103,9 @@ function StageList({
       {(stage) => (
         <li className="card border border-base-300 bg-base-200">
           <div className="card-body gap-2 p-4">
-            <h3 className="card-title text-base">{slot(mode, "stage.title", stage.title_th)}</h3>
+            <h3 className="card-title text-base">
+              {slot(mode, "stage.title", locale === "en" && stage.title_en ? stage.title_en : stage.title_th)}
+            </h3>
             <p className="text-sm opacity-70">
               {slot(mode, "band_label", data.band_label)}{" "}
               {slot(mode, "stage.difficulty_min", String(stage.difficulty_min))}&ndash;

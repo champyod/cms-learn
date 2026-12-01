@@ -35,7 +35,8 @@ because an exception that happens to agree is not evidence that the rule is opti
 ## Consequences
 
 - A demonstration value never becomes a decision, and a build session has one answer per role.
-- `design/review/check-consistency.mjs` enforces the rule: a role stated two ways resolves to its owner
-  or the check fails.
-- Adding a dimension that restates a role already owned is not a conflict; it is a demonstration, and it
-  must be declared as one in the checker's ownership table.
+- The rule is prose, not a gate: the consistency checker that once enforced it lived in
+  `design/review/` and was removed with the tool. A build reading the record applies the ownership
+  table above when two dimensions state one role.
+- Adding a dimension that restates a role already owned is not a conflict; it is a demonstration, and
+  it is recorded as one beside the answers it demonstrates.

@@ -6,7 +6,7 @@ Status: accepted in part; supersedes §1 of 0002 where the record has decided, a
 
 `0002-theme-and-auth.md` §1 described one monospace family, a near-black olive ground, a single
 status-green accent, a 2px radius and no shadows. The operator has since decided the frontend's visual
-space directly, one dimension at a time, and the record in `design/review/answers.json` contradicts that
+space directly, one dimension at a time, and the record in `design/answers.json` contradicts that
 paragraph on every clause. This decision states what the record now says and keeps the account model of
 0002 untouched.
 
@@ -49,8 +49,9 @@ closing work.
 
 ## Consequences
 
-- `web/tokens.css` must be rebuilt from the record, not retyped; `design/review/gen-tokens.mjs` derives
-  what the record can produce and names what it cannot.
-- The record is currently inconsistent with its own contrast floor: the muted tone measures 6.60:1
-  against the recorded 7:1. Until that is settled, the generator refuses to derive tokens, which is the
-  intended behaviour rather than an obstacle.
+- `web/tokens.css` must be rebuilt from the record, not retyped. The Vite preview applies the record's
+  values to the real pages at dev-server time (`design/answers.json` read in `design/main.tsx`); the
+  final token-file write is a reviewed step done by hand from the record, since the derivation tool
+  that once lived in `design/review/` was removed with it.
+- The record's muted-tone answer (`#ada395` at 7.52:1) settled the one clause that broke the recorded
+  7:1 floor; the light face was authored for its own ground in the same answer set.
