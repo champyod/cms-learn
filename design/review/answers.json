@@ -130,5 +130,8 @@
   ],
   "empty": [
     "suggestion"
+  ],
+  "loading": [
+    "skeleton"
   ]
 }
