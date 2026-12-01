@@ -543,11 +543,10 @@ function shellFrame(type, extraVars, page = taskPage({ energy: levelFor("energy"
 /* The topic chooser replaces the topic column, because the column and the chooser were both
  * showing the same topics: the left column listed them and the main area drew them again. */
 const TOKEN_UI = {
-  "token-tokens-above": () => `<div class="tk-bar"><span class="tk-t">bfs<span class="tk-x">×</span></span><span class="tk-t">graphs<span class="tk-x">×</span></span><input class="tk-i" data-probe="type" placeholder="Filter topics" readonly></div>`,
-  "token-tokens-below": () => `<div class="tk-bar"><input class="tk-i" data-probe="type" placeholder="Add a topic" readonly></div><div class="tk-bar-chips"><span class="tk-t">bfs<span class="tk-x">×</span></span><span class="tk-t">graphs<span class="tk-x">×</span></span></div>`,
-  "token-in-bar": () => `<div class="tl-search-holder"><input class="tl-search-tk" data-probe="type" placeholder="Topics: bfs × · add a topic" readonly><span class="tk-t tk-mini">bfs<span class="tk-x">×</span></span><span class="tk-t tk-mini">graphs<span class="tk-x">×</span></span></div>`,
-  "token-tokens-above-search": (label) => `<div class="tk-bar"><span class="tk-t">bfs<span class="tk-x">×</span></span><span class="tk-t">graphs<span class="tk-x">×</span></span></div><div class="tl-search-holder-tk"><input class="tk-i" data-probe="type" placeholder="${label || "Search tasks"}" readonly></div>`,
+  "token-tokens-above": (label) => recordedTopicColumn(""),
 };
+
+
 
 /* A control drawn where it is used: inside the topic column, above the get-a-task block, with the
  * result list left where the record puts it. A preview that rebuilt the main area instead drew a
@@ -556,21 +555,23 @@ function controlColumn(controlHtml, actsHtml) {
   return tasksPage(actsHtml, controlHtml);
 }
 
+/* The recorded topic column, drawn in one place: the tokens above, the caret after them, and the
+ * checkbox list under it that the caret filters. Every preview that shows the column calls this, so a
+ * preview cannot drift to a list without a filter or a filter without a list. */
+function recordedTopicColumn(actsHtml) {
+  const rows = [["bfs", true], ["graphs", true], ["dynamic programming", false], ["geometry", false], ["strings", false]];
+  const list = rows.map(([t, on]) => `<label class="tk-row-item"><input type="checkbox" ${on ? "checked" : ""} readonly><span>${t}</span></label>`).join("");
+  const tokens = rows.filter(([, on]) => on).map(([t]) => `<span class="tk-t">${t}<span class="tk-x">×</span></span>`).join("");
+  return `<span class="tl-h">Topics</span><div class="tk-bar">${tokens}<input class="tk-i tk-i-narrow" data-probe="type" placeholder="Filter topics" readonly></div><div class="tk-list" data-probe="topic-list" role="listbox">${list}</div>${actsHtml}`;
+}
+
 function tasksPage(actsHtml, chooserHtml, hideResults = false) {
   const rows = [["Shortest Path in a Grid", "1200", "bfs", "solved"], ["Range Sum Queries", "1400", "graphs", "open"], ["Bracket Matching", "900", "strings", "open"], ["Area of a Polygon", "1600", "geometry", "locked"]];
   /* The list is what the chooser leaves: two topics chosen, so the rows carry one of them. */
   const shown = rows.filter((r) => r[2] === "bfs" || r[2] === "graphs");
-  const side = chooserHtml
-    ? `<aside class="tl-side tl-side-tk"><span class="tl-h">Topics</span>${chooserHtml}${actsHtml}</aside>`
-    : `<aside class="tl-side">
-      <span class="tl-h">Topics</span>
-      <span class="tl-topic"><span class="tl-box on">✓</span>bfs</span>
-      <span class="tl-topic"><span class="tl-box on">✓</span>graphs</span>
-      <span class="tl-topic"><span class="tl-box"></span>dynamic programming</span>
-      <span class="tl-topic"><span class="tl-box"></span>geometry</span>
-      <span class="tl-topic"><span class="tl-box"></span>strings</span>
-      ${actsHtml}
-    </aside>`;
+  /* The column the record settled, whether or not this preview supplies a control of its own: a page
+     * with no filter is not the page the record describes. */
+  const side = `<aside class="tl-side tl-side-tk">${chooserHtml || recordedTopicColumn(actsHtml)}</aside>`;
   const counts = hideResults ? "" : `<p class="tl-count">${shown.length} tasks match the chosen topics</p>`;
   const table = hideResults ? `<p class="tl-hint">The topic list above holds the next choice; results appear once a topic is committed.</p>` : counts + `<div class="tl-table"><div class="tl-row head"><span>Task</span><span>Difficulty</span><span>Topic</span><span>State</span></div>` +
     shown.map((r) => `<div class="tl-row"><span>${r[0]}</span><span class="tl-dim">${r[1]}</span><span class="tl-dim">${r[2]}</span><span class="tl-dim">${r[3]}</span></div>`).join("") + `</div>`;
@@ -1188,19 +1189,8 @@ test 4  AC   0.01s   4MB</pre>`,
   },
   "topic-chooser": (optId) => {
     if (optId !== "tokens-above-filtered-list") return tasksPage("");
-    const ui = TOKEN_UI["token-tokens-above"];
-    if (!ui) return tasksPage("");
-    /* One list, filtered by the caret, with an empty caret meaning no filter. The list is the bank's
-     * own row shape, so a topic row and the topic column share one component instead of two. */
-    const list = `<div class="tk-list" data-probe="topic-list" role="listbox">
-      <label class="tk-row-item"><input type="checkbox" checked readonly><span>bfs</span></label>
-      <label class="tk-row-item"><input type="checkbox" checked readonly><span>graphs</span></label>
-      <label class="tk-row-item"><input type="checkbox" readonly><span>dynamic programming</span></label>
-      <label class="tk-row-item"><input type="checkbox" readonly><span>geometry</span></label>
-      <label class="tk-row-item"><input type="checkbox" readonly><span>number theory</span></label>
-      <label class="tk-row-item"><input type="checkbox" readonly><span>strings</span></label>
-    </div>`;
-    return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span><span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`, ui("Filter topics") + list);
+    const acts = `<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span><span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`;
+    return tasksPage(acts);
   },
   /* The topic chooser sits beside the selection styles, not instead of them: one decision asks how a
    * chosen topic is found, the other asks how a choice is drawn. */
