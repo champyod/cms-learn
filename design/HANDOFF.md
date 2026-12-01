@@ -143,7 +143,7 @@ to screenshot a particular answer. **Delete it and its screenshots in the same t
 | 37 | button-prominence | **Solid fill** — the primary action keeps the accent fill; it is the only option found without reading |
 | 38 | button-form | **Rectangular body** — the corner stays the recorded 2 px; a body option owns height and width, never the corner |
 | 39 | input | **`›` chevron, name as placeholder, no label line** — the marker and the name placement are the operator's own words; the focus mark is its own decision |
-| 40 | topic-chooser | **Input above, tokens below** — one field at the top of the column, chosen topics under it, each token with an ×, and the result list labelled with its count |
+| 40 | topic-chooser | **Tokens above the input** — the chosen topics in the bar and the caret after them, each token with an ×, the list labelled with its count. Supersedes the build recorded earlier in the same conversation; the reopening is in `conflicts.json`. |
 | 76 | muted-tone | **Darken** — `#ada395` at 7.52:1 clears the recorded 7:1 floor; restate would split the floor, rules-only moves the tone off text, and two tones adds a second quiet value |
 | — | page inventory | **Three surfaces, stated by the operator:** the map (home, USACO-style relative graph, choose topics), the curriculum (IOI-style listing), and the tasks page (list + topics multi-select on the side, plus a random task and a new task that cost credits, shown with a currency mark). |
 | — | shell refinement | **The split applies to an opened task only**: every other page is the bar plus the working column, with no editor pane. Stated by the operator while the home page was being judged. |

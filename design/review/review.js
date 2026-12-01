@@ -549,7 +549,14 @@ const TOKEN_UI = {
   "token-tokens-above-search": (label) => `<div class="tk-bar"><span class="tk-t">bfs<span class="tk-x">×</span></span><span class="tk-t">graphs<span class="tk-x">×</span></span></div><div class="tl-search-holder-tk"><input class="tk-i" data-probe="type" placeholder="${label || "Search tasks"}" readonly></div>`,
 };
 
-function tasksPage(actsHtml, chooserHtml) {
+/* A control drawn where it is used: inside the topic column, above the get-a-task block, with the
+ * result list left where the record puts it. A preview that rebuilt the main area instead drew a
+ * second topic list beside the chooser's own, which is the fault this helper removes. */
+function controlColumn(controlHtml, actsHtml) {
+  return tasksPage(actsHtml, controlHtml);
+}
+
+function tasksPage(actsHtml, chooserHtml, hideResults = false) {
   const rows = [["Shortest Path in a Grid", "1200", "bfs", "solved"], ["Range Sum Queries", "1400", "graphs", "open"], ["Bracket Matching", "900", "strings", "open"], ["Area of a Polygon", "1600", "geometry", "locked"]];
   /* The list is what the chooser leaves: two topics chosen, so the rows carry one of them. */
   const shown = rows.filter((r) => r[2] === "bfs" || r[2] === "graphs");
@@ -564,8 +571,8 @@ function tasksPage(actsHtml, chooserHtml) {
       <span class="tl-topic"><span class="tl-box"></span>strings</span>
       ${actsHtml}
     </aside>`;
-  const counts = `<p class="tl-count">${shown.length} tasks match the chosen topics</p>`;
-  const table = counts + `<div class="tl-table"><div class="tl-row head"><span>Task</span><span>Difficulty</span><span>Topic</span><span>State</span></div>` +
+  const counts = hideResults ? "" : `<p class="tl-count">${shown.length} tasks match the chosen topics</p>`;
+  const table = hideResults ? `<p class="tl-hint">The topic list above holds the next choice; results appear once a topic is committed.</p>` : counts + `<div class="tl-table"><div class="tl-row head"><span>Task</span><span>Difficulty</span><span>Topic</span><span>State</span></div>` +
     shown.map((r) => `<div class="tl-row"><span>${r[0]}</span><span class="tl-dim">${r[1]}</span><span class="tl-dim">${r[2]}</span><span class="tl-dim">${r[3]}</span></div>`).join("") + `</div>`;
   return `<div class="pp"><div class="tl">${side}<main class="tl-main"><h1 class="hm-h">Tasks</h1>${table}</main></div></div>`;
 }
@@ -1180,8 +1187,13 @@ test 4  AC   0.01s   4MB</pre>`,
   "topic-chooser": (optId) => {
     const ui = TOKEN_UI[optId];
     if (!ui) return tasksPage("");
-    const suggestions = `<div class="tk-sug" data-probe="suggestions" role="listbox"><span role="option">Dynamic programming</span><span role="option">Geometry</span><span role="option">Number theory</span><span role="option">Strings</span></div>`;
-    return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span><span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`, ui("Search the bank") + suggestions);
+    /* Nothing is typed yet, so the column lists the topics to suggest; once a topic is chosen the
+     * result list below takes that place, and the two never stand side by side. */
+    const resting = optId === "token-tokens-above" || optId === "token-tokens-below" || optId === "token-tokens-above-search";
+    const suggestions = resting
+      ? `<div class="tk-sug" data-probe="suggestions" role="listbox"><span role="option">Dynamic programming</span><span role="option">Geometry</span><span role="option">Number theory</span><span role="option">Strings</span></div>`
+      : "";
+    return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span><span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`, ui("Search the bank") + suggestions, !resting);
   },
   /* The topic chooser sits beside the selection styles, not instead of them: one decision asks how a
    * chosen topic is found, the other asks how a choice is drawn. */
@@ -1201,11 +1213,7 @@ test 4  AC   0.01s   4MB</pre>`,
     const acts = `<span class="tl-h">Get a task</span>
       <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
       <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`;
-    const page = tasksPage(acts).replace(
-      /<main class="tl-main">.*<\/main>/s,
-      `<main class="tl-main"><h1 class="hm-h">Tasks</h1>${wrap}<div class="tl-empty">Pick a topic on the left to narrow the bank.</div></main>`,
-    );
-    return shellFrame("top", "--ppw:1024px", page);
+    return shellFrame("top", "--ppw:1024px", controlColumn(wrap, acts));
   },
   input: (optId) => {
     const FIELD = {
@@ -1228,11 +1236,7 @@ test 4  AC   0.01s   4MB</pre>`,
     const acts = `<span class="tl-h">Get a task</span>
       <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
       <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`;
-    const page = tasksPage(acts).replace(
-      /<main class="tl-main">.*<\/main>/s,
-      `<main class="tl-main"><h1 class="hm-h">Tasks</h1>${FIELD}<div class="tl-empty">Pick a topic on the left to narrow the bank.</div></main>`,
-    );
-    return shellFrame("top", "--ppw:1024px", page);
+    return shellFrame("top", "--ppw:1024px", controlColumn(`<div class="tk-bar tk-bar-field">${FIELD}</div>`, acts));
   },
   error: (optId) => {
     const MSG = "The task bank could not load. The server answered 503.";

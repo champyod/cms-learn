@@ -12,5 +12,12 @@
       "accepted": "a table with a header band and zebra rows",
       "why": "the bank is difficulty against topic against state, and a header names the columns"
     }
+  ],
+  "topic-chooser": [
+    {
+      "reopens": "the build recorded earlier in this conversation (input above, tokens below)",
+      "accepted": "tokens above the input; the operator names this build as the one the record holds",
+      "why": "the operator chose the email layout over the fixed-caret one"
+    }
   ]
 }
