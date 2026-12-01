@@ -557,10 +557,13 @@ body[data-wide] .wrap { max-width: 1840px; }
 .tl-table[data-tb="matrix"] .tl-row > span { border-right: 1px solid #2a251e; padding: 2px 6px; }
 .tl-table[data-tb="matrix"] .tl-row > span:last-child { border-right: 0; }
 /* ---- the shape of a control ---- */
-.pp[data-bf="rect"] .pp-submit, .pp[data-bf="rect"] .pp-run { border-radius: 3px; padding: 4px 12px; }
-.pp[data-bf="pill"] .pp-submit, .pp[data-bf="pill"] .pp-run { border-radius: 999px; padding: 4px 16px; }
-.pp[data-bf="square"] .pp-submit, .pp[data-bf="square"] .pp-run { border-radius: 0; padding: 6px 10px; }
-.pp[data-bf="block"] .pp-submit { display: block; width: 100%; text-align: center; padding: 8px 0; border-radius: 3px; }
+/* The corner belongs to the radius decision (2 px) and the border to elevation (2 px); a shape here
+ * owns the body — how tall, how wide, how it sits beside its neighbour — and never re-rounds a
+ * corner the record already fixed. */
+.pp[data-bf="rect"] .pp-submit, .pp[data-bf="rect"] .pp-run { border-radius: var(--rad, 2px); padding: 4px 12px; }
+.pp[data-bf="pill"] .pp-submit, .pp[data-bf="pill"] .pp-run { padding: 6px 18px; }
+.pp[data-bf="square"] .pp-submit, .pp[data-bf="square"] .pp-run { min-width: 34px; padding: 5px 11px; text-align: center; white-space: nowrap; }
+.pp[data-bf="block"] .pp-submit { display: block; width: 100%; text-align: center; padding: 8px 0; border-radius: var(--rad, 2px); }
 .pp[data-bf="block"] .pp-edbar { flex-wrap: wrap; }
 .pp[data-bf="prompt"] .pp-submit, .pp[data-bf="prompt"] .pp-run { border-radius: 0; background: transparent; color: var(--acc); border: 1px solid var(--acc); padding: 3px 10px; font-weight: 600; }
 .pp[data-bf="split"] .pp-submit { border-radius: 0 3px 3px 0; padding: 4px 14px; }

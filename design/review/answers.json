@@ -112,5 +112,8 @@
   ],
   "button-prominence": [
     "solid"
+  ],
+  "button-form": [
+    "rect"
   ]
 }

@@ -141,6 +141,7 @@ to screenshot a particular answer. **Delete it and its screenshots in the same t
 | 35 | elevation | **2 px border** — the operator chose the stronger rule; its tone still needs the surface ramp before the token write |
 | 36 | texture | **Fine noise** — a light 4% grain over the whole ground, one SVG tile, no asset pipeline |
 | 37 | button-prominence | **Solid fill** — the primary action keeps the accent fill; it is the only option found without reading |
+| 38 | button-form | **Rectangular body** — the corner stays the recorded 2 px; a body option owns height and width, never the corner |
 | 76 | muted-tone | **Darken** — `#ada395` at 7.52:1 clears the recorded 7:1 floor; restate would split the floor, rules-only moves the tone off text, and two tones adds a second quiet value |
 | — | page inventory | **Three surfaces, stated by the operator:** the map (home, USACO-style relative graph, choose topics), the curriculum (IOI-style listing), and the tasks page (list + topics multi-select on the side, plus a random task and a new task that cost credits, shown with a currency mark). |
 | — | shell refinement | **The split applies to an opened task only**: every other page is the bar plus the working column, with no editor pane. Stated by the operator while the home page was being judged. |
@@ -150,7 +151,7 @@ compare every row with the record.
 
 ## Where the track stands
 
-Recorded: 1-38, plus 68 (`header-info`, answered out of order because the bar decides the navigation)
+Recorded: 1-39, plus 68 (`header-info`, answered out of order because the bar decides the navigation)
 and 76 (`muted-tone`, answered out of order because it broke the recorded floor).
 
 Open gaps, all recorded and none guessed: print/A4 output (dimension 70); the 720 px collapse
@@ -185,14 +186,14 @@ Counted from `answers.json` and `catalogue.js`, not from memory:
 | 3 · Typography | 10 / 10 |
 | 4 · Layout and information architecture | 7 / 7 |
 | 5 · Space, shape and surface | 4 / 4 |
-| 6 · Components and controls | 1 / 9 |
+| 6 · Components and controls | 2 / 9 |
 | 7 · The task page | 0 / 7 |
 | 8 · Motion and feedback | 0 / 4 |
 | 9 · Accessibility and language | 0 / 6 |
 | 10 · Information and content decisions | 1 / 7 |
 | 11 · Output and print | 0 / 1 |
 | 12 · Behaviour the record created | 1 / 6 |
-| **Total** | **38 / 76** |
+| **Total** | **39 / 76** |
 
 Layer 12 holds the six dimensions that exist because the record created them: print, the collapse
 breakpoint, the credit economy, the code family, the surface ramp and the muted tone. Layers 2, 3 and 4
@@ -242,7 +243,7 @@ dimension.
 | Docs checked against the record | **done** — `check-docs.mjs` |
 | Deferral shape proven | **done** — tested on a copy, all three checks behave |
 | Instrument complete | **done** — 76 of 76 render and 76 of 76 carry a live preview |
-| The record itself | **open** — 38 of 76; 38 dimensions need the operator |
+| The record itself | **open** — 39 of 76; 37 dimensions need the operator |
 | The muted tone | **decided** — `#ada395` at 7.52:1 clears the recorded 7:1 floor |
 | The corner radius | **decided** — 2 px |
 | Surface separation | **decided** — a 2 px border |
@@ -263,7 +264,7 @@ option space the operator can click, from the palette pair to the stage card. Th
 type, the shell and the three surfaces, the shape layer, all nine components, the task page, print,
 motion, focus, text size, language, theme, metaphor, and finally the selection dimensions.
 
-This is completeness of the **instrument**, not of the **record**. The record is 38 of 76.
+This is completeness of the **instrument**, not of the **record**. The record is 39 of 76.
 
 ## What the rebuild actually touches
 
@@ -505,7 +506,7 @@ settled by the operator's own answer, and `check-record` went green again.
 
 1. Work in **its own worktree** on `learn/frontend/design`, not in a checkout of `main`.
 2. Run the instrument: `bun design/review/serve.mjs --port 8766`, open the root, and confirm it shows
-   the decision named in `design/review/current.txt` — currently **38, button-form**.
+   the decision named in `design/review/current.txt` — currently **39, input**.
 3. Ask that dimension, one per turn, in `catalogue.js` order, until every dimension is answered or
    deferred with a reason in `deferrals.json`. The open queue starts: `button-prominence` (37), `button-form` (38), `input` (39), `selection` (40), `table` (41),
    `difficulty` (42), `empty` (43) and the rest of layers 5 to 12. `metaphor` (1) is open too.
