@@ -1168,6 +1168,8 @@ test 4  AC   0.01s   4MB</pre>`,
       switch (optId) {
         case "number": return `<span class="df">${n}</span>`;
         case "number-rung": return `<span class="df df-rung">${"■".repeat(Math.max(1, Math.round((n - 800) / 400)))}</span> <span class="df">${n}</span>`;
+        /* The stored value is the integer; the band shows only as squares, so the column compares at a glance. */
+        case "number-dots-band": return `<span class="df df-dots">${[0,1,2,3].map((i) => `<i class="${n >= 800 + (i + 1) * 350 ? "on" : ""}"></i>`).join("")}</span>`;
         case "rung": return `<span class="df df-rung">${"■".repeat(Math.max(1, Math.round((n - 800) / 400)))}</span>`;
         case "dots": return `<span class="df df-dots">${[0,1,2,3].map((i) => `<i class="${n >= 800 + (i + 1) * 350 ? "on" : ""}"></i>`).join("")}</span>`;
         case "bar": return `<span class="df df-bar"><i style="width:${Math.min(100, (n - 700) / 15)}%"></i></span>`;
@@ -1176,7 +1178,7 @@ test 4  AC   0.01s   4MB</pre>`,
         default: return `<span class="df">${n}</span>`;
       }
     };
-    if (!["number","number-rung","rung","dots","bar","word","number-colour"].includes(optId)) return taskPage({ energy: levelFor("energy") });
+    if (!["number","number-rung","rung","dots","bar","word","number-colour","number-dots-band"].includes(optId)) return taskPage({ energy: levelFor("energy") });
     const acts = `<span class="tl-h">Get a task</span>
       <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
       <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`;

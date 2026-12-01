@@ -1005,6 +1005,7 @@ window.DESIGN_CATALOGUE = {
           kind: "badge",
           mode: "single",
           options: [
+            { id: "number-dots-band", name: "Number in the data, squares in the table", desc: "The stored value stays the integer; the table draws it as filled squares for its band.", theory: "Keeps one number as the source of truth for rating and sorting, and gives the table a shape a reader can compare down a column without reading digits; the squares are a rendering of the same number, so no second field, no band word to translate, and nothing new for the API to carry.", demo: { type: "number-dots-band" } },
             { id: "number", name: "Bare number", desc: "`1200`.", theory: "Precise, comparable and honest; meaningless without the Codeforces scale, which a TOI-Zero learner does not have (recognition over recall).", demo: { type: "number" } },
             { id: "number-rung", name: "Number + rung name", desc: "`1200 · TOI-Zero`.", theory: "The number for comparison and the name for orientation, with no new stored concept (the rung is computed). Two pieces of metadata in one badge.", demo: { type: "number-rung" } },
             { id: "rung", name: "Rung name only", desc: "`TOI-Zero`.", theory: "The most meaningful label for a beginner and impossible to compare finely; hides the 900 vs 1400 difference inside a stage.", demo: { type: "rung" } },
