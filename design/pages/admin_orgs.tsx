@@ -19,6 +19,7 @@ export interface OrganisationsFixture {
   name_label: string;
   submit_label: string;
   action: string;
+  csrf_token: string;
   organisations: OrganisationRow[];
 }
 
@@ -31,6 +32,7 @@ export const orgsFixture: OrganisationsFixture = {
   name_label: "ชื่อโรงเรียน",
   submit_label: "เพิ่มโรงเรียน",
   action: "/admin/orgs",
+  csrf_token: "csrf",
   organisations: [
     { id: "a0000001-1111-4111-8111-0000000000aa", name: "MWIT" },
   ],
@@ -48,6 +50,7 @@ export function AdminOrgs({ mode, data }: { mode: Mode; data: OrganisationsFixtu
           <p className="mt-1 opacity-70">{slot(mode, "lede", data.lede)}</p>
 
           <form className="mt-6 flex max-w-sm gap-3" method="post" action={slot(mode, "action", data.action)}>
+            <input type="hidden" name="csrf_token" value={slot(mode, "csrf_token", data.csrf_token)} />
             <label className="form-control flex-1">
               <span className="label-text">{slot(mode, "name_label", data.name_label)}</span>
               <input

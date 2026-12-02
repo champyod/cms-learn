@@ -64,6 +64,9 @@ auto perform_panel_action(db::connection& database, const SettingsSnapshot& sett
                           CreateAdminRequest{.handle = form_field(body, "handle"),
                                              .role_ids = role_ids_of(form_field(body, "roles")),
                                              .password = form_field(body, "password")});
+    case PanelAction::create_organisation:
+      return create_organisation(database, actor,
+                                 CreateOrganisationRequest{.name = form_field(body, "name")});
     case PanelAction::approve:
       return approve_learner(database, actor, form_field(body, "learner_id"));
     case PanelAction::revoke_admin:

@@ -247,3 +247,40 @@ TEST_CASE("a create with a password records two rows", "[admin_actions][live]") 
   CHECK(audit_rows(database, created->subject, "account.password", INVOKED_BY) == 1);
   CHECK(admin_actor_rows(database, created->subject, WRITER_ID) == 2);
 }
+
+TEST_CASE("an administrator adds a school, and a duplicate or empty name is refused",
+          "[admin_actions][live]") {
+  skip_without_database();
+  auto database = cms::test::live_database();
+  prepare_writer(database);
+
+  const auto created = cms::api::create_organisation(
+      database, acting("admin", WRITER_ID),
+      cms::api::CreateOrganisationRequest{.name = "actions_school"});
+  REQUIRE(created.has_value());
+
+  auto stored = std::string{};
+  for (const auto& row : database(sqlpp::select(cms::db::organisations.name)
+                                      .from(cms::db::organisations)
+                                      .where(cms::db::organisations.id == created->subject))) {
+    stored = std::string{row.name};
+  }
+  CHECK(stored == "actions_school");
+  CHECK(audit_rows(database, created->subject, "organisation.create", INVOKED_BY) == 1);
+  CHECK(admin_actor_rows(database, created->subject, WRITER_ID) == 1);
+
+  const auto duplicate = cms::api::create_organisation(
+      database, acting("admin", WRITER_ID),
+      cms::api::CreateOrganisationRequest{.name = "actions_school"});
+  REQUIRE(!duplicate.has_value());
+  CHECK(duplicate.error().code == cms::ErrorCode::conflict);
+  CHECK(duplicate.error().message.find("actions_school") != std::string::npos);
+  CHECK(subject_audit_rows(database, created->subject) == 1);
+
+  const auto empty = cms::api::create_organisation(
+      database, acting("admin", WRITER_ID),
+      cms::api::CreateOrganisationRequest{.name = std::string{}});
+  REQUIRE(!empty.has_value());
+  CHECK(empty.error().code == cms::ErrorCode::invalid_argument);
+  CHECK(empty.error().message.find("name") != std::string::npos);
+}

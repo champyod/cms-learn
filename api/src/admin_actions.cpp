@@ -40,8 +40,15 @@ constexpr std::string_view INSERT_JOB = R"(
 INSERT INTO generation_jobs (task_id, task_version, brief) VALUES ($1, $2, $3) RETURNING id AS job_id
 )";
 
+/// The unique name is what refuses a duplicate; a zero row count is that refusal, not a failed write.
+constexpr std::string_view INSERT_ORGANISATION = R"(
+INSERT INTO organisations (id, name) VALUES ($1::uuid, $2)
+ON CONFLICT (name) DO NOTHING
+)";
+
 constexpr std::string_view ACTION_CREATE_LEARNER = "account.create_learner";
 constexpr std::string_view ACTION_CREATE_ADMIN = "account.create_admin";
+constexpr std::string_view ACTION_CREATE_ORGANISATION = "organisation.create";
 constexpr std::string_view ACTION_ISSUE_VERIFICATION = "account.issue_verification";
 constexpr std::string_view ACTION_REVOKE_ADMIN = "account.revoke_admin";
 constexpr std::string_view ACTION_GRANT_ROLE = "account.grant_role";
@@ -222,6 +229,35 @@ auto create_admin(db::connection& database, const SettingsSnapshot& settings,
   }
   return ActionOutcome{.subject = admin_id,
                        .detail = "created the administrator account " + request.handle};
+}
+
+auto create_organisation(db::connection& database, const ActingAccount& actor,
+                         const CreateOrganisationRequest& request) -> Result<ActionOutcome> {
+  if (const auto refused = detail::unknown_actor(actor)) {
+    return std::unexpected(*refused);
+  }
+  const auto allowed = authorize(database, actor.kind, actor.id, Capability::user_write);
+  if (!allowed) {
+    return std::unexpected(allowed.error());
+  }
+  if (request.name.empty()) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument, "a school needs a name"));
+  }
+
+  const auto organisation_id = uuid_v4();
+  try {
+    const auto written =
+        database.execute_text(std::string{INSERT_ORGANISATION}, {organisation_id, request.name});
+    if (written == 0) {
+      return std::unexpected(Error::make(
+          ErrorCode::conflict, "a school named \"" + request.name + "\" already exists"));
+    }
+    record_audit(database, actor.kind, actor.id, INVOKED_BY, ACTION_CREATE_ORGANISATION,
+                 organisation_id);
+  } catch (const std::exception& error) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));
+  }
+  return ActionOutcome{.subject = organisation_id, .detail = "added the school " + request.name};
 }
 
 auto approve_learner(db::connection& database, const ActingAccount& actor,

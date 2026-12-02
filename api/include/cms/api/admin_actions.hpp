@@ -94,6 +94,25 @@ struct PublishTaskRequest {
                                                  const ActingAccount& actor,
                                                  const CreateAdminRequest& request);
 
+/// @brief The school name the administrator's Add school form collects.
+struct CreateOrganisationRequest {
+  std::string name;
+};
+
+/// @brief Adds a school to the list the signup form offers.
+///
+/// @param database The connection; the caller owns the transaction.
+/// @param actor The account acting, produced by the surface.
+/// @param request The name the page collected.
+/// @return The new school's id and one line a caller may show.
+///
+/// The acting account must hold `user:write`. An empty name is refused by name, and so is a name already
+/// in the list: a row is the choice a learner picks, so two rows for one school would offer the same place
+/// twice.
+[[nodiscard]] Result<ActionOutcome> create_organisation(db::connection& database,
+                                                        const ActingAccount& actor,
+                                                        const CreateOrganisationRequest& request);
+
 /// @brief Moves a verified learner account to active.
 ///
 /// @param database The connection; the caller owns the transaction.

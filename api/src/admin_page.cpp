@@ -167,6 +167,20 @@ auto read_administrators(db::connection& database) -> Result<std::vector<AdminRo
   return rows;
 }
 
+auto read_organisations(db::connection& database) -> Result<std::vector<OrganisationRow>> {
+  auto rows = std::vector<OrganisationRow>{};
+  try {
+    for (const auto& row : database(sqlpp::select(db::organisations.id, db::organisations.name)
+                                        .from(db::organisations)
+                                        .order_by(db::organisations.name.asc()))) {
+      rows.push_back(OrganisationRow{.id = std::string{row.id}, .name = std::string{row.name}});
+    }
+  } catch (const std::exception& error) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));
+  }
+  return rows;
+}
+
 auto read_learner_roster(db::connection& database) -> Result<std::vector<LearnerRow>> {
   auto rows = std::vector<LearnerRow>{};
   try {
@@ -299,6 +313,27 @@ auto panel_model(const Locale& locale, std::string_view site_name, const PanelHo
         {{"id", administrator.id}, {"handle", administrator.handle}});
   }
   data["has_administrators"] = !home.administrators.empty();
+  return data;
+}
+
+auto organisations_model(const Locale& locale, std::string_view site_name,
+                         const std::vector<OrganisationRow>& organisations, std::string_view csrf_token)
+    -> nlohmann::json {
+  auto data = shell_model(locale, site_name, LevelView{});
+  data["heading"] = label(locale, "Schools", "โรงเรียน");
+  data["lede"] = label(locale, "The schools an administrator added; the signup form offers them.",
+                       "รายชื่อโรงเรียนที่ผู้ดูแลเพิ่มไว้ ผู้สมัครเลือกจากรายการนี้");
+  data["list_heading"] = label(locale, "Schools in use", "รายชื่อที่ใช้อยู่");
+  data["empty_label"] = label(locale, "No school in the list yet", "ยังไม่มีโรงเรียนในรายการ");
+  data["name_label"] = label(locale, "School name", "ชื่อโรงเรียน");
+  data["submit_label"] = label(locale, "Add school", "เพิ่มโรงเรียน");
+  data["action"] = std::string{ORGANISATIONS_PATH};
+  data["csrf_token"] = std::string{csrf_token};
+  data["organisations"] = nlohmann::json::array();
+  for (const auto& organisation : organisations) {
+    data["organisations"].push_back({{"id", organisation.id}, {"name", organisation.name}});
+  }
+  data["has_organisations"] = !organisations.empty();
   return data;
 }
 

@@ -96,6 +96,8 @@ auto done_code(PanelAction action) -> std::string_view {
       return "job-queued";
     case PanelAction::publish_task:
       return "task-published";
+    case PanelAction::create_organisation:
+      return "organisation-created";
   }
   return {};
 }
@@ -690,6 +692,89 @@ auto handle_models_post(const std::shared_ptr<Panel>& panel, const drogon::HttpR
   callback(redirect(MODELS_PATH));
 }
 
+auto handle_organisations(const std::shared_ptr<Panel>& panel, const drogon::HttpRequestPtr& request,
+                          Callback&& callback) -> void {
+  if (!is_panel_listener(request, panel->panel_port)) {
+    callback(text_response(std::string{NO_PAGE_BODY}, drogon::k404NotFound));
+    return;
+  }
+  auto database = db::connection{panel->database_config};
+  const auto session_id = request->getCookie(std::string{SESSION_COOKIE});
+  const auto account = account_of_session(database, session_id);
+  if (!account) {
+    callback(text_response(account.error().message, drogon::k500InternalServerError));
+    return;
+  }
+  if (account->empty()) {
+    callback(redirect(SIGN_IN_PATH));
+    return;
+  }
+  if (account->kind != ADMIN_KIND) {
+    callback(text_response(std::string{ADMIN_ONLY_BODY}, drogon::k403Forbidden));
+    return;
+  }
+  // Rendering the page is gated the same way the save is: the form is only a wall of 403s for an account
+  // that cannot add a school.
+  const auto permitted = authorize(database, account->kind, account->id, Capability::user_write);
+  if (!permitted) {
+    callback(text_response(permitted.error().message, status_of(permitted.error().code)));
+    return;
+  }
+  const auto organisations = read_organisations(database);
+  if (!organisations) {
+    callback(text_response(organisations.error().message, drogon::k500InternalServerError));
+    return;
+  }
+  const auto locale = choose_locale(request->getParameter("lang"), request->getHeader("accept-language"));
+  const auto page = render_page(panel->template_root, "admin_orgs.html",
+                                organisations_model(locale, site_name_of(*panel->store), *organisations,
+                                                    panel->tokens->token_for(session_id)));
+  if (!page) {
+    callback(text_response(std::string{INTERNAL_ERROR_BODY}, drogon::k500InternalServerError));
+    return;
+  }
+  callback(html_response(*page));
+}
+
+auto handle_organisations_post(const std::shared_ptr<Panel>& panel,
+                               const drogon::HttpRequestPtr& request, Callback&& callback) -> void {
+  if (!is_panel_listener(request, panel->panel_port)) {
+    callback(text_response(std::string{NO_PAGE_BODY}, drogon::k404NotFound));
+    return;
+  }
+  auto database = db::connection{panel->database_config};
+  const auto session_id = request->getCookie(std::string{SESSION_COOKIE});
+  const auto account = account_of_session(database, session_id);
+  if (!account) {
+    callback(text_response(account.error().message, drogon::k500InternalServerError));
+    return;
+  }
+  if (account->empty()) {
+    callback(redirect(SIGN_IN_PATH));
+    return;
+  }
+  if (account->kind != ADMIN_KIND) {
+    callback(text_response(std::string{ADMIN_ONLY_BODY}, drogon::k403Forbidden));
+    return;
+  }
+  if (!panel->tokens->is_token_for(session_id, form_field(request->body(), CSRF_FIELD))) {
+    callback(text_response(std::string{CSRF_REFUSED_BODY}, drogon::k403Forbidden));
+    return;
+  }
+  const auto settings = panel->store->load();
+  if (settings == nullptr) {
+    callback(text_response(std::string{INTERNAL_ERROR_BODY}, drogon::k500InternalServerError));
+    return;
+  }
+  const auto actor = Actor{.kind = account->kind, .id = account->id};
+  const auto outcome = perform_panel_action(database, *settings, actor,
+                                            PanelAction::create_organisation, request->body());
+  if (!outcome) {
+    callback(text_response(outcome.error().message, status_of(outcome.error().code)));
+    return;
+  }
+  callback(redirect(std::string{ORGANISATIONS_PATH}));
+}
 
 auto register_admin_routes(const std::shared_ptr<const db::connection_config>& database_config,
                            const std::shared_ptr<SettingsStore>& store,
@@ -755,6 +840,18 @@ auto register_admin_routes(const std::shared_ptr<const db::connection_config>& d
       std::string{MODELS_PATH},
       [panel](const drogon::HttpRequestPtr& request, Callback&& callback) {
         handle_models_post(panel, request, std::move(callback));
+      },
+      {drogon::Post});
+  app.registerHandler(
+      std::string{ORGANISATIONS_PATH},
+      [panel](const drogon::HttpRequestPtr& request, Callback&& callback) {
+        handle_organisations(panel, request, std::move(callback));
+      },
+      {drogon::Get});
+  app.registerHandler(
+      std::string{ORGANISATIONS_PATH},
+      [panel](const drogon::HttpRequestPtr& request, Callback&& callback) {
+        handle_organisations_post(panel, request, std::move(callback));
       },
       {drogon::Post});
   app.registerHandler(

@@ -52,6 +52,23 @@ struct AdminRow {
 /// @brief The administrators a grant can name, in handle order.
 [[nodiscard]] Result<std::vector<AdminRow>> read_administrators(db::connection& database);
 
+/// @brief One school the panel lists and the signup form offers.
+struct OrganisationRow {
+  std::string id;
+  std::string name;
+};
+
+/// @brief The schools an administrator added, in name order.
+[[nodiscard]] Result<std::vector<OrganisationRow>> read_organisations(db::connection& database);
+
+/// @brief The panel's schools page: the list an administrator adds to, and the signup form reads.
+inline constexpr std::string_view ORGANISATIONS_PATH = "/admin/orgs";
+
+/// @brief Builds the model `admin_orgs.html` renders from.
+[[nodiscard]] nlohmann::json organisations_model(const Locale& locale, std::string_view site_name,
+                                                 const std::vector<OrganisationRow>& organisations,
+                                                 std::string_view csrf_token);
+
 struct PanelHome {
   std::string admin_handle;
   std::string csrf_token;
@@ -78,6 +95,7 @@ enum class PanelAction : std::uint8_t {
   save_task_draft,
   create_generation_job,
   publish_task,
+  create_organisation,
 };
 
 /// @brief Runs @p action as @p actor, reading only that action's own fields from @p body.
