@@ -1245,13 +1245,6 @@ test 4  AC   0.01s   4MB</pre>`,
     const MSG = "The task bank could not load. The server answered 503.";
     const BODY = {
       inline: `<div class="er-inline er-inline-mark">${MSG} <span class="tl-btn">Retry</span></div>`,
-      "inline-plain": `<div class="er-inline er-inline-em">${MSG} <span class="tl-btn">Retry</span></div>`,
-      "inline-box": `<div class="er-inline er-inline-box">${MSG} <span class="tl-btn">Retry</span></div>`,
-      "inline-fill": `<div class="er-inline er-inline-fill">${MSG} <span class="tl-btn">Retry</span></div>`,
-      "inline-rule": `<div class="er-inline er-inline-rule">${MSG} <span class="tl-btn">Retry</span></div>`,
-      "inline-icon": `<div class="er-inline er-inline-icon">${MSG} <span class="tl-btn">Retry</span></div>`,
-      "toast-top": `<div class="er-toast er-toast-top">${MSG} <span class="tl-btn">Retry</span></div>`,
-      "banner-soft": `<div class="er-banner er-banner-soft">${MSG} <span class="tl-btn">Retry</span></div>`,
       summary: `<div class="er-summary"><b>2 problems</b><span>${MSG}</span><span>The topic filter could not be read.</span></div>`,
       "inline-summary": `<div class="er-summary"><b>1 problem</b><span>${MSG}</span></div><div class="er-inline">${MSG} <span class="tl-btn">Retry</span></div>`,
       banner: `<div class="er-banner">${MSG} <span class="tl-btn">Retry</span></div>`,
@@ -1264,6 +1257,21 @@ test 4  AC   0.01s   4MB</pre>`,
       <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
       <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`;
     return tasksPage(acts, `<span class="tl-h">Topics</span><div class="tk-field"><div class="tk-bar"><span class="tk-t">bfs<span class="tk-x" role="button">×</span></span><span class="tk-t">graphs<span class="tk-x" role="button">×</span></span><input class="tk-i" placeholder="Filter topics" readonly></div></div>`, BODY);
+  },
+  "error-mark": (optId) => {
+    const MARK = {
+      plain: "",
+      box: "er-inline-box",
+      fill: "er-inline-fill",
+      "rule-top": "er-inline-rule",
+      "rule-left": "er-inline-mark",
+      icon: "er-inline-icon",
+    }[optId];
+    if (MARK === undefined) return taskPage({ energy: levelFor("energy") });
+    const msg = "The task bank could not load. The server answered 503.";
+    return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span><span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`,
+      recordedTopicColumn(""),
+      `<div class="er-inline ${MARK}">${msg} <span class="tl-btn">Retry</span></div>`);
   },
   loading: (optId) => {
     const BODY = {
