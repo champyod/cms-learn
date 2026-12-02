@@ -78,6 +78,11 @@ that entry carries.
 | `site.registration_domain_allowlist` | text | operator | empty | hot |
 | `site.registration_requires_approval` | bool | operator | `true` | hot |
 | `site.registration_requires_email` | bool | operator | `true` | hot |
+| `site.retention_notice` | text | public | `A learner's data is kept while the account exists, deleted with it, and a request to remove it may be made at any time.` | hot |
+
+The retention notice is the public sentence a guardian reads on the signup page and on the policy page.
+ADR 0064 decides the rule — data lives as long as the account does — and a school replaces this sentence
+in its own voice; both pages read the same setting, so they cannot say different things.
 
 ### Brand and navigation
 

@@ -46,6 +46,21 @@ auto sample_settings() -> std::vector<cms::api::VisibleSetting> {
   };
 }
 
+/// The model the signup route builds: the form, the schools it offers, and the retention notice. The route adds
+/// these after signup_model, and inja refuses a page whose keys are missing, so a test that renders the page
+/// supplies what the route supplies.
+auto signup_page_model(const cms::api::Locale& locale) -> nlohmann::json {
+  auto model = cms::api::signup_model(locale, "CMS Learn", "");
+  model["organisations"] = nlohmann::json::array();
+  model["organisation_label"] = "School";
+  model["no_organisation_label"] = "None of these";
+  model["retention_notice"] = "kept while the account exists, deleted with it, on request at any time";
+  model["has_retention_notice"] = true;
+  model["retention_href"] = "/policy";
+  model["retention_link_label"] = "Privacy policy";
+  return model;
+}
+
 }  // namespace
 
 TEST_CASE("the sign-in form carries neither a password nor an email value", "[web][unit]") {
@@ -66,11 +81,12 @@ TEST_CASE("the sign-in form carries neither a password nor an email value", "[we
 }
 
 TEST_CASE("the sign-up form carries no password value", "[web][unit]") {
-  const auto page = render("signup.html", cms::api::signup_model(cms::api::choose_locale("en", ""),
-                                                                 "CMS Learn", ""));
+  const auto page = render("signup.html", signup_page_model(cms::api::choose_locale("en", "")));
   REQUIRE(page.has_value());
   CHECK(contains(*page, "<html lang=\"en\" data-theme=\"cms\">"));
   CHECK(contains(*page, "Sign up"));
+  CHECK(contains(*page, "Privacy policy"));
+  CHECK(contains(*page, "href=\"/policy\""));
 
   const auto password = tag_of(*page, "name=\"password\"");
   REQUIRE_FALSE(password.empty());

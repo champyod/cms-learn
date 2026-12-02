@@ -1,0 +1,35 @@
+import { slot, type Mode } from "../slots.ts";
+import { Layout } from "./layout.tsx";
+
+// The public retention page. ADR 0064 decides the rule; the sentence itself is a public setting, so the
+// page renders the site's own words rather than a copy kept beside this component.
+export interface PolicyFixture {
+  site_name: string;
+  heading: string;
+  lede: string;
+  notice: string;
+}
+
+export const policyFixture: PolicyFixture = {
+  site_name: "CMS Learn",
+  heading: "ความเป็นส่วนตัวและการเก็บข้อมูล",
+  lede: "ข้อมูลของผู้เรียนได้รับการดูแลอย่างไร",
+  notice: "ข้อมูลของผู้เรียนจะถูกเก็บไว้ตราบเท่าที่บัญชียังอยู่ ลบเมื่อบัญชีถูกลบ และขอลบได้ทุกเมื่อ",
+};
+
+export function Policy({ mode, data }: { mode: Mode; data: PolicyFixture }) {
+  return (
+    <Layout
+      mode={mode}
+      site_name={data.site_name}
+      heading={data.heading}
+      body={
+        <>
+          <h1 className="text-2xl font-semibold tracking-tight">{slot(mode, "heading", data.heading)}</h1>
+          <p className="mt-1 opacity-70">{slot(mode, "lede", data.lede)}</p>
+          <p className="mt-6">{slot(mode, "notice", data.notice)}</p>
+        </>
+      }
+    />
+  );
+}

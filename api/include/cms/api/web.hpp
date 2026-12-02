@@ -14,6 +14,9 @@
 
 namespace cms::api {
 
+/// @brief The public page that holds the site's retention rule: the text a guardian reads later.
+inline constexpr std::string_view POLICY_PATH = "/policy";
+
 /// @brief The two locales the site is authored in.
 struct Locale {
   /// The locale the page is rendered in.
@@ -164,6 +167,17 @@ struct TaskListPage {
 /// has no way to call a topic weak and does not pretend to.
 [[nodiscard]] nlohmann::json progress_model(const Locale& locale, const ProgressView& view,
                                             std::string_view site_name);
+
+/// @brief Builds the model `policy.html` renders from.
+///
+/// @param locale The locale to render in.
+/// @param site_name The installation's own name.
+/// @param retention_notice The site's own retention sentence, the one public setting both this page and the
+/// signup notice render.
+/// @return The model. The sentence is the site's text, never a copy held in this file, so the page and the
+/// signup form cannot say different things.
+[[nodiscard]] nlohmann::json policy_model(const Locale& locale, std::string_view site_name,
+                                          std::string_view retention_notice);
 
 /// @brief Renders one template of @p template_root against @p model.
 ///

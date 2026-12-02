@@ -366,8 +366,7 @@ auto task_list_model(const Locale& locale, const TaskListPage& page,
 }
 
 auto progress_model(const Locale& locale, const ProgressView& view, std::string_view site_name)
-    -> nlohmann::json {
-  const auto& words = words_for(locale);
+    -> nlohmann::json {  const auto& words = words_for(locale);
   auto data = shell_model(locale, site_name, LevelView{});
   data["heading"] = std::string{words.progress_heading};
   data["lede"] = std::string{words.progress_lede};
@@ -393,6 +392,15 @@ auto progress_model(const Locale& locale, const ProgressView& view, std::string_
          {"solved", topic.solved},
          {"is_untried", topic.attempted == 0 && topic.solved == 0}});
   }
+  return data;
+}
+
+auto policy_model(const Locale& locale, std::string_view site_name, std::string_view retention_notice)
+    -> nlohmann::json {
+  auto data = shell_model(locale, site_name, LevelView{});
+  data["heading"] = label(locale, "Privacy and retention", "ความเป็นส่วนตัวและการเก็บข้อมูล");
+  data["lede"] = label(locale, "What happens to a learner's data", "ข้อมูลของผู้เรียนได้รับการดูแลอย่างไร");
+  data["notice"] = std::string{retention_notice};
   return data;
 }
 

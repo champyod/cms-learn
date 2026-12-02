@@ -1,4 +1,4 @@
-import { loopEnd, loopStart, slot, type Mode } from "../slots.ts";
+import { endWhen, loopEnd, loopStart, slot, when, type Mode } from "../slots.ts";
 import type { SignupFixture } from "../fixtures.ts";
 import { Layout } from "./layout.tsx";
 
@@ -9,14 +9,24 @@ export interface OrganisationOption {
   name: string;
 }
 
+// The retention sentence beside the submit control is the site's own setting, the same value the policy
+// page renders; this component holds no copy of the words.
+export interface RetentionNotice {
+  notice: string;
+  href: string;
+  link_label: string;
+}
+
 export function Signup({
   mode,
   data,
   organisations,
+  retention,
 }: {
   mode: Mode;
   data: SignupFixture;
   organisations: OrganisationOption[];
+  retention: RetentionNotice;
 }) {
   return (
     <Layout
@@ -89,6 +99,14 @@ export function Signup({
             <button className="btn btn-primary mt-2" type="submit">
               {slot(mode, "submit_label", data.submit_label)}
             </button>
+            {when(mode, "has_retention_notice")}
+            <p className="mt-1 text-xs opacity-70">
+              {slot(mode, "retention_notice", retention.notice)}{" "}
+              <a className="link link-hover" href={slot(mode, "retention_href", retention.href)}>
+                {slot(mode, "retention_link_label", retention.link_label)}
+              </a>
+            </p>
+            {endWhen(mode)}
           </form>
 
           <p className="mt-6 text-sm">

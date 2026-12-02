@@ -267,6 +267,7 @@ auto run() -> int {
   auto settings_view = std::make_shared<cms::api::SettingsView>(*catalogue);
   register_routes(store, database_config, *catalogue);
   cms::api::register_home_route(store, database_config, config->template_root);
+  cms::api::register_policy_route(store, config->template_root);
   cms::api::register_task_route(store, database_config, config->template_root);
   cms::api::register_task_list_route(store, database_config, config->template_root);
   cms::api::register_level_route(database_config);

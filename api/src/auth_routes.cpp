@@ -85,12 +85,16 @@ auto organisations_model(db::connection& database) -> nlohmann::json {
 
 auto render_signup(const std::string& template_root, const Locale& locale,
                    std::string_view site_name, std::string_view message,
-                   const nlohmann::json& organisations, drogon::HttpStatusCode status)
-    -> drogon::HttpResponsePtr {
+                   std::string_view retention_notice, const nlohmann::json& organisations,
+                   drogon::HttpStatusCode status) -> drogon::HttpResponsePtr {
   auto model = signup_model(locale, site_name, message);
   model["organisations"] = organisations;
-  model["organisations_label"] = "โรงเรียน";
+  model["organisation_label"] = "โรงเรียน";
   model["no_organisation_label"] = "ไม่ใช่โรงเรียนในรายการ";
+  model["retention_notice"] = std::string{retention_notice};
+  model["has_retention_notice"] = !retention_notice.empty();
+  model["retention_href"] = std::string{POLICY_PATH};
+  model["retention_link_label"] = label(locale, "Privacy policy", "นโยบายความเป็นส่วนตัว");
   const auto page = render_page(template_root, "signup.html", model);
   if (!page) {
     return text_response(std::string{INTERNAL_ERROR_BODY}, drogon::k500InternalServerError);
@@ -200,8 +204,8 @@ auto register_auth_routes(const std::shared_ptr<SettingsStore>& store,
         auto database = db::connection{database_config};
         const auto organisations = organisations_model(database);
         callback(
-            render_signup(template_root, locale, site_name_of(*store), "", organisations,
-                          drogon::k200OK));
+            render_signup(template_root, locale, site_name_of(*store), "",
+                          retention_notice_of(*store), organisations, drogon::k200OK));
       },
       {drogon::Get});
 
@@ -224,7 +228,8 @@ auto register_auth_routes(const std::shared_ptr<SettingsStore>& store,
         const auto organisations = organisations_model(database);
         if (!valid) {
           callback(render_signup(template_root, locale, site_name_of(*store),
-                                 valid.error().message, organisations, drogon::k400BadRequest));
+                                 valid.error().message, retention_notice_of(*store),
+                                 organisations, drogon::k400BadRequest));
           return;
         }
         const auto signup = sign_up(database, *settings, form_field(request->body(), "email"),
@@ -235,7 +240,8 @@ auto register_auth_routes(const std::shared_ptr<SettingsStore>& store,
                                   ? drogon::k403Forbidden
                                   : drogon::k400BadRequest;
           callback(render_signup(template_root, locale, site_name_of(*store),
-                                 signup.error().message, organisations, status));
+                                 signup.error().message, retention_notice_of(*store),
+                                 organisations, status));
           return;
         }
         const auto stored =

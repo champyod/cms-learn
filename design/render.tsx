@@ -7,6 +7,7 @@ import { AdminModels } from "./pages/admin_models.tsx";
 import { AdminOrgs, orgsFixture } from "./pages/admin_orgs.tsx";
 import { AdminTaskForm, taskFormFixture } from "./pages/admin_task_form.tsx";
 import { Home } from "./pages/home.tsx";
+import { Policy, policyFixture } from "./pages/policy.tsx";
 import { Progress, progressFixture } from "./pages/progress.tsx";
 import { Settings } from "./pages/settings.tsx";
 import { Signin } from "./pages/signin.tsx";
@@ -24,6 +25,7 @@ export const pages: Record<string, (mode: Mode) => React.ReactElement> = {
   admin_orgs: (mode) => <AdminOrgs mode={mode} data={orgsFixture} />,
   admin_task_form: (mode) => <AdminTaskForm mode={mode} data={taskFormFixture} />,
   home: (mode) => <Home mode={mode} data={homeFixture} />,
+  policy: (mode) => <Policy mode={mode} data={policyFixture} />,
   progress: (mode) => <Progress mode={mode} data={progressFixture} />,
   settings: (mode) => <Settings mode={mode} data={settingsFixture} />,
   signin: (mode) => <Signin mode={mode} data={signinFixture} />,
@@ -34,6 +36,11 @@ export const pages: Record<string, (mode: Mode) => React.ReactElement> = {
       organisations={[
         { id: "a0000001-1111-4111-8111-0000000000aa", name: "MWIT" },
       ]}
+      retention={{
+        notice: "ข้อมูลของผู้เรียนจะถูกเก็บไว้ตราบเท่าที่บัญชียังอยู่ ลบเมื่อบัญชีถูกลบ และขอลบได้ทุกเมื่อ",
+        href: "/policy",
+        link_label: "นโยบายความเป็นส่วนตัว",
+      }}
     />
   ),
   task: (mode) => <Task mode={mode} data={taskFixture} />,

@@ -19,6 +19,7 @@ inline const std::vector<std::string_view>& implemented_settings() {
       "site.registration_domain_allowlist",
       "site.registration_requires_approval",
       "site.registration_requires_email",
+      "site.retention_notice",
       "identity.session_absolute_hours",
       "identity.password_min_length",
       "identity.elevation_minutes",

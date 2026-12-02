@@ -18,6 +18,12 @@ namespace cms::api {
 /// is still a page.
 [[nodiscard]] std::string site_name_of(const SettingsStore& store);
 
+/// @brief The site's retention sentence: the stored `site.retention_notice`, or the declared default.
+///
+/// The page that holds the rule and the notice beside the signup form both read this one value, so they say
+/// the same thing; a school replaces it once, in its own voice, without a rebuild.
+[[nodiscard]] std::string retention_notice_of(const SettingsStore& store);
+
 /// @brief Builds the model `settings.html` renders from.
 ///
 /// @param locale The locale to render in.

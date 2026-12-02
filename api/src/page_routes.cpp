@@ -290,6 +290,28 @@ auto register_home_route(const std::shared_ptr<SettingsStore>& store,
       {drogon::Get});
 }
 
+auto register_policy_route(const std::shared_ptr<SettingsStore>& store, std::string_view template_root)
+    -> void {
+  drogon::app().registerHandler(
+      std::string{POLICY_PATH},
+      [store, template_root = std::string{template_root}](
+          const drogon::HttpRequestPtr& request,
+          std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+        const auto locale = choose_locale(request->getParameter("lang"),
+                                          request->getHeader("accept-language"));
+        const auto page = render_page(template_root, "policy.html",
+                                      policy_model(locale, site_name_of(*store),
+                                                   retention_notice_of(*store)));
+        if (!page) {
+          callback(text_response(std::string{INTERNAL_ERROR_BODY},
+                                 drogon::k500InternalServerError));
+          return;
+        }
+        callback(html_response(*page));
+      },
+      {drogon::Get});
+}
+
 auto register_task_route(const std::shared_ptr<SettingsStore>& store,
                          const std::shared_ptr<const db::connection_config>& database_config,
                          std::string_view template_root) -> void {

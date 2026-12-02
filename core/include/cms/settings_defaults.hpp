@@ -24,6 +24,11 @@ inline constexpr std::array k_setting_defaults{
     SettingDefault{"site.registration_domain_allowlist", ""},
     SettingDefault{"site.registration_requires_approval", "true"},
     SettingDefault{"site.registration_requires_email", "true"},
+    // ADR 0064's rule in the words a guardian reads: the same sentence the signup page and the policy page
+    // render, so a school can replace it once and both say it.
+    SettingDefault{"site.retention_notice",
+                   "A learner's data is kept while the account exists, deleted with it, and a request to "
+                   "remove it may be made at any time."},
     SettingDefault{"identity.elevation_minutes", "10"},
     SettingDefault{"identity.session_absolute_hours", "12"},
     SettingDefault{"identity.password_min_length", "12"},

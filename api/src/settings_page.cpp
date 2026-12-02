@@ -1,6 +1,7 @@
 #include <cms/api/settings_page.hpp>
 
 #include <cms/api/settings_catalogue.hpp>
+#include <cms/settings_defaults.hpp>
 
 #include <algorithm>
 #include <string>
@@ -17,6 +18,9 @@ constexpr std::string_view SEALED_MARK = "sealed";
 /// itself: a secret is redacted before the route reads it, which is why the marker is what tells this page that a value
 /// exists at all.
 constexpr std::string_view REDACTED_MARK = "<redacted>";
+
+/// The one public sentence the policy page and the signup notice render, so they cannot say different things.
+constexpr std::string_view RETENTION_NOTICE_KEY = "site.retention_notice";
 
 struct SettingsWords {
   std::string_view title;
@@ -50,6 +54,15 @@ auto site_name_of(const SettingsStore& store) -> std::string {
   const auto settings = store.load();
   return settings == nullptr ? std::string{}
                              : setting_value<std::string>(*settings, "site.name").value_or("");
+}
+
+auto retention_notice_of(const SettingsStore& store) -> std::string {
+  const auto settings = store.load();
+  if (settings == nullptr) {
+    return std::string{cms::setting_default_of(RETENTION_NOTICE_KEY)};
+  }
+  const auto notice = setting_value<std::string>(*settings, RETENTION_NOTICE_KEY);
+  return notice.value_or(std::string{cms::setting_default_of(RETENTION_NOTICE_KEY)});
 }
 
 auto settings_model(const Locale& locale, std::string_view site_name,

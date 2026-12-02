@@ -108,6 +108,13 @@
       "reload": "hot"
     },
     {
+      "key": "site.retention_notice",
+      "kind": "text",
+      "tier": "public",
+      "default": "A learner's data is kept while the account exists, deleted with it, and a request to remove it may be made at any time.",
+      "reload": "hot"
+    },
+    {
       "key": "brand.logo_light",
       "kind": "text",
       "tier": "public",

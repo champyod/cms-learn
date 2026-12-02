@@ -138,6 +138,16 @@ auto register_home_route(const std::shared_ptr<SettingsStore>& store,
                          const std::shared_ptr<const db::connection_config>& database_config,
                          std::string_view template_root) -> void;
 
+/// @brief Registers `GET /policy`, the public page that holds the site's retention rule.
+///
+/// @param store The settings the page's site name and its retention sentence are read from.
+/// @param template_root The directory the template is rendered from.
+///
+/// No session is read: a guardian following the link from the signup form, or a reader who arrives later,
+/// gets the page. Its sentence is the same public setting the signup notice renders, so the two agree.
+auto register_policy_route(const std::shared_ptr<SettingsStore>& store,
+                           std::string_view template_root) -> void;
+
 /// @brief Registers `GET /tasks/{id}`, the task page.
 ///
 /// @param store The settings the page shell reads its site name from.
