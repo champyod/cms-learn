@@ -113,9 +113,95 @@ to the checker.
   through `age` encryption to a temp path, then synced offsite (S3-compatible or a school NAS).
 - Key handling: the `age` public key lives in compose; the private key lives **off the server**. A
   backup that cannot be decrypted without the compromised host is not a backup.
-- Retention: 7 daily, 4 weekly, 3 monthly. Content (`content/`) is in git — not backed up twice.
+- Retention: `deploy/backup/run.sh` prunes local dumps older than `BACKUP_RETAIN_DAYS` (default 7,
+  `deploy/.env.example`) and copies each new dump offsite with `rclone copy`, which never deletes a
+  remote file — old offsite dumps persist until an operator prunes them. The
+  `backup.retention_daily/weekly/monthly` rows in `docs/settings.md` are catalogue values no job
+  reads. Content (`content/`) is in git — not backed up twice.
 - **Restore drill**, run before go-live and monthly after: create a scratch database, restore the
   newest dump, run the row-count assertions, drop it. A backup nobody restored is a hypothesis.
+
+## Closing a learner's account
+
+ADR 0064 makes the account's lifetime the retention window: a learner's data lives while the account
+exists and ends with it. A guardian reads that rule where the account is made — the signup form
+repeats it, and the public page at `/policy` holds the full text. The words are the public setting
+`site.retention_notice`; the page is `api/templates/policy.html`, served by `register_policy_route` in
+`api/src/page_routes.cpp`. Read the live wording from the page: the sentence below is only the
+declared default, and a school that writes its own has said something else.
+
+> A learner's data is kept while the account exists, deleted with it, and a request to remove it
+> may be made at any time.
+
+### What an administrator does
+
+The close is one administrator action, `close_account` in `api/src/admin_actions.cpp`, exposed as
+`POST /admin/close-account` on the panel listener (`api/src/admin_routes.cpp`) and requiring a panel
+session that holds `user:write`. The panel page does not draw a button for it yet, so today the
+operator sends the request with the session cookie and the form token the panel already issues:
+
+1. sign in to the panel and open `/admin`; the page carries the form token;
+2. `POST /admin/close-account` with `csrf_token=<the page's token>` and `learner_id=<the learner's uuid>`.
+
+A request without the token or without `user:write` is refused; an unknown learner id is refused as
+not found; a second close of the same account is refused by name. Do not run the `UPDATE` by hand: the
+action writes the audit row below, and a hand update leaves the promise with no record of who asked.
+
+### What is removed, and what stays
+
+`close_account` updates the account row in place (`learner_accounts`):
+
+- the handle becomes `closed-<the account's own id>`, so it reads back as no person and a second
+  signup cannot take it (`sign_up` refuses the `closed-` prefix);
+- `email`, `email_verified_at`, `password_hash` and `level_id` become NULL;
+- `status` becomes `closed`.
+
+The row itself is not deleted, because rows that name this learner as an actor reference it without a
+cascade: `audit_events`, `settings`, `settings_plans`, `models` and `elevations` (`deploy/schema/audit.sql`,
+`settings.sql`, `model.sql`, `authority.sql`). The children that would cascade if the row were deleted —
+`sessions`, `submissions`, `progress` and `learner_tokens` — therefore stay too. In particular the
+learner's submitted code stays in `submissions.source`, attached to the tombstoned account id; the close
+does not delete it. Progress rows and learner tokens stay as well. `docs/schema.md` records this as a
+schema invariant.
+
+### The record that proves who asked
+
+Every close writes one append-only row in `audit_events`: `actor_kind` `admin`, `admin_actor_id` the
+administrator whose session asked for it, `invoked_by` `admin_action`, `action` `account.close`,
+`subject` the learner id, and `occurred_at`. `UPDATE` and `DELETE` on that table are refused for every
+role (`deploy/schema/audit.sql`), so the row is evidence rather than a log that can be tidied later. It
+names the administrator who performed the close, not the guardian who requested it — keep the request
+itself in the operator's own ticket; the application holds no "requested by" field.
+
+```sql
+SELECT occurred_at, admin_actor_id, invoked_by, subject
+  FROM audit_events
+ WHERE action = 'account.close'
+ ORDER BY occurred_at DESC;
+```
+
+### The store and the backups
+
+The promise is only partly kept today, and this section says where.
+
+Object storage holds task-authoring artefacts (`generation_artefacts`), keyed by content digest
+(`object_key`, `digest`); none of them names or belongs to a learner. The learner's submitted code
+lives in `submissions.source` in the database, not in the store. Closing an account therefore has no
+store object to destroy, and no code path in this release deletes one. If a later change writes
+learner bytes to the store, a named deletion step must be added here and built before the notice can
+go on saying what it says.
+
+The backup sidecar (`deploy/backup/run.sh`) dumps the database nightly with `pg_dump -Fc`, encrypts it
+with `age`, prunes local dumps older than `BACKUP_RETAIN_DAYS` (default 7, `deploy/.env.example`), and
+copies each dump offsite with `rclone copy`, which never deletes a remote file. Nothing rewrites a dump
+when an account is closed: a dump taken before the close contains the pre-close handle and address, and
+the learner's submitted code remains in every dump after it.
+
+What that means for the promise: the identifying fields are erased from the live database by the close,
+the submitted code is kept, and copies taken before the close persist for the local retention window
+and for as long as the offsite copies are kept. A school whose notice must promise more than that
+should either say so in `site.retention_notice` or ask for a deletion path that reaches submissions,
+dumps and the store — that work does not exist in this release.
 
 ## Deploy path
 

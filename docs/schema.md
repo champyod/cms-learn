@@ -126,6 +126,13 @@ Note the names: an account is a `learner_accounts`, `admin_accounts` or `system_
 8. **History outlives the row.** `settings_audit` carries no foreign key to `settings`, and
    `audit_events` none to anything it describes, so deleting a setting or an account leaves the record
    of what happened intact.
+9. **A closed account is a tombstone, not a deletion.** `close_account` (`api/src/admin_actions.cpp`) is an
+   `UPDATE`: the handle becomes `closed-<id>` and the identifying columns are cleared. The row stays because
+   `audit_events`, `settings`, `settings_plans`, `models` and `elevations` reference a learner actor without
+   `ON DELETE`, so a delete can fail on the record of what the account did; the children that would cascade —
+   `sessions`, `submissions`, `progress`, `learner_tokens` — therefore stay with it. The submitted code is
+   kept, not erased, and the `account.close` audit row names the administrator who performed the close. The
+   runbook in `docs/infra/single-server.md` states what that means for the retention notice.
 
 ## Query layer
 
