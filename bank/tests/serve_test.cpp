@@ -337,13 +337,22 @@ TEST_CASE("the seeder imports the task types and writes them once", "[fields][li
     }
     return count;
   };
-  CHECK(fields_of("batch") == 6);
-
-  // A second import writes nothing new: the definitions are reconciled, not appended.
+  // The definition the seeder imports is the fact this case verifies: the content declares the fields, so the
+  // case reads the count from it rather than a number that was true when the definition was smaller.
   const auto bank = cms::bank::load(shipped_bank());
   REQUIRE(bank.has_value());
+  auto declared_fields = std::int64_t{0};
+  for (const auto& type : bank->task_types) {
+    if (type.id == "batch") {
+      declared_fields = static_cast<std::int64_t>(type.fields.size());
+    }
+  }
+  REQUIRE(declared_fields > 0);
+  CHECK(fields_of("batch") == declared_fields);
+
+  // A second import writes nothing new: the definitions are reconciled, not appended.
   auto transaction = cms::db::Transaction{*live_client()};
   REQUIRE(cms::bank::seed(transaction.connection(), *bank).has_value());
   transaction.commit();
-  CHECK(fields_of("batch") == 6);
+  CHECK(fields_of("batch") == declared_fields);
 }
