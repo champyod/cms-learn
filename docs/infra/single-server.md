@@ -203,6 +203,134 @@ and for as long as the offsite copies are kept. A school whose notice must promi
 should either say so in `site.retention_notice` or ask for a deletion path that reaches submissions,
 dumps and the store — that work does not exist in this release.
 
+## The judge host
+
+The judge is a service of this single server, not a second machine: `judge` in
+`deploy/stack.template.yml` (the block at :125-186), rendered into `deploy/docker-compose.yml` and built
+from `judge/Dockerfile`. The sizing it fits is the one under §Sizing above (4 vCPU, 8 GB, 80 GB, no swap
+on the judge path); the service's own ceiling is 2 CPUs and 2 GB (`deploy/stack.template.yml:183-184`).
+If submissions ever exceed about 5/s sustained, the judge moves to its own box — that is a scale event,
+not a launch requirement.
+
+### What the operator provides, and what the image carries
+
+Nothing on the judge host is installed by hand. `make upgrade` pulls or builds the pinned `judge` image
+from the tag (`release.toml`; `tools/upgrade.sh`), and the image already carries what the runner needs:
+
+- the build stage compiles `cms_judge_run` and `cms_checker_token` with gcc 16.2.0
+  (`judge/Dockerfile:11`);
+- the runtime installs `isolate` and `g++` from the isolate project's own repository
+  (`judge/Dockerfile:41-50`) and keeps the two binaries at `/usr/local/bin` (`judge/Dockerfile:52-53`);
+- the entrypoint is the worker loop that runs the runner once per row (`judge/Dockerfile:59`).
+
+What the operator supplies:
+
+- a host kernel ≥ 5.15 with cgroup v2, and the cgroup subtree delegated for isolate
+  (`/sys/fs/cgroup/cms-learn-isolate`, the default in `deploy/stack.template.yml:139`); the host-side
+  step is item 5 of the checklist below (`docs/infra/single-server.md:257`);
+- the judge service's database credential: `cmslearn_judge_user`, created by `deploy/roles.sql:18-38`
+  as a member of the `cmslearn_judge` group, with its password in the compose secret
+  `judge_db_password` (`deploy/stack.template.yml:38`) that `make first-run` generates once
+  (`deploy/README.md:112`). The DSN names the database service, not a host, and carries no password;
+  the entrypoint copies the secret to the `PGPASSFILE` libpq reads (`deploy/stack.template.yml:173-179`).
+
+### What it needs that the api host does not
+
+- **The sandbox.** isolate creates namespaces, mounts its box and switches to the box user, so the
+  container runs with the eight capabilities named at `deploy/stack.template.yml:147-162`, `cgroup: host`,
+  and the three tmpfs trees isolate writes (`:164-171`). Its network has no gateway, so a submission
+  cannot reach the internet (`deploy/stack.template.yml:180`; the hardening contract is
+  `tools/check-deploy.sh:137-161`).
+- **The compile toolchain and the checker.** A task whose checker kind is not `token` is refused by name
+  and stays claimable (`judge/src/run_main.cpp:114`); the image ships the token checker
+  (`judge/Dockerfile:50-53`).
+- **The worker role.** The api's role cannot claim a submission; the judge logs in as
+  `cmslearn_judge_user` (above), which is the only role in the `cmslearn_judge` group
+  (`deploy/roles.sql:33-38`).
+- **PostgreSQL rows, not the object store.** The judge reads the task row and its examples from the
+  database (`judge/src/run_main.cpp`, `load_task`) and the judge service has no object-store environment
+  or mount (`deploy/stack.template.yml:125-186`). The object store holds task-authoring artefacts keyed by
+  digest and is read by the api's routes; it is not part of the judge's health. A deployment that later
+  gives the judge stored artefacts would have to add the store and the step here first.
+
+### How a submission reaches it
+
+1. The learner posts to `/tasks/{id}/submit` (`api/src/main.cpp`), and the handler writes one `submissions`
+   row with `verdict` NULL (`api/src/submissions.cpp`).
+2. The judge loop claims the oldest unjudged row in one statement — `UPDATE … FOR UPDATE SKIP LOCKED` in
+   `judge/src/worker.cpp` — and records its worker name and a 5-minute lease (`CLAIM_LEASE`,
+   `judge/include/cms/judge/worker.hpp`).
+3. The runner compiles and runs the program inside isolate, checks it with `cms_checker_token`, and writes
+   the verdict and detail with `finish_submission` (`judge/src/worker.cpp`).
+4. The trigger in `deploy/schema/submissions.sql` notifies `cms_verdict`, and the api's listener streams
+   the result to the open page (`api/src/verdict_routes.cpp`).
+
+A failed run leaves the row claimed; the lease returns it to the queue, so the loop is what keeps the
+worker alive rather than a retry around a wrong invariant (`judge/src/worker.cpp`).
+
+### The shortest health check
+
+After `make upgrade` has the stack up, from the checkout on the server:
+
+```sh
+docker compose ps judge                 # state running, no restart loop
+docker compose logs --tail=20 judge     # the idle loop prints "no claimable submission"
+```
+
+Those two are liveness (`judge/src/run_main.cpp:197`). The end-to-end proof of the path is one real row:
+submit one program from the learner page, watch the runner's own line appear in the log
+
+```
+submission <id> <task>: verdict <name> (<detail>)
+```
+
+(`judge/src/run_main.cpp:217`), and read the row back:
+
+```sh
+docker compose exec --user postgres database \
+  sh -c 'psql -U postgres -d "$POSTGRES_DB" -c "SELECT verdict, verdict_detail, judged_at
+    FROM submissions ORDER BY submitted_at DESC LIMIT 1"'
+```
+
+`tools/check-judge.sh` proves the same path with a scratch cluster and stubbed isolate; it is the gate's
+proof on a development host, not a check of this deployment. What this document cannot claim: the stack
+has not been started in this tree, so the running state on a school host is **unchecked** and the
+commands above are the operator's own evidence, not this document's.
+
+### What each step refuses
+
+- `make upgrade` refuses an unpublished image in `release.toml` before it touches the host
+  (`deploy/README.md:88-96`).
+- `make first-run` refuses a missing `DOMAIN`, `ACME_EMAIL`, `AGE_PUBLIC_KEY` or
+  `CMSLEARN_BOOTSTRAP_ADMIN` in one message (`deploy/README.md:94-96`).
+- The judge waits while the database is unhealthy (`deploy/stack.template.yml:186`).
+- A missing or wrong judge password file makes the entrypoint's `install` fail; the container restarts and
+  the log names the missing secret (`deploy/stack.template.yml:173-179`).
+- Without the delegated cgroup tree isolate stops at a named step; the run fails and the row returns to the
+  queue after the lease.
+- A task whose checker kind is not `token` is refused by name and stays claimable
+  (`judge/src/run_main.cpp:114`).
+
+## Host metrics (node-exporter)
+
+The node exporter is pinned and part of the rendered stack: `prom/node-exporter:v1.9.1` with its digest at
+`deploy/stack.template.yml:319-321`, rendered into `deploy/docker-compose.yml:319-331`. It runs as pinned:
+it needs the host PID namespace and the host root filesystem mounted read-only
+(`deploy/stack.template.yml:324-326`), both granted by the compose and permitted by the rootful Linux
+daemon this stack targets; it is read-only, drops every capability and adds none
+(`deploy/stack.template.yml:22-23`, `tools/check-deploy.sh:144`), and Prometheus scrapes it as the `node`
+job (`deploy/prometheus/prometheus.yml:18`). `tools/check-deploy.sh` asserts its hardening row and its
+memory limit, and `tools/falsify/cases/deploy.ts:142` proves the gate catches the exporter claiming no
+memory limit.
+
+What would stop it on a host: a Docker daemon that refuses the host PID namespace or mounting the host
+root — rootless Docker or Docker Desktop. This stack targets a rootful Linux daemon, so the service
+starts there; on a daemon that refuses those two, it fails to start and the operator sees the `node`
+target down. Without it at all, Prometheus shows the `node` target down and Grafana has no machine-level
+metrics (CPU, memory, disk, network); the judge and api service targets are unaffected. The running state is
+**unchecked** here: the stack was not started in this tree, so this document claims the pin, the rendered
+service, the scrape job and the gate — not a running exporter on a school host.
+
 ## Deploy path
 
 ```
