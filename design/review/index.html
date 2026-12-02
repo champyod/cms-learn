@@ -688,6 +688,14 @@ body[data-wide] .wrap { max-width: 1840px; }
 .tk-sug { display: grid; gap: 1px; margin: 0; border: 1px solid #4a4438; border-radius: var(--rad, 2px); padding: 3px; max-width: 100%; }
 .tk-sug span { padding: 3px 7px; font-size: 12px; color: #cfc7b6; border-radius: 2px; }
 .tk-sug span:first-child { background: #10b9811f; color: #10b981; }
+/* The selector is one search field: the chosen topics ride in it as tokens, and the dropdown under it
+ * shows a few fuzzy matches, one row each, until one is added. */
+.tk-field { position: relative; }
+.tk-bar { cursor: text; }
+.tk-drop { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 5; display: grid; gap: 1px; padding: 4px; border: 1px solid #4a4438; border-radius: var(--rad, 2px); background: #17140f; box-shadow: 0 10px 24px #00000088; }
+.tk-opt { padding: 6px 8px; font-size: 13px; color: #cfc7b6; border-radius: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tk-opt.on { background: #10b9811f; color: #10b981; }
+.tk-t .tk-x { cursor: pointer; padding: 0 1px; }
 /* The chooser in the topic column: one bar where the tokens and the caret live, at the column width. */
 .tl:has(.tl-side-tk) { grid-template-columns: 248px minmax(0, 1fr); }
 .tl-side-tk { width: 100%; min-width: 0; }
@@ -923,5 +931,8 @@ body[data-wide] .wrap { max-width: 1840px; }
 </div>
 <script src="/design/review/catalogue.js"></script>
 <script src="/design/review/review.js"></script>
+<script>
+fetch("/answers", { cache: "no-store" }).then((r) => r.json()).then((a) => { window.RECORDED_ANSWERS = a; window.render(); }).catch(() => {});
+</script>
 </body>
 </html>

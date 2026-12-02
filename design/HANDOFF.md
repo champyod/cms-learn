@@ -143,7 +143,7 @@ to screenshot a particular answer. **Delete it and its screenshots in the same t
 | 37 | button-prominence | **Solid fill** — the primary action keeps the accent fill; it is the only option found without reading |
 | 38 | button-form | **Rectangular body** — the corner stays the recorded 2 px; a body option owns height and width, never the corner |
 | 39 | input | **`›` chevron, name as placeholder, no label line** — the marker and the name placement are the operator's own words; the focus mark is its own decision |
-| 40 | topic-chooser | **Tokens above a filtered checkbox list** — the chosen topics in the bar with an × each, the caret after them filtering a checkbox list under it, and an empty caret meaning no filter. One option, because the operator described the behaviour in full. |
+| 40 | topic-chooser | **One search field with a dropdown** — the chosen topics ride in the field as tokens with an ×, typing fuzzy-filters a dropdown of a few matches, Enter or a click adds the row and closes the list, and an empty caret means no filter. |
 | 41 | table | **Hairlines with a sticky header** — one rule per row, and the header stays while the body scrolls, so four columns keep their names |
 | 42 | difficulty | **Number in the data, squares in the table** — the API and schema keep the integer; the table draws its band as filled squares, with no stored label |
 | 43 | empty | **Nearest alternative** — the empty bank names the nearest topic that does have tasks and offers to switch the filter to it |

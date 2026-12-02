@@ -31,6 +31,7 @@ const save = () => localStorage.setItem(STORE_KEY, JSON.stringify(answers));
 /* The server publishes which decision is current, so the page has one address and no query
  * string: open the root and it shows the decision the conversation is on. */
 let position = 1;
+let CURRENT_DIM = "";
 
 /* The shipped page, rendered at one energy level. Everything below the strip is the product:
  * dark judge-mono ground, the real statement, the editor, the verdict. */
@@ -250,9 +251,9 @@ function whyLine(dim, optId) {
 
 function tokenEffect(dim, optId) {
   const f = TOKEN_EFFECT[dim.id];
-  if (!f || !optId) return "";
-  const out = f(demoFor(dim.id, optId), optId);
-  if (!out || !out.length) return "";
+  if (!optId) return "";
+  const out = f ? f(demoFor(dim.id, optId), optId) : null;
+  if (!out || !out.length) return `<div class="strip-effect"><span>writes</span> <code>no token — this choice changes markup only</code></div>`;
   return `<div class="strip-effect"><span>writes</span> ${out.map((v) => `<code>${esc(v)}</code>`).join(" ")}</div>`;
 }
 
@@ -555,25 +556,30 @@ function controlColumn(controlHtml, actsHtml) {
   return tasksPage(actsHtml, controlHtml);
 }
 
-/* The recorded topic column, drawn in one place: the tokens above, the caret after them, and the
- * checkbox list under it that the caret filters. Every preview that shows the column calls this, so a
- * preview cannot drift to a list without a filter or a filter without a list. */
+/* The recorded topic column, drawn in one place: a search field holding the chosen topics as tokens,
+ * and a dropdown that opens under it with a few fuzzy matches, each one row. Enter or a click adds the
+ * row to the tokens above; the dropdown closes on add, and is never a list standing open. */
 function recordedTopicColumn(actsHtml) {
   const rows = [["bfs", true], ["graphs", true], ["dynamic programming", false], ["geometry", false], ["strings", false]];
-  const list = rows.map(([t, on]) => `<label class="tk-row-item"><input type="checkbox" ${on ? "checked" : ""} readonly><span>${t}</span></label>`).join("");
-  const tokens = rows.filter(([, on]) => on).map(([t]) => `<span class="tk-t">${t}<span class="tk-x">×</span></span>`).join("");
-  return `<span class="tl-h">Topics</span><div class="tk-bar">${tokens}<input class="tk-i tk-i-narrow" data-probe="type" placeholder="Filter topics" readonly></div><div class="tk-list" data-probe="topic-list" role="listbox">${list}</div>${actsHtml}`;
+  const tokens = rows.filter(([, on]) => on).map(([t]) => `<span class="tk-t">${t}<span class="tk-x" role="button">×</span></span>`).join("");
+  const matches = rows.filter(([, on]) => !on).slice(0, 3)
+    .map(([t], i) => `<div class="tk-opt${i === 0 ? " on" : ""}" role="option">${t}</div>`).join("");
+  return `<span class="tl-h">Topics</span>
+    <div class="tk-field">
+      <div class="tk-bar">${tokens}<input class="tk-i" data-probe="type" placeholder="Filter topics" readonly></div>
+      <div class="tk-drop" data-probe="topic-dropdown" role="listbox">${matches}</div>
+    </div>${actsHtml}`;
 }
 
-function tasksPage(actsHtml, chooserHtml, hideResults = false) {
+function tasksPage(actsHtml, chooserHtml, resultBody) {
   const rows = [["Shortest Path in a Grid", "1200", "bfs", "solved"], ["Range Sum Queries", "1400", "graphs", "open"], ["Bracket Matching", "900", "strings", "open"], ["Area of a Polygon", "1600", "geometry", "locked"]];
   /* The list is what the chooser leaves: two topics chosen, so the rows carry one of them. */
   const shown = rows.filter((r) => r[2] === "bfs" || r[2] === "graphs");
   /* The column the record settled, whether or not this preview supplies a control of its own: a page
      * with no filter is not the page the record describes. */
   const side = `<aside class="tl-side tl-side-tk">${chooserHtml || recordedTopicColumn(actsHtml)}</aside>`;
-  const counts = hideResults ? "" : `<p class="tl-count">${shown.length} tasks match the chosen topics</p>`;
-  const table = hideResults ? `<p class="tl-hint">The topic list above holds the next choice; results appear once a topic is committed.</p>` : counts + `<div class="tl-table"><div class="tl-row head"><span>Task</span><span>Difficulty</span><span>Topic</span><span>State</span></div>` +
+  const counts = `<p class="tl-count">${shown.length} tasks match the chosen topics</p>`;
+  const table = resultBody || counts + `<div class="tl-table"><div class="tl-row head"><span>Task</span><span>Difficulty</span><span>Topic</span><span>State</span></div>` +
     shown.map((r) => `<div class="tl-row"><span>${r[0]}</span><span class="tl-dim">${r[1]}</span><span class="tl-dim">${r[2]}</span><span class="tl-dim">${r[3]}</span></div>`).join("") + `</div>`;
   return `<div class="pp"><div class="tl">${side}<main class="tl-main"><h1 class="hm-h">Tasks</h1>${table}</main></div></div>`;
 }
@@ -1250,11 +1256,7 @@ test 4  AC   0.01s   4MB</pre>`,
     const acts = `<span class="tl-h">Get a task</span>
       <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
       <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`;
-    const page = tasksPage(acts).replace(
-      /<main class="tl-main">.*<\/main>/s,
-      `<main class="tl-main"><h1 class="hm-h">Tasks</h1>${BODY}</main>`,
-    );
-    return shellFrame("top", "--ppw:1024px", page);
+    return tasksPage(acts, `<span class="tl-h">Topics</span><div class="tk-field"><div class="tk-bar"><span class="tk-t">bfs<span class="tk-x" role="button">×</span></span><span class="tk-t">graphs<span class="tk-x" role="button">×</span></span><input class="tk-i" placeholder="Filter topics" readonly></div></div>`, BODY);
   },
   loading: (optId) => {
     const BODY = {
@@ -1272,11 +1274,7 @@ test 4  AC   0.01s   4MB</pre>`,
     const acts = `<span class="tl-h">Get a task</span>
       <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
       <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`;
-    const page = tasksPage(acts).replace(
-      /<main class="tl-main">.*<\/main>/s,
-      `<main class="tl-main"><h1 class="hm-h">Tasks</h1>${BODY}</main>`,
-    );
-    return shellFrame("top", "--ppw:1024px", page);
+    return tasksPage(acts, `<span class="tl-h">Topics</span><div class="tk-field"><div class="tk-bar"><span class="tk-t">bfs<span class="tk-x" role="button">×</span></span><span class="tk-t">graphs<span class="tk-x" role="button">×</span></span><input class="tk-i" placeholder="Filter topics" readonly></div></div>`, BODY);
   },
   empty: (optId) => {
     const ICON = `<span class="tl-empty-icon">◌</span>`;
@@ -1516,18 +1514,36 @@ test 4  AC   0.01s   4MB</pre>`,
 };
 const previewable = (d) => typeof APPLY[d.id] === "function";
 
+/* The record answers every decision but the one on screen. A preview drawn any other way carries the
+ * shipped page into a comparison the operator has already settled. */
+function settledAnswer(dimId, answersRecord) {
+  if (dimId === CURRENT_DIM || !answersRecord[dimId] || !answersRecord[dimId].sel) return "";
+  return answersRecord[dimId].sel[0] || "";
+}
+
 function viewFor(d, optId, optIds) {
   if (!previewable(d) || (!optId && !(optIds && optIds.length))) return taskPage({ energy: levelFor("energy") });
   return APPLY[d.id](optId, optIds || (optId ? [optId] : []));
 }
+
 
 const strip = document.getElementById("strip");
 const stage = document.getElementById("stage");
 
 function render() {
   const d = DIMS[position - 1];
+  const recorded = window.RECORDED_ANSWERS || {};
+  for (const [id, sel] of Object.entries(recorded)) {
+    /* An entry that holds no choice is not an answer: treating it as one left the first click on a
+     * recorded decision toggling an empty slot, so the page drew today's product instead. */
+    if (!Array.isArray(sel) || !sel.length) continue;
+    const held = answers[id];
+    const hasChoice = held && (held.sel || []).length > 0;
+    if (!hasChoice) answers[id] = { sel: [...sel], own: "" };
+  }
   const a = answerFor(d.id);
   const chosen = a.sel[0] || "";
+  CURRENT_DIM = d.id;
   document.title = `${d.title} · cms-learn preview`;
 
   strip.innerHTML = `<div class="strip-head">
