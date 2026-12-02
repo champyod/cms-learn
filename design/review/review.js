@@ -1258,6 +1258,21 @@ test 4  AC   0.01s   4MB</pre>`,
       <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`;
     return tasksPage(acts, `<span class="tl-h">Topics</span><div class="tk-field"><div class="tk-bar"><span class="tk-t">bfs<span class="tk-x" role="button">×</span></span><span class="tk-t">graphs<span class="tk-x" role="button">×</span></span><input class="tk-i" placeholder="Filter topics" readonly></div></div>`, BODY);
   },
+  "error-page-layout": (optId) => {
+    const say = "The page you asked for did not load.";
+    const retry = `<span class="tl-btn primary">Try again</span><span class="tl-btn">Back to the bank</span>`;
+    const BODY = {
+      "segmented-code": `<div class="ep"><div class="ep-inner"><div class="ep-code"><span>5</span><span>0</span><span>3</span></div><p class="ep-say">${say}</p>${retry}</div></div>`,
+      "drifting-card": `<div class="ep"><div class="ep-card"><i></i><i></i><i></i></div><div class="ep-inner"><div class="ep-code"><span>5</span><span>0</span><span>3</span></div><p class="ep-say">${say}</p>${retry}</div></div>`,
+      "mock-terminal": `<div class="ep"><div class="ep-inner"><div class="ep-term"><span>$ open tasks</span><span><b>error 503</b> the bank did not answer</span><span>$ <em>_</em></span></div>${retry}</div></div>`,
+      "sticker-note": `<div class="ep"><div class="ep-inner"><div class="ep-sticker">503</div><p class="ep-note">this page is not here right now — nothing you did</p>${retry}</div></div>`,
+      "coming-apart": `<div class="ep"><div class="ep-apart"><span>Tasks</span><span>Topics</span><span>Get a task</span></div><div class="ep-inner" style="position:absolute"><div class="ep-code"><span>5</span><span>0</span><span>3</span></div>${retry}</div></div>`,
+      "empty-grid": `<div class="ep"><div class="ep-inner"><div class="ep-void"><span></span><span></span><span></span><span></span></div><p class="ep-say">${say}</p>${retry}</div></div>`,
+      "none-plain": `<div class="ep"><div class="ep-inner"><div class="ep-code"><span>5</span><span>0</span><span>3</span></div><p class="ep-say">${say}</p>${retry}</div></div>`,
+    }[optId];
+    if (BODY === undefined) return taskPage({ energy: levelFor("energy") });
+    return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span><span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`, recordedTopicColumn(""), BODY);
+  },
   "error-mark": (optId) => {
     const MARK = {
       plain: "",
