@@ -1244,7 +1244,14 @@ test 4  AC   0.01s   4MB</pre>`,
   error: (optId) => {
     const MSG = "The task bank could not load. The server answered 503.";
     const BODY = {
-      inline: `<div class="er-inline">${MSG} <span class="tl-btn">Retry</span></div>`,
+      inline: `<div class="er-inline er-inline-mark">${MSG} <span class="tl-btn">Retry</span></div>`,
+      "inline-plain": `<div class="er-inline er-inline-em">${MSG} <span class="tl-btn">Retry</span></div>`,
+      "inline-box": `<div class="er-inline er-inline-box">${MSG} <span class="tl-btn">Retry</span></div>`,
+      "inline-fill": `<div class="er-inline er-inline-fill">${MSG} <span class="tl-btn">Retry</span></div>`,
+      "inline-rule": `<div class="er-inline er-inline-rule">${MSG} <span class="tl-btn">Retry</span></div>`,
+      "inline-icon": `<div class="er-inline er-inline-icon">${MSG} <span class="tl-btn">Retry</span></div>`,
+      "toast-top": `<div class="er-toast er-toast-top">${MSG} <span class="tl-btn">Retry</span></div>`,
+      "banner-soft": `<div class="er-banner er-banner-soft">${MSG} <span class="tl-btn">Retry</span></div>`,
       summary: `<div class="er-summary"><b>2 problems</b><span>${MSG}</span><span>The topic filter could not be read.</span></div>`,
       "inline-summary": `<div class="er-summary"><b>1 problem</b><span>${MSG}</span></div><div class="er-inline">${MSG} <span class="tl-btn">Retry</span></div>`,
       banner: `<div class="er-banner">${MSG} <span class="tl-btn">Retry</span></div>`,

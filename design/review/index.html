@@ -730,7 +730,15 @@ body[data-wide] .wrap { max-width: 1840px; }
 .in-seg span { padding: 5px 11px; border-right: 1px solid #322c25; }
 .in-seg span:last-child { border-right: 0; }
 .in-seg span.on { background: #10b981; color: #04150e; font-weight: 600; }
-.er-inline { color: #ff8a8a; font-size: 13px; border-left: 2px solid #b3261e; padding: 8px 12px; margin-top: 12px; display: grid; gap: 8px; justify-items: start; }
+.er-inline { color: #ff8a8a; font-size: 13px; padding: 8px 12px; margin-top: 12px; display: grid; gap: 8px; justify-items: start; }
+/* A message is readable without a coloured edge, a box or a tint; each of those is a choice. */
+.er-inline-mark { border-left: 2px solid #b3261e; }
+.er-inline-box { border: 1px solid #5c2e2e; border-radius: 4px; }
+.er-inline-fill { background: #ff6b6b12; border-radius: 4px; }
+.er-inline-rule { border-top: 1px solid #5c2e2e; padding-top: 10px; }
+.er-inline-icon::before { content: "!"; display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: 8px; border-radius: 50%; background: #b3261e; color: #fff; font-size: 11px; font-weight: 700; }
+.er-inline-em { background: none; border: 0; padding: 0; margin-top: 12px; justify-items: start; }
+.er-toast-top { top: 12px; bottom: auto; }
 .er-summary { border: 1px solid #5c2e2e; background: #ff6b6b0d; border-radius: 4px; padding: 12px 14px; margin-top: 12px; display: grid; gap: 6px; font-size: 13px; color: #e6c9c9; }
 .er-summary b { color: #ff8a8a; }
 .er-banner { background: #b3261e; color: #fff; padding: 10px 14px; border-radius: 3px; margin-top: 12px; display: flex; gap: 12px; align-items: center; font-size: 13px; }
