@@ -35,8 +35,11 @@ struct SignupOutcome {
 /// Emails the token when mail is enabled; when it is not — the default — the account still exists and
 /// an operator issues the link through the admin channel. A handle beginning with `closed-` is refused
 /// by name, because that prefix marks a closed account's tombstone.
+/// @param organisation_id The school the learner picked; empty is the external case — no row behind the
+/// account, which is a fact about the key rather than a second column.
 [[nodiscard]] Result<SignupOutcome> sign_up(db::connection& database, const SettingsSnapshot& settings,
-                                           std::string_view email, std::string_view handle);
+                                           std::string_view email, std::string_view handle,
+                                           std::string_view organisation_id = {});
 
 /// @brief Issues a fresh verification token for a pending account and returns it.
 /// @return The token to deliver, which is never stored — only its hash is.

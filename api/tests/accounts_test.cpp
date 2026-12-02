@@ -149,6 +149,46 @@ TEST_CASE("with the email switch off a learner registers without an address", "[
   CHECK(found);
 }
 
+TEST_CASE("a signup records the school it picks, and no school is the external case", "[accounts][live]") {
+  if (std::getenv("CMSLEAN_TEST_DSN") == nullptr) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+
+  auto database = cms::test::live_database();
+  const auto settings = registration_settings(false);
+  const auto organisation_id = std::string{"77777777-8888-4999-8aaa-bbbbbbbbbbbb"};
+
+  database(sqlpp::insert_into(cms::db::organisations).set(
+      cms::db::organisations.id = organisation_id,
+      cms::db::organisations.name = std::string{"Demonstration School"}));
+
+  const auto enrolled =
+      cms::api::sign_up(database, settings, "enrolled@example.org", "enrolled_one", organisation_id);
+  REQUIRE(enrolled.has_value());
+  auto picked = std::string{};
+  auto enrolled_row_found = false;
+  for (const auto& row : database(sqlpp::select(cms::db::learnerAccounts.organisationId)
+                                      .from(cms::db::learnerAccounts)
+                                      .where(cms::db::learnerAccounts.id == enrolled->principal_id))) {
+    enrolled_row_found = true;
+    REQUIRE(row.organisationId.has_value());
+    picked = std::string{*row.organisationId};
+  }
+  CHECK(enrolled_row_found);
+  CHECK(picked == organisation_id);
+
+  const auto external = cms::api::sign_up(database, settings, "external@example.org", "external_one", "");
+  REQUIRE(external.has_value());
+  auto external_row_found = false;
+  for (const auto& row : database(sqlpp::select(cms::db::learnerAccounts.organisationId)
+                                      .from(cms::db::learnerAccounts)
+                                      .where(cms::db::learnerAccounts.id == external->principal_id))) {
+    external_row_found = true;
+    CHECK(!row.organisationId.has_value());
+  }
+  CHECK(external_row_found);
+}
+
 TEST_CASE("an address outside the allowlist is refused", "[accounts][live]") {
   if (std::getenv("CMSLEAN_TEST_DSN") == nullptr) {
     SKIP("CMSLEAN_TEST_DSN is not set");

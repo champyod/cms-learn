@@ -173,7 +173,7 @@ auto issue_verification(db::connection& database, std::string_view principal_id)
 }
 
 auto sign_up(db::connection& database, const SettingsSnapshot& settings, std::string_view email,
-             std::string_view handle) -> Result<SignupOutcome> {
+             std::string_view handle, std::string_view organisation_id) -> Result<SignupOutcome> {
   if (!setting_bool(settings, "site.registration_open")) {
     return std::unexpected(Error::make(ErrorCode::permission_denied, "registration is closed"));
   }
@@ -200,15 +200,22 @@ auto sign_up(db::connection& database, const SettingsSnapshot& settings, std::st
 
   const auto principal_id = uuid_v4();
   try {
+    // The column is nullable, so an optional value covers both cases in the two shapes the email rule
+    // already forces: a learner without a school writes NULL, which is the external case.
+    const auto organisation = organisation_id.empty()
+                                  ? std::optional<std::string>{}
+                                  : std::optional<std::string>{std::string{organisation_id}};
     if (email.empty()) {
       database(sqlpp::insert_into(db::learnerAccounts).set(
           db::learnerAccounts.id = principal_id, db::learnerAccounts.handle = std::string{handle},
-          db::learnerAccounts.status = std::string{STATUS_PENDING}));
+          db::learnerAccounts.status = std::string{STATUS_PENDING},
+          db::learnerAccounts.organisationId = organisation));
     } else {
       database(sqlpp::insert_into(db::learnerAccounts).set(
           db::learnerAccounts.id = principal_id, db::learnerAccounts.handle = std::string{handle},
           db::learnerAccounts.email = std::string{email},
-          db::learnerAccounts.status = std::string{STATUS_PENDING}));
+          db::learnerAccounts.status = std::string{STATUS_PENDING},
+          db::learnerAccounts.organisationId = organisation));
     }
     record_audit(database, ACCOUNT_KIND_LEARNER, principal_id, INVOKED_BY, ACTION_SIGNUP,
                  principal_id);
