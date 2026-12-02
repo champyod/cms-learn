@@ -9,7 +9,7 @@ namespace {
 constexpr std::string_view PENDING_FRAGMENT =
     R"(<section class="mt-8" id="verdict"><p class="opacity-70">{{ verdict_pending }}</p></section>)";
 constexpr std::string_view FINISHED_FRAGMENT =
-    R"(<section class="mt-8" id="verdict"><p class="opacity-70">{{ verdict_label }}</p></section>)";
+    R"(<section class="mt-8" id="verdict"><p class="opacity-70">{{ verdict_label }}</p>{% if has_detail %}<pre class="mt-2 whitespace-pre-wrap rounded border border-base-300 bg-base-200 p-3 text-sm">{{ detail }}</pre>{% endif %}</section>)";
 
 /// The stored verdict is a closed enum; an unrecognised value is reported as judged rather than echoed.
 auto verdict_label(const Locale& locale, std::string_view verdict) -> std::string {
@@ -40,6 +40,8 @@ auto verdict_fragment_model(const Locale& locale, const VerdictView& view) -> nl
   auto data = nlohmann::json{};
   data["verdict_pending"] = verdict_pending_label(locale);
   data["verdict_label"] = verdict_label(locale, view.verdict);
+  data["detail"] = view.detail;
+  data["has_detail"] = !view.detail.empty();
   return data;
 }
 

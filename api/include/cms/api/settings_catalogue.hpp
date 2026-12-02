@@ -25,6 +25,7 @@ inline const std::vector<std::string_view>& implemented_settings() {
       "identity.argon2_memory_kib",
       "identity.argon2_iterations",
       "judge.cpp_standard",
+      "judge.verdict_detail",
       "mail.enabled",
       "mail.host",
       "mail.port",

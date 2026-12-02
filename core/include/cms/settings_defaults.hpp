@@ -33,6 +33,8 @@ inline constexpr std::array k_setting_defaults{
     // contest environment publishes `g++ -DEVAL -std=gnu++17 -O2 -pipe -static -s`, so the gnu spelling is
     // what a learner practising for that contest meets.
     SettingDefault{"judge.cpp_standard", "gnu++17"},
+    // The failing case named with its runtime: the level that teaches without handing out the case data.
+    SettingDefault{"judge.verdict_detail", "3"},
     SettingDefault{"mail.enabled", "false"},
     SettingDefault{"mail.host", ""},
     SettingDefault{"mail.port", "587"},

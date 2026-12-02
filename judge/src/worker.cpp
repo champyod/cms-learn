@@ -27,6 +27,10 @@ namespace {
 constexpr std::string_view CPP_STANDARD_SETTING = "judge.cpp_standard";
 constexpr std::string_view CPP_STANDARD_FIELD = "cpp_standard";
 
+/// The setting that decides how much a verdict shows, and the task field that may override it per task.
+constexpr std::string_view VERDICT_DETAIL_SETTING = "judge.verdict_detail";
+constexpr std::string_view VERDICT_DETAIL_FIELD = "verdict_detail";
+
 /// A jsonb column arrives as text, so a string value carries its quotes: a field's value is the text inside
 /// them. Anything that is not a quoted string is handed back as it is and refused by the resolver by name.
 auto unquoted(std::string_view jsonb) -> std::string {
@@ -113,36 +117,61 @@ auto claim_submission(cms::db::connection& database, std::string_view worker_id)
   }
 }
 
-auto site_cpp_standard(db::connection& database) -> Result<std::string> {
+namespace {
+
+/// The value of a setting, or the declared default when no row exists. One read for every key: the row is
+/// what an operator changed, and when there is none the shared declaration is the site's answer
+/// (cms/settings_defaults.hpp), the same one the api and the catalogue read.
+auto setting_value(db::connection& database, std::string_view key) -> Result<std::string> {
   try {
     for (const auto& row : database(db::settings_snapshot_query())) {
-      if (std::string_view{row.key} == CPP_STANDARD_SETTING) {
+      if (std::string_view{row.key} == key) {
         return std::string{row.valueText};
       }
     }
   } catch (const std::exception& failure) {
     return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
   }
-  // The row is what an operator changed; when there is none the declared default is the site's answer, and
-  // it is the same declaration the api and the catalogue read (cms/settings_defaults.hpp).
-  return std::string{cms::setting_default_of(CPP_STANDARD_SETTING)};
+  return std::string{cms::setting_default_of(key)};
 }
 
-auto task_cpp_standard(db::connection& database, std::string_view task_id, std::int64_t task_version)
-    -> Result<std::optional<std::string>> {
+/// The text one task field holds, when the task declares it. A jsonb column arrives as text, so a string
+/// value carries its quotes; unquoted() hands the text inside them back.
+auto task_field_value(db::connection& database, std::string_view task_id, std::int64_t task_version,
+                      std::string_view field_key) -> Result<std::optional<std::string>> {
   try {
     for (const auto& row :
          database(sqlpp::select(db::taskFieldValues.value)
                       .from(db::taskFieldValues)
                       .where(db::taskFieldValues.taskId == std::string{task_id} &&
                              db::taskFieldValues.taskVersion == task_version &&
-                             db::taskFieldValues.fieldKey == std::string{CPP_STANDARD_FIELD}))) {
+                             db::taskFieldValues.fieldKey == std::string{field_key}))) {
       return std::optional<std::string>{unquoted(std::string_view{row.value})};
     }
   } catch (const std::exception& failure) {
     return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
   }
   return std::optional<std::string>{};
+}
+
+}  // namespace
+
+auto site_cpp_standard(db::connection& database) -> Result<std::string> {
+  return setting_value(database, CPP_STANDARD_SETTING);
+}
+
+auto task_cpp_standard(db::connection& database, std::string_view task_id, std::int64_t task_version)
+    -> Result<std::optional<std::string>> {
+  return task_field_value(database, task_id, task_version, CPP_STANDARD_FIELD);
+}
+
+auto site_verdict_detail(db::connection& database) -> Result<std::string> {
+  return setting_value(database, VERDICT_DETAIL_SETTING);
+}
+
+auto task_verdict_detail(db::connection& database, std::string_view task_id, std::int64_t task_version)
+    -> Result<std::optional<std::string>> {
+  return task_field_value(database, task_id, task_version, VERDICT_DETAIL_FIELD);
 }
 
 auto release_stale_claims(cms::db::connection& database, std::chrono::minutes age)

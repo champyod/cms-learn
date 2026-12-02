@@ -367,6 +367,13 @@
       "reload": "hot"
     },
     {
+      "key": "judge.verdict_detail",
+      "kind": "int",
+      "tier": "operator",
+      "default": "3",
+      "reload": "hot"
+    },
+    {
       "key": "judge.enabled",
       "kind": "bool",
       "tier": "operator",

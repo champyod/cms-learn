@@ -44,7 +44,7 @@ auto latest_verdict(db::connection& database, std::string_view account_id,
                     std::string_view task_id, std::int32_t version) -> Result<VerdictView> {
   try {
     for (const auto& row :
-         database(sqlpp::select(db::submissions.verdict)
+         database(sqlpp::select(db::submissions.verdict, db::submissions.verdictDetail)
                       .from(db::submissions)
                       .where(db::submissions.accountId == std::string{account_id} &&
                              db::submissions.taskId == std::string{task_id} &&
@@ -56,6 +56,7 @@ auto latest_verdict(db::connection& database, std::string_view account_id,
         view.is_pending = false;
         // Copied out of the row: the connector's buffers do not outlive the loop.
         view.verdict = std::string{*row.verdict};
+        view.detail = row.verdictDetail.has_value() ? std::string{*row.verdictDetail} : std::string{};
       }
       return view;
     }

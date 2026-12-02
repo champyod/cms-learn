@@ -138,6 +138,56 @@ else
   bad "the wrong-answer row names its reason" "verdict_detail is empty"
 fi
 
+# The detail level reaches the judge, not just the settings table: one row written at level 1 holds the
+# verdict's word and nothing else, and one written at level 4 carries the failing case's data. Both are
+# written by the runner this gate starts, so the level is applied rather than merely read.
+level_actor="a1111111-2222-4333-8444-555555555555"
+psql_db -c "INSERT INTO admin_accounts (id, handle, status)
+            VALUES ('$level_actor', 'judge_gate_admin', 'active') ON CONFLICT (id) DO NOTHING" >/dev/null 2>&1
+set_level() {  # set_level <1-4>
+  psql_db -c "BEGIN;
+    SET LOCAL cms.actor_kind = 'admin';
+    SET LOCAL cms.actor_id = '$level_actor';
+    SET LOCAL cms.invoked_by = 'judge_gate';
+    DELETE FROM settings WHERE key = 'judge.verdict_detail';
+    INSERT INTO settings (key, kind, value_text, description)
+      VALUES ('judge.verdict_detail', 'int', '$1', 'the judge gate probe');
+    COMMIT" >/dev/null 2>&1
+}
+run_judge() {  # run_judge ; exits the gate on a runner failure
+  local output status
+  output="$(CMSLEARN_DATABASE_URL="$database_url" "$runner" --isolate "$work/isolate" \
+    --checker "$checker" --compiler "$compiler" --worker judge-gate 2>&1)"
+  status=$?
+  if [ "$status" -ne 0 ] || ! printf '%s' "$output" | grep -q 'verdict '; then
+    bad "the runner judged the level probe" "exit $status: $output"
+  fi
+}
+
+word_id="$(insert_submission "$wrong_source")"
+set_level 1
+run_judge
+if [ "$(verdict_of "$word_id")" = "wrong_answer" ] && [ "$(detail_of "$word_id")" = "wrong_answer" ]; then
+  ok "level 1 stores the verdict's word and nothing else"
+else
+  bad "level 1 stores the verdict's word and nothing else" \
+      "verdict: $(verdict_of "$word_id"), detail: $(detail_of "$word_id")"
+fi
+
+data_id="$(insert_submission "$wrong_source")"
+set_level 4
+run_judge
+data_detail="$(detail_of "$data_id")"
+if [ "$(verdict_of "$data_id")" = "wrong_answer" ] \
+  && printf '%s' "$data_detail" | grep -q 'input:' \
+  && printf '%s' "$data_detail" | grep -q 'expected:' \
+  && printf '%s' "$data_detail" | grep -q 'actual:'; then
+  ok "level 4 carries the failing case's input, expected and actual data"
+else
+  bad "level 4 carries the failing case's input, expected and actual data" \
+      "verdict: $(verdict_of "$data_id"), detail: ${data_detail:-empty}"
+fi
+
 # The stub is the gate's guard, not only its sandbox: it must refuse a redirect path that is not a name
 # inside the box, because that is exactly the mistake a host path makes and the stub used to hide it.
 refusal_box="$(mktemp -d)"

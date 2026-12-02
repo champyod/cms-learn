@@ -173,3 +173,95 @@ TEST_CASE("a task's standard wins over the site's and an unknown one is refused 
     CHECK(*chosen == accepted);
   }
 }
+
+TEST_CASE("a task's verdict detail wins over the site's, and an unknown level is refused by name",
+          "[judge][verdict-detail]") {
+  const auto from_task = cms::judge::resolve_verdict_detail("1", "4");
+  REQUIRE(from_task.has_value());
+  CHECK(*from_task == cms::judge::VerdictDetail::failing_case_data);
+
+  const auto from_site = cms::judge::resolve_verdict_detail("2", "");
+  REQUIRE(from_site.has_value());
+  CHECK(*from_site == cms::judge::VerdictDetail::failing_case);
+
+  const auto unknown = cms::judge::resolve_verdict_detail("5", "");
+  REQUIRE(!unknown.has_value());
+  CHECK(unknown.error().code == cms::ErrorCode::invalid_argument);
+  CHECK(unknown.error().message.find("5") != std::string::npos);
+
+  const auto missing = cms::judge::resolve_verdict_detail("", "");
+  REQUIRE(!missing.has_value());
+  CHECK(missing.error().message.find("judge.verdict_detail") != std::string::npos);
+
+  for (const auto accepted : cms::judge::k_verdict_detail_levels) {
+    const auto chosen = cms::judge::resolve_verdict_detail(std::string{accepted}, "");
+    REQUIRE(chosen.has_value());
+    CHECK(cms::judge::verdict_detail_name(*chosen) == accepted);
+  }
+}
+
+TEST_CASE("the four levels add one fact at a time, and only the last carries case data",
+          "[judge][verdict-detail]") {
+  const auto failure = cms::judge::FailingCase{.number = 2,
+                                               .runtime = "31 ms",
+                                               .reason = {},
+                                               .input = "4 7\n",
+                                               .expected = "11\n",
+                                               .actual = "12\n"};
+  const auto verdict = cms::judge::SubmissionVerdict::wrong_answer;
+
+  const auto word =
+      cms::judge::failing_case_detail(cms::judge::VerdictDetail::verdict_only, verdict, failure);
+  CHECK(word == "wrong_answer");
+
+  const auto named =
+      cms::judge::failing_case_detail(cms::judge::VerdictDetail::failing_case, verdict, failure);
+  CHECK(named.find("case 2") != std::string::npos);
+  CHECK(named.find("31 ms") == std::string::npos);
+  CHECK(named.find("4 7") == std::string::npos);
+  CHECK(named.find("11") == std::string::npos);
+
+  const auto timed = cms::judge::failing_case_detail(cms::judge::VerdictDetail::failing_case_runtime,
+                                                     verdict, failure);
+  CHECK(timed.find("case 2") != std::string::npos);
+  CHECK(timed.find("31 ms") != std::string::npos);
+  CHECK(timed.find("4 7") == std::string::npos);
+
+  const auto data = cms::judge::failing_case_detail(cms::judge::VerdictDetail::failing_case_data,
+                                                    verdict, failure);
+  CHECK(data.find("case 2") != std::string::npos);
+  CHECK(data.find("31 ms") != std::string::npos);
+  CHECK(data.find("input: 4 7") != std::string::npos);
+  CHECK(data.find("expected: 11") != std::string::npos);
+  CHECK(data.find("actual: 12") != std::string::npos);
+}
+
+TEST_CASE("a long case input is cut, the detail stays bounded, and the cut is said",
+          "[judge][verdict-detail]") {
+  const auto long_text = std::string(5000, 'x');
+  const auto failure = cms::judge::FailingCase{.number = 1,
+                                               .runtime = "10 ms",
+                                               .reason = {},
+                                               .input = long_text,
+                                               .expected = long_text,
+                                               .actual = long_text};
+  const auto detail = cms::judge::failing_case_detail(cms::judge::VerdictDetail::failing_case_data,
+                                                      cms::judge::SubmissionVerdict::wrong_answer,
+                                                      failure);
+  CHECK(detail.size() < 2000);
+  CHECK(detail.find("cut") != std::string::npos);
+  CHECK(detail.find(std::string(401, 'x')) == std::string::npos);
+  CHECK(detail.find(std::string(400, 'x')) != std::string::npos);
+}
+
+TEST_CASE("a compile reason is hidden at level one and shown above it", "[judge][verdict-detail]") {
+  const auto hidden = cms::judge::verdict_detail_with_reason(
+      cms::judge::VerdictDetail::verdict_only, cms::judge::SubmissionVerdict::compile_error,
+      "main.cpp:1: error: expected ';'");
+  CHECK(hidden == "compile_error");
+
+  const auto shown = cms::judge::verdict_detail_with_reason(
+      cms::judge::VerdictDetail::failing_case, cms::judge::SubmissionVerdict::compile_error,
+      "main.cpp:1: error: expected ';'");
+  CHECK(shown.find("compile_error: main.cpp:1") != std::string::npos);
+}

@@ -158,6 +158,7 @@ why it is not offered as a setting.
 | Key | Kind | Tier | Default | Reload |
 |---|---|---|---|---|
 | `judge.cpp_standard` | text | operator | `gnu++17` | hot |
+| `judge.verdict_detail` | int | operator | `3` | hot |
 | `judge.enabled` | bool | operator | `true` | hot |
 | `judge.concurrency` | int | operator | `4` | restart |
 | `judge.time_limit_ms` | int | operator | `2000` | hot |
@@ -173,6 +174,13 @@ why it is not offered as a setting.
 
 The sandbox image digest is not here: it belongs to the release, and a judge that runs a different
 image from the one the release names is a defect, not a preference.
+
+`judge.verdict_detail` is how much of a failing case a verdict shows: `1` the verdict's word only,
+`2` the failing case named, `3` the failing case named with its runtime, and `4` the failing case with
+its input, expected output and actual output. Level `4` is the only level that hands a learner a
+hidden case's data, so `3` is the default: naming the case and its time teaches without giving the
+judging data away. A task may override it per task through the `verdict_detail` task field, and a
+value outside `1`–`4` is refused by name at the judge rather than silently defaulted.
 
 ### Sessions and access
 

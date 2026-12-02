@@ -24,6 +24,8 @@ constexpr std::string_view TASK_ID = "claim-worker-test";
 constexpr std::int64_t TASK_VERSION = 1;
 constexpr std::string_view STANDARD_TASK = "standard-probe-task";
 constexpr std::string_view STANDARD_SETTING = "judge.cpp_standard";
+constexpr std::string_view DETAIL_TASK = "verdict-detail-probe-task";
+constexpr std::string_view DETAIL_SETTING = "judge.verdict_detail";
 constexpr std::string_view STANDARD_ACTOR = "a1111111-2222-4333-8444-555555555555";
 constexpr std::string_view WORKER = "worker-a";
 constexpr std::string_view OTHER_WORKER = "worker-b";
@@ -374,6 +376,80 @@ auto write_task_field(const std::shared_ptr<::drogon::orm::DbClient>& client, st
   });
 }
 
+auto seed_detail_fixtures(const std::shared_ptr<::drogon::orm::DbClient>& client) -> void {
+  as_administrator(client, [](cms::db::connection& tx) {
+    tx.execute_text("INSERT INTO task_types (id, title_en, position) VALUES ('batch', 'Batch', 1) "
+                    "ON CONFLICT (id) DO NOTHING",
+                    {});
+    tx.execute_text(
+        "INSERT INTO task_field_defs (task_type_id, key, kind, label_en, choices, position) "
+        "VALUES ('batch', 'verdict_detail', 'choice', 'Verdict detail', "
+        "'[\"1\", \"2\", \"3\", \"4\"]'::jsonb, 80) "
+        "ON CONFLICT (task_type_id, key) DO NOTHING",
+        {});
+    tx.execute_text("DELETE FROM task_field_values WHERE task_id = $1",
+                    {std::string{DETAIL_TASK}});
+    tx.execute_text("DELETE FROM tasks WHERE id = $1", {std::string{DETAIL_TASK}});
+    tx.execute_text(
+        "INSERT INTO tasks (id, version, task_type, status, title_en, title_th, difficulty, time_limit_ms, "
+        "memory_used_limit_mb, memory_reserved_limit_mb, checker, origin, verification, solution, content_hash) "
+        "VALUES ($1, 1, 'batch', 'draft', 'Detail probe', 'probe', 800, 1000, 256, 512, 'token', 'original', "
+        "'pending', '', repeat('0', 64))",
+        {std::string{DETAIL_TASK}});
+    tx.execute_text("DELETE FROM settings WHERE key = $1", {std::string{DETAIL_SETTING}});
+  });
+}
+
+auto write_site_detail(const std::shared_ptr<::drogon::orm::DbClient>& client, std::string_view value)
+    -> void {
+  as_administrator(client, [value](cms::db::connection& tx) {
+    tx.execute_text("DELETE FROM settings WHERE key = $1", {std::string{DETAIL_SETTING}});
+    tx.execute_text(
+        "INSERT INTO settings (key, kind, value_text, description) "
+        "VALUES ($1, 'int', $2, 'the verdict detail probe')",
+        {std::string{DETAIL_SETTING}, std::string{value}});
+  });
+}
+
+auto write_task_detail(const std::shared_ptr<::drogon::orm::DbClient>& client, std::string_view jsonb)
+    -> void {
+  as_administrator(client, [jsonb](cms::db::connection& tx) {
+    tx.execute_text("DELETE FROM task_field_values WHERE task_id = $1 AND task_version = 1 AND "
+                    "field_key = 'verdict_detail'",
+                    {std::string{DETAIL_TASK}});
+    tx.execute_text(
+        "INSERT INTO task_field_values (task_id, task_version, field_key, value) "
+        "VALUES ($1, 1, 'verdict_detail', $2::jsonb)",
+        {std::string{DETAIL_TASK}, std::string{jsonb}});
+  });
+}
+
+auto clear_detail_fixtures(const std::shared_ptr<::drogon::orm::DbClient>& client) -> void {
+  as_administrator(client, [](cms::db::connection& tx) {
+    tx.execute_text("DELETE FROM settings WHERE key = $1", {std::string{DETAIL_SETTING}});
+    tx.execute_text("DELETE FROM task_field_values WHERE task_id = $1", {std::string{DETAIL_TASK}});
+  });
+}
+
+auto insert_detail_submission(cms::db::connection& database, std::string_view id) -> void {
+  database(sqlpp::delete_from(cms::db::submissions).where(cms::db::submissions.id == std::string{id}));
+  database(sqlpp::insert_into(cms::db::submissions)
+               .set(cms::db::submissions.id = std::string{id},
+                    cms::db::submissions.accountId = std::string{ACCOUNT},
+                    cms::db::submissions.taskId = std::string{DETAIL_TASK},
+                    cms::db::submissions.taskVersion = TASK_VERSION,
+                    cms::db::submissions.source = std::string{"int main() { return 1; }"}));
+}
+
+auto stored_detail(cms::db::connection& database, std::string_view id) -> std::string {
+  for (const auto& row : database(sqlpp::select(cms::db::submissions.verdictDetail)
+                                      .from(cms::db::submissions)
+                                      .where(cms::db::submissions.id == std::string{id}))) {
+    return row.verdictDetail.has_value() ? std::string{*row.verdictDetail} : std::string{};
+  }
+  return {};
+}
+
 }  // namespace
 
 TEST_CASE("the standard the compiler is handed is the task's, then the site's, both read from rows",
@@ -446,4 +522,113 @@ TEST_CASE("the standard the compiler is handed is the task's, then the site's, b
   CHECK(refused_field.error().message.find("c++2b") != std::string::npos);
 
   clear_site_standard(client);
+}
+
+TEST_CASE("the detail level the site and the task name is the level the stored verdict shows",
+          "[claim][verdict-detail][live]") {
+  if (!has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  auto database = live_database();
+  const auto client = live_client();
+  // The audited writes below name this administrator, and audit_events carries a foreign key to the row.
+  database.execute_text("INSERT INTO admin_accounts (id, handle, status) "
+                        "VALUES ($1::uuid, 'detail_probe', 'active') ON CONFLICT (id) DO NOTHING",
+                        {std::string{STANDARD_ACTOR}});
+  given_account(database);
+  seed_detail_fixtures(client);
+
+  // With no row at all, the declared default is 3: the failing case named with its runtime.
+  const auto defaulted = cms::judge::site_verdict_detail(database);
+  REQUIRE(defaulted.has_value());
+  CHECK(*defaulted == "3");
+  const auto silent_task = cms::judge::task_verdict_detail(database, DETAIL_TASK, TASK_VERSION);
+  REQUIRE(silent_task.has_value());
+  CHECK(!silent_task->has_value());
+  const auto defaulted_level = cms::judge::resolve_verdict_detail(*defaulted, "");
+  REQUIRE(defaulted_level.has_value());
+  CHECK(*defaulted_level == cms::judge::VerdictDetail::failing_case_runtime);
+
+  // Level 1: the site row names the word only, and the stored row is exactly that word.
+  write_site_detail(client, "1");
+  const auto site_one = cms::judge::site_verdict_detail(database);
+  REQUIRE(site_one.has_value());
+  CHECK(*site_one == "1");
+  const auto level_one = cms::judge::resolve_verdict_detail(*site_one, "");
+  REQUIRE(level_one.has_value());
+  CHECK(*level_one == cms::judge::VerdictDetail::verdict_only);
+
+  const auto failure = cms::judge::FailingCase{.number = 2,
+                                               .runtime = "31 ms",
+                                               .reason = {},
+                                               .input = "4 7\n",
+                                               .expected = "11\n",
+                                               .actual = "12\n"};
+  const auto word = cms::judge::failing_case_detail(
+      *level_one, cms::judge::SubmissionVerdict::wrong_answer, failure);
+  CHECK(word == "wrong_answer");
+  constexpr std::string_view FIRST_ROW = "44444444-4444-4444-8444-444444444401";
+  insert_detail_submission(database, FIRST_ROW);
+  const auto wrote_word = cms::judge::finish_submission(
+      database, FIRST_ROW,
+      cms::judge::Judgement{.verdict = cms::judge::SubmissionVerdict::wrong_answer, .detail = word});
+  REQUIRE(wrote_word.has_value());
+  CHECK(stored_detail(database, FIRST_ROW) == "wrong_answer");
+
+  // The task's field wins over the site's, and level 4's data — cut, with the cut said — is what is stored.
+  write_site_detail(client, "2");
+  write_task_detail(client, "\"4\"");
+  const auto site_two = cms::judge::site_verdict_detail(database);
+  REQUIRE(site_two.has_value());
+  CHECK(*site_two == "2");
+  const auto field_four = cms::judge::task_verdict_detail(database, DETAIL_TASK, TASK_VERSION);
+  REQUIRE(field_four.has_value());
+  REQUIRE(field_four->has_value());
+  CHECK(*field_four == "4");
+  const auto level_four = cms::judge::resolve_verdict_detail(*site_two, **field_four);
+  REQUIRE(level_four.has_value());
+  CHECK(*level_four == cms::judge::VerdictDetail::failing_case_data);
+
+  const auto long_actual = std::string(1000, 'y');
+  const auto data_failure = cms::judge::FailingCase{.number = 2,
+                                                    .runtime = "31 ms",
+                                                    .reason = {},
+                                                    .input = "4 7\n",
+                                                    .expected = "11\n",
+                                                    .actual = long_actual};
+  const auto data = cms::judge::failing_case_detail(
+      *level_four, cms::judge::SubmissionVerdict::wrong_answer, data_failure);
+  CHECK(data.find("case 2") != std::string::npos);
+  CHECK(data.find("input: 4 7") != std::string::npos);
+  CHECK(data.find("expected: 11") != std::string::npos);
+  CHECK(data.find("cut") != std::string::npos);
+  CHECK(data.size() < 2000);
+  constexpr std::string_view SECOND_ROW = "44444444-4444-4444-8444-444444444402";
+  insert_detail_submission(database, SECOND_ROW);
+  const auto wrote_data = cms::judge::finish_submission(
+      database, SECOND_ROW,
+      cms::judge::Judgement{.verdict = cms::judge::SubmissionVerdict::wrong_answer, .detail = data});
+  REQUIRE(wrote_data.has_value());
+  const auto stored = stored_detail(database, SECOND_ROW);
+  CHECK(stored == data);
+  CHECK(stored.size() < 2000);
+
+  // A level outside 1-4 is refused by name, so it never reaches the stored row.
+  write_site_detail(client, "0");
+  const auto bad_site = cms::judge::site_verdict_detail(database);
+  REQUIRE(bad_site.has_value());
+  CHECK(*bad_site == "0");
+  const auto refused_site = cms::judge::resolve_verdict_detail(*bad_site, "");
+  REQUIRE(!refused_site.has_value());
+  CHECK(refused_site.error().message.find("0") != std::string::npos);
+  write_task_detail(client, "\"9\"");
+  const auto bad_field = cms::judge::task_verdict_detail(database, DETAIL_TASK, TASK_VERSION);
+  REQUIRE(bad_field.has_value());
+  REQUIRE(bad_field->has_value());
+  CHECK(*bad_field == "9");
+  const auto refused_field = cms::judge::resolve_verdict_detail(*bad_site, **bad_field);
+  REQUIRE(!refused_field.has_value());
+  CHECK(refused_field.error().message.find("9") != std::string::npos);
+
+  clear_detail_fixtures(client);
 }

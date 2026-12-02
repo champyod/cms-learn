@@ -14,6 +14,8 @@ struct VerdictView {
   bool is_pending{true};
   /// The stored `submissions.verdict` value; meaningful only when @ref is_pending is false.
   std::string verdict;
+  /// The detail the judge wrote at the level the site and task allow; empty when the row carries none.
+  std::string detail{};
 };
 
 /// @brief Builds the model the verdict fragment renders from.

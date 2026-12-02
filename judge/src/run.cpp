@@ -131,6 +131,66 @@ auto case_run(const RunSettings& settings, const TaskRun& task, const std::files
   return spec;
 }
 
+constexpr std::size_t VERDICT_DATA_BYTES = 400;
+
+/// A UTF-8-safe cut, so a Thai case's data does not become a broken glyph at the boundary.
+auto clipped(std::string_view text) -> std::string {
+  if (text.size() <= VERDICT_DATA_BYTES) {
+    return std::string{text};
+  }
+  auto end = VERDICT_DATA_BYTES;
+  while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) {
+    --end;
+  }
+  return std::string{text.substr(0, end)};
+}
+
+auto is_clipped(std::string_view text) -> bool { return text.size() > VERDICT_DATA_BYTES; }
+
+auto unsigned_number(std::string_view text) -> std::optional<std::int64_t> {
+  if (text.empty()) {
+    return std::nullopt;
+  }
+  auto value = std::int64_t{0};
+  const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
+  if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size()) {
+    return std::nullopt;
+  }
+  return value;
+}
+
+/// isolate reports the run's time as seconds with a decimal point; a detail shows whole milliseconds.
+auto runtime_milliseconds(std::string_view seconds) -> std::optional<std::int64_t> {
+  const auto dot = seconds.find('.');
+  const auto whole = unsigned_number(seconds.substr(0, dot));
+  if (!whole) {
+    return std::nullopt;
+  }
+  auto fraction = std::int64_t{0};
+  if (dot != std::string_view::npos) {
+    auto digits = std::string{seconds.substr(dot + 1)};
+    digits.resize(3, '0');
+    const auto parsed = unsigned_number(digits);
+    if (!parsed) {
+      return std::nullopt;
+    }
+    fraction = *parsed;
+  }
+  return *whole * 1000 + fraction;
+}
+
+auto runtime_label(const RunOutcome& outcome) -> std::string {
+  const auto entry = outcome.meta.find("time");
+  if (entry == outcome.meta.end()) {
+    return {};
+  }
+  const auto millis = runtime_milliseconds(trimmed(entry->second));
+  if (!millis) {
+    return {};
+  }
+  return std::to_string(*millis) + " ms";
+}
+
 }  // namespace
 
 auto is_cpp_standard(std::string_view candidate) -> bool {
@@ -208,6 +268,89 @@ auto submission_verdict_name(SubmissionVerdict verdict) -> std::string_view {
       return "failed";
   }
   return "failed";
+}
+
+auto is_verdict_detail(std::string_view candidate) -> bool {
+  return std::ranges::any_of(k_verdict_detail_levels,
+                             [candidate](std::string_view accepted) { return accepted == candidate; });
+}
+
+auto resolve_verdict_detail(std::string_view site, std::string_view task) -> Result<VerdictDetail> {
+  const auto chosen = task.empty() ? site : task;
+  if (chosen.empty()) {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument,
+                    "no verdict detail is named: the task declares none and judge.verdict_detail is unset"));
+  }
+  if (!is_verdict_detail(chosen)) {
+    auto accepted = std::string{};
+    for (const auto candidate : k_verdict_detail_levels) {
+      accepted += accepted.empty() ? std::string{candidate} : ", " + std::string{candidate};
+    }
+    return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                       "the verdict detail '" + std::string{chosen} +
+                                           "' is not a level the judge accepts: " + accepted));
+  }
+  if (chosen == "1") {
+    return VerdictDetail::verdict_only;
+  }
+  if (chosen == "2") {
+    return VerdictDetail::failing_case;
+  }
+  if (chosen == "3") {
+    return VerdictDetail::failing_case_runtime;
+  }
+  return VerdictDetail::failing_case_data;
+}
+
+auto verdict_detail_name(VerdictDetail level) -> std::string_view {
+  switch (level) {
+    case VerdictDetail::verdict_only:
+      return "1";
+    case VerdictDetail::failing_case:
+      return "2";
+    case VerdictDetail::failing_case_runtime:
+      return "3";
+    case VerdictDetail::failing_case_data:
+      return "4";
+  }
+  return "3";
+}
+
+auto failing_case_detail(VerdictDetail level, SubmissionVerdict verdict, const FailingCase& failure)
+    -> std::string {
+  auto detail = std::string{submission_verdict_name(verdict)};
+  if (level == VerdictDetail::verdict_only) {
+    return detail;
+  }
+  detail += ": case " + std::to_string(failure.number);
+  if (level != VerdictDetail::failing_case && !failure.runtime.empty()) {
+    detail += " (" + failure.runtime + ")";
+  }
+  if (!failure.reason.empty()) {
+    detail += " — " + failure.reason;
+  }
+  if (level == VerdictDetail::failing_case_data) {
+    detail += "\ninput: " + clipped(failure.input);
+    detail += "\nexpected: " + clipped(failure.expected);
+    detail += "\nactual: " + clipped(failure.actual);
+    if (is_clipped(failure.input) || is_clipped(failure.expected) || is_clipped(failure.actual)) {
+      detail += "\n(the case data was cut to " + std::to_string(VERDICT_DATA_BYTES) +
+                " bytes per field)";
+    }
+  }
+  return detail;
+}
+
+auto verdict_detail_with_reason(VerdictDetail level, SubmissionVerdict verdict,
+                                std::string_view reason) -> std::string {
+  auto detail = std::string{submission_verdict_name(verdict)};
+  if (level == VerdictDetail::verdict_only || reason.empty()) {
+    return detail;
+  }
+  detail += ": ";
+  detail += reason;
+  return detail;
 }
 
 /// Whether the run finished the way isolate reports a clean exit: `status: OK` from the supervisor's own
@@ -338,27 +481,30 @@ auto judge_in_box(const RunSettings& settings, const TaskRun& task, std::string_
     return std::unexpected(compiled.error());
   }
   if (const auto verdict = compile_verdict(*compiled)) {
-    const auto reason = first_line(read_text(sandbox_root / std::string{COMPILE_ERROR}));
-    auto detail = std::string{submission_verdict_name(*verdict)};
-    if (!reason.empty()) {
-      detail += ": " + reason;
-    }
-    return Judgement{.verdict = *verdict, .detail = std::move(detail)};
+    return Judgement{.verdict = *verdict,
+                     .detail = verdict_detail_with_reason(
+                         task.verdict_detail, *verdict,
+                         first_line(read_text(sandbox_root / std::string{COMPILE_ERROR})))};
   }
   if (!std::filesystem::exists(sandbox_root / std::string{PROGRAM})) {
-    return Judgement{.verdict = SubmissionVerdict::compile_error,
-                     .detail = "the compiler reported success but wrote no solution"};
+    return Judgement{
+        .verdict = SubmissionVerdict::compile_error,
+        .detail = verdict_detail_with_reason(task.verdict_detail, SubmissionVerdict::compile_error,
+                                             "the compiler reported success but wrote no solution")};
   }
 
   const auto input_path = sandbox_root / "input.txt";
   const auto answer_path = sandbox_root / "answer.txt";
+  const auto output_path = sandbox_root / "output.txt";
   std::error_code discarded;
+  auto case_number = std::size_t{0};
   for (const auto& one : task.cases) {
+    ++case_number;
     if (!write_text(input_path, one.input) || !write_text(answer_path, one.expected_output)) {
       return std::unexpected(
           Error::make(ErrorCode::unavailable, "cannot stage a case in the box"));
     }
-    std::filesystem::remove(sandbox_root / "output.txt", discarded);
+    std::filesystem::remove(output_path, discarded);
 
     const auto ran = run_sandboxed(case_run(settings, task, box), settings.isolate);
     if (!ran) {
@@ -373,27 +519,43 @@ auto judge_in_box(const RunSettings& settings, const TaskRun& task, std::string_
     if (!memory) {
       return std::unexpected(memory.error());
     }
+    const auto actual = read_text(output_path);
+    const auto failure = FailingCase{.number = case_number,
+                                     .runtime = runtime_label(*ran),
+                                     .reason = {},
+                                     .input = one.input,
+                                     .expected = one.expected_output,
+                                     .actual = actual};
     if (*memory) {
-      return **memory;
+      auto failed = failure;
+      failed.reason = (*memory)->detail;
+      return Judgement{.verdict = (*memory)->verdict,
+                       .detail = failing_case_detail(task.verdict_detail, (*memory)->verdict, failed)};
     }
     if (*sandbox) {
       return Judgement{.verdict = **sandbox,
-                       .detail = std::string{submission_verdict_name(**sandbox)}};
+                       .detail = failing_case_detail(task.verdict_detail, **sandbox, failure)};
     }
 
     const auto checked = run_checker(task.checker, input_path.string(),
-                                     (sandbox_root / "output.txt").string(), answer_path.string());
+                                     output_path.string(), answer_path.string());
     if (!checked) {
+      auto failed = failure;
+      failed.reason = "the checker produced no verdict: " + checked.error().message;
       return Judgement{.verdict = SubmissionVerdict::checker_failed,
-                       .detail = "the checker produced no verdict: " + checked.error().message};
+                       .detail = failing_case_detail(task.verdict_detail,
+                                                     SubmissionVerdict::checker_failed, failed)};
     }
     if (*checked != Verdict::ok) {
-      return Judgement{.verdict = checker_verdict(*checked),
-                       .detail = std::string{verdict_name(*checked)}};
+      const auto verdict = checker_verdict(*checked);
+      return Judgement{.verdict = verdict,
+                       .detail = failing_case_detail(task.verdict_detail, verdict, failure)};
     }
   }
   return Judgement{.verdict = SubmissionVerdict::accepted,
-                   .detail = "every case matched the answer"};
+                   .detail = task.verdict_detail == VerdictDetail::verdict_only
+                                 ? std::string{submission_verdict_name(SubmissionVerdict::accepted)}
+                                 : std::string{"every case matched the answer"}};
 }
 
 auto judge_submission(const RunSettings& settings, const TaskRun& task, std::string_view source)
