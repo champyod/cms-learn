@@ -18,6 +18,7 @@
 #include <cms/api/settings_defaults.hpp>
 #include <cms/api/settings_page.hpp>
 #include <cms/api/web.hpp>
+#include <cms/db/tables.hpp>
 
 namespace cms::api {
 namespace {
@@ -77,7 +78,7 @@ auto organisations_model(db::connection& database) -> nlohmann::json {
        database(sqlpp::select(sqlpp::all_of(db::organisations))
                     .from(db::organisations)
                     .order_by(db::organisations.name.asc()))) {
-    rows.push_back({{"id", row.id.value()}, {"name", row.name.value()}});
+    rows.push_back(nlohmann::json{{"id", std::string{row.id}}, {"name", std::string{row.name}}});
   }
   return rows;
 }
