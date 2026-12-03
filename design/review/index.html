@@ -549,6 +549,12 @@ body[data-wide] .wrap { max-width: 1840px; }
 .pp[data-ml-state="arrival"] .vd-result { animation: mlarrive .28s ease-out; }
 @keyframes mlarrive { from { opacity: 0; transform: translateY(6px); } }
 .pp[data-ml="none"] [data-ml-state] .vd-result, .pp[data-ml="none"] .vd-result { animation: none !important; }
+/* Motion, played: each surface uses its own variable, so one level cannot borrow another's budget. */
+.motion .ml-submit { justify-self: start; transition: transform var(--ml-press, 0ms) ease, background-color var(--ml-press, 0ms) ease; }
+.motion .ml-submit:active { transform: scale(.96); }
+.motion .vd-result { animation: mlarrive var(--ml-arrive, 0ms) ease-out; }
+.motion[data-reduced="1"] .ml-submit, .motion[data-reduced="1"] .vd-result { transition: none; animation: none; }
+.ml-log { margin: 4px 0 0; font-size: 11px; color: #6f6759; font-variant-numeric: tabular-nums; }
 .ml-state { margin: 8px 0 0; font-size: 11.5px; color: #6f6759; }
 .ml-reduced { position: relative; }
 /* ---- the table ---- */

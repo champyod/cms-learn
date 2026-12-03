@@ -640,13 +640,10 @@ function samplePage(layout, note = "The grid has 3 rows and 4 columns. Five move
 
 /* Motion is judged by watching one surface change, so every level is drawn on the recorded task page
  * with the state named on it, and the reduced-motion frame is drawn beside it rather than described. */
+/* A still cannot show motion, so the level is played: each surface moves on its own budget, once, and
+ * the time it took is printed beside it. Reduced motion is a separate chip that plays nothing. */
 function motionPage(level, state) {
-  const LABEL = {
-    rest: "at rest",
-    press: "while the submit is pressed",
-    arrival: "as the verdict arrives",
-    reduced: "the same arrival, with reduced motion asked for",
-  }[state] || state;
+  const reduced = state === "reduced";
   const code = `int main() {
   int n, m; cin &gt;&gt; n &gt;&gt; m;
   return 0;
@@ -654,11 +651,47 @@ function motionPage(level, state) {
   const lines = `<ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol>`;
   const editor = `<div class="edx edx-follow"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span></div><div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div>`;
   const verdict = `<div class="vd-result" role="status" aria-live="polite"><p class="vd-sub">Subtask 1 · 20 points</p><div class="vd-table"><div class="vd-row"><span class="tl-dim">#1</span><span class="vd-pill vd-ac">AC</span><span class="tl-dim">0.01 s</span><span class="tl-dim">4 MB</span></div><div class="vd-row"><span class="tl-dim">#2</span><span class="vd-pill vd-wa">WA</span><span class="tl-dim">0.02 s</span><span class="tl-dim">4 MB</span></div></div></div>`;
+  const submit = `<button type="button" class="tl-btn primary ml-submit" data-probe="submit">Submit</button>`;
   const statement = `<div class="stm stm-mixed"><section class="stm-s stm-article"><h2>Statement</h2><p>You are given a grid of n rows and m columns. Each cell is either free or blocked.</p></section></div>`;
-  const pane = `<div class="tpp-pane">${editor}<div class="vd-pane">${state === "rest" ? "" : verdict}</div></div>`;
-  const page = `<div class="tpp tpp-two tpp-resize" data-ml="${level}" data-ml-state="${state}"><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div>${pane}</div><p class="ml-state">${LABEL} · motion level: ${level}</p>`;
-  const framed = state === "reduced" ? `<div class="ml-reduced">${page}</div>` : page;
-  return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), framed);
+  const pane = `<div class="tpp-pane">${editor}${submit}<div class="vd-pane ml-pane" data-probe="pane"></div></div>`;
+  const page = `<div class="tpp tpp-two tpp-resize motion" data-ml="${level}"${reduced ? ' data-reduced="1"' : ""}><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div>${pane}</div>`;
+  window.MOTION_PENDING = { level, reduced };
+  return tasksPage(`<span class="tl-h">Get a task</span>`, recordedTopicColumn(""), page);
+}
+
+/* The cycle itself: press the submit, land the verdict, and report each duration as it finishes. It
+ * waits for its own page, because the stage is replaced after the view is built. */
+function motionCycle(level, reduced) {
+  const budget = { none: 0, micro: 140, standard: 240, expressive: 420 }[level] || 0;
+  const time = reduced ? 0 : budget;
+  const run = () => {
+    const pages = document.querySelectorAll("#stage .motion");
+    const page = pages[pages.length - 1];
+    if (!page || page.dataset.started === "1") return pages.length > 0;
+    page.dataset.started = "1";
+    const pane = page.querySelector('[data-probe="pane"]');
+    const btn = page.querySelector('[data-probe="submit"]');
+    const report = (surface, ms) => {
+      const line = document.createElement("p");
+      line.className = "ml-log";
+      line.textContent = `${surface} · ${ms} ms`;
+      page.querySelector(".tpp-pane").appendChild(line);
+    };
+    page.style.setProperty("--ml-press", `${Math.round(time * 0.5)}ms`);
+    page.style.setProperty("--ml-arrive", `${time}ms`);
+    if (reduced) report("reduced motion: every state changes instantly", 0);
+    btn.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    setTimeout(() => {
+      btn.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      report("submit press", Math.round(time * 0.5));
+      pane.innerHTML = '<div class="vd-result" role="status" aria-live="polite"><p class="vd-sub">Subtask 1 · 20 points</p><div class="vd-table"><div class="vd-row"><span class="tl-dim">#1</span><span class="vd-pill vd-ac">AC</span><span class="tl-dim">0.01 s</span><span class="tl-dim">4 MB</span></div><div class="vd-row"><span class="tl-dim">#2</span><span class="vd-pill vd-wa">WA</span><span class="tl-dim">0.02 s</span><span class="tl-dim">4 MB</span></div></div></div>';
+      report("verdict arrival", time);
+    }, Math.round(time * 0.5) + 40);
+    return true;
+  };
+  if (run()) return;
+  let tries = 0;
+  const timer = setInterval(() => { tries += 1; if (run() || tries > 40) clearInterval(timer); }, 100);
 }
 
 const ERROR_TERMINAL = `<div class="ep"><div class="ep-inner"><div class="ep-tui" role="dialog" aria-label="The bank did not answer">
@@ -1714,6 +1747,15 @@ function viewFor(d, optId, optIds) {
 const strip = document.getElementById("strip");
 const stage = document.getElementById("stage");
 
+/* A script tag inside an assigned innerHTML never runs, so the motion cycle is started here, after the
+ * page is on screen. */
+function startPendingMotion() {
+  const pending = window.MOTION_PENDING;
+  if (!pending) return;
+  window.MOTION_PENDING = null;
+  motionCycle(pending.level, pending.reduced);
+}
+
 function render() {
   const d = DIMS[position - 1];
   const recorded = window.RECORDED_ANSWERS || {};
@@ -1750,6 +1792,7 @@ function render() {
 
   document.body.toggleAttribute("data-wide", ["shell", "width", "grid", "density"].includes(d.id));
   stage.innerHTML = viewFor(d, chosen, (answers[d.id] && answers[d.id].sel) || []);
+  startPendingMotion();
   if (d.id === "shell" && chosen === "split") {
     const editor = stage.querySelector(".sh-main .pp-ed");
     const pane = stage.querySelector(".sh-pane-right");
