@@ -149,7 +149,7 @@ to screenshot a particular answer. **Delete it and its screenshots in the same t
 | 43 | empty | **Nearest alternative** — the empty bank names the nearest topic that does have tasks and offers to switch the filter to it |
 | 44 | loading | **Skeleton** — grey blocks in the final row shape, so the layout holds while the server answers |
 | 46 | error | **Full error page** — a dedicated screen, because the operator wants the page to own the moment rather than apologise beside the table |
-| 47 | error-page-layout | **A terminal that admits it** — the failure printed in a TUI, the next commands as rows that take a click and a keyboard, and the prompt sharing the topic filter's field |
+| 47 | error-page-layout | **A terminal** — recorded under `error` as `page-tui`: the screen is a terminal, the failure printed, the next commands as rows that take a click and a key, and the prompt sharing the topic filter's field |
 | 76 | muted-tone | **Darken** — `#ada395` at 7.52:1 clears the recorded 7:1 floor; restate would split the floor, rules-only moves the tone off text, and two tones adds a second quiet value |
 | — | page inventory | **Three surfaces, stated by the operator:** the map (home, USACO-style relative graph, choose topics), the curriculum (IOI-style listing), and the tasks page (list + topics multi-select on the side, plus a random task and a new task that cost credits, shown with a currency mark). |
 | — | shell refinement | **The split applies to an opened task only**: every other page is the bar plus the working column, with no editor pane. Stated by the operator while the home page was being judged. |

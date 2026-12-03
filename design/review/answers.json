@@ -138,6 +138,6 @@
     "page"
   ],
   "error-page-layout": [
-    "mock-terminal"
+    "page-tui"
   ]
 }

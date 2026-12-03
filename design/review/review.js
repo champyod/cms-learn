@@ -587,6 +587,15 @@ function tasksPage(actsHtml, chooserHtml, resultBody) {
 
 /* Each decision knows how to apply one of its options to the preview, keyed by the decision id.
  * A decision with no entry shows today's page, and the strip says so rather than pretending. */
+const ERROR_TERMINAL = `<div class="ep"><div class="ep-inner"><div class="ep-tui" role="dialog" aria-label="The bank did not answer">
+        <div class="ep-tui-bar"><i></i><i></i><i></i><span>cms-learn — tasks</span></div>
+        <div class="ep-tui-log"><span>$ open tasks</span><span><b>error 503</b> the bank did not answer</span><span>what next?</span></div>
+        <button type="button" class="ep-tui-opt kbd" data-probe="opt"><span>›</span>try again<em style="margin-left:auto;color:#6f6759;font-style:normal">enter</em></button>
+        <button type="button" class="ep-tui-opt" data-probe="opt"><span>›</span>back to the bank</button>
+        <button type="button" class="ep-tui-opt" data-probe="opt"><span>›</span>report this</button>
+        <label class="ep-tui-prompt"><span>$</span><input class="tk-i" data-probe="type" placeholder="type a command" readonly></label>
+      </div></div></div>`;
+
 const APPLY = {
   energy: (optId) => taskPage({ energy: ENERGY[optId] ?? TODAY_ENERGY }),
   technicality: (optId) => taskPage({ energy: levelFor("energy"), register: optId }) + casesFor(optId, levelFor("energy")),
@@ -1251,34 +1260,13 @@ test 4  AC   0.01s   4MB</pre>`,
       toast: `<div class="er-toast">${MSG} <span class="tl-btn">Retry</span></div>`,
       modal: `<div class="er-modal"><div class="er-modal-box"><b>Could not load</b><span>${MSG}</span><span class="tl-btn primary">Retry</span><span class="tl-btn">Close</span></div></div>`,
       page: `<div class="er-page"><b>503</b><span>${MSG}</span><span class="tl-btn primary">Retry</span></div>`,
+      "page-tui": ERROR_TERMINAL,
     }[optId];
     if (!BODY) return taskPage({ energy: levelFor("energy") });
     const acts = `<span class="tl-h">Get a task</span>
       <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
       <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`;
     return tasksPage(acts, `<span class="tl-h">Topics</span><div class="tk-field"><div class="tk-bar"><span class="tk-t">bfs<span class="tk-x" role="button">×</span></span><span class="tk-t">graphs<span class="tk-x" role="button">×</span></span><input class="tk-i" placeholder="Filter topics" readonly></div></div>`, BODY);
-  },
-  "error-page-layout": (optId) => {
-    const say = "The page you asked for did not load.";
-    const retry = `<span class="tl-btn primary">Try again</span><span class="tl-btn">Back to the bank</span>`;
-    const BODY = {
-      "segmented-code": `<div class="ep"><div class="ep-inner"><div class="ep-code"><span>5</span><span>0</span><span>3</span></div><p class="ep-say">${say}</p>${retry}</div></div>`,
-      "drifting-card": `<div class="ep"><div class="ep-card"><i></i><i></i><i></i></div><div class="ep-inner"><div class="ep-code"><span>5</span><span>0</span><span>3</span></div><p class="ep-say">${say}</p>${retry}</div></div>`,
-      "mock-terminal": `<div class="ep"><div class="ep-inner"><div class="ep-tui" role="dialog" aria-label="The bank did not answer">
-        <div class="ep-tui-bar"><i></i><i></i><i></i><span>cms-learn — tasks</span></div>
-        <div class="ep-tui-log"><span>$ open tasks</span><span><b>error 503</b> the bank did not answer</span><span>what next?</span></div>
-        <button type="button" class="ep-tui-opt kbd" data-probe="opt"><span>›</span>try again<em style="margin-left:auto;color:#6f6759;font-style:normal">enter</em></button>
-        <button type="button" class="ep-tui-opt" data-probe="opt"><span>›</span>back to the bank</button>
-        <button type="button" class="ep-tui-opt" data-probe="opt"><span>›</span>report this</button>
-        <label class="ep-tui-prompt"><span>$</span><input class="tk-i" data-probe="type" placeholder="type a command" readonly></label>
-      </div></div></div>`,
-      "sticker-note": `<div class="ep"><div class="ep-inner"><div class="ep-sticker">503</div><p class="ep-note">this page is not here right now — nothing you did</p>${retry}</div></div>`,
-      "coming-apart": `<div class="ep"><div class="ep-apart"><span>Tasks</span><span>Topics</span><span>Get a task</span></div><div class="ep-inner" style="position:absolute"><div class="ep-code"><span>5</span><span>0</span><span>3</span></div>${retry}</div></div>`,
-      "empty-grid": `<div class="ep"><div class="ep-inner"><div class="ep-void"><span></span><span></span><span></span><span></span></div><p class="ep-say">${say}</p>${retry}</div></div>`,
-      "none-plain": `<div class="ep"><div class="ep-inner"><div class="ep-code"><span>5</span><span>0</span><span>3</span></div><p class="ep-say">${say}</p>${retry}</div></div>`,
-    }[optId];
-    if (BODY === undefined) return taskPage({ energy: levelFor("energy") });
-    return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span><span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`, recordedTopicColumn(""), BODY);
   },
   "error-mark": (optId) => {
     const MARK = {
