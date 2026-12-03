@@ -638,6 +638,29 @@ function samplePage(layout, note = "The grid has 3 rows and 4 columns. Five move
   return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), layoutHtml);
 }
 
+/* Motion is judged by watching one surface change, so every level is drawn on the recorded task page
+ * with the state named on it, and the reduced-motion frame is drawn beside it rather than described. */
+function motionPage(level, state) {
+  const LABEL = {
+    rest: "at rest",
+    press: "while the submit is pressed",
+    arrival: "as the verdict arrives",
+    reduced: "the same arrival, with reduced motion asked for",
+  }[state] || state;
+  const code = `int main() {
+  int n, m; cin &gt;&gt; n &gt;&gt; m;
+  return 0;
+}`;
+  const lines = `<ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol>`;
+  const editor = `<div class="edx edx-follow"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span></div><div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div>`;
+  const verdict = `<div class="vd-result" role="status" aria-live="polite"><p class="vd-sub">Subtask 1 · 20 points</p><div class="vd-table"><div class="vd-row"><span class="tl-dim">#1</span><span class="vd-pill vd-ac">AC</span><span class="tl-dim">0.01 s</span><span class="tl-dim">4 MB</span></div><div class="vd-row"><span class="tl-dim">#2</span><span class="vd-pill vd-wa">WA</span><span class="tl-dim">0.02 s</span><span class="tl-dim">4 MB</span></div></div></div>`;
+  const statement = `<div class="stm stm-mixed"><section class="stm-s stm-article"><h2>Statement</h2><p>You are given a grid of n rows and m columns. Each cell is either free or blocked.</p></section></div>`;
+  const pane = `<div class="tpp-pane">${editor}<div class="vd-pane">${state === "rest" ? "" : verdict}</div></div>`;
+  const page = `<div class="tpp tpp-two tpp-resize" data-ml="${level}" data-ml-state="${state}"><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div>${pane}</div><p class="ml-state">${LABEL} · motion level: ${level}</p>`;
+  const framed = state === "reduced" ? `<div class="ml-reduced">${page}</div>` : page;
+  return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), framed);
+}
+
 const ERROR_TERMINAL = `<div class="ep"><div class="ep-inner"><div class="ep-tui" role="dialog" aria-label="The bank did not answer">
         <div class="ep-tui-bar"><i></i><i></i><i></i><span>cms-learn — tasks</span></div>
         <div class="ep-tui-log"><span>$ open tasks</span><span><b>error 503</b> the bank did not answer</span><span>what next?</span></div>
@@ -1137,10 +1160,10 @@ int main() {
     if (M.frame) html = html.replace('<div class="pp-crumb">', `<div class="pp-frame">${M.frame}</div><div class="pp-crumb">`);
     return html;
   },
-  "motion-level": (optId) => {
-    const ML = ["none","micro","standard","expressive"];
+  "motion-level": (optId, optIds, state) => {
+    const ML = ["none", "micro", "standard", "expressive"];
     if (!ML.includes(optId)) return taskPage({ energy: levelFor("energy") });
-    return taskPage({ energy: levelFor("energy"), ml: optId, paragraph: STATEMENT });
+    return motionPage(optId, state || "rest");
   },
   table: (optId) => {
     const TB = ["hairline","zebra","card-rows","sticky","borderless","matrix"];

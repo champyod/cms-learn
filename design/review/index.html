@@ -544,6 +544,13 @@ body[data-wide] .wrap { max-width: 1840px; }
 @media (prefers-reduced-motion: reduce) {
   .pp[data-ml] * { transition: none !important; animation: none !important; }
 }
+/* The motion states, drawn so each level can be compared at rest, on press, on arrival. */
+.pp[data-ml-state="press"] .tl-btn.primary { transform: scale(.97); background-color: color-mix(in srgb, var(--ok) 80%, black); }
+.pp[data-ml-state="arrival"] .vd-result { animation: mlarrive .28s ease-out; }
+@keyframes mlarrive { from { opacity: 0; transform: translateY(6px); } }
+.pp[data-ml="none"] [data-ml-state] .vd-result, .pp[data-ml="none"] .vd-result { animation: none !important; }
+.ml-state { margin: 8px 0 0; font-size: 11.5px; color: #6f6759; }
+.ml-reduced { position: relative; }
 /* ---- the table ---- */
 .tl-table[data-tb="hairline"] .tl-row { border-bottom: 1px solid #2a251e; }
 .tl-table[data-tb="zebra"] .tl-row:nth-child(even) { background: #171410; }
