@@ -115,5 +115,41 @@
   ],
   "button-form": [
     "rect"
+  ],
+  "input": [
+    "prompt-placeholder-chevron"
+  ],
+  "topic-chooser": [
+    "tokens-above-filtered-list"
+  ],
+  "table": [
+    "sticky"
+  ],
+  "difficulty": [
+    "number-dots-band"
+  ],
+  "empty": [
+    "suggestion"
+  ],
+  "loading": [
+    "skeleton"
+  ],
+  "error": [
+    "page"
+  ],
+  "error-page-layout": [
+    "page-tui"
+  ],
+  "statement-layout": [
+    "resizable-collapsible"
+  ],
+  "statement-mode": [
+    "mixed"
+  ],
+  "editor": [
+    "follow-page"
+  ],
+  "submit-placement": [
+    "floating-shortcut"
   ]
 }
