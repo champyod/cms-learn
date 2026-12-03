@@ -1145,6 +1145,7 @@ window.DESIGN_CATALOGUE = {
           kind: "plain",
           mode: "single",
           options: [
+            { id: "mixed", name: "Mixed, one voice per section", desc: "The statement as an article, Input and Output and Constraints as a specification sheet, Samples as a transcript.", theory: "Each section reads in the form its content asks for: prose left to run as prose, the bounds scanned as label-and-value rows, the examples in the monospace a learner will paste them into. One page then carries three voices, so the change between them has to be deliberate — a rule and a heading per block, not a change of surface.", demo: { type: "mixed" } },
             { id: "book", name: "Book chapter", desc: "Serif or generous sans, wide margins, drop-cap optional.", theory: "Best long-form reading and a calm authority; mismatched with the terse rest of the product and with a 14 px mono chrome." },
             { id: "spec", name: "Specification sheet", desc: "Numbered sections, labelled fields, tight rules.", theory: "Matches how competitive programmers already read problems (limits, input, output) and makes constraints findable; it can read as cold, and a spec layout resists narrative explanation." },
             { id: "terminal", name: "Terminal transcript", desc: "Mono, prompt markers, no ornament.", theory: "Perfectly in-character and extremely literal; long prose in mono is slower to read, which is the opposite of what a statement needs." },

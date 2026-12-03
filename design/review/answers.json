@@ -142,5 +142,8 @@
   ],
   "statement-layout": [
     "resizable-collapsible"
+  ],
+  "statement-mode": [
+    "mixed"
   ]
 }

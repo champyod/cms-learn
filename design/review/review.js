@@ -729,11 +729,17 @@ const APPLY = {
     return frame;
   },
   "statement-mode": (optId) => {
-    const SM = ["book", "spec", "terminal", "wiki", "conversation"];
+    const SM = ["mixed", "book", "spec", "terminal", "wiki", "conversation"];
     if (!SM.includes(optId)) return taskPage({ energy: levelFor("energy") });
     const text = "You are given a grid of n rows and m columns. Each cell is either free or blocked. Print the length of the shortest path from the top-left cell to the bottom-right, or −1 when none exists.";
     const sections = [["Statement", text], ["Input", "The first line holds two integers, n and m. The next n lines hold the grid."], ["Output", "One integer, the length of the shortest path."], ["Constraints", "1 ≤ n, m ≤ 1000. Time limit 1 second, memory 256 MB."], ["Samples", "See the example below."]];
-    const statement = `<div class="stm stm-${optId}">${sections.map(([h, p]) => `<section><h2>${h}</h2><p>${p}</p></section>`).join("")}</div>`;
+    /* The mix gives each section the form its content asks for; the tones give all five one form. */
+    const VOICE = { Statement: "article", Input: "spec", Output: "spec", Constraints: "spec", Samples: "terminal" };
+    const body = sections.map(([h, p]) => {
+      const voice = optId === "mixed" ? VOICE[h] : optId;
+      return `<section class="stm-s stm-${voice}" data-voice="${voice}"><h2>${h}</h2><p>${p}</p></section>`;
+    }).join("");
+    const statement = `<div class="stm ${optId === "mixed" ? "stm-mixed" : `stm-${optId}`}">${body}</div>`;
     const editor = `<div class="tpp-ed"><div class="tpp-ed-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span><span class="tl-btn primary">Submit</span></div><pre class="tpp-code">#include &lt;bits/stdc++.h&gt;
 using namespace std;
 

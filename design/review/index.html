@@ -802,6 +802,17 @@ body[data-wide] .wrap { max-width: 1840px; }
 .stm h2 { font-size: 12.5px; font-weight: 400; margin: 0 0 3px; color: #a3988a; }
 .stm p { margin: 0; }
 .stm-book { font-family: "Trirong", serif; font-size: 15px; line-height: 1.8; }
+/* Each section can carry its own voice, so the tones style a section rather than the whole page. */
+.stm .stm-s h2 { font-size: 12.5px; font-weight: 400; margin: 0 0 3px; color: #a3988a; }
+.stm .stm-article { font-family: "Trirong", serif; font-size: 14.5px; line-height: 1.75; }
+.stm .stm-article h2 { font-family: "Inter", "Prompt", sans-serif; font-size: 11px; letter-spacing: .06em; }
+.stm .stm-spec { display: grid; grid-template-columns: 92px 1fr; gap: 10px; border-top: 1px solid #322c25; padding-top: 7px; font-size: 12.5px; line-height: 1.5; }
+.stm .stm-spec h2 { margin: 0; font-variant: small-caps; letter-spacing: .04em; }
+.stm .stm-terminal { font-family: "Arundina Sans Mono", ui-monospace, monospace; font-size: 12px; line-height: 1.6; }
+.stm .stm-terminal h2::before { content: "## "; color: #6f6759; }
+.stm .stm-wiki h2 { border-bottom: 1px solid #322c25; padding-bottom: 2px; }
+.stm .stm-conversation h2::before { content: "Q"; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: #10b98122; color: #10b981; font-size: 10px; margin-right: 6px; }
+
 .stm-book h2 { font-family: "Inter", "Prompt", sans-serif; font-size: 11px; letter-spacing: .06em; }
 .stm-book p { text-indent: 1.2em; }
 .stm-book p::first-letter { font-size: 1.6em; line-height: 1; }
