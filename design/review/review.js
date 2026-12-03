@@ -642,57 +642,57 @@ function samplePage(layout, note = "The grid has 3 rows and 4 columns. Five move
  * with the state named on it, and the reduced-motion frame is drawn beside it rather than described. */
 /* A still cannot show motion, so the level is played: each surface moves on its own budget, once, and
  * the time it took is printed beside it. Reduced motion is a separate chip that plays nothing. */
-function motionPage(level, state) {
-  const reduced = state === "reduced";
+function motionPage(level) {
   const code = `int main() {
   int n, m; cin &gt;&gt; n &gt;&gt; m;
   return 0;
 }`;
   const lines = `<ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol>`;
   const editor = `<div class="edx edx-follow"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span></div><div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div>`;
-  const verdict = `<div class="vd-result" role="status" aria-live="polite"><p class="vd-sub">Subtask 1 · 20 points</p><div class="vd-table"><div class="vd-row"><span class="tl-dim">#1</span><span class="vd-pill vd-ac">AC</span><span class="tl-dim">0.01 s</span><span class="tl-dim">4 MB</span></div><div class="vd-row"><span class="tl-dim">#2</span><span class="vd-pill vd-wa">WA</span><span class="tl-dim">0.02 s</span><span class="tl-dim">4 MB</span></div></div></div>`;
-  const submit = `<button type="button" class="tl-btn primary ml-submit" data-probe="submit">Submit</button>`;
   const statement = `<div class="stm stm-mixed"><section class="stm-s stm-article"><h2>Statement</h2><p>You are given a grid of n rows and m columns. Each cell is either free or blocked.</p></section></div>`;
-  const pane = `<div class="tpp-pane">${editor}${submit}<div class="vd-pane ml-pane" data-probe="pane"></div></div>`;
-  const page = `<div class="tpp tpp-two tpp-resize motion" data-ml="${level}"${reduced ? ' data-reduced="1"' : ""}><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div>${pane}</div>`;
-  window.MOTION_PENDING = { level, reduced };
+  const submit = `<button type="button" class="tl-btn primary ml-submit" data-probe="submit">Submit</button>`;
+  const pane = `<div class="tpp-pane">${editor}${submit}<div class="vd-pane ml-pane run" data-run="${level}" data-probe="pane"></div></div>`;
+  const page = `<div class="tpp tpp-two tpp-resize"><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div>${pane}</div>`;
+  window.MOTION_PENDING = { level };
   return tasksPage(`<span class="tl-h">Get a task</span>`, recordedTopicColumn(""), page);
 }
 
-/* The cycle itself: press the submit, land the verdict, and report each duration as it finishes. It
- * waits for its own page, because the stage is replaced after the view is built. */
-function motionCycle(level, reduced) {
-  const budget = { none: 0, micro: 140, standard: 240, expressive: 420 }[level] || 0;
-  const time = reduced ? 0 : budget;
-  const run = () => {
-    const pages = document.querySelectorAll("#stage .motion");
-    const page = pages[pages.length - 1];
-    if (!page || page.dataset.started === "1") return pages.length > 0;
-    page.dataset.started = "1";
-    const pane = page.querySelector('[data-probe="pane"]');
-    const btn = page.querySelector('[data-probe="submit"]');
-    const report = (surface, ms) => {
-      const line = document.createElement("p");
-      line.className = "ml-log";
-      line.textContent = `${surface} · ${ms} ms`;
-      page.querySelector(".tpp-pane").appendChild(line);
-    };
-    page.style.setProperty("--ml-press", `${Math.round(time * 0.5)}ms`);
-    page.style.setProperty("--ml-arrive", `${time}ms`);
-    if (reduced) report("reduced motion: every state changes instantly", 0);
-    btn.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+/* The run plays once: each test is a skeleton until its turn, the running one pulses, and its answer
+ * lands with the animation the chosen option names. */
+function motionRun(level) {
+  const run = document.querySelectorAll("#stage .run");
+  const pane = run[run.length - 1];
+  if (!pane || pane.dataset.started === "1") return !!pane;
+  pane.dataset.started = "1";
+  const TESTS = [["1", "AC"], ["2", "AC"], ["3", "WA"], ["4", "AC"], ["5", "AC"]];
+  pane.innerHTML = `<p class="vd-sub">Subtask 1 · 20 points</p><div class="vd-table" data-play="${level}">
+    ${TESTS.map(([i]) => `<div class="vd-row run-row" data-test="${i}" data-state="waiting"><span class="tl-dim">#${i}</span><span class="run-state skel"></span><span class="tl-dim">—</span><span class="tl-dim">—</span></div>`).join("")}
+  </div><p class="run-log"></p>`;
+  const rows = [...pane.querySelectorAll(".run-row")];
+  const log = pane.querySelector(".run-log");
+  const step = 260;
+  TESTS.forEach(([i, state], index) => {
     setTimeout(() => {
-      btn.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-      report("submit press", Math.round(time * 0.5));
-      pane.innerHTML = '<div class="vd-result" role="status" aria-live="polite"><p class="vd-sub">Subtask 1 · 20 points</p><div class="vd-table"><div class="vd-row"><span class="tl-dim">#1</span><span class="vd-pill vd-ac">AC</span><span class="tl-dim">0.01 s</span><span class="tl-dim">4 MB</span></div><div class="vd-row"><span class="tl-dim">#2</span><span class="vd-pill vd-wa">WA</span><span class="tl-dim">0.02 s</span><span class="tl-dim">4 MB</span></div></div></div>';
-      report("verdict arrival", time);
-    }, Math.round(time * 0.5) + 40);
-    return true;
-  };
-  if (run()) return;
-  let tries = 0;
-  const timer = setInterval(() => { tries += 1; if (run() || tries > 40) clearInterval(timer); }, 100);
+      const row = rows[index];
+      row.dataset.state = "run";
+      row.querySelector(".run-state").outerHTML = `<span class="run-state running"><i></i><i></i><i></i></span>`;
+      log.textContent = `test ${i} · running`;
+    }, step * index + 120);
+    setTimeout(() => {
+      const row = rows[index];
+      row.dataset.state = state;
+      row.querySelector(".run-state").outerHTML = `<span class="vd-pill vd-${state.toLowerCase()}">${state}</span>`;
+      row.querySelectorAll(".tl-dim")[1].textContent = "0.01 s";
+      row.querySelectorAll(".tl-dim")[2].textContent = "4 MB";
+      row.classList.add("landed");
+      log.textContent = `test ${i} · ${state}`;
+      if (index === TESTS.length - 1) {
+        pane.insertAdjacentHTML("beforeend", `<div class="run-final ${level === "celebration" ? "win" : ""}"><b>${level === "celebration" ? "Accepted" : "Wrong answer on test 3"}</b><span>${level === "celebration" ? "20 of 20 points" : "10 of 20 points"}</span></div>`);
+      }
+    }, step * index + 300);
+  });
 }
+
 
 const ERROR_TERMINAL = `<div class="ep"><div class="ep-inner"><div class="ep-tui" role="dialog" aria-label="The bank did not answer">
         <div class="ep-tui-bar"><i></i><i></i><i></i><span>cms-learn — tasks</span></div>
@@ -1193,10 +1193,10 @@ int main() {
     if (M.frame) html = html.replace('<div class="pp-crumb">', `<div class="pp-frame">${M.frame}</div><div class="pp-crumb">`);
     return html;
   },
-  "motion-level": (optId, optIds, state) => {
-    const ML = ["none", "micro", "standard", "expressive"];
+  "motion-level": (optId) => {
+    const ML = ["pulse-dots", "row-flip", "graph-draw", "celebration"];
     if (!ML.includes(optId)) return taskPage({ energy: levelFor("energy") });
-    return motionPage(optId, state || "rest");
+    return motionPage(optId);
   },
   table: (optId) => {
     const TB = ["hairline","zebra","card-rows","sticky","borderless","matrix"];
@@ -1753,7 +1753,7 @@ function startPendingMotion() {
   const pending = window.MOTION_PENDING;
   if (!pending) return;
   window.MOTION_PENDING = null;
-  motionCycle(pending.level, pending.reduced);
+  motionRun(pending.level);
 }
 
 function render() {

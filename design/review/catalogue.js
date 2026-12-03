@@ -1270,20 +1270,19 @@ window.DESIGN_CATALOGUE = {
       dimensions: [
         {
           id: "motion-level",
-          title: "Motion budget",
-          scope: "both",
-          question: "How much animation is allowed?",
+          title: "Motion and the run",
+          scope: "learner",
+          question: "What does the verdict do while it runs, and when it lands?",
           why:
-            "Every animation is a promise that something changed. In a study tool, a long animation is " +
-            "felt as latency even when the data arrived instantly (Doherty).",
-          current: "There is no authored motion: templates carry no transition classes, and only the reduced-motion guard in the token file acknowledges it.",
+            "A run is not one event: every test goes from waiting to running to answered while the learner waits, and the result is meant to be felt. Motion is how that is said, and a fade onto a static status is the smallest possible way to say it.",
+          current: "Nothing animates the run: the verdict is swapped in as static text, and the only motion is the htmx swap itself.",
           kind: "motion",
           mode: "single",
           options: [
-            { id: "none", name: "None", desc: "No transitions beyond instant state.", theory: "Maximum calm and the smallest possible bundle; state changes become harder to notice, especially a verdict arriving asynchronously.", demo: { type: "none" } },
-            { id: "micro", name: "Micro only", desc: "Hover, focus, pressed, 100–150 ms.", theory: "Confirms interaction without delaying anything (the current direction). It cannot explain a larger change like a panel appearing.", demo: { type: "micro" } },
-            { id: "standard", name: "Standard", desc: "Micro plus 200–250 ms panel and page transitions.", theory: "Explains spatial change and makes the product feel considered; transitions on server-rendered pages can flash the old layout if not coordinated with htmx.", demo: { type: "standard" } },
-            { id: "expressive", name: "Expressive", desc: "Easing curves, staggered lists, celebratory verdicts.", theory: "Strong personality and a memorable peak (peak–end); the easiest way to make a serious product feel like a game and to trigger motion sensitivity.", demo: { type: "expressive" } },
+            { id: "pulse-dots", name: "Pulse and dots", desc: "The focused test pulses while it runs, then a short wave settles the row as it is answered; the status lands with a single scale, used everywhere.", theory: "The quietest playful answer: one pulse says which test is live, one wave says the row is done, and one small scale says the row was replaced. It stays legible at a glance because the status is a word, and it costs nothing once the run is over. It has no moment that celebrates an accepted task, which is the part a beginner remembers.", demo: { type: "motion-pulse-dots" } },
+            { id: "row-flip", name: "Rows flip", desc: "Each test row turns over to its status as it is answered, and the status lands with one small flip.", theory: "The flip is a physical answer to a physical act, and it carries the eye down the list as the run advances, so a long run reads as progress rather than as silence. A hundred flips at once is chaos, so the flip has to be staggered and capped, and a list that turns over cannot be read at the speed of a finished run.", demo: { type: "motion-row-flip" } },
+            { id: "graph-draw", name: "The trail draws itself", desc: "The accepted tests draw a line that advances, a wrong answer stops it, and the status lands as the last segment.", theory: "The one shape that says early or late without a number: a failure at test 3 is visibly a short line. It is a second data language next to the row status, so it must never be the only place a state is stated, and on a phone the line has to fold rather than scroll.", demo: { type: "motion-graph-draw" } },
+            { id: "celebration", name: "A win worth watching", desc: "Accepted at the end of the run brings a staggered card and a small burst; anything else lands with the same mark as a single test.", theory: "The product's emotional peak gets a peak: the card arrives in pieces and the burst marks the moment, and it is the only motion a learner will talk about. Celebration on every accepted submission wears out fast, and the same card on a wrong answer turns a mistake into a scolding, so it must fire once and only on a full pass.", demo: { type: "motion-celebration" } },
           ],
         },
         {

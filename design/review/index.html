@@ -549,6 +549,24 @@ body[data-wide] .wrap { max-width: 1840px; }
 .pp[data-ml-state="arrival"] .vd-result { animation: mlarrive .28s ease-out; }
 @keyframes mlarrive { from { opacity: 0; transform: translateY(6px); } }
 .pp[data-ml="none"] [data-ml-state] .vd-result, .pp[data-ml="none"] .vd-result { animation: none !important; }
+/* The run, played: waiting is a skeleton, running is a pulse, and each answer lands in its own way. */
+.run-row .run-state { display: inline-flex; align-items: center; gap: 4px; min-width: 72px; }
+.run-state.skel { height: 14px; border-radius: 2px; background: linear-gradient(90deg, #1b1814 0%, #232019 50%, #1b1814 100%); background-size: 200% 100%; animation: ldwave 1.4s ease-in-out infinite; width: 72px; }
+.run-state.running i { width: 5px; height: 5px; border-radius: 50%; background: #10b981; display: block; animation: runpush .9s ease-in-out infinite; }
+.run-state.running i:nth-child(2) { animation-delay: .12s; }
+.run-state.running i:nth-child(3) { animation-delay: .24s; }
+@keyframes runpush { 0%, 100% { opacity: .25; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-2px); } }
+.vd-table[data-play="pulse-dots"] .run-row.landed { animation: runsettle .28s ease-out; }
+@keyframes runsettle { from { background: #10b98118; } to { background: transparent; } }
+.vd-table[data-play="row-flip"] .run-row.landed { animation: runflip .34s cubic-bezier(.2,.7,.2,1); transform-origin: left center; }
+@keyframes runflip { from { transform: rotateX(75deg); opacity: .2; } to { transform: none; opacity: 1; } }
+.vd-table[data-play="graph-draw"] .run-row.landed { animation: rundraw .3s ease-out; }
+@keyframes rundraw { from { box-shadow: inset 120px 0 0 -118px #10b98155; } to { box-shadow: inset 0 0 0 0 transparent; } }
+.vd-table[data-play="celebration"] .run-final.win { animation: runwin .5s cubic-bezier(.2,.8,.2,1); }
+@keyframes runwin { from { transform: scale(.94); opacity: 0; } 60% { transform: scale(1.02); } to { transform: none; opacity: 1; } }
+.run-final { display: flex; justify-content: space-between; margin-top: 10px; font-size: 12.5px; color: #cfc7b6; }
+.run-log { margin: 8px 0 0; font-size: 11px; color: #6f6759; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .run-state.running i, .run-state.skel, .run-row.landed, .run-final.win { animation: none !important; } }
 /* Motion, played: each surface uses its own variable, so one level cannot borrow another's budget. */
 .motion .ml-submit { justify-self: start; transition: transform var(--ml-press, 0ms) ease, background-color var(--ml-press, 0ms) ease; }
 .motion .ml-submit:active { transform: scale(.96); }
