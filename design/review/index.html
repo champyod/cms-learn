@@ -770,6 +770,26 @@ body[data-wide] .wrap { max-width: 1840px; }
 .ep-tui-opt:hover span, .ep-tui-opt:focus-visible span { color: #10b981; }
 .ep-tui-opt.kbd { box-shadow: inset 2px 0 0 #10b981; }
 .ep-tui-opt em { margin-left: auto; color: #6f6759; font-style: normal; }
+/* The task page, arranged: statement sections on one side, the editor with its own input and output. */
+.tpp { display: grid; gap: 14px; }
+.tpp-sec h2 { font-size: 13px; color: #a3988a; font-weight: 400; margin: 0 0 4px; }
+.tpp-sec p { margin: 0 0 8px; font-size: 13.5px; line-height: 1.55; color: #cfc7b6; }
+.tpp-two { grid-template-columns: 1fr 1fr; }
+.tpp-resize { position: relative; }
+.tpp-outline { grid-template-columns: 150px 1fr 1fr; }
+.tpp-out { display: grid; gap: 2px; font-size: 12px; color: #6f6759; position: sticky; top: 0; }
+.tpp-out .on { color: #10b981; }
+.tpp-grip { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: #322c25; cursor: col-resize; }
+.tpp-tabs { display: flex; gap: 2px; margin-bottom: 10px; }
+.tpp-tabs span { padding: 5px 12px; font-size: 12.5px; color: #6f6759; border-bottom: 1px solid #322c25; }
+.tpp-tabs .on { color: #ece5da; border-bottom-color: #10b981; }
+.tpp-ed { display: grid; gap: 8px; align-content: start; }
+.tpp-ed-bar { display: flex; gap: 8px; align-items: center; font-size: 12.5px; color: #a3988a; }
+.tpp-ed-bar .tl-btn:last-child { margin-left: auto; }
+.tpp-code, .tpp-io pre { margin: 0; font-family: "Arundina Sans Mono", ui-monospace, monospace; font-size: 12px; color: #cfc7b6; background: #141210; border: 1px solid #322c25; border-radius: var(--rad, 2px); padding: 10px; }
+.tpp-io { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tpp-io span { font-size: 11px; color: #6f6759; }
+.tpp details summary { font-size: 13px; color: #a3988a; cursor: pointer; }
 .ep-tui-opt:hover em, .ep-tui-opt:focus-visible em { color: #10b981; }
 .ep-tui-prompt { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-top: 1px solid #322c25; color: #10b981; }
 .ep-tui-prompt .tk-i { color: #cfc7b6; font-family: inherit; }
