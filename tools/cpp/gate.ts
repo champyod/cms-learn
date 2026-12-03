@@ -270,6 +270,36 @@ function auditDatabaseComponents(root: string, traceFile: string): ComponentAudi
   };
 }
 
+/** The output's own explanation when no diagnostic rule matched — kept to one summary line, never "see output". */
+function unexplainedReason(output: string): string {
+  const lines = output.split("\n");
+  const errorAt = lines.findIndex((line) => line.startsWith("CMake Error"));
+  if (errorAt !== -1) {
+    const header = lines[errorAt];
+    const messageLines: string[] = [];
+    for (let index = errorAt + 1; index < lines.length; index++) {
+      const line = lines[index];
+      if (/^Call Stack/.test(line) || line.trim() === "") {
+        break;
+      }
+      messageLines.push(line.trim());
+    }
+    const message = messageLines.join(" ");
+    const location = /CMake Error at ([^:\n]+):([0-9]+)/.exec(header);
+    const frame = lines.slice(errorAt).find((line) => /^\s+[^:\n]+:[0-9]+ \(/.test(line))?.trim();
+    const where = location !== null ? `${location[1]}:${location[2]}` : "cmake";
+    const variable = /(\w+) is not set/.exec(message)?.[1];
+    const target = variable === undefined ? null : new RegExp(`Point ${variable} at ([^.\\n]+)`).exec(message);
+    const suffix = ` (${where}${frame !== undefined ? `; first frame ${frame}` : ""})`;
+    if (variable !== undefined) {
+      return `${variable} is not set${target !== null ? `; point ${variable} at ${target[1].trim()}` : ""}${suffix}`;
+    }
+    return `${message}${suffix}`;
+  }
+  const notable = lines.map((line) => line.trim()).filter((line) => line !== "" && !line.startsWith("-- "));
+  return notable.slice(0, 3).join("; ") || output.trim().split("\n")[0] || "cmake said nothing";
+}
+
 export function runGate(root: string, options: { tidy?: boolean } = {}): GateReport {
   const tidy = options.tidy ?? true;
   const report: GateReport = {
@@ -305,7 +335,7 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
   const configured = run("cmake", ["--preset", preset, `--trace-redirect=${traceFile}`], cpp);
   if (configured.status !== 0) {
     report.findings.push(...parseCompilerOutput(configured.output).findings);
-    report.reasons.push(`configure failed: ${rulesOf(parseCompilerOutput(configured.output)).join(", ") || "see output"}`);
+    report.reasons.push(`configure failed: ${rulesOf(parseCompilerOutput(configured.output)).join(", ") || unexplainedReason(configured.output)}`);
     return report;
   }
 
@@ -326,7 +356,7 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
   const buildDiagnostics = parseCompilerOutput(built.output);
   report.findings.push(...buildDiagnostics.findings);
   if (built.status !== 0 || hasFailure(buildDiagnostics)) {
-    report.reasons.push(`build failed: ${rulesOf(buildDiagnostics).join(", ") || "see output"}`);
+    report.reasons.push(`build failed: ${rulesOf(buildDiagnostics).join(", ") || unexplainedReason(built.output)}`);
     return report;
   }
   report.targets = (built.output.match(/Built target /g) ?? []).length;
