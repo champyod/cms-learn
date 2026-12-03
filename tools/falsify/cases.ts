@@ -1,6 +1,7 @@
 import type { Gate } from "./contract.ts";
 import { ALGO_LEAK_GATE } from "./cases/algo_leak.ts";
 import { BRIEF_LEAK_GATE } from "./cases/brief_leak.ts";
+import { SCHEMA_DOC_GATE } from "./cases/schema_doc.ts";
 import { CI_DISK_GATE } from "./cases/ci_disk.ts";
 import { CI_PARITY_GATE } from "./cases/ci_parity.ts";
 import { CLAIM_GATE } from "./cases/claim.ts";
@@ -40,6 +41,7 @@ export const GATES: readonly Gate[] = [
   PIPELINE_GATE,
   UPGRADE_GATE,
   SECURITY_GATE,
+  SCHEMA_DOC_GATE,
   CI_DISK_GATE,
   CI_PARITY_GATE,
   CLAIM_GATE,
