@@ -13,6 +13,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const TIER = "tools/gate-fast.sh";
+const FULL_TIER = "tools/gate-all.sh";
 const WORKFLOW = ".github/workflows/ci.yml";
 
 /** Commands the workflow runs that are not fast-tier steps, each with the lane that owns it. */
@@ -39,6 +40,25 @@ const LANES: readonly { command: string; reason: string }[] = [
   { command: "check:cpp", reason: "the full C++ gate: the fast tier runs check:cpp:fast; the full lane builds the api and runs clippy/tidy" },
   { command: "check:cpp:falsify", reason: "the full C++ gate's falsifier: the full lane runs it" },
   { command: "build:css", reason: "the published static asset the render case reads: built before the gate container runs" },
+  { command: "check:brief-leak", reason: "a whole-tier stage the full lane runs directly: the fast tier does not carry it" },
+  { command: "check:algo-leak", reason: "a whole-tier stage the full lane runs directly: the fast tier does not carry it" },
+  { command: "check:claim", reason: "a whole-tier stage the full lane runs directly: the fast tier does not carry it" },
+  { command: "check:objects", reason: "a whole-tier stage the full lane runs directly: the fast tier does not carry it" },
+  { command: "check:restore", reason: "a whole-tier stage the full lane runs directly: the fast tier does not carry it" },
+  { command: "check:restore:falsify", reason: "the restore drill's falsifier: it refuses with the drill on a runner that has no key or archive" },
+  { command: "check:isolation:falsify", reason: "the sandbox gate's falsifier: the isolation job runs it" },
+  { command: "falsify:runner-selfcheck", reason: "the runner's own refusal check: the gate matrix job runs it nightly" },
+  { command: "check:db:falsify", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
+  { command: "falsify:content-db", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
+  { command: "falsify:unseen", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
+  { command: "falsify:generator", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
+  { command: "falsify:publish", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
+  { command: "falsify:render", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
+  { command: "falsify:claim", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
+  { command: "check:live:falsify", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
+  { command: "check:brief-leak:falsify", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
+  { command: "check:algo-leak:falsify", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
+  { command: "check:objects:falsify", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
 ];
 
 interface Options {
@@ -55,7 +75,7 @@ function options(argv: readonly string[]): Options {
   return { root };
 }
 
-/** The commands the fast tier's steps run, and the `bun run` names they contain. */
+/** The fast tier's step keys, and the `bun run` names its commands contain. */
 function tierCommands(root: string): { commands: string[]; names: Set<string> } {
   const text = readFileSync(join(root, TIER), "utf8");
   const commands: string[] = [];
@@ -71,12 +91,33 @@ function tierCommands(root: string): { commands: string[]; names: Set<string> } 
       names.add(found[1] ?? "");
     }
   }
-  return { commands, names };
+  const keys = new Set<string>();
+  for (const match of text.matchAll(/\n  "([^"|]+)\|/g)) {
+    keys.add(match[1] ?? "");
+  }
+  return { commands, names, keys };
+}
+
+/** Whole-tier entries that are the tier's own bodies, covered by the jobs that run their steps. */
+const STAGE_ALIASES: readonly { stage: string; reason: string }[] = [
+  { stage: "gate", reason: "content + references: their jobs run validate and check:references directly" },
+  { stage: "gate:deploy", reason: "the deployment job runs its contract and its falsifier" },
+  { stage: "gate:cpp", reason: "the full C++ lane runs check:cpp and check:cpp:falsify, its two steps" },
+];
+
+/** The stages tools/gate-all.sh declares, as "name|label|dependencies" rows. */
+function wholeTierStages(root: string): string[] {
+  const text = readFileSync(join(root, FULL_TIER), "utf8");
+  const stages: string[] = [];
+  for (const match of text.matchAll(/\n  "([^"|]+)\|/g)) {
+    stages.push(match[1] ?? "");
+  }
+  return stages;
 }
 
 function main(argv: readonly string[]): number {
   const { root } = options(argv);
-  for (const file of [TIER, WORKFLOW]) {
+  for (const file of [TIER, FULL_TIER, WORKFLOW]) {
     if (!existsSync(join(root, file))) {
       console.error(`ci-parity FAILED: no ${file} at ${join(root, file)}`);
       return 2;
@@ -89,6 +130,7 @@ function main(argv: readonly string[]): number {
   let tierInvocations = 0;
   let laneInvocations = 0;
   let tierCall = false;
+  const invokedNames = new Set<string>();
 
   for (const [index, line] of workflow.split("\n").entries()) {
     const trimmed = line.trim();
@@ -98,6 +140,7 @@ function main(argv: readonly string[]): number {
     for (const match of line.matchAll(/bun run ([a-z][a-z0-9:_-]*)([^\n'"&;|]*)/g)) {
       const name = match[1] ?? "";
       const extra = (match[2] ?? "").trim();
+      invokedNames.add(name);
       if (name === "gate:fast") {
         tierCall = true;
         continue;
@@ -127,6 +170,30 @@ function main(argv: readonly string[]): number {
     );
   }
 
+  const invoked = new Set<string>(invokedNames);
+  const aliases = new Map(STAGE_ALIASES.map((entry) => [entry.stage, entry.reason]));
+  const wholeTier = wholeTierStages(root);
+  const fastKeys = tier.keys;
+  const viaAll = invoked.has("gate:all");
+  let direct = 0;
+  let viaFast = 0;
+  for (const stage of wholeTier) {
+    if (invoked.has(stage)) {
+      direct += 1;
+      continue;
+    }
+    if (tierCall && fastKeys.has(stage)) {
+      viaFast += 1;
+      continue;
+    }
+    if (viaAll || aliases.has(stage)) {
+      continue;
+    }
+    violations.push(
+      `tools/gate-all.sh stage '${stage}' is unreachable from the workflow — invoke it directly, run a tier that contains it, or cover it with a lane reason`,
+    );
+  }
+
   if (violations.length > 0) {
     console.error("ci-parity FAILED");
     for (const violation of violations) {
@@ -135,7 +202,7 @@ function main(argv: readonly string[]): number {
     return 1;
   }
   console.log(
-    `  ${tierInvocations} fast-tier invocation(s), ${laneInvocations} other-lane command(s), and the workflow invokes the tier (bun run gate:fast)`,
+    `  ${tierInvocations} fast-tier invocation(s), ${laneInvocations} other-lane command(s); the workflow invokes the fast tier (bun run gate:fast); of ${wholeTier.length} whole-tier stage(s), ${direct} are invoked directly and ${viaFast} are covered through the fast tier${viaAll ? ", and the whole tier is invoked" : ""}`,
   );
   return 0;
 }

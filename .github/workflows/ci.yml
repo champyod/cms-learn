@@ -120,6 +120,9 @@ jobs:
       - name: sandbox isolation
         run: bun run check:isolation
 
+      - name: sandbox isolation falsifiability
+        run: bun run check:isolation:falsify
+
   # Scanning is a gate, not a report someone reads later: a leaked token or a root-user Dockerfile
   # fails the build, and the scan is itself proven to catch planted defects.
   security:
@@ -135,7 +138,7 @@ jobs:
           bun-version: 1.3.14
 
       - name: secrets, vulnerable dependencies, deployment hardening
-        run: bash tools/security-scan.sh
+        run: bun run check:security
 
       - name: scan falsifiability
         run: bun run check:security:falsify
@@ -201,6 +204,7 @@ jobs:
           bun run falsify:settings
           bun run check:stack:falsify
           bun run check:gate-reach:falsify
+          bun run falsify:runner-selfcheck
 
   # C++ sits on the internet-facing path (ADR 0006), so its safety is a gate and not a promise. CMake
   # presets own the sanitizer and warning flags, ctest owns pass/fail per example, clang-tidy owns the
@@ -442,6 +446,38 @@ jobs:
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:scaffold'
 
+      # The whole tier's stages that no earlier step ran. Each needs the toolchain this container carries:
+      # the leak gates compile against the vcpkg tree, the claim gate needs the postgres server and the
+      # pinned pgschema installed above, and the object store gate reads the core binaries check:cpp built.
+      - name: full tier — leak gates
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:brief-leak && bun run check:algo-leak'
+
+      - name: full tier — claim gate
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:claim'
+
+      # check:cpp built the core object binaries with the safety preset, which is what this gate reads.
+      - name: full tier — object store gate
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:objects'
+
+      # This runner carries no age key, no backup archive and no service credentials, so check:restore refuses
+      # by name (exit 2) before it can drill; that refusal is reported and tolerated, while a real failure
+      # (exit 1) still fails the job. The drill is proven only on a machine that has those four things.
+      - name: full tier — restore gate (refused here until a deployment carries its key and archive)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          set +e
+          docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:restore'
+          rc=$?
+          set -e
+          if [ "$rc" -eq 2 ]; then
+            echo "check:restore refused by name — no age key, no archive, no service credentials on this runner; the refusal is the signal, not a pass"
+            exit 0
+          fi
+          exit "$rc"
+
       # The second half of the measurement: what the job left behind. It runs even after a failure so a
       # run that died for disk reasons still prints the number that explains it.
       - name: runner disk — after the job
@@ -453,6 +489,42 @@ jobs:
             before_gib="$(cat "$RUNNER_TEMP/disk-before-gib")"
             echo "runner disk: ${before_gib} GiB free before, ${after_gib} GiB after ($((before_gib - after_gib)) GiB consumed by this run)"
           fi
+
+      - name: full tier — database, content and query falsifications
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:db:falsify && bun run falsify:content-db && bun run falsify:unseen'
+
+      - name: full tier — generation falsifications
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run falsify:generator && bun run falsify:publish && bun run falsify:render'
+
+      - name: full tier — claim and live falsifications
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run falsify:claim && bun run check:live:falsify'
+
+      - name: full tier — leak falsifications
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:brief-leak:falsify && bun run check:algo-leak:falsify'
+
+      - name: full tier — object store falsification
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:objects:falsify'
+
+      # The restore falsifier's cases plant a defect in the drill's live/scratch rule; its preflight needs the
+      # same age key, archive and credentials the drill needs, so on this runner it refuses by name and the
+      # refusal is tolerated while a real failure still fails the job.
+      - name: full tier — restore falsification (refused here with the drill)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          set +e
+          docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:restore:falsify'
+          rc=$?
+          set -e
+          if [ "$rc" -eq 2 ]; then
+            echo "check:restore:falsify refused by name — the drill has no key, archive or credentials on this runner"
+            exit 0
+          fi
+          exit "$rc"
 
       - name: stop the containers
         if: always()

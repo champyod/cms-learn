@@ -4,7 +4,7 @@ import type { Gate } from "../contract.ts";
 /// an extra argument, or a command the tier does not declare — is refused by name.
 export const CI_PARITY_GATE: Gate = {
   id: "ci-parity",
-  stage: ["tools/gate-fast.sh", ".github/workflows/ci.yml"],
+  stage: ["tools/gate-fast.sh", "tools/gate-all.sh", ".github/workflows/ci.yml"],
   command: {
     command: "bun",
     args: ["run", "{repo}/tools/check-ci-parity.ts", "--root", "{root}"],
@@ -13,6 +13,18 @@ export const CI_PARITY_GATE: Gate = {
     {
       name: "the shipped workflow and tier",
       expect: { status: "zero" },
+    },
+    {
+      name: "a whole-tier stage nothing reaches",
+      plant: [
+        {
+          kind: "patch",
+          path: "tools/gate-all.sh",
+          find: "  \"gate|gate|\"\n",
+          replace: "  \"gate|gate|\"\n  \"check:planted-stage|check:planted-stage|\"\n",
+        },
+      ],
+      expect: { status: "non-zero", message: "check:planted-stage" },
     },
     {
       name: "a step run with an argument the tier does not declare",
