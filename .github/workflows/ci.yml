@@ -277,6 +277,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Disk management beside the gate, not a restructuring. The measurement is printed before the build
+      # and again after the job so a run that eats gigabytes leaves a number behind instead of a write error
+      # naming some file. The floor is asserted now: a full disk fails as "N GiB short" with the cleanup,
+      # not halfway through a compile. Cleanup is bounded: dangling images and stopped containers go (the
+      # two containers this lane starts are removed at the end, but a crashed run leaves them); the
+      # vcpkg archive cache stays — deleting it makes every port on the next run a from-source build,
+      # which costs more disk and time, not less.
+      - name: runner disk — before the heavy step
+        run: |
+          set -eu
+          df -h /
+          docker image prune -f
+          docker container prune -f
+          df -h /
+          avail_gib="$(df --output=avail -BG / | tail -1 | tr -dc '0-9')"
+          floor_gib=10
+          echo "${avail_gib}" > "$RUNNER_TEMP/disk-before-gib"
+          if [ "$avail_gib" -lt "$floor_gib" ]; then
+            echo "runner disk: ${avail_gib} GiB free, floor ${floor_gib} GiB — short by $((floor_gib - avail_gib)) GiB" >&2
+            echo "cleanup that fixes it: remove old build trees (rm -rf build .vcpkg-root) and cached images (docker image prune -a -f); the vcpkg archive cache under ~/.cache/vcpkg stays on purpose" >&2
+            exit 1
+          fi
+
       # The object store runs on the host, serving S3 on a published port. The gate container reaches it at
       # host.docker.internal, so no socket and no daemon access is needed anywhere.
       - name: object store on the host
@@ -407,6 +430,18 @@ jobs:
       - name: full tier — workspace scaffold gate
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:scaffold'
+
+      # The second half of the measurement: what the job left behind. It runs even after a failure so a
+      # run that died for disk reasons still prints the number that explains it.
+      - name: runner disk — after the job
+        if: always()
+        run: |
+          df -h /
+          if [ -f "$RUNNER_TEMP/disk-before-gib" ]; then
+            after_gib="$(df --output=avail -BG / | tail -1 | tr -dc '0-9')"
+            before_gib="$(cat "$RUNNER_TEMP/disk-before-gib")"
+            echo "runner disk: ${before_gib} GiB free before, ${after_gib} GiB after ($((before_gib - after_gib)) GiB consumed by this run)"
+          fi
 
       - name: stop the containers
         if: always()

@@ -228,3 +228,14 @@ before the clear, because the clear removes the whole root. It must then remove 
 before provisioning, and an entry that was not there makes the clear refuse - correctly, because leaving the
 machine as it was found is the only reason the tool exists. The tool never learns to tolerate entries outside
 the root; the carrier removes them instead.
+
+## Disk on the runner
+
+The heavy lane (`.github/workflows/ci.yml`, `cpp-full`) measures `/` with `df -h` before the build and
+once more after the job, so a run that shrinks the disk leaves both numbers in the log instead of a later
+write error naming a file. Before the build it prunes dangling images and stopped containers and then
+asserts a 10 GiB floor: a shortfall is reported as "N GiB short" with the cleanup that fixes it.
+
+The vcpkg archive cache is deliberately kept: it is what stops the next run from building every port from
+source. Deleting it to "free space" costs more disk and more time, not less. `check:ci-disk` fails by name
+if the measurement, the floor, the cleanup or this reason disappears from the workflow.
