@@ -4,10 +4,10 @@ import type { Gate } from "../contract.ts";
 /// an orphan instead of removing a tier line, so the case proves the check catches a gate nobody wired in.
 export const GATE_REACH_GATE: Gate = {
   id: "gate-reach",
-  stage: ["package.json"],
+  stage: ["package.json", "tools", ".github"],
   command: {
     command: "bun",
-    args: ["run", "{repo}/tools/check-gate-reach.ts", "--root", "{repo}", "--package", "{root}/package.json"],
+    args: ["run", "{repo}/tools/check-gate-reach.ts", "--root", "{root}", "--package", "{root}/package.json"],
   },
   cases: [
     {
@@ -26,6 +26,17 @@ export const GATE_REACH_GATE: Gate = {
         },
       ],
       expect: { status: "non-zero", message: "check:orphan-gate" },
+    },
+    {
+      name: "a shell script nothing invokes and no reason given",
+      plant: [
+        {
+          kind: "write",
+          path: "tools/check-orphan-probe.sh",
+          content: "#!/usr/bin/env bash\nexit 0\n",
+        },
+      ],
+      expect: { status: "non-zero", message: "check-orphan-probe.sh" },
     },
   ],
 };

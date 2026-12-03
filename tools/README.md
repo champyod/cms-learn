@@ -101,7 +101,6 @@ tool and is not counted.
 | `tools/falsify-db-gate.sh` | shell | 100 | assertion | gate — the database-layer gate goes red on a drifted header |
 | `tools/falsify-generator-gate.sh` | shell | 69 | assertion | gate — the generator gate goes red on a draft the loader could not read |
 | `tools/falsify-island-gate.sh` | shell | 82 | assertion | gate — the island-fallback gate goes red on a form that cannot post |
-| `tools/falsify-publish-gate.sh` | shell | 55 | assertion | gate — the publish gate goes red on a draft without machine evidence |
 | `tools/falsify-settings-gate.sh` | shell | 88 | assertion | gate — the settings gate goes red on a secret that can be read back |
 | `tools/falsify-templates-gate.sh` | shell | 46 | assertion | gate — the template gate goes red on a stale or orphaned template |
 | `tools/falsify-vocab-gate.sh` | shell | 172 | assertion | gate — the vocabulary gate goes red on an unresolved, ambiguous or looping tag |
@@ -118,11 +117,18 @@ tool and is not counted.
 | `tools/vocab/build.ts` | typescript | 96 | orchestration | rebuilds `seed/vocab/vocabulary.json` from the raw syllabus evidence |
 | `tools/vocab/gate.ts` | typescript | 235 | orchestration | reads the vocabulary as a graph and reports unresolved ids, duplicate meanings and loops |
 
+Two scripts in this list are run by hand and no tier invokes them: `tools/check-chem-toolchain.sh` is the
+lab host's operator tool (`docs/infra/runner-gate.md`), and `tools/render-assets.sh` renders the committed
+rasters from the SVG masters after a design change (`--check` compares). `tools/check-gate-reach.ts`
+reads this list as its `MANUAL_TOOLS`, so a hand-run script has to say so here or the reach gate names it.
+
 | Language | Files | Lines |
 |---|---|---|
-| shell | 39 | 4 277 |
-| typescript | 33 | 3 977 |
-| total | 72 | 8 254 |
+| shell | 49 | 7 163 |
+| typescript | 45 | 6 196 |
+| total | 94 | 13 359 |
+
+Counts cover every `.sh` and `.ts` under `tools/`, recursively.
 
 ## Gates and falsifiers
 
@@ -157,7 +163,8 @@ Every `check:` gate except `check:catalogue` and `check:isolation` has a falsifi
 | `check:cli` | `check:cli:falsify` — `tools/falsify-cli-gate.sh` |
 | `check:db` | `check:db:falsify` — `tools/falsify-db-gate.sh` |
 | `check:generator` | `falsify:generator` — `tools/falsify-generator-gate.sh` |
-| `check:publish` | `falsify:publish` — `tools/falsify-publish-gate.sh` |
+| `check:publish` | `falsify:publish` — `tools/falsify/cases/publish.ts`, `bun run tools/falsify/runner.ts publish` |
+| `check:claim` | `falsify:claim` — `tools/falsify-claim-gate.sh` |
 | `vocab:gate` | `vocab:gate:falsify` — `tools/falsify-vocab-gate.sh` |
 
 Three of them break the naming pattern rather than the pairing: `templates`, `island` and `settings`

@@ -5,10 +5,12 @@
 // their bodies, the shell scripts they invoke and the scripts those in turn run form one closure, and every
 // name starting with check, falsify, validate or vocab must appear in it. A gate kept out on purpose is
 // recorded in DELIBERATELY_OUT with the sentence that says why; a gate kept out by nobody's decision is
-// named here so it cannot be missed again — the state this check exists to end.
+// named here so it cannot be missed again — the state this check exists to end. Shell scripts under tools/
+// get the same treatment: one that no package script, runner case, tier or CI job invokes must be listed in
+// MANUAL_TOOLS with the reason it is run by hand.
 //
 // Usage: bun run tools/check-gate-reach.ts [--root DIR] [--package FILE]
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const TIERS = ["gate", "gate:all", "gate:fast", "gate:deploy", "gate:cpp"] as const;
@@ -16,6 +18,18 @@ const PREFIXES = ["check", "falsify", "validate", "vocab"] as const;
 
 /** Gates deliberately kept out of every tier, each with the reason. Nothing is out today; a row added here must say why. */
 const DELIBERATELY_OUT: readonly { name: string; reason: string }[] = [];
+
+/** Shell scripts under tools/ that are run by hand, each with the reason no tier or CI job invokes them. */
+const MANUAL_TOOLS: readonly { name: string; reason: string }[] = [
+  {
+    name: "check-chem-toolchain.sh",
+    reason: "operator tool for the lab host: run by hand on that machine, never by a tier (docs/infra/runner-gate.md)",
+  },
+  {
+    name: "render-assets.sh",
+    reason: "renders the committed rasters from the SVG masters after a design change; run by hand (tools/README.md)",
+  },
+];
 
 interface Options {
   root: string;
@@ -75,6 +89,41 @@ function reachable(root: string, scripts: Readonly<Record<string, string>>): Set
   return reached;
 }
 
+/** Every `tools/<name>.sh` named by a package script, a runner case, CI or another shell script — i.e. invoked. */
+function invokedShellScripts(root: string, scripts: Readonly<Record<string, string>>): Set<string> {
+  const mentioned = new Set<string>();
+  const scanned = new Set<string>();
+  const scan = (text: string): void => {
+    for (const match of text.matchAll(/tools\/([A-Za-z0-9_-]+\.sh)/g)) {
+      mentioned.add(match[1] ?? "");
+    }
+  };
+  for (const body of Object.values(scripts)) {
+    scan(body);
+  }
+  const ci = join(root, ".github/workflows/ci.yml");
+  if (existsSync(ci)) {
+    scan(readFileSync(ci, "utf8"));
+  }
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const name of [...mentioned]) {
+      if (scanned.has(name)) {
+        continue;
+      }
+      scanned.add(name);
+      const file = join(root, "tools", name);
+      if (!existsSync(file)) {
+        continue;
+      }
+      scan(readFileSync(file, "utf8"));
+      grew = true;
+    }
+  }
+  return mentioned;
+}
+
 function main(argv: readonly string[]): number {
   const { root, packageFile } = options(argv);
   if (!existsSync(packageFile)) {
@@ -104,6 +153,30 @@ function main(argv: readonly string[]): number {
     }
   }
 
+  const shellDir = join(root, "tools");
+  const shellFiles = existsSync(shellDir) ? readdirSync(shellDir).filter((entry) => entry.endsWith(".sh")) : [];
+  const invokedShell = invokedShellScripts(root, scripts);
+  const manualReasons = new Map(MANUAL_TOOLS.map((entry) => [entry.name, entry.reason]));
+  for (const entry of MANUAL_TOOLS) {
+    if (!existsSync(join(shellDir, entry.name))) {
+      violations.push(`${entry.name} is listed manual, but tools/${entry.name} does not exist`);
+    }
+    if (invokedShell.has(entry.name)) {
+      violations.push(`${entry.name} is listed manual, but a package script, case or CI job invokes it`);
+    }
+    if (entry.reason.trim() === "") {
+      violations.push(`${entry.name} is listed manual without a reason`);
+    }
+  }
+  for (const name of shellFiles) {
+    if (invokedShell.has(name) || manualReasons.has(name)) {
+      continue;
+    }
+    violations.push(
+      `${name} under tools/ is a shell script that no package script, tier, case or CI job invokes, and MANUAL_TOOLS gives no reason — wire it, delete it, or say why it is manual`,
+    );
+  }
+
   const gateNames = Object.keys(scripts).filter(isGateScript).sort();
   for (const name of gateNames) {
     if (reached.has(name) || outReasons.has(name)) {
@@ -122,7 +195,11 @@ function main(argv: readonly string[]): number {
     return 1;
   }
   const reachedGates = gateNames.filter((name) => reached.has(name)).length;
-  console.log(`  ${gateNames.length} gate script(s): ${reachedGates} reached from the tiers, ${outReasons.size} deliberately out`);
+  const invokedShellCount = shellFiles.filter((name) => invokedShell.has(name)).length;
+  console.log(
+    `  ${gateNames.length} gate script(s): ${reachedGates} reached from the tiers, ${outReasons.size} deliberately out; ` +
+      `${shellFiles.length} shell script(s): ${invokedShellCount} invoked, ${manualReasons.size} manual`,
+  );
   return 0;
 }
 
