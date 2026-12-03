@@ -797,6 +797,23 @@ body[data-wide] .wrap { max-width: 1840px; }
 .tpp-io { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .tpp-io span { font-size: 11px; color: #6f6759; }
 .tpp details summary { font-size: 13px; color: #a3988a; cursor: pointer; }
+/* The five tones of the statement, each a reading surface rather than a colour. */
+.stm { display: grid; gap: 12px; font-size: 13.5px; line-height: 1.6; color: #cfc7b6; }
+.stm h2 { font-size: 12.5px; font-weight: 400; margin: 0 0 3px; color: #a3988a; }
+.stm p { margin: 0; }
+.stm-book { font-family: "Trirong", serif; font-size: 15px; line-height: 1.8; }
+.stm-book h2 { font-family: "Inter", "Prompt", sans-serif; font-size: 11px; letter-spacing: .06em; }
+.stm-book p { text-indent: 1.2em; }
+.stm-book p::first-letter { font-size: 1.6em; line-height: 1; }
+.stm-spec { font-size: 12.5px; line-height: 1.5; }
+.stm-spec section { display: grid; grid-template-columns: 92px 1fr; gap: 10px; border-top: 1px solid #322c25; padding-top: 7px; }
+.stm-spec h2 { margin: 0; font-variant: small-caps; letter-spacing: .04em; }
+.stm-terminal { font-family: "Arundina Sans Mono", ui-monospace, monospace; font-size: 12px; line-height: 1.6; }
+.stm-terminal h2::before { content: "## "; color: #6f6759; }
+.stm-wiki { font-size: 13px; line-height: 1.6; }
+.stm-wiki h2 { border-bottom: 1px solid #322c25; padding-bottom: 2px; }
+.stm-conversation { font-size: 13.5px; line-height: 1.75; }
+.stm-conversation h2::before { content: "Q"; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: #10b98122; color: #10b981; font-size: 10px; margin-right: 6px; }
 .ep-tui-opt:hover em, .ep-tui-opt:focus-visible em { color: #10b981; }
 .ep-tui-prompt { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-top: 1px solid #322c25; color: #10b981; }
 .ep-tui-prompt .tk-i { color: #cfc7b6; font-family: inherit; }

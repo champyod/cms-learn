@@ -731,7 +731,18 @@ const APPLY = {
   "statement-mode": (optId) => {
     const SM = ["book", "spec", "terminal", "wiki", "conversation"];
     if (!SM.includes(optId)) return taskPage({ energy: levelFor("energy") });
-    return taskPage({ energy: levelFor("energy"), sm: optId, paragraph: STATEMENT });
+    const text = "You are given a grid of n rows and m columns. Each cell is either free or blocked. Print the length of the shortest path from the top-left cell to the bottom-right, or −1 when none exists.";
+    const sections = [["Statement", text], ["Input", "The first line holds two integers, n and m. The next n lines hold the grid."], ["Output", "One integer, the length of the shortest path."], ["Constraints", "1 ≤ n, m ≤ 1000. Time limit 1 second, memory 256 MB."], ["Samples", "See the example below."]];
+    const statement = `<div class="stm stm-${optId}">${sections.map(([h, p]) => `<section><h2>${h}</h2><p>${p}</p></section>`).join("")}</div>`;
+    const editor = `<div class="tpp-ed"><div class="tpp-ed-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span><span class="tl-btn primary">Submit</span></div><pre class="tpp-code">#include &lt;bits/stdc++.h&gt;
+using namespace std;
+
+int main() {
+  int n, m; cin &gt;&gt; n &gt;&gt; m;
+  return 0;
+}</pre></div>`;
+    const BODY = `<div class="tpp tpp-two tpp-resize"><div class="tpp-pane">${statement}<button type="button" class="tpp-fold" aria-expanded="true">collapse</button></div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div><div class="tpp-pane">${editor}</div></div>`;
+    return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), BODY);
   },
   gamification: (optId, optIds) => {
     const G = {
