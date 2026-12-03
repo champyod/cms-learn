@@ -1246,7 +1246,7 @@ test 4  AC   0.01s   4MB</pre>`,
     const lines = `<ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol>`;
     const editor = `<div class="edx edx-follow"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span></div><div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div>`;
     const statement = `<div class="stm stm-mixed"><section class="stm-s stm-article"><h2>Statement</h2><p>You are given a grid of n rows and m columns. Each cell is either free or blocked.</p></section></div>`;
-    const pane = `<div class="vd-pane"><div class="vd-result">${BODY}</div></div>`;
+    const pane = `<div class="vd-pane"><div class="vd-result" role="status" aria-live="polite">${BODY}</div></div>`;
     const layout = `<div class="tpp tpp-two tpp-resize"><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div><div class="tpp-pane">${editor}${pane}</div></div>`;
     return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), layout);
   },
