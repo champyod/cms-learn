@@ -40,7 +40,19 @@ function hashTree(root: string): string {
 
 const stagedSource = (entry: string): string => {
   const source = join(REPO, entry);
-  if (!existsSync(source)) throw new Error(`staged entry ${entry} is not in the repository`);
+  if (!existsSync(source)) {
+    throw new Error(`staged entry "${entry}" is not in the repository — the gate's stage list expects it; check the case that declares it`);
+  }
+  return source;
+};
+
+const linkedSource = (entry: string): string => {
+  const source = join(REPO, entry);
+  if (!existsSync(source)) {
+    throw new Error(
+      `dependencies are not installed — the gate links "${entry}" and it is absent, so run \`bun install\` in the repository first`,
+    );
+  }
   return source;
 };
 
@@ -48,8 +60,23 @@ function stageTree(gate: Gate, root: string): void {
   for (const entry of gate.stage) cpSync(stagedSource(entry), join(root, entry), { recursive: true });
   for (const entry of gate.link ?? []) {
     mkdirSync(dirname(join(root, entry)), { recursive: true });
-    symlinkSync(stagedSource(entry), join(root, entry), "dir");
+    symlinkSync(linkedSource(entry), join(root, entry), "dir");
   }
+}
+
+/** One refusal for the run when the tree cannot stage the gate at all — before any case is judged. */
+function preflight(gate: Gate): string | null {
+  for (const entry of gate.stage) {
+    if (!existsSync(join(REPO, entry))) {
+      return `staged entry "${entry}" is not in the repository — the "${gate.id}" gate's stage list expects it; check the case that declares it`;
+    }
+  }
+  for (const entry of gate.link ?? []) {
+    if (!existsSync(join(REPO, entry))) {
+      return `dependencies are not installed — the "${gate.id}" gate links "${entry}" and it is absent, so run \`bun install\` in the repository first`;
+    }
+  }
+  return null;
 }
 
 function caseEnv(command: GateCommand, root: string): NodeJS.ProcessEnv {
@@ -115,6 +142,8 @@ function runCase(testCase: FalsifyCase, gate: Gate): CaseResult {
 
 /** Runs every case in its own staged tree, collecting verdicts; a run-level failure is returned, never thrown. */
 export function evaluateGate(gate: Gate): GateEvaluation {
+  const refusal = preflight(gate);
+  if (refusal !== null) return { outcomes: [], failure: refusal };
   const outcomes: Outcome[] = [];
   let failure: string | null = null;
   let release: (() => void) | null = null;
@@ -152,6 +181,10 @@ function gateByIdOrExit(id: string): Gate | null {
 
 function runGate(gate: Gate): number {
   const evaluation = evaluateGate(gate);
+  if (evaluation.outcomes.length === 0 && evaluation.failure !== null) {
+    console.error(`falsification refused: ${evaluation.failure}`);
+    return 1;
+  }
   evaluation.outcomes.forEach((outcome) => console.log(outcome.line));
   if (evaluation.failure !== null) console.error(`falsification run failed: ${evaluation.failure}`);
   const behaved = evaluation.outcomes.filter((outcome) => outcome.ok).length;
