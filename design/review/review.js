@@ -606,6 +606,38 @@ function timelineStrip() {
   </div>`;
 }
 
+/* Worked examples on the statement pane: the tabs hold the count, the pair holds the comparison, and
+ * the note is passed in so the layout and the note rule are drawn from one page. */
+function samplePage(layout, note = "The grid has 3 rows and 4 columns. Five moves reach the end, so the answer is 5.") {
+  const IN = "3 4\n....\n.#..\n....";
+  const OUT = "5";
+  const box = (label, text) => `<div class="smp-box"><div class="smp-h"><span>${label}</span><button type="button" class="smp-copy" data-probe="copy">copy</button></div><pre>${text}</pre></div>`;
+  const pair = (cls = "smp-side") => `<div class="smp ${cls}">${box("Input", IN)}${box("Output", OUT)}</div>`;
+  const tabs = (inner) => `<div class="smp smp-tabs"><div class="smp-tbar"><span class="on">Example 1</span><span>Example 2</span><span>Example 3</span></div>${inner}</div>`;
+  const noteHtml = note ? `<p class="smp-note">${note}</p>` : "";
+  const SAMPLE = {
+    side: pair(),
+    stacked: `<div class="smp smp-stack">${box("Input", IN)}${box("Output", OUT)}</div>`,
+    "tabs-side-by-side-note": `${tabs(pair())}${noteHtml}`,
+    copy: `<p class="smp-prose">For the grid below, the shortest path has length <b>5</b>.</p>${pair()}`,
+    collapsible: `<details class="smp smp-det"><summary>Example 1 · input and output</summary>${pair()}</details>`,
+  }[layout];
+  const statement = `<div class="stm stm-mixed">
+      <section class="stm-s stm-article"><h2>Statement</h2><p>You are given a grid of n rows and m columns. Each cell is either free or blocked. Print the length of the shortest path from the top-left cell to the bottom-right, or −1 when none exists.</p></section>
+      <section class="stm-s stm-spec"><h2>Input</h2><p>The first line holds two integers, n and m.</p></section>
+      <section class="stm-s stm-spec"><h2>Output</h2><p>One integer, the length of the shortest path.</p></section>
+      <section class="stm-s stm-terminal"><h2>Samples</h2>${SAMPLE}</section>
+    </div>`;
+  const code = `int main() {
+  int n, m; cin &gt;&gt; n &gt;&gt; m;
+  return 0;
+}`;
+  const lines = `<ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol>`;
+  const editor = `<div class="edx edx-follow"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span></div><div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div>`;
+  const layoutHtml = `<div class="tpp tpp-two tpp-resize"><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div><div class="tpp-pane">${editor}</div></div>`;
+  return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), layoutHtml);
+}
+
 const ERROR_TERMINAL = `<div class="ep"><div class="ep-inner"><div class="ep-tui" role="dialog" aria-label="The bank did not answer">
         <div class="ep-tui-bar"><i></i><i></i><i></i><span>cms-learn — tasks</span></div>
         <div class="ep-tui-log"><span>$ open tasks</span><span><b>error 503</b> the bank did not answer</span><span>what next?</span></div>
@@ -1193,32 +1225,19 @@ int main() {
     return taskPage({ energy: levelFor("energy"), lim: optId });
   },
   "sample-io": (optId) => {
-    const IO = ["side", "stacked", "tabs", "copy", "collapsible"];
+    const IO = ["side", "stacked", "tabs-side-by-side-note", "copy", "collapsible"];
     if (!IO.includes(optId)) return taskPage({ energy: levelFor("energy") });
-    const IN = "3 4\n....\n.#..\n....";
-    const OUT = "5";
-    const box = (label, text) => `<div class="smp-box"><div class="smp-h"><span>${label}</span><button type="button" class="smp-copy" data-probe="copy">copy</button></div><pre>${text}</pre></div>`;
-    const SAMPLE = {
-      side: `<div class="smp smp-side">${box("Input", IN)}${box("Output", OUT)}</div>`,
-      stacked: `<div class="smp smp-stack">${box("Input", IN)}${box("Output", OUT)}</div>`,
-      tabs: `<div class="smp smp-tabs"><div class="smp-tbar"><span class="on">Example 1</span><span>Example 2</span><span>Example 3</span></div>${box("Input", IN)}${box("Output", OUT)}</div>`,
-      copy: `<p class="smp-prose">For the grid below, the shortest path has length <b>5</b>.</p><div class="smp smp-side">${box("Input", IN)}${box("Output", OUT)}</div>`,
-      collapsible: `<details class="smp smp-det"><summary>Example 1 · input and output</summary><div class="smp-side">${box("Input", IN)}${box("Output", OUT)}</div></details>`,
-    }[optId];
-    const statement = `<div class="stm stm-mixed">
-      <section class="stm-s stm-article"><h2>Statement</h2><p>You are given a grid of n rows and m columns. Each cell is either free or blocked. Print the length of the shortest path from the top-left cell to the bottom-right, or −1 when none exists.</p></section>
-      <section class="stm-s stm-spec"><h2>Input</h2><p>The first line holds two integers, n and m.</p></section>
-      <section class="stm-s stm-spec"><h2>Output</h2><p>One integer, the length of the shortest path.</p></section>
-      <section class="stm-s stm-terminal"><h2>Samples</h2>${SAMPLE}</section>
-    </div>`;
-    const code = `int main() {
-  int n, m; cin &gt;&gt; n &gt;&gt; m;
-  return 0;
-}`;
-    const lines = `<ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol>`;
-    const editor = `<div class="edx edx-follow"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span></div><div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div>`;
-    const layout = `<div class="tpp tpp-two tpp-resize"><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div><div class="tpp-pane">${editor}</div></div>`;
-    return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), layout);
+    return samplePage(optId);
+  },
+  "sample-note": (optId) => {
+    const NOTE = {
+      "trace-the-example": "The grid has 3 rows and 4 columns. The path goes right, right, down, down, right: five moves, so the answer is 5.",
+      "state-the-constraint": "This example has no blocked cell on the shortest path.",
+      "hint-the-direction": "A breadth-first search from the top-left cell finds the shortest path; anything else is too slow.",
+      none: "",
+    };
+    if (NOTE[optId] === undefined) return taskPage({ energy: levelFor("energy") });
+    return samplePage("tabs-side-by-side-note", NOTE[optId]);
   },
   "submit-placement": (optId) => {
     const MOD = { "floating-shortcut": "one control at the corner of the editor, and Ctrl+Enter from anywhere in the pane" };

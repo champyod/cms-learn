@@ -1204,6 +1204,23 @@ window.DESIGN_CATALOGUE = {
           ],
         },
         {
+          id: "sample-note",
+          title: "The note under a worked example",
+          scope: "learner",
+          question: "What may a note under a worked example say?",
+          why:
+            "A note that walks the example teaches the problem; a note that walks the solution gives it away. AtCoder writes one where the sample needs reading and leaves the rest bare, so the rule is about what the note may do, not whether notes exist.",
+          current: "Statements have no note under their samples; the samples are two code blocks and a heading.",
+          kind: "io",
+          mode: "single",
+          options: [
+            { id: "trace-the-example", name: "Trace the example", desc: "The note follows the sample's own numbers to the answer, in the reader's vocabulary.", theory: "The AtCoder habit: 125 + 175 = 300, the second choice is 300, so print 2. It teaches how to read the input, never why the intended algorithm works, so it cannot be copied into a solution and it never narrows the search to one technique.", demo: { type: "note-trace" } },
+            { id: "state-the-constraint", name: "State the case the example covers", desc: "One line saying which edge the sample shows, with no arithmetic.", theory: "The shortest note that still earns its place: 'this is the case with a single choice'. It tells the reader what to test against without doing any of the work for them.", demo: { type: "note-constraint" } },
+            { id: "hint-the-direction", name: "Point at the direction of a solution", desc: "A line such as 'a breadth-first search over the grid edges suffices'.", theory: "Removes the part of the task the problem exists to test, so a learner copies the technique instead of finding it; it is the line between a worked example and an editorial.", demo: { type: "note-hint" } },
+            { id: "none", name: "No note at all", desc: "The samples stand bare, as they do in most statements.", theory: "Nothing to get wrong and nothing to translate; a sample whose inputs are not self-explanatory then teaches nothing, which is the reason the first option exists.", demo: { type: "note-none" } },
+          ],
+        },
+        {
           id: "sample-io",
           title: "Sample input / output",
           scope: "learner",
@@ -1217,7 +1234,7 @@ window.DESIGN_CATALOGUE = {
           options: [
             { id: "side", name: "Side by side", desc: "Input left, output right.", theory: "Makes the transformation visible in one fixation; on a phone each box becomes half-width and long lines wrap badly.", demo: { type: "side" } },
             { id: "stacked", name: "Stacked", desc: "Input above output.", theory: "Works at every width and reads in the order the program runs; it doubles the vertical space and separates the pair.", demo: { type: "stacked" } },
-            { id: "tabs", name: "Tabbed pairs", desc: "Example 1 / 2 / 3 as tabs.", theory: "Scales to many examples without a wall of boxes; only one is visible, so comparison across examples is lost.", demo: { type: "tabs" } },
+            { id: "tabs-side-by-side-note", name: "Tabbed examples, input beside output, note under", desc: "Examples as tabs; the open one shows input and output side by side, with a short explanation underneath.", theory: "The tab holds the count and the pair holds the comparison, and the note is where a first example stops being a puzzle. AtCoder writes a note under the samples it needs to explain and leaves the others bare, so the note is content, not furniture: the statement may carry none, and when it does it must explain the sample rather than the solution.", demo: { type: "tabs-side-by-side-note" } },
             { id: "copy", name: "Inline with copy buttons", desc: "Samples sit in the prose with a copy control.", theory: "Saves a step for the main use (paste into the editor) and keeps context; a copy button is a tiny target and needs a confirmation state.", demo: { type: "copy" } },
             { id: "collapsible", name: "Collapsible", desc: "Closed until opened.", theory: "Keeps a long statement short; hides the part a learner most needs, and an example nobody opens teaches nothing.", demo: { type: "collapsible" } },
           ],
