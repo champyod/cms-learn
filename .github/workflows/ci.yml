@@ -185,6 +185,9 @@ jobs:
       - name: stack gate
         run: bun run check:stack
 
+      - name: gate reachability
+        run: bun run check:gate-reach
+
       # The falsification runs are the full proof's work: nightly and on demand, not on every push.
       - name: gate falsifiability
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -196,6 +199,7 @@ jobs:
           bun run falsify:island
           bun run falsify:settings
           bun run check:stack:falsify
+          bun run check:gate-reach:falsify
 
   # C++ sits on the internet-facing path (ADR 0006), so its safety is a gate and not a promise. CMake
   # presets own the sanitizer and warning flags, ctest owns pass/fail per example, clang-tidy owns the

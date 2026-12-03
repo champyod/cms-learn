@@ -4,7 +4,8 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
 import { dirname, join, relative } from "node:path";
 
 import type { FalsifyCase, Gate, GateCommand } from "./contract.ts";
-import { gateById, GATES } from "./cases.ts";
+import { GATES } from "./cases.ts";
+import { GATE_REACH_GATE } from "./cases/gate_reach.ts";
 import { applyPlant } from "./plants.ts";
 import { summaryLine, verdictFor, type CommandResult, type Outcome } from "./report.ts";
 import { openCaseRoot, openScratch } from "./scratch.ts";
@@ -175,12 +176,19 @@ export function evaluateGate(gate: Gate): GateEvaluation {
   return { outcomes, failure };
 }
 
+const ALL_GATES: readonly Gate[] = [...GATES, GATE_REACH_GATE];
+
 const printCases = (gate: Gate): void => {
   for (const item of gate.cases) console.log(`${gate.id}\t${item.name}`);
 };
 
 function gateByIdOrExit(id: string): Gate | null {
-  try { return gateById(id); } catch (error) { console.error(reason(error)); return null; }
+  const gate = ALL_GATES.find((candidate) => candidate.id === id);
+  if (gate === undefined) {
+    console.error(`no gate named "${id}"; known gates: ${ALL_GATES.map((candidate) => candidate.id).join(", ")}`);
+    return null;
+  }
+  return gate;
 }
 
 function runGate(gate: Gate): number {
@@ -205,7 +213,7 @@ function main(argv: readonly string[]): number {
     return 2;
   }
   if (isList && ids.length === 0) {
-    GATES.forEach(printCases);
+    ALL_GATES.forEach(printCases);
     return 0;
   }
   const gate = gateByIdOrExit(ids[0]);

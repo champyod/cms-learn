@@ -29,9 +29,11 @@ step() {
 # Everything that reads the tree without a build: cheap, and it fails a change before the compiler runs.
 step "schema" bun run check:schema
 step "content" bun run validate
-step "vocabulary" bash -c 'bun run vocab:build && bun run vocab:gate'
+step "vocabulary" bash -c 'bun run vocab:build && bun run vocab:gate && bun run vocab:gate:falsify'
 step "references" bun run check:references
 step "feature registry" bun run check:registry
+
+step "gate reachability" bash -c 'bun run check:gate-reach && bun run check:gate-reach:falsify'
 
 # The build and every case that runs against it, without the static analysis the full tier adds.
 step "cpp build, unit, live and end-to-end cases" bun run check:cpp:fast
