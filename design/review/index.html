@@ -779,7 +779,14 @@ body[data-wide] .wrap { max-width: 1840px; }
 .tpp-outline { grid-template-columns: 150px 1fr 1fr; }
 .tpp-out { display: grid; gap: 2px; font-size: 12px; color: #6f6759; position: sticky; top: 0; }
 .tpp-out .on { color: #10b981; }
-.tpp-grip { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: #322c25; cursor: col-resize; }
+.tpp-grip { position: absolute; left: 50%; top: 0; bottom: 0; width: 14px; transform: translateX(-7px); background: transparent; cursor: col-resize; display: grid; place-items: center; }
+.tpp-grip span { width: 2px; height: 100%; background: #322c25; }
+.tpp-grip:hover span, .tpp-grip:focus-visible span { background: #10b981; }
+.tpp-pane { position: relative; display: grid; gap: 8px; align-content: start; }
+.tpp-fold { justify-self: start; border: 0; background: none; color: #6f6759; font: inherit; font-size: 11.5px; padding: 2px 0; cursor: pointer; }
+.tpp-fold:hover, .tpp-fold:focus-visible { color: #10b981; }
+.tpp-stack-rule { display: grid; place-items: center; height: 14px; }
+.tpp-stack-rule span { width: 100%; height: 2px; background: #322c25; }
 .tpp-tabs { display: flex; gap: 2px; margin-bottom: 10px; }
 .tpp-tabs span { padding: 5px 12px; font-size: 12.5px; color: #6f6759; border-bottom: 1px solid #322c25; }
 .tpp-tabs .on { color: #ece5da; border-bottom-color: #10b981; }

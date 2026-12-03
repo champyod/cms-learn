@@ -1089,7 +1089,7 @@ const APPLY = {
     return taskPage({ energy: levelFor("energy"), bf: optId });
   },
   "statement-layout": (optId) => {
-    if (!["stacked","two-col","resizable","tabs","outline","accordion"].includes(optId)) return taskPage({ energy: levelFor("energy") });
+    if (!["stacked","two-col","resizable-collapsible","tabs","outline","accordion"].includes(optId)) return taskPage({ energy: levelFor("energy") });
     const statement = `<section class="tpp-sec"><h2>Statement</h2><p>You are given a grid of <b>n</b> rows and <b>m</b> columns. Each cell is either free or blocked. Print the length of the shortest path from the top-left cell to the bottom-right, or −1 when none exists.</p></section>
       <section class="tpp-sec"><h2>Input</h2><p>The first line holds two integers, n and m. The next n lines hold the grid.</p></section>
       <section class="tpp-sec"><h2>Output</h2><p>One integer, the length of the shortest path.</p></section>`;
@@ -1106,7 +1106,8 @@ int main() {
     const BODY = {
       stacked: `<div class="tpp tpp-stacked">${statement}${editor}</div>`,
       "two-col": `<div class="tpp tpp-two"><div>${statement}</div>${editor}</div>`,
-      resizable: `<div class="tpp tpp-two tpp-resize"><div>${statement}</div><span class="tpp-grip" aria-hidden="true"></span>${editor}</div>`,
+      "resizable-collapsible": `<div class="tpp tpp-two tpp-resize" data-split="remembered"><div class="tpp-pane">${statement}<button type="button" class="tpp-fold" data-probe="fold" aria-expanded="true">collapse</button></div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div><div class="tpp-pane">${editor}</div></div>`,
+      "resizable-collapsible-narrow": `<div class="tpp" data-split="remembered"><div class="tpp-pane">${statement}<button type="button" class="tpp-fold" data-probe="fold" aria-expanded="true">collapse</button></div><div class="tpp-stack-rule"><span></span></div>${editor}</div>`,
       tabs: `<div class="tpp"><div class="tpp-tabs"><span class="on">Statement</span><span>Editor</span></div>${statement}</div>`,
       outline: `<div class="tpp tpp-outline"><div><nav class="tpp-out"><span class="on">Statement</span><span>Input</span><span>Output</span></nav></div><div>${statement}</div>${editor}</div>`,
       accordion: `<div class="tpp"><details class="tpp-sec" open><summary>Statement</summary><p>You are given a grid of <b>n</b> rows and <b>m</b> columns…</p></details><details class="tpp-sec"><summary>Input</summary><p>The first line holds two integers.</p></details><details class="tpp-sec"><summary>Output</summary><p>One integer.</p></details>${editor}</div>`,
