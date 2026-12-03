@@ -1,6 +1,6 @@
 # 0002 — Theme and account model
 
-Status: accepted 2026-10-25
+Status: accepted 2026-10-25 · §2 superseded by [0065](0065-an-administrator-owns-the-school-list.md)
 
 ## 1. Visual direction: "judge mono"
 
