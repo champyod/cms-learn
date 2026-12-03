@@ -155,6 +155,7 @@ to screenshot a particular answer. **Delete it and its screenshots in the same t
 | 50 | editor | **Follow the page** — one editor whose ground, ink and accent are the page's own theme tokens, so there is no second palette to keep in step |
 | 51 | submit-placement | **Floating action with Ctrl+Enter** — one control at the corner of the editor, and the key that submits from anywhere in the pane, with the key named under the editor |
 | 52 | verdict | **The numbered list, opening in place** — every test in order inside its subtask, the failed row open by default, detail under the same row |
+| 53 | sample-note | **Trace the example** — the note follows the sample's own numbers to the answer and never names a technique, which is what AtCoder does and the line between a worked example and an editorial |
 | 76 | muted-tone | **Darken** — `#ada395` at 7.52:1 clears the recorded 7:1 floor; restate would split the floor, rules-only moves the tone off text, and two tones adds a second quiet value |
 | — | page inventory | **Three surfaces, stated by the operator:** the map (home, USACO-style relative graph, choose topics), the curriculum (IOI-style listing), and the tasks page (list + topics multi-select on the side, plus a random task and a new task that cost credits, shown with a currency mark). |
 | — | shell refinement | **The split applies to an opened task only**: every other page is the bar plus the working column, with no editor pane. Stated by the operator while the home page was being judged. |
@@ -206,7 +207,7 @@ Counted from `answers.json` and `catalogue.js`, not from memory:
 | 10 · Information and content decisions | 4 / 9 |
 | 11 · Output and print | 0 / 1 |
 | 12 · Behaviour the record created | 1 / 6 |
-| **Total** | **52 / 79** |
+| **Total** | **53 / 79** |
 
 Layer 12 holds the six dimensions that exist because the record created them: print, the collapse
 breakpoint, the credit economy, the code family, the surface ramp and the muted tone. Layers 2, 3 and 4
@@ -256,7 +257,7 @@ dimension.
 | Docs checked against the record | **done** — `check-docs.mjs` |
 | Deferral shape proven | **done** — tested on a copy, all three checks behave |
 | Instrument complete | **done** — every dimension renders and carries a live preview |
-| The record itself | **open** — 52 of 79; 27 dimensions need the operator |
+| The record itself | **open** — 53 of 79; 26 dimensions need the operator |
 | The muted tone | **decided** — `#ada395` at 7.52:1 clears the recorded 7:1 floor |
 | The corner radius | **decided** — 2 px |
 | Surface separation | **decided** — a 2 px border |
@@ -277,7 +278,7 @@ option space the operator can click, from the palette pair to the stage card. Th
 type, the shell and the three surfaces, the shape layer, all nine components, the task page, print,
 motion, focus, text size, language, theme, metaphor, and finally the selection dimensions.
 
-This is completeness of the **instrument**, not of the **record**. The record is 52 of 79.
+This is completeness of the **instrument**, not of the **record**. The record is 53 of 79.
 
 ## What the rebuild actually touches
 
@@ -519,7 +520,7 @@ settled by the operator's own answer, and `check-record` went green again.
 
 1. Work in **its own worktree** on `learn/frontend/design`, not in a checkout of `main`.
 2. Run the instrument: `bun design/review/serve.mjs --port 8766`, open the root, and confirm it shows
-   the decision named in `design/review/current.txt` — currently **53, sample-note**.
+   the decision named in `design/review/current.txt` — currently **54, sample-io**.
 3. Ask that dimension, one per turn, in `catalogue.js` order, until every dimension is answered or
    deferred with a reason in `deferrals.json`. The open queue starts: `button-prominence` (37), `button-form` (38), `input` (39), `selection` (40), `table` (41),
    `difficulty` (42), `empty` (43) and the rest of layers 5 to 12. `metaphor` (1) is open too.

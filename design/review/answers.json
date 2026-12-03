@@ -154,5 +154,8 @@
   ],
   "verdict": [
     "numbered-expand-in-place"
+  ],
+  "sample-note": [
+    "trace-the-example"
   ]
 }
