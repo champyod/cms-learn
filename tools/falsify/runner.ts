@@ -5,7 +5,12 @@ import { dirname, join, relative } from "node:path";
 
 import type { FalsifyCase, Gate, GateCommand } from "./contract.ts";
 import { GATES } from "./cases.ts";
+import { CONTENT_DB_GATE } from "./cases/content_db.ts";
 import { GATE_REACH_GATE } from "./cases/gate_reach.ts";
+import { PUBLISH_GATE } from "./cases/publish.ts";
+import { RENDER_GATE } from "./cases/render.ts";
+import { UNSEEN_GATE } from "./cases/unseen.ts";
+import { GATE_NEEDS_CHECK_GATE } from "../check-gate-needs.ts";
 import { applyPlant } from "./plants.ts";
 import { summaryLine, verdictFor, type CommandResult, type Outcome } from "./report.ts";
 import { openCaseRoot, openScratch } from "./scratch.ts";
@@ -176,7 +181,15 @@ export function evaluateGate(gate: Gate): GateEvaluation {
   return { outcomes, failure };
 }
 
-const ALL_GATES: readonly Gate[] = [...GATES, GATE_REACH_GATE];
+const ALL_GATES: readonly Gate[] = [
+  ...GATES,
+  GATE_REACH_GATE,
+  PUBLISH_GATE,
+  RENDER_GATE,
+  UNSEEN_GATE,
+  CONTENT_DB_GATE,
+  GATE_NEEDS_CHECK_GATE,
+];
 
 const printCases = (gate: Gate): void => {
   for (const item of gate.cases) console.log(`${gate.id}\t${item.name}`);
