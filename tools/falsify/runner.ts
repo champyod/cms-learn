@@ -46,13 +46,15 @@ const stagedSource = (entry: string): string => {
   return source;
 };
 
-const linkedSource = (entry: string): string => {
+/** Why a linked entry is absent: build state comes from the build the presets run, a package directory from bun. */
+const linkedRefusal = (gateId: string, entry: string): string =>
+  entry.startsWith("build/")
+    ? `build state is not installed — the "${gateId}" gate links "${entry}" and it is absent, so install the vcpkg packages the build tree holds: set VCPKG_ROOT and run \`cmake --preset safety\` (CMakePresets.json), or install the ports with vcpkg`
+    : `dependencies are not installed — the "${gateId}" gate links "${entry}" and it is absent, so run \`bun install\` in the repository first`;
+
+const linkedSource = (gateId: string, entry: string): string => {
   const source = join(REPO, entry);
-  if (!existsSync(source)) {
-    throw new Error(
-      `dependencies are not installed — the gate links "${entry}" and it is absent, so run \`bun install\` in the repository first`,
-    );
-  }
+  if (!existsSync(source)) throw new Error(linkedRefusal(gateId, entry));
   return source;
 };
 
@@ -60,7 +62,7 @@ function stageTree(gate: Gate, root: string): void {
   for (const entry of gate.stage) cpSync(stagedSource(entry), join(root, entry), { recursive: true });
   for (const entry of gate.link ?? []) {
     mkdirSync(dirname(join(root, entry)), { recursive: true });
-    symlinkSync(linkedSource(entry), join(root, entry), "dir");
+    symlinkSync(linkedSource(gate.id, entry), join(root, entry), "dir");
   }
 }
 
@@ -72,9 +74,7 @@ function preflight(gate: Gate): string | null {
     }
   }
   for (const entry of gate.link ?? []) {
-    if (!existsSync(join(REPO, entry))) {
-      return `dependencies are not installed — the "${gate.id}" gate links "${entry}" and it is absent, so run \`bun install\` in the repository first`;
-    }
+    if (!existsSync(join(REPO, entry))) return linkedRefusal(gate.id, entry);
   }
   return null;
 }

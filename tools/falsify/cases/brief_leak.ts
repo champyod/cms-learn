@@ -52,7 +52,8 @@ const command = (directory: string) => ({
 /// what lets a case plant a copied span and watch the gate refuse it (ADR 0035 §4).
 export const BRIEF_LEAK_GATE: Gate = {
   id: "brief-leak",
-  stage: ["content", "core", "docs/dependencies.md", "generator", "tools"],
+  stage: ["content", "core", "db", "docs/dependencies.md", "generator", "tools"],
+  link: ["build/vcpkg_installed"],
   command: { command: "bash", args: ["tools/check-brief-leak.sh"] },
   cases: [
     { name: "self-check", expect: { status: "zero" } },
