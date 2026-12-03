@@ -1103,25 +1103,6 @@ window.DESIGN_CATALOGUE = {
             { id: "none-plain", name: "None of them, keep it plain", desc: "The code, the sentence, the button.", theory: "An error page is read once and left; personality on it is spent on a moment nobody wants to linger in.", demo: { type: "error-page" } },
           ],
         },
-        {
-          id: "error-mark",
-          title: "The mark on an inline message",
-          scope: "both",
-          question: "What marks an inline error apart from the text around it?",
-          why:
-            "A red sentence is already the signal. Every line, box, wash or glyph added around it is a second voice saying the same thing, so each one is a decision rather than a default.",
-          current: "A red sentence with a coloured rule down its left edge.",
-          kind: "state",
-          mode: "single",
-          options: [
-            { id: "plain", name: "Nothing around it", desc: "The message and the button, no edge, no box, no wash.", theory: "The calmest and the least like a component: the severity is carried by the words and their tone; on a busy region nothing anchors it.", demo: { style: "error-mark-plain" } },
-            { id: "box", name: "A one-pixel box", desc: "An outline around the message.", theory: "A boundary says where the message ends and the page begins; it also turns one sentence into a block that competes with the rows.", demo: { style: "error-mark-box" } },
-            { id: "fill", name: "A faint wash behind", desc: "A low-opacity red panel.", theory: "Reads as a block at a glance without any line; the wash lowers the contrast of the text it sits behind.", demo: { style: "error-mark-fill" } },
-            { id: "rule-top", name: "A rule above", desc: "One line across the top of the message.", theory: "Sits in the flow like a section break; a reader can mistake it for a divider between rows.", demo: { style: "error-mark-rule-top" } },
-            { id: "rule-left", name: "A rule down the left", desc: "A two-pixel bar beside the message.", theory: "The shape almost every product reaches for, so it reads instantly as a notice; it is the most imitated mark in software, which makes it say nothing in particular.", demo: { style: "error-mark-rule-left" } },
-            { id: "icon", name: "A warning circle before it", desc: "A small glyph ahead of the words.", theory: "Survives colour-blindness and greyscale where a wash does not; it needs a glyph that stays legible at sixteen pixels.", demo: { style: "error-mark-icon" } },
-          ],
-        },
       ],
     },
     {
