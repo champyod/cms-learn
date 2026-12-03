@@ -4,6 +4,7 @@ import type { Gate } from "../contract.ts";
 /// start without a credential. Every case here breaks one of those and expects the gate to say so.
 export const OBJECTS_GATE: Gate = {
   id: "objects",
+  needs: ["build/safety/core/cms_object_get", "build/safety/core/cms_object_put", "build/safety/api/cms_api"],
   stage: [
     "api/tests/object_readers_e2e.sh",
     "core/include/cms/object_store.hpp",

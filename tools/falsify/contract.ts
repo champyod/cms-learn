@@ -39,6 +39,9 @@ export interface Gate {
   id: string;
   stage: readonly string[];
   link?: readonly string[];
+  /** Repository-relative paths that must exist before any case runs: the build a gate's checked script executes.
+   *  Checked once, before the first case is staged, so a gate that is merely unbuilt refuses instead of failing every case. */
+  needs?: readonly string[];
   command: GateCommand;
   cases: readonly FalsifyCase[];
 }

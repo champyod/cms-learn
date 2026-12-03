@@ -2,6 +2,7 @@ import type { Gate } from "../contract.ts";
 
 export const LIVE_GATE: Gate = {
   id: "live",
+  needs: ["build/safety/bank/cms_serve_tests"],
   stage: ["deploy", "docs/dependencies.md", "tools"],
   command: {
     command: "bash",

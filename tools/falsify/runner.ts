@@ -68,6 +68,10 @@ function stageTree(gate: Gate, root: string): void {
 
 /** One refusal for the run when the tree cannot stage the gate at all — before any case is judged. */
 function preflight(gate: Gate): string | null {
+  const missingNeeds = (gate.needs ?? []).filter((entry) => !existsSync(join(REPO, entry)));
+  if (missingNeeds.length > 0) {
+    return `the "${gate.id}" gate needs a build that is missing — ${missingNeeds.join(", ")}; build it with \`cmake --preset safety\` then \`cmake --build --preset safety\` (CMakePresets.json)`;
+  }
   for (const entry of gate.stage) {
     if (!existsSync(join(REPO, entry))) {
       return `staged entry "${entry}" is not in the repository — the "${gate.id}" gate's stage list expects it; check the case that declares it`;

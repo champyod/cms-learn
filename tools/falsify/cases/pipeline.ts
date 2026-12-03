@@ -4,6 +4,7 @@ import type { Gate } from "../contract.ts";
 /// that cannot publish or verify. Every case here breaks one of those and expects the gate to say so.
 export const PIPELINE_GATE: Gate = {
   id: "pipeline",
+  needs: ["build/safety/generator/cms_generate"],
   stage: [
     "tools/check-pipeline.sh",
     "tools/falsify/cases/pipeline_claim.sh",
