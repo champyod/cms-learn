@@ -1215,15 +1215,17 @@ test 4  AC   0.01s   4MB</pre>`,
       timeline: `<div class="vd-time">${CASE.map(([i, v]) => `<span class="vd-node vd-${v.toLowerCase()}" title="${v}">${i}</span>`).join("")}</div>`,
       celebrate: `<div class="vd-celebrate"><b>All 4 tests passed</b><span>0.05 s total · 12 MB peak</span></div>`,
     }[optId];
-    if (!BODY) return taskPage({ energy: levelFor("energy") });
-    const acts = `<span class="tl-h">Get a task</span>
-      <span class="tl-btn primary">Random task <span class="tl-cost">−5 ◈</span></span>
-      <span class="tl-btn">New task <span class="tl-cost">−20 ◈</span></span>`;
-    const page = tasksPage(acts).replace(
-      /<main class="tl-main">.*<\/main>/s,
-      `<main class="tl-main"><h1 class="hm-h">Verdict</h1>${BODY}</main>`,
-    );
-    return shellFrame("top", "--ppw:1024px", page);
+    if (BODY === undefined) return taskPage({ energy: levelFor("energy") });
+    const code = `int main() {
+  int n, m; cin &gt;&gt; n &gt;&gt; m;
+  return 0;
+}`;
+    const lines = `<ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol>`;
+    const editor = `<div class="edx edx-follow"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span></div><div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div>`;
+    const statement = `<div class="stm stm-mixed"><section class="stm-s stm-article"><h2>Statement</h2><p>You are given a grid of n rows and m columns. Each cell is either free or blocked.</p></section></div>`;
+    const pane = `<div class="vd-pane"><div class="vd-result">${BODY}</div></div>`;
+    const layout = `<div class="tpp tpp-two tpp-resize"><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div><div class="tpp-pane">${editor}${pane}</div></div>`;
+    return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), layout);
   },
   difficulty: (optId) => {
     const mark = (v) => {
