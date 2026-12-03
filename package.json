@@ -70,7 +70,7 @@
     "gate:deploy": "bash tools/gate-lock.sh gate:deploy bash -c 'bun run check:stack && bun run check:stack:falsify && bun run check:deploy && bun run check:deploy:falsify && bun run check:upgrade && bun run check:upgrade:falsify'",
     "gate:cpp": "bash tools/gate-lock.sh gate:cpp bash -c 'bun run check:cpp && bun run check:cpp:falsify'",
     "gate:all": "bash tools/gate-lock.sh gate:all bash tools/gate-all.sh",
-    "gate:fast": "bash tools/gate-lock.sh gate:fast bash -c 'bash tools/gate-fast.sh && bun run check:security'",
+    "gate:fast": "bash tools/gate-lock.sh gate:fast bash tools/gate-fast.sh",
     "build:css": "bunx @tailwindcss/cli -i web/app.css -o web/public/app.css --minify",
     "check:cli": "bash tools/check-cli.sh",
     "check:cli:falsify": "bash tools/falsify-cli-gate.sh",

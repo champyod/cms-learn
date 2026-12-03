@@ -6,59 +6,49 @@
 # falsification, the clang-tidy analysis, the deploy contract, the security scan, sandbox isolation —
 # is `bun run gate:all`, which still contains all of it and runs nightly. This script never deletes a
 # gate; it runs the fast subset and says on its last line what it left for the full tier.
+#
+# The reporting is not this file's: tools/gate-stages.sh owns it for both tiers. Here each step is
+# "key|label|prerequisites|command", so a step that needs the C++ build is not attempted (and not
+# failed) when the build step could not configure.
 set -uo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo" || exit 1
 
-tier_notice() {
-  printf '\ngate:fast did not run: every falsification, clang-tidy static analysis, the deploy contract and upgrade, the security scan, sandbox isolation — the full proof is `bun run gate:all`.\n'
-}
-trap tier_notice EXIT
+export STAGES_FOOTER=$'gate:fast did not run: every falsification, clang-tidy static analysis, the deploy contract and upgrade, the security scan, sandbox isolation — the full proof is `bun run gate:all`.'
 
-step() {
-  local name="$1"
-  shift
-  printf '\n── %s\n' "$name"
-  if ! "$@"; then
-    printf 'gate:fast FAILED: %s\n' "$name" >&2
-    exit 1
-  fi
-}
+# The steps, in the order the fast tier runs them, with the C++ build as the only prerequisite any of them
+# declare: everything that reads build/safety waits for it, the tree readers and the security scan do not.
+STEPS=(
+  "schema|schema||bun run check:schema"
+  "content|content||bun run validate"
+  "vocabulary|vocabulary||bash -c 'bun run vocab:build && bun run vocab:gate && bun run vocab:gate:falsify'"
+  "references|references||bun run check:references"
+  "registry|feature registry||bun run check:registry"
+  "reach|gate reachability||bash -c 'bun run check:gate-reach && bun run check:gate-reach:falsify'"
+  "cpp|cpp build, unit, live and end-to-end cases||bun run check:cpp:fast"
+  "db|database||bun run check:db"
+  "contentdb|content database|cpp|bun run check:content:db"
+  "unseen|query plan|cpp|bun run check:unseen"
+  "visibility|visibility|cpp|bun run check:visibility"
+  "verify|verifier|cpp|bun run check:verify"
+  "judge|judge|cpp|bun run check:judge"
+  "render|render|cpp|bun run check:render"
+  "live|live database cases|cpp|bun run check:live"
+  "templates|templates||bun run check:templates"
+  "island|editor island||bun run check:island"
+  "settings|settings||bun run check:settings"
+  "catalogue|catalogue||bun run check:catalogue"
+  "generator|generator|cpp|bun run check:generator"
+  "brief|brief leak||bun run check:brief-leak"
+  "algo|algorithm leak||bun run check:algo-leak"
+  "publish|publish|cpp|bun run check:publish"
+  "pipeline|generation barrier|cpp|bun run check:pipeline"
+  "scaffold|workspace scaffold||bun run check:scaffold"
+  "cli|control client||bun run check:cli"
+  "pm|package manager||bun run check:pm"
+  "stack|stack template||bun run check:stack"
+  "security|security scan||bun run check:security"
+)
 
-# Everything that reads the tree without a build: cheap, and it fails a change before the compiler runs.
-step "schema" bun run check:schema
-step "content" bun run validate
-step "vocabulary" bash -c 'bun run vocab:build && bun run vocab:gate && bun run vocab:gate:falsify'
-step "references" bun run check:references
-step "feature registry" bun run check:registry
-
-step "gate reachability" bash -c 'bun run check:gate-reach && bun run check:gate-reach:falsify'
-
-# The build and every case that runs against it, without the static analysis the full tier adds.
-step "cpp build, unit, live and end-to-end cases" bun run check:cpp:fast
-
-# The cases that need the binaries the step above built, or only a scratch cluster.
-step "database" bun run check:db
-step "content database" bun run check:content:db
-step "query plan" bun run check:unseen
-step "visibility" bun run check:visibility
-step "verifier" bun run check:verify
-step "judge" bun run check:judge
-step "render" bun run check:render
-step "live database cases" bun run check:live
-
-# The remaining fast gates: templates, settings, the generation barrier, and the workspace itself.
-step "templates" bun run check:templates
-step "editor island" bun run check:island
-step "settings" bun run check:settings
-step "catalogue" bun run check:catalogue
-step "generator" bun run check:generator
-step "brief leak" bun run check:brief-leak
-step "algorithm leak" bun run check:algo-leak
-step "publish" bun run check:publish
-step "generation barrier" bun run check:pipeline
-step "workspace scaffold" bun run check:scaffold
-step "control client" bun run check:cli
-step "package manager" bun run check:pm
-step "stack template" bun run check:stack
+bash "$repo/tools/gate-stages.sh" gate:fast "${STEPS[@]}"
