@@ -1134,7 +1134,40 @@ int main() {
   editor: (optId) => {
     const ED = ["dark-cm", "light-cm", "minimal", "textarea", "focus", "diff"];
     if (!ED.includes(optId)) return taskPage({ energy: levelFor("energy") });
-    return taskPage({ energy: levelFor("energy"), ed: optId });
+    const code = `#include &lt;bits/stdc++.h&gt;
+using namespace std;
+
+int main() {
+  int n, m; cin &gt;&gt; n &gt;&gt; m;
+  vector&lt;string&gt; g(n);
+  for (auto &amp;row : g) cin &gt;&gt; row;
+  return 0;
+}`;
+    const LIGHT = `<div class="edx edx-light"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span><span class="tl-btn primary">Submit</span></div><div class="edx-body"><ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol><pre class="edx-c">${code}</pre></div></div>`;
+    const BODY = {
+      "dark-cm": `<div class="edx"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span><span class="tl-btn primary">Submit</span></div><div class="edx-body"><ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol><pre class="edx-c">${code}</pre></div></div>`,
+      "light-cm": LIGHT,
+      minimal: `<div class="edx edx-min"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span><span class="tl-btn primary">Submit</span></div><pre class="edx-c">${code}</pre></div>`,
+      textarea: `<div class="edx edx-ta"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span><span class="tl-btn primary">Submit</span></div><textarea class="edx-t" readonly>#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+  int n, m; cin >> n >> m;
+  return 0;
+}</textarea></div>`,
+      focus: `<div class="edx edx-focus"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Leave focus</span><span class="tl-btn primary">Submit</span></div><div class="edx-body"><ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol><pre class="edx-c">${code}</pre></div><p class="edx-hint">The editor takes the whole screen; the statement is one key away.</p></div>`,
+      diff: `<div class="edx"><div class="edx-bar"><span>main.cpp · last submission beside it</span><span class="tl-btn">Run tests</span><span class="tl-btn primary">Submit</span></div><div class="edx-split"><pre class="edx-c edx-old">int main() {
+  int n, m; cin &gt;&gt; n &gt;&gt; m;
+  return 0;
+}</pre><pre class="edx-c edx-new">int main() {
+  int n, m; cin &gt;&gt; n &gt;&gt; m;
+  vector&lt;string&gt; g(n);
+  return 0;
+}</pre></div></div>`,
+    }[optId];
+    const statement = `<div class="stm stm-mixed"><section class="stm-s stm-article"><h2>Statement</h2><p>You are given a grid of n rows and m columns. Each cell is either free or blocked. Print the length of the shortest path.</p></section></div>`;
+    const layout = `<div class="tpp tpp-two tpp-resize"><div class="tpp-pane">${statement}<button type="button" class="tpp-fold" aria-expanded="true">collapse</button></div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div><div class="tpp-pane">${BODY}</div></div>`;
+    return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), layout);
   },
   limits: (optId) => {
     const LIM = ["header", "badges", "table", "tooltip", "inline"];
