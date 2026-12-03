@@ -82,6 +82,7 @@ STAGES=(
 declare -A state
 passed=0
 failed=0
+refused=0
 not_run=0
 
 for entry in "${STAGES[@]}"; do
@@ -116,10 +117,16 @@ for entry in "${STAGES[@]}"; do
   fi
 
   printf '\n── %s\n' "$name"
-  if bun run "$name"; then
+  bun run "$name"
+  rc=$?
+  if [ "$rc" -eq 0 ]; then
     state[$name]="passed"
     passed=$((passed + 1))
     printf '  PASSED   %s\n' "$name"
+  elif [ "$rc" -eq 2 ]; then
+    state[$name]="refused"
+    refused=$((refused + 1))
+    printf '  REFUSED  %s — a prerequisite is missing; the sentence above names it\n' "$name"
   else
     state[$name]="failed"
     failed=$((failed + 1))
@@ -127,13 +134,13 @@ for entry in "${STAGES[@]}"; do
   fi
 done
 
-printf '\n══ gate:all — %d passed, %d failed, %d not run\n' "$passed" "$failed" "$not_run"
+printf '\n══ gate:all — %d passed, %d failed, %d refused, %d not run\n' "$passed" "$failed" "$refused" "$not_run"
 for entry in "${STAGES[@]}"; do
   name="${entry%%|*}"
   printf '  %-7s %s\n' "${state[$name]}" "$name"
 done
 
-if [ "$failed" -gt 0 ]; then
+if [ "$failed" -gt 0 ] || [ "$refused" -gt 0 ]; then
   exit 1
 fi
 exit 0

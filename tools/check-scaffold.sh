@@ -28,6 +28,19 @@ done
 extra_includes=()
 if [ -n "$vcpkg_include" ]; then
   extra_includes=(-I"$vcpkg_include")
+  # core/include/cms/testing/live_database.hpp compiles against catch2; a tree without it is an install
+  # gap, not a header defect, so it is refused by name before any header is compiled.
+  if [ ! -f "$vcpkg_include/catch2/catch_test_macros.hpp" ]; then
+    printf 'scaffold gate REFUSED: the test library is not installed — core/include/cms/testing/live_database.hpp includes <catch2/catch_test_macros.hpp> and %s has no catch2; install it with: vcpkg install catch2 --triplet x64-linux\n' "$vcpkg_include" >&2
+    exit 2
+  fi
+  # The workspace configure links the object store, so core/CMakeLists.txt calls find_package(AWSSDK): a
+  # vcpkg tree without the SDK is an install gap, not a broken workspace.
+  vcpkg_prefix="$(dirname "$vcpkg_include")"
+  if ! find "$vcpkg_prefix/share" -maxdepth 2 -name 'AWSSDKConfig.cmake' -print -quit 2>/dev/null | grep -q .; then
+    printf 'scaffold gate REFUSED: the object-store SDK is not installed — core/CMakeLists.txt calls find_package(AWSSDK) and %s has no AWSSDKConfig.cmake; install it with: vcpkg install aws-sdk-cpp --triplet x64-linux (or set VCPKG_ROOT and configure once so the manifest installs it)\n' "$vcpkg_prefix" >&2
+    exit 2
+  fi
 fi
 
 fail() { printf 'scaffold gate FAILED: %s\n' "$*" >&2; exit 1; }
@@ -51,7 +64,8 @@ header_count=0
 while IFS= read -r header; do
   if ! compile_header "$header"; then
     if [ -z "$vcpkg_include" ]; then
-      fail "$header needs a third-party header and no vcpkg tree exists; run vcpkg install --triplet x64-linux"
+      printf 'scaffold gate REFUSED: %s needs a third-party header and no vcpkg tree exists — install one with: vcpkg install --triplet x64-linux\n' "$header" >&2
+      exit 2
     fi
     fail "$header does not compile on its own"
   fi

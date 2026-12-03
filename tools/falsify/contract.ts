@@ -35,6 +35,12 @@ export interface FalsifyCase {
 }
 
 /** `stage` entries are copied into each case tree, `link` entries symlinked; `command` is the one the cases run. */
+/** A command the gate needs on PATH, and what to provide when it is absent. */
+export interface GateRequirement {
+  command: string;
+  provide: string;
+}
+
 export interface Gate {
   id: string;
   stage: readonly string[];
@@ -42,6 +48,9 @@ export interface Gate {
   /** Repository-relative paths that must exist before any case runs: the build a gate's checked script executes.
    *  Checked once, before the first case is staged, so a gate that is merely unbuilt refuses instead of failing every case. */
   needs?: readonly string[];
+  /** Commands the gate needs on PATH, each with the sentence that says what to install. Checked once, in the same
+   *  preflight as needs; a missing one refuses the run (exit 2) instead of reporting every case as a failure. */
+  requires?: readonly GateRequirement[];
   command: GateCommand;
   cases: readonly FalsifyCase[];
 }

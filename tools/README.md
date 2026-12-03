@@ -96,7 +96,6 @@ tool and is not counted.
 | `tools/falsify/scratch.ts` | typescript | 72 | orchestration | owns the runner's scratch subdirectory, its lock and the orphan sweep |
 | `tools/falsify/self-check.ts` | typescript | 79 | orchestration | proves the runner reports a fake-green gate as `NOT CAUGHT` and a real one as caught |
 | `tools/falsify/text.ts` | typescript | 5 | orchestration | the shared one-line failure helpers |
-| `tools/falsify-claim-gate.sh` | shell | 89 | assertion | gate — the claim gate goes red on a claim that is not exclusive |
 | `tools/falsify-cli-gate.sh` | shell | 98 | assertion | gate — the control-client gate goes red on a hidden database driver |
 | `tools/falsify-db-gate.sh` | shell | 100 | assertion | gate — the database-layer gate goes red on a drifted header |
 | `tools/falsify-generator-gate.sh` | shell | 69 | assertion | gate — the generator gate goes red on a draft the loader could not read |
@@ -164,7 +163,7 @@ Every `check:` gate except `check:catalogue` and `check:isolation` has a falsifi
 | `check:db` | `check:db:falsify` — `tools/falsify-db-gate.sh` |
 | `check:generator` | `falsify:generator` — `tools/falsify-generator-gate.sh` |
 | `check:publish` | `falsify:publish` — `tools/falsify/cases/publish.ts`, `bun run tools/falsify/runner.ts publish` |
-| `check:claim` | `falsify:claim` — `tools/falsify-claim-gate.sh` |
+| `check:claim` | `falsify:claim` — `tools/falsify/cases/claim.ts`, `bun run tools/falsify/runner.ts claim` |
 | `vocab:gate` | `vocab:gate:falsify` — `tools/falsify-vocab-gate.sh` |
 
 Three of them break the naming pattern rather than the pairing: `templates`, `island` and `settings`

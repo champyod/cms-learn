@@ -72,8 +72,18 @@ function stageTree(gate: Gate, root: string): void {
   }
 }
 
+const onPath = (command: string): boolean => {
+  const path = process.env.PATH ?? "";
+  return path.split(":").some((directory) => directory !== "" && existsSync(join(directory, command)));
+};
+
 /** One refusal for the run when the tree cannot stage the gate at all — before any case is judged. */
 function preflight(gate: Gate): string | null {
+  const missingCommands = (gate.requires ?? []).filter((requirement) => !onPath(requirement.command));
+  if (missingCommands.length > 0) {
+    const provide = [...new Set(missingCommands.map((requirement) => requirement.provide))].join("; ");
+    return `the "${gate.id}" gate needs ${missingCommands.map((requirement) => requirement.command).join(", ")} — ${provide}`;
+  }
   const missingNeeds = (gate.needs ?? []).filter((entry) => !existsSync(join(REPO, entry)));
   if (missingNeeds.length > 0) {
     return `the "${gate.id}" gate needs a build that is missing — ${missingNeeds.join(", ")}; build it with \`cmake --preset safety\` then \`cmake --build --preset safety\` (CMakePresets.json)`;
@@ -208,7 +218,7 @@ function runGate(gate: Gate): number {
   const evaluation = evaluateGate(gate);
   if (evaluation.outcomes.length === 0 && evaluation.failure !== null) {
     console.error(`falsification refused: ${evaluation.failure}`);
-    return 1;
+    return 2;
   }
   evaluation.outcomes.forEach((outcome) => console.log(outcome.line));
   if (evaluation.failure !== null) console.error(`falsification run failed: ${evaluation.failure}`);
