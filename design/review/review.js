@@ -1222,7 +1222,30 @@ int main() {
   limits: (optId) => {
     const LIM = ["header", "badges", "table", "tooltip", "inline"];
     if (!LIM.includes(optId)) return taskPage({ energy: levelFor("energy") });
-    return taskPage({ energy: levelFor("energy"), lim: optId });
+    const T = "1 s";
+    const M = "256 MB";
+    const PLACE = {
+      header: `<div class="lim-header"><span class="lim-k">Limits</span><span>${T} · ${M}</span></div>`,
+      badges: `<div class="lim-badges"><span class="lim-badge">time ${T}</span><span class="lim-badge">memory ${M}</span></div>`,
+      table: `<table class="lim-table"><tr><th>Time limit</th><td>${T}</td></tr><tr><th>Memory limit</th><td>${M}</td></tr></table>`,
+      tooltip: `<div class="lim-header"><span class="lim-k">Limits</span><button type="button" class="lim-info" title="time 1 s, memory 256 MB" aria-label="Show the limits">i</button><span class="lim-reveal">time ${T} · memory ${M}</span></div>`,
+      inline: "",
+    }[optId];
+    const constraints = optId === "inline"
+      ? `<p>1 ≤ n, m ≤ 1000. Time limit <b>${T}</b>, memory <b>${M}</b>.</p>`
+      : "<p>1 ≤ n, m ≤ 1000.</p>";
+    const statement = `<div class="stm stm-mixed">
+      <section class="stm-s stm-article"><h2>Statement</h2><p>You are given a grid of n rows and m columns. Each cell is either free or blocked. Print the length of the shortest path.</p></section>
+      <section class="stm-s stm-spec"><h2>Constraints</h2><div>${constraints}${PLACE}</div></section>
+    </div>`;
+    const code = `int main() {
+  int n, m; cin &gt;&gt; n &gt;&gt; m;
+  return 0;
+}`;
+    const lines = `<ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol>`;
+    const editor = `<div class="edx edx-follow"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span></div><div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div>`;
+    const layout = `<div class="tpp tpp-two tpp-resize"><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div><div class="tpp-pane">${editor}</div></div>`;
+    return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), layout);
   },
   "sample-io": (optId) => {
     const IO = ["side", "stacked", "tabs-side-by-side-note", "copy", "collapsible"];
