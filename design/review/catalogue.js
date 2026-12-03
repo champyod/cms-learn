@@ -1184,12 +1184,7 @@ window.DESIGN_CATALOGUE = {
           kind: "plain",
           mode: "single",
           options: [
-            { id: "sticky", name: "Sticky bottom bar", desc: "Always visible beneath the editor.", theory: "Always in reach and never lost after scrolling (Fitts); a persistent bar costs vertical space and can be mistaken for a browser toolbar." },
-            { id: "inline", name: "Inline under the editor", desc: "Directly follows the code area.", theory: "The natural end of the writing flow and impossible to miss; on a long file it scrolls out of view exactly when a learner decides to submit." },
-            { id: "top", name: "Top toolbar", desc: "Beside the task title.", theory: "Discoverable before any typing and conventional in judges; it is far from where the work ends, so the eye has to travel." },
-            { id: "floating", name: "Floating action button", desc: "A fixed circle at the corner.", theory: "Unmissable and thumb-reachable on mobile; it covers content, and a floating circle says \"compose\" rather than \"submit\"." },
-            { id: "keyboard", name: "Keyboard shortcut only", desc: "Ctrl+Enter, plus a hint.", theory: "Fastest for experts and invisible to everyone else; unacceptable as the only route (WCAG 2.1.1 keyboard is satisfied, discovery is not)." },
-            { id: "end", name: "End of statement", desc: "Submit sits after the samples.", theory: "Follows the reading order and gives a clear finish line; it is nowhere near the editor where the decision is actually made." },
+            { id: "floating-shortcut", name: "Floating action, with Ctrl+Enter", desc: "One control at the corner of the editor that stays on screen, and the key that submits from anywhere in the pane.", theory: "The action is where the hand already is after scrolling code, and the shortcut makes it reachable without leaving the keyboard, so a fast learner never touches it and a new one always finds it. A floating circle covers a line of code underneath it, it must stay off the verdict and the samples, and the shortcut needs a visible hint or it is invisible to anyone who does not guess.", demo: { type: "floating-shortcut" } },
           ],
         },
         {

@@ -1179,14 +1179,7 @@ int main() {
     return taskPage({ energy: levelFor("energy"), io: optId });
   },
   "submit-placement": (optId) => {
-    const MOD = {
-      sticky: "the action stays on screen while the code scrolls",
-      inline: "the action follows the last line of code",
-      top: "the action sits above the editor, before the code",
-      floating: "a corner control that stays on screen",
-      keyboard: "no button: a key command, noted beneath the editor",
-      end: "a full-width bar after the editor",
-    };
+    const MOD = { "floating-shortcut": "one control at the corner of the editor, and Ctrl+Enter from anywhere in the pane" };
     if (!MOD[optId]) return taskPage({ energy: levelFor("energy") });
     const code = `#include &lt;bits/stdc++.h&gt;
 using namespace std;
@@ -1202,14 +1195,8 @@ int main() {
     const run = `<span class="tl-btn">Run tests</span>`;
     const submit = `<span class="tl-btn primary">Submit</span>`;
     const bar = (extra) => `<div class="edx-bar"><span>main.cpp</span>${run}${extra}</div>`;
-    const BODY = {
-      sticky: `<div class="edx edx-follow"><div class="edx-bar"><span>main.cpp</span>${run}${submit}</div><div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div>`,
-      inline: `<div class="edx edx-follow">${bar("")}<div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div><div class="sp-after">${submit}</div></div>`,
-      top: `<div class="edx edx-follow">${bar(submit)}<div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div>`,
-      floating: `<div class="edx edx-follow" style="position:relative">${bar("")}<div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div><span class="sp-fab">${submit}</span></div>`,
-      keyboard: `<div class="edx edx-follow">${bar("")}<div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div><p class="edx-hint">Submit with Ctrl+Enter</p></div>`,
-      end: `<div class="edx edx-follow">${bar("")}<div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div><div class="sp-bar">${submit}</div>`,
-    }[optId];
+    const BODY = `<div class="edx edx-follow" style="position:relative">${bar("")}<div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div>
+      <span class="sp-fab">${submit}</span><p class="edx-hint">or press <kbd>Ctrl</kbd>+<kbd>Enter</kbd> anywhere in the editor</p></div>`;
     const statement = `<div class="stm stm-mixed"><section class="stm-s stm-article"><h2>Statement</h2><p>You are given a grid of n rows and m columns. Each cell is either free or blocked.</p></section></div>`;
     const layout = `<div class="tpp tpp-two tpp-resize"><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div><div class="tpp-pane">${BODY}</div></div>`;
     return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), layout);
