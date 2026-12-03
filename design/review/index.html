@@ -643,6 +643,16 @@ body[data-wide] .wrap { max-width: 1840px; }
 .vd-node.vd-wa { border-color: #ff6b6b; color: #ff6b6b; }
 .vd-node.vd-tle { border-color: #e6c300; color: #e6c300; }
 .vd-node + .vd-node { margin-left: 18px; }
+/* A run of many tests: one cell per test, grouped by subtask, wrapping rather than scrolling. */
+.vd-ts { display: grid; gap: 10px; }
+.vd-tg { display: grid; gap: 4px; }
+.vd-tgh { display: flex; justify-content: space-between; font-size: 11.5px; color: #a3988a; }
+.vd-tgh b { font-weight: 400; color: #cfc7b6; }
+.vd-tcells { display: flex; flex-wrap: wrap; gap: 3px; }
+.vd-tc { width: 10px; height: 10px; border-radius: 2px; background: #322c25; display: block; }
+.vd-tc.vd-ac { background: #10b981; }
+.vd-tc.vd-wa { background: #ff6b6b; }
+.vd-tc.vd-tle { background: #e6c300; }
 .vd-celebrate { margin-top: 20px; border: 1px solid #10b98155; background: #10b98112; border-radius: 4px; padding: 18px; display: grid; gap: 6px; }
 .vd-celebrate b { font-size: 18px; color: #10b981; }
 .vd-celebrate span { font-size: 12.5px; color: #a3988a; }

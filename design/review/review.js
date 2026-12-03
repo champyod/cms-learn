@@ -587,6 +587,25 @@ function tasksPage(actsHtml, chooserHtml, resultBody) {
 
 /* Each decision knows how to apply one of its options to the preview, keyed by the decision id.
  * A decision with no entry shows today's page, and the strip says so rather than pretending. */
+/* One run drawn three ways: a run of nodes for a few tests, a strip grouped by subtask for many, and
+ * the same strip stacked for a narrow pane. The motion is the step the record is about. */
+function timelineRun(count = 4) {
+  const CASE = [["1", "AC"], ["2", "WA"], ["3", "TLE"], ["4", "AC"], ["5", "AC"], ["6", "AC"]].slice(0, count);
+  return `<div class="vd-time" data-motion="step">${CASE.map(([i, v]) => `<span class="vd-node vd-${v.toLowerCase()}" title="${v}">${i}</span>`).join("")}</div>`;
+}
+
+function timelineStrip() {
+  const GROUPS = [["Subtask 1 · 20 tests", 20, 3], ["Subtask 2 · 40 tests", 40, 0], ["Subtask 3 · 40 tests", 40, 0]];
+  const state = (n, failAt) => (failAt ? (i) => (i === failAt ? "wa" : "ac") : () => "ac");
+  return `<div class="vd-ts">
+    ${GROUPS.map(([label, n, failAt], g) => {
+      const pick = state(n, failAt || (g === 0 ? 3 : 0));
+      const cells = Array.from({ length: n }, (_, i) => `<i class="vd-tc vd-${pick(i)}"></i>`).join("");
+      return `<div class="vd-tg"><div class="vd-tgh"><span>${label}</span><b>${g === 0 ? "1 failed" : "passed"}</b></div><div class="vd-tcells">${cells}</div></div>`;
+    }).join("")}
+  </div>`;
+}
+
 const ERROR_TERMINAL = `<div class="ep"><div class="ep-inner"><div class="ep-tui" role="dialog" aria-label="The bank did not answer">
         <div class="ep-tui-bar"><i></i><i></i><i></i><span>cms-learn — tasks</span></div>
         <div class="ep-tui-log"><span>$ open tasks</span><span><b>error 503</b> the bank did not answer</span><span>what next?</span></div>
@@ -1212,7 +1231,11 @@ int main() {
 test 2  WA   0.02s   4MB   expected 5, got 4
 test 3  TLE  2.00s  180MB   limit 1s
 test 4  AC   0.01s   4MB</pre>`,
-      timeline: `<div class="vd-time">${CASE.map(([i, v]) => `<span class="vd-node vd-${v.toLowerCase()}" title="${v}">${i}</span>`).join("")}</div>`,
+      timeline: timelineRun(4),
+      "timeline-few": timelineRun(4),
+      "timeline-many": timelineStrip(),
+      "timeline-tall": timelineStrip(),
+      "timeline-motion": timelineRun(4),
       celebrate: `<div class="vd-celebrate"><b>All 4 tests passed</b><span>0.05 s total · 12 MB peak</span></div>`,
     }[optId];
     if (BODY === undefined) return taskPage({ energy: levelFor("energy") });
