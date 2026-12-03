@@ -160,5 +160,8 @@
   ],
   "sample-io": [
     "tabs-side-by-side-note"
+  ],
+  "limits": [
+    "table"
   ]
 }
