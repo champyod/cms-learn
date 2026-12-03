@@ -19,7 +19,13 @@ const visibilityRuleRemoved = `auto is_visible_to(const std::vector<std::int64_t
 
 export const VISIBILITY_GATE: Gate = {
   id: "visibility",
-  needs: ["build/safety/bank/cms_seed_content", "build/safety/bank/cms_principal_value"],
+  needs: [
+    "build/safety/bank/cms_seed_content",
+    "build/safety/bank/cms_principal_value",
+    "build/safety/bank/CMakeFiles/cms_bank.dir/flags.make",
+    "build/safety/bank/libcms_bank.a",
+    "build/safety/bank/tests/CMakeFiles/cms_serve_tests.dir/link.txt",
+  ],
   stage: ["bank", "content", "deploy", "docs/dependencies.md", "tools"],
   command: {
     command: "bash",

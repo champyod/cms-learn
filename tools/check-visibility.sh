@@ -31,13 +31,29 @@ if [ -z "$compiler" ]; then
   compiler="$(command -v g++ || true)"
 fi
 if [ -z "$compiler" ] || [ ! -x "$compiler" ]; then
-  echo "visibility gate FAILED: no C++ compiler found, so this tree's next_task.cpp cannot be rebuilt; install g++ or point CXX at one" >&2
-  exit 1
+  refuse "no C++ compiler is available — install g++ (or point CXX at one); this tree's bank/src/next_task.cpp is recompiled by this gate"
 fi
 for binary in "$seeder" "$principal_value"; do
   [ -x "$binary" ] \
-    || { echo "visibility gate FAILED: no executable at $binary; build it with: cmake --build --preset safety" >&2; exit 1; }
+    || refuse "no executable at $binary — build it with: cmake --preset safety && cmake --build --preset safety --target cms_seed_content cms_principal_value"
 done
+
+refuse() { printf 'visibility gate REFUSED: %s\n' "$*" >&2; exit 2; }
+
+# The serving half relinks this tree's own bank objects, so a cms_serve_tests copied from another machine
+# cannot stand in for them: the artefacts below are the build this gate reads, and they are declared as the
+# runner's needs too, so a machine without them refuses before any case runs.
+flags_make="$build/bank/CMakeFiles/cms_bank.dir/flags.make"
+bank_archive="$build/bank/libcms_bank.a"
+link_file="$build/bank/tests/CMakeFiles/cms_serve_tests.dir/link.txt"
+rebuild_source="$repo/bank/src/next_task.cpp"
+missing_artefacts=()
+for file in "$flags_make" "$bank_archive" "$link_file" "$rebuild_source"; do
+  [ -f "$file" ] || missing_artefacts+=("$file")
+done
+if [ "${#missing_artefacts[@]}" -gt 0 ]; then
+  refuse "the serve tests cannot be rebuilt from this tree — this gate relinks bank/src/next_task.cpp against this build's bank objects, so a cms_serve_tests copied from another machine cannot be used; missing: ${missing_artefacts[*]}; build them with: cmake --preset safety && cmake --build --preset safety --target cms_serve_tests"
+fi
 
 work="$(mktemp -d)"
 port=$((56200 + (RANDOM % 300)))
@@ -187,10 +203,7 @@ rebuild_serve_tests() {
   local source="$repo/bank/src/next_task.cpp"
   local file
   for file in "$flags_make" "$archive" "$link_file" "$source"; do
-    [ -f "$file" ] || {
-      echo "  [!!] cannot rebuild the serve tests: missing $file; build with: cmake --build --preset safety --target cms_serve_tests" >&2
-      exit 1
-    }
+    [ -f "$file" ] || { echo "  [!!] cannot rebuild the serve tests: missing $file" >&2; return 1; }
   done
   mkdir -p "$work/relink"
   local defines includes compiler_flags
@@ -198,21 +211,25 @@ rebuild_serve_tests() {
   includes="$(sed -n 's/^CXX_INCLUDES = //p' "$flags_make")"
   compiler_flags="$(sed -n 's/^CXX_FLAGS = //p' "$flags_make")"
   eval "\"$compiler\" $defines $includes $compiler_flags -c \"$source\" -o \"$work/relink/next_task.cpp.o\"" \
-    || { echo "  [!!] this tree's next_task.cpp does not compile" >&2; exit 1; }
+    || { echo "  [!!] this tree's next_task.cpp does not compile" >&2; return 1; }
   cp "$archive" "$work/relink/libcms_bank.a"
   ar r "$work/relink/libcms_bank.a" "$work/relink/next_task.cpp.o" >/dev/null 2>&1 \
-    || { echo "  [!!] cannot replace next_task in the bank archive" >&2; exit 1; }
+    || { echo "  [!!] cannot replace next_task in the bank archive" >&2; return 1; }
   local link_command
   link_command="$(sed -e "s|\.\./libcms_bank\.a|\"$work/relink/libcms_bank.a\"|" \
                        -e "s|-o cms_serve_tests|-o \"$work/relink/cms_serve_tests\"|" "$link_file")"
   ( cd "$tests_dir" && eval "$link_command" ) >"$work/relink/link.log" 2>&1 \
-    || { echo "  [!!] cannot relink the serve tests"; tail -3 "$work/relink/link.log" >&2; exit 1; }
+    || { echo "  [!!] cannot relink the serve tests"; tail -3 "$work/relink/link.log" >&2; return 1; }
   [ -x "$work/relink/cms_serve_tests" ] \
-    || { echo "  [!!] the rebuilt serve tests are missing" >&2; exit 1; }
+    || { echo "  [!!] the rebuilt serve tests are missing" >&2; return 1; }
   printf '%s' "$work/relink/cms_serve_tests"
 }
 
-serve_tests="$(rebuild_serve_tests)"
+if ! serve_tests="$(rebuild_serve_tests)"; then
+  printf 'visibility gate FAILED: the serve tests could not be rebuilt from this tree (see the line above)\n' >&2
+  exit 1
+fi
+[ -n "$serve_tests" ] && [ -x "$serve_tests" ] || refuse "the rebuilt serve tests binary is empty or not executable at ${serve_tests:-<empty>}"
 
 # Each live case gets its own database: a case that inserts tasks must not change which task another case
 # sees, and every case seeds the shipped bank itself.
