@@ -17,18 +17,22 @@ fail() { printf 'island gate FAILED: %s\n' "$*" >&2; exit 1; }
 
 [ -f "$template" ] || fail "no task template at $template"
 
-grep -qE '<form[^>]*method="post"' "$template" \
-  || fail "the task page has no form that posts"
-grep -qE '<textarea[^>]*name="source"' "$template" \
-  || fail "the task page has no source textarea"
-grep -qE '<button[^>]*type="submit"' "$template" \
-  || fail "the task page has no submit button"
+# The page carries more than one form — the level switch posts too — so every rule below reads the one
+# form that actually submits the task: the form carrying the source textarea. A page-wide search would
+# accept a submission form whose own method is get because another form on the page posts.
+forms="$(sed -e 's/<form/\n<form/g' -e 's|</form>|</form>\n|g' "$template")"
+submission="$(printf '%s\n' "$forms" | grep -F 'name="source"' | head -1)"
+[ -n "$submission" ] || fail "the task page has no form that carries the source textarea"
 
+printf '%s' "$submission" | grep -qE '<form[^>]*method="post"' \
+  || fail "the submission form that carries the source textarea does not post"
+printf '%s' "$submission" | grep -qE '<textarea[^>]*name="source"' \
+  || fail "the submission form has no source textarea"
+printf '%s' "$submission" | grep -qE '<button[^>]*type="submit"' \
+  || fail "the submission form has no submit button"
 # The island is markup and a script; if the submission depended on a script, this would be the place it
-# showed. Only the form's own markup counts: the renderer emits one long line, so the region has to be cut
-# out of it before looking, or a script in <head> would be read as if it were inside the form.
-form_markup="$(grep -o '<form[^>]*>.*</form>' "$template" | head -1)"
-if printf '%s' "$form_markup" | grep -q '<script'; then
+# showed. Only the submission form's markup counts, not a script in the page head.
+if printf '%s' "$submission" | grep -q '<script'; then
   fail "the submission form depends on a script"
 fi
 
