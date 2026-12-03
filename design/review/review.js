@@ -1195,7 +1195,30 @@ int main() {
   "sample-io": (optId) => {
     const IO = ["side", "stacked", "tabs", "copy", "collapsible"];
     if (!IO.includes(optId)) return taskPage({ energy: levelFor("energy") });
-    return taskPage({ energy: levelFor("energy"), io: optId });
+    const IN = "3 4\n....\n.#..\n....";
+    const OUT = "5";
+    const box = (label, text) => `<div class="smp-box"><div class="smp-h"><span>${label}</span><button type="button" class="smp-copy" data-probe="copy">copy</button></div><pre>${text}</pre></div>`;
+    const SAMPLE = {
+      side: `<div class="smp smp-side">${box("Input", IN)}${box("Output", OUT)}</div>`,
+      stacked: `<div class="smp smp-stack">${box("Input", IN)}${box("Output", OUT)}</div>`,
+      tabs: `<div class="smp smp-tabs"><div class="smp-tbar"><span class="on">Example 1</span><span>Example 2</span><span>Example 3</span></div>${box("Input", IN)}${box("Output", OUT)}</div>`,
+      copy: `<p class="smp-prose">For the grid below, the shortest path has length <b>5</b>.</p><div class="smp smp-side">${box("Input", IN)}${box("Output", OUT)}</div>`,
+      collapsible: `<details class="smp smp-det"><summary>Example 1 · input and output</summary><div class="smp-side">${box("Input", IN)}${box("Output", OUT)}</div></details>`,
+    }[optId];
+    const statement = `<div class="stm stm-mixed">
+      <section class="stm-s stm-article"><h2>Statement</h2><p>You are given a grid of n rows and m columns. Each cell is either free or blocked. Print the length of the shortest path from the top-left cell to the bottom-right, or −1 when none exists.</p></section>
+      <section class="stm-s stm-spec"><h2>Input</h2><p>The first line holds two integers, n and m.</p></section>
+      <section class="stm-s stm-spec"><h2>Output</h2><p>One integer, the length of the shortest path.</p></section>
+      <section class="stm-s stm-terminal"><h2>Samples</h2>${SAMPLE}</section>
+    </div>`;
+    const code = `int main() {
+  int n, m; cin &gt;&gt; n &gt;&gt; m;
+  return 0;
+}`;
+    const lines = `<ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol>`;
+    const editor = `<div class="edx edx-follow"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span></div><div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div>`;
+    const layout = `<div class="tpp tpp-two tpp-resize"><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div><div class="tpp-pane">${editor}</div></div>`;
+    return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), layout);
   },
   "submit-placement": (optId) => {
     const MOD = { "floating-shortcut": "one control at the corner of the editor, and Ctrl+Enter from anywhere in the pane" };

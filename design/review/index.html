@@ -848,6 +848,19 @@ body[data-wide] .wrap { max-width: 1840px; }
 .stm { display: grid; gap: 12px; font-size: 13.5px; line-height: 1.6; color: #cfc7b6; }
 .stm h2 { font-size: 12.5px; font-weight: 400; margin: 0 0 3px; color: #a3988a; }
 .stm p { margin: 0; }
+/* Worked examples: two boxes and one rule about which is which. */
+.smp { display: grid; gap: 8px; margin-top: 6px; }
+.smp-side { grid-template-columns: 1fr 1fr; }
+.smp-box { border: 1px solid #322c25; border-radius: var(--rad, 2px); background: #0f0d0a; }
+.smp-h { display: flex; justify-content: space-between; padding: 4px 8px; border-bottom: 1px solid #241f19; font-size: 10.5px; color: #6f6759; }
+.smp-copy { border: 0; background: none; color: #6f6759; font: inherit; cursor: pointer; }
+.smp-copy:hover { color: #10b981; }
+.smp-box pre { margin: 0; padding: 8px; font-family: "Arundina Sans Mono", ui-monospace, monospace; font-size: 12px; line-height: 1.6; color: #cfc7b6; }
+.smp-tbar { display: flex; gap: 2px; }
+.smp-tbar span { padding: 4px 10px; font-size: 11.5px; color: #6f6759; border-bottom: 1px solid #241f19; }
+.smp-tbar .on { color: #ece5da; border-bottom-color: #10b981; }
+.smp-prose { margin: 0; font-size: 12.5px; color: #a3988a; }
+.smp-det summary { font-size: 12px; color: #a3988a; cursor: pointer; }
 .stm-book { font-family: "Trirong", serif; font-size: 15px; line-height: 1.8; }
 /* Each section can carry its own voice, so the tones style a section rather than the whole page. */
 .stm .stm-s h2 { font-size: 12.5px; font-weight: 400; margin: 0 0 3px; color: #a3988a; }
