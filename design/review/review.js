@@ -1132,7 +1132,7 @@ int main() {
     return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), BODY);
   },
   editor: (optId) => {
-    const ED = ["dark-cm", "light-cm", "minimal", "textarea", "focus", "diff"];
+    const ED = ["follow-page", "minimal", "textarea", "focus", "diff"];
     if (!ED.includes(optId)) return taskPage({ energy: levelFor("energy") });
     const code = `#include &lt;bits/stdc++.h&gt;
 using namespace std;
@@ -1145,8 +1145,7 @@ int main() {
 }`;
     const LIGHT = `<div class="edx edx-light"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span><span class="tl-btn primary">Submit</span></div><div class="edx-body"><ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol><pre class="edx-c">${code}</pre></div></div>`;
     const BODY = {
-      "dark-cm": `<div class="edx"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span><span class="tl-btn primary">Submit</span></div><div class="edx-body"><ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol><pre class="edx-c">${code}</pre></div></div>`,
-      "light-cm": LIGHT,
+      "follow-page": `<div class="edx edx-follow"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span><span class="tl-btn primary">Submit</span></div><div class="edx-body"><ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol><pre class="edx-c">${code}</pre></div></div>`,
       minimal: `<div class="edx edx-min"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span><span class="tl-btn primary">Submit</span></div><pre class="edx-c">${code}</pre></div>`,
       textarea: `<div class="edx edx-ta"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span><span class="tl-btn primary">Submit</span></div><textarea class="edx-t" readonly>#include <bits/stdc++.h>
 using namespace std;

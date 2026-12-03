@@ -1165,8 +1165,7 @@ window.DESIGN_CATALOGUE = {
           kind: "plain",
           mode: "single",
           options: [
-            { id: "dark-cm", name: "Dark CodeMirror (current)", desc: "Syntax highlighting, line numbers, active line.", theory: "Familiar to anyone who has used an IDE and readable for long sessions; a dark island on a light page would look like a foreign object, so it constrains the ground." },
-            { id: "light-cm", name: "Light CodeMirror", desc: "Same features on a paper ground.", theory: "Matches a light reading surface and prints/screenshots well; light editor themes are less common and can feel less \"serious\" to the audience." },
+            { id: "follow-page", name: "Follow the page", desc: "The editor takes the page's own ground, ink and accent, whichever theme the page is in.", theory: "One editor, one set of colours: the page's theme tokens drive the code surface as they drive every other surface, so the editor cannot drift from the page it sits in and there is no second palette to keep in step. It gives up the idea that code wants its own colours, and a very dark ground stays hard for readers who need light.", demo: { type: "follow-page" } },
             { id: "minimal", name: "Minimal editor", desc: "No line numbers, no active line, plain mono.", theory: "Maximum calm and fewer distractions; line numbers are how compile errors are located, so this makes the verdict harder to act on." },
             { id: "textarea", name: "Plain textarea", desc: "No syntax highlighting.", theory: "The bulletproof fallback and the smallest surface; C++ without highlighting is materially harder to read, and it gives up the one justified island." },
             { id: "focus", name: "Full-screen focus mode", desc: "The editor can take the whole viewport.", theory: "Removes every distraction during a long implementation; the statement disappears exactly when it is needed, so it must be one keystroke away." },

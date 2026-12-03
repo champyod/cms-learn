@@ -145,5 +145,8 @@
   ],
   "statement-mode": [
     "mixed"
+  ],
+  "editor": [
+    "follow-page"
   ]
 }
