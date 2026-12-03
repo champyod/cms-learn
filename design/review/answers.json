@@ -151,5 +151,8 @@
   ],
   "submit-placement": [
     "floating-shortcut"
+  ],
+  "verdict": [
+    "numbered-expand-in-place"
   ]
 }

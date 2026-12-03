@@ -1228,9 +1228,13 @@ int main() {
       <div class="vd-io"><div><span>expected</span><pre>5</pre></div><div><span>your output</span><pre>4</pre></div></div></div>`;
     const row = ([i, v, t, m]) => `<div class="vd-row"><span class="tl-dim">#${i}</span>${pill(v)}<span class="tl-dim">${t} s</span><span class="tl-dim">${m} MB</span></div>`;
     const list = (from = 0) => `<div class="vd-table">${CASE.slice(from).map(row).join("")}</div>`;
+    /* The rows open where they sit; the failed one is open until it is closed, the rest stay shut. */
+    const grow = ([i, v]) => (v === "AC" ? "" : `<div class="vd-grow"><div class="vd-io"><div><span>expected</span><pre>5</pre></div><div><span>your output</span><pre>4</pre></div></div></div>`);
+    const openRow = (r) => `<details class="vd-det" data-test="${r[0]}"${r[1] !== "AC" ? " open" : ""}><summary>${`<span class="tl-dim">#${r[0]}</span>${pill(r[1])}<span class="tl-dim">${r[2]} s</span><span class="tl-dim">${r[3]} MB</span>`}</summary>${grow(r)}</details>`;
+    const expanded = `<div class="vd-table vd-expand">${CASE.map(openRow).join("")}</div>`;
     const BODY = {
       "first-failure-then-numbered": `${FAIL}${list()}`,
-      "numbered-only": list(),
+      "numbered-expand-in-place": expanded,
       "first-failure-only": FAIL,
     }[optId];
     if (BODY === undefined) return taskPage({ energy: levelFor("energy") });

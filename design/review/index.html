@@ -644,6 +644,13 @@ body[data-wide] .wrap { max-width: 1840px; }
 .vd-node.vd-tle { border-color: #e6c300; color: #e6c300; }
 .vd-node + .vd-node { margin-left: 18px; }
 /* A run of many tests: one cell per test, grouped by subtask, wrapping rather than scrolling. */
+.vd-det { border-bottom: 1px solid #241f19; }
+.vd-det summary { display: grid; grid-template-columns: 34px 72px 1fr 1fr; gap: 8px; align-items: center; padding: 8px 0; cursor: pointer; list-style: none; font-size: 12.5px; }
+.vd-det summary::-webkit-details-marker { display: none; }
+.vd-det summary::after { content: "›"; color: #6f6759; justify-self: end; grid-column: 4; }
+.vd-det[open] summary::after { content: "⌄"; }
+.vd-det[open] summary { color: #ece5da; }
+.vd-grow { padding: 0 0 10px 34px; display: grid; gap: 6px; color: #cfc7b6; }
 .vd-sub { margin: 0 0 8px; font-size: 11.5px; color: #a3988a; }
 .vd-first { border: 1px solid #5c2e2e; border-radius: 4px; padding: 10px 12px; display: grid; gap: 8px; margin-bottom: 12px; }
 .vd-first-h { display: flex; justify-content: space-between; font-size: 12.5px; color: #cfc7b6; }
