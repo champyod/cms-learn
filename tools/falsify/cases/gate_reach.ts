@@ -38,5 +38,17 @@ export const GATE_REACH_GATE: Gate = {
       ],
       expect: { status: "non-zero", message: "check-orphan-probe.sh" },
     },
+    {
+      name: "a case file no script runs",
+      plant: [
+        {
+          kind: "write",
+          path: "tools/falsify/cases/orphan_probe.ts",
+          content:
+            'import type { Gate } from "../contract.ts";\n\nexport const ORPHAN_CASE_GATE: Gate = {\n  id: "orphan-case-probe",\n  stage: [],\n  command: { command: "bash", args: ["-c", "exit 1"] },\n  cases: [{ name: "control", expect: { status: "zero" } }],\n};\n',
+        },
+      ],
+      expect: { status: "non-zero", message: "orphan-case-probe" },
+    },
   ],
 };

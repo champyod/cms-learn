@@ -19,6 +19,9 @@ const PREFIXES = ["check", "falsify", "validate", "vocab"] as const;
 /** Gates deliberately kept out of every tier, each with the reason. Nothing is out today; a row added here must say why. */
 const DELIBERATELY_OUT: readonly { name: string; reason: string }[] = [];
 
+/** Case files exercised another way, each with the reason. Nothing is listed today. */
+const EXERCISED_ELSEWHERE: readonly { name: string; reason: string }[] = [];
+
 /** Shell scripts under tools/ that are run by hand, each with the reason no tier or CI job invokes them. */
 const MANUAL_TOOLS: readonly { name: string; reason: string }[] = [
   {
@@ -177,6 +180,37 @@ function main(argv: readonly string[]): number {
     );
   }
 
+  const caseDir = join(root, "tools/falsify/cases");
+  const caseFiles = existsSync(caseDir) ? readdirSync(caseDir).filter((entry) => entry.endsWith(".ts")) : [];
+  const runIds = new Set<string>();
+  for (const body of Object.values(scripts)) {
+    for (const match of body.matchAll(/runner\.ts\s+([a-z0-9_-]+)/g)) {
+      runIds.add(match[1] ?? "");
+    }
+  }
+  const exercised = new Map(EXERCISED_ELSEWHERE.map((entry) => [entry.name, entry.reason]));
+  for (const entry of EXERCISED_ELSEWHERE) {
+    if (!caseFiles.includes(entry.name)) {
+      violations.push(`${entry.name} is listed as exercised another way, but tools/falsify/cases/${entry.name} does not exist`);
+    }
+    if (entry.reason.trim() === "") {
+      violations.push(`${entry.name} is listed as exercised another way without a reason`);
+    }
+  }
+  for (const name of caseFiles) {
+    const ids = [...new Set([...readFileSync(join(caseDir, name), "utf8").matchAll(/id:\s*"([a-z0-9:_-]+)"/g)].map((match) => match[1] ?? ""))];
+    if (ids.length === 0) {
+      violations.push(`${name} in tools/falsify/cases declares no gate id, so no script can be known to run it`);
+      continue;
+    }
+    if (ids.some((id) => runIds.has(id)) || exercised.has(name)) {
+      continue;
+    }
+    violations.push(
+      `${name} in tools/falsify/cases declares gate "${ids.join(", ")}" and no script runs it — add a <gate>:falsify script that calls tools/falsify/runner.ts with that id, or record it in EXERCISED_ELSEWHERE with the reason`,
+    );
+  }
+
   const gateNames = Object.keys(scripts).filter(isGateScript).sort();
   for (const name of gateNames) {
     if (reached.has(name) || outReasons.has(name)) {
@@ -198,7 +232,8 @@ function main(argv: readonly string[]): number {
   const invokedShellCount = shellFiles.filter((name) => invokedShell.has(name)).length;
   console.log(
     `  ${gateNames.length} gate script(s): ${reachedGates} reached from the tiers, ${outReasons.size} deliberately out; ` +
-      `${shellFiles.length} shell script(s): ${invokedShellCount} invoked, ${manualReasons.size} manual`,
+      `${shellFiles.length} shell script(s): ${invokedShellCount} invoked, ${manualReasons.size} manual; ` +
+      `${caseFiles.length} case file(s): ${caseFiles.filter((name) => [...readFileSync(join(caseDir, name), "utf8").matchAll(/id:\s*"([a-z0-9:_-]+)"/g)].some((match) => runIds.has(match[1] ?? "")) || exercised.has(name)).length} run, ${exercised.size} exercised another way`,
   );
   return 0;
 }
