@@ -136,5 +136,8 @@
   ],
   "error": [
     "page"
+  ],
+  "error-page-layout": [
+    "mock-terminal"
   ]
 }

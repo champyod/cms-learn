@@ -1264,7 +1264,14 @@ test 4  AC   0.01s   4MB</pre>`,
     const BODY = {
       "segmented-code": `<div class="ep"><div class="ep-inner"><div class="ep-code"><span>5</span><span>0</span><span>3</span></div><p class="ep-say">${say}</p>${retry}</div></div>`,
       "drifting-card": `<div class="ep"><div class="ep-card"><i></i><i></i><i></i></div><div class="ep-inner"><div class="ep-code"><span>5</span><span>0</span><span>3</span></div><p class="ep-say">${say}</p>${retry}</div></div>`,
-      "mock-terminal": `<div class="ep"><div class="ep-inner"><div class="ep-term"><span>$ open tasks</span><span><b>error 503</b> the bank did not answer</span><span>$ <em>_</em></span></div>${retry}</div></div>`,
+      "mock-terminal": `<div class="ep"><div class="ep-inner"><div class="ep-tui" role="dialog" aria-label="The bank did not answer">
+        <div class="ep-tui-bar"><i></i><i></i><i></i><span>cms-learn — tasks</span></div>
+        <div class="ep-tui-log"><span>$ open tasks</span><span><b>error 503</b> the bank did not answer</span><span>what next?</span></div>
+        <button type="button" class="ep-tui-opt kbd" data-probe="opt"><span>›</span>try again<em style="margin-left:auto;color:#6f6759;font-style:normal">enter</em></button>
+        <button type="button" class="ep-tui-opt" data-probe="opt"><span>›</span>back to the bank</button>
+        <button type="button" class="ep-tui-opt" data-probe="opt"><span>›</span>report this</button>
+        <label class="ep-tui-prompt"><span>$</span><input class="tk-i" data-probe="type" placeholder="type a command" readonly></label>
+      </div></div></div>`,
       "sticker-note": `<div class="ep"><div class="ep-inner"><div class="ep-sticker">503</div><p class="ep-note">this page is not here right now — nothing you did</p>${retry}</div></div>`,
       "coming-apart": `<div class="ep"><div class="ep-apart"><span>Tasks</span><span>Topics</span><span>Get a task</span></div><div class="ep-inner" style="position:absolute"><div class="ep-code"><span>5</span><span>0</span><span>3</span></div>${retry}</div></div>`,
       "empty-grid": `<div class="ep"><div class="ep-inner"><div class="ep-void"><span></span><span></span><span></span><span></span></div><p class="ep-say">${say}</p>${retry}</div></div>`,

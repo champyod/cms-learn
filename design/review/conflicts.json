@@ -12,5 +12,12 @@
       "accepted": "a table with a header band and zebra rows",
       "why": "the bank is difficulty against topic against state, and a header names the columns"
     }
+  ],
+  "error-page-layout": [
+    {
+      "reopens": "the plain full error page drawn first (a code, a sentence, two buttons)",
+      "accepted": "the terminal shape, whose next commands are rows reachable by click and keyboard",
+      "why": "the operator asked for an indirect, playful page rather than a plain code"
+    }
   ]
 }

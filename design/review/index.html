@@ -759,8 +759,18 @@ body[data-wide] .wrap { max-width: 1840px; }
 .ep-card { position: absolute; width: 150px; padding: 14px; border: 1px solid #4a4438; border-radius: 4px; background: #141210; display: grid; gap: 8px; transform: rotate(-9deg) translateY(-14px); }
 .ep-card i { display: block; height: 7px; border-radius: 2px; background: #2a251e; }
 .ep-card i:first-child { width: 60%; background: #3a3428; }
-.ep-term { width: min(460px, 100%); border: 1px solid #3a3428; border-radius: 4px; background: #0f0d0a; padding: 14px; text-align: left; font-family: "Arundina Sans Mono", ui-monospace, monospace; font-size: 12.5px; color: #cfc7b6; display: grid; gap: 5px; }
-.ep-term b { color: #ff8a8a; font-weight: 400; } .ep-term em { color: #10b981; font-style: normal; }
+.ep-tui { width: min(520px, 100%); border: 1px solid #3a3428; border-radius: 4px; background: #0f0d0a; padding: 0; text-align: left; font-family: "Arundina Sans Mono", ui-monospace, monospace; font-size: 12.5px; color: #cfc7b6; display: grid; }
+.ep-tui-bar { display: flex; gap: 10px; align-items: center; padding: 6px 10px; border-bottom: 1px solid #322c25; color: #6f6759; font-size: 11px; }
+.ep-tui-bar i { width: 8px; height: 8px; border-radius: 50%; background: #4a4438; display: inline-block; }
+.ep-tui-log { display: grid; gap: 4px; padding: 12px 12px 8px; }
+.ep-tui-log b { color: #ff8a8a; font-weight: 400; }
+.ep-tui-opt { display: flex; align-items: center; gap: 8px; padding: 6px 12px; color: #cfc7b6; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.ep-tui-opt span { width: 2ch; color: #6f6759; }
+.ep-tui-opt:hover, .ep-tui-opt:focus-visible { background: #10b9811f; color: #10b981; outline: none; }
+.ep-tui-opt:hover span, .ep-tui-opt:focus-visible span { color: #10b981; }
+.ep-tui-opt.kbd { box-shadow: inset 2px 0 0 #10b981; }
+.ep-tui-prompt { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-top: 1px solid #322c25; color: #10b981; }
+.ep-tui-prompt .tk-i { color: #cfc7b6; font-family: inherit; }
 .ep-sticker { transform: rotate(-6deg); border: 2px dashed #5c2e2e; border-radius: 6px; padding: 16px 22px; background: #1b1613; font-family: "Trirong", serif; font-size: 64px; color: #ff8a8a; }
 .ep-note { transform: rotate(-2.5deg); font-size: 13px; color: #a3988a; margin-top: 26px; }
 .ep-apart { display: grid; gap: 8px; width: 100%; }
