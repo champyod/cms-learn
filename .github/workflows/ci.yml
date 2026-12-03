@@ -4,11 +4,12 @@ on:
   push:
     branches: [master, main]
   pull_request:
-  # Two tiers. A push runs the fast tier (`bun run gate:fast`): schema, content, build, unit, live and
-  # end-to-end cases. The full proof — every falsification and the clang-tidy analysis — runs nightly
-  # (daily at 02:17 UTC) and on demand (`bun run gate:all` locally). The falsification alone measured
-  # 3374 s on a reused staged tree, and a defect it catches is worth catching once a day, not forty
-  # times a week.
+  # Two tiers, and this workflow keeps both honest. A push runs the fast lane one command at a time
+  # (content, references, deployment files, security, the gate matrix, the C++ fast build), so the UI
+  # shows which gate failed; the full lane runs `bun run gate:fast` inside the gate container and then
+  # the rest of the proof. The explicit steps are kept for that granularity, and tools/check-ci-parity.ts
+  # fails by name when a workflow command and the fast tier's step list diverge. The falsification alone
+  # measured 3374 s on a reused staged tree, so it is worth catching once a day, not forty times a week.
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:

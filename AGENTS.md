@@ -41,7 +41,7 @@ bun run check:cpp:falsify  # proves the gate catches a use-after-free, an overfl
 bun run check:live         # every [live] case against a scratch PostgreSQL cluster, and an empty selection fails
 bun run check:judge        # a claimed submission becomes one verdict through compile, run and checker
 bun run check:visibility   # the serving query hides a task visible to nobody and serves a granted one
-bun run gate               # content + references, in that order — this is what CI runs
+bun run gate               # content + references, in that order — the same gates CI's content and reference jobs run
 bun run gate:all           # the above plus the deployment contract (needs docker) and C++ safety
 ```
 
