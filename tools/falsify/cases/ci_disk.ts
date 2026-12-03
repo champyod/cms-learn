@@ -27,6 +27,30 @@ export const CI_DISK_GATE: Gate = {
       expect: { status: "non-zero", message: "floor" },
     },
     {
+      name: "the floor is not overridable",
+      plant: [
+        {
+          kind: "patch",
+          path: ".github/workflows/ci.yml",
+          find: "          if [ -n \"${CMSLEARN_RUNNER_FLOOR_GIB:-}\" ]; then\n",
+          replace: "          if [ -n \"${RUNNER_DISK_FLOOR_GIB:-}\" ]; then\n",
+        },
+      ],
+      expect: { status: "non-zero", message: "CMSLEARN_RUNNER_FLOOR_GIB" },
+    },
+    {
+      name: "the default floor is gone",
+      plant: [
+        {
+          kind: "patch",
+          path: ".github/workflows/ci.yml",
+          find: "            floor_gib=10\n",
+          replace: "            floor_gib=\"\"\n",
+        },
+      ],
+      expect: { status: "non-zero", message: "default" },
+    },
+    {
       name: "the after-the-job free-space reading",
       plant: [
         {

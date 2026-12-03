@@ -280,7 +280,11 @@ jobs:
       # Disk management beside the gate, not a restructuring. The measurement is printed before the build
       # and again after the job so a run that eats gigabytes leaves a number behind instead of a write error
       # naming some file. The floor is asserted now: a full disk fails as "N GiB short" with the cleanup,
-      # not halfway through a compile. Cleanup is bounded: dangling images and stopped containers go (the
+      # not halfway through a compile. The floor is a policy, not a measurement: ten GiB is what reading
+      # what this build unpacks suggested, and nobody has measured a GitHub-hosted runner's free space —
+      # so it is a default an administrator overrides with CMSLEARN_RUNNER_FLOOR_GIB, and the step prints
+      # which value applied and where it came from. Cleanup is bounded: dangling images and stopped
+      # containers go (the
       # two containers this lane starts are removed at the end, but a crashed run leaves them); the
       # vcpkg archive cache stays — deleting it makes every port on the next run a from-source build,
       # which costs more disk and time, not less.
@@ -292,7 +296,14 @@ jobs:
           docker container prune -f
           df -h /
           avail_gib="$(df --output=avail -BG / | tail -1 | tr -dc '0-9')"
-          floor_gib=10
+          if [ -n "${CMSLEARN_RUNNER_FLOOR_GIB:-}" ]; then
+            floor_gib="$CMSLEARN_RUNNER_FLOOR_GIB"
+            floor_source="CMSLEARN_RUNNER_FLOOR_GIB"
+          else
+            floor_gib=10
+            floor_source="default policy (10 GiB, chosen by reading the build's needs — not measured on a runner)"
+          fi
+          echo "runner disk: floor ${floor_gib} GiB from ${floor_source}; ${avail_gib} GiB free"
           echo "${avail_gib}" > "$RUNNER_TEMP/disk-before-gib"
           if [ "$avail_gib" -lt "$floor_gib" ]; then
             echo "runner disk: ${avail_gib} GiB free, floor ${floor_gib} GiB — short by $((floor_gib - avail_gib)) GiB" >&2
