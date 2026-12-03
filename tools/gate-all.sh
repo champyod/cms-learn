@@ -24,6 +24,8 @@ STAGES=(
   "check:cli:falsify|"
   "check:db|"
   "check:db:falsify|"
+  "check:restore|"
+  "check:restore:falsify|"
   "check:content:db|gate:cpp"
   "falsify:content-db|gate:cpp"
   "check:unseen|gate:cpp"
@@ -68,7 +70,7 @@ STAGES=(
 # The stages as tools/check-gate-reach.ts reads them: each name below is one the runner executes above.
 # bun run gate, bun run gate:deploy, bun run gate:cpp, bun run check:pm, bun run check:pm:falsify,
 # bun run falsify:runner-selfcheck, bun run check:cli, bun run check:cli:falsify, bun run check:db,
-# bun run check:db:falsify, bun run check:content:db, bun run falsify:content-db, bun run check:unseen,
+# bun run check:db:falsify, bun run check:restore, bun run check:restore:falsify, bun run check:content:db, bun run falsify:content-db, bun run check:unseen,
 # bun run falsify:unseen, bun run check:objects, bun run check:objects:falsify, bun run check:verify,
 # bun run check:templates, bun run falsify:templates, bun run check:island, bun run falsify:island,
 # bun run check:settings, bun run falsify:settings, bun run check:catalogue, bun run check:generator,

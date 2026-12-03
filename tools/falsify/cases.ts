@@ -12,6 +12,7 @@ import { ISOLATION_GATE } from "./cases/isolation.ts";
 import { JUDGE_GATE } from "./cases/judge.ts";
 import { LIVE_GATE } from "./cases/live.ts";
 import { PM_GATE } from "./cases/pm.ts";
+import { RESTORE_GATE } from "./cases/restore.ts";
 import { REFERENCES_GATE } from "./cases/references.ts";
 import { REGISTRY_GATE } from "./cases/registry.ts";
 import { SCHEMA_GATE } from "./cases/schema.ts";
@@ -25,6 +26,7 @@ export const GATES: readonly Gate[] = [
   PM_GATE,
   BRIEF_LEAK_GATE,
   ALGO_LEAK_GATE,
+  RESTORE_GATE,
   REFERENCES_GATE,
   REGISTRY_GATE,
   DOC_COUNTS_GATE,

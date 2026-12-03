@@ -33,6 +33,8 @@
     "check:schema:falsify": "bun run tools/falsify/runner.ts schema",
     "check:db": "bash tools/check-db.sh",
     "check:db:falsify": "bash tools/falsify-db-gate.sh",
+    "check:restore": "bash tools/check-restore.sh",
+    "check:restore:falsify": "bun run tools/falsify/runner.ts restore",
     "check:verify": "bash tools/check-verify.sh",
     "check:templates": "bash tools/check-templates.sh",
     "falsify:templates": "bash tools/falsify-templates-gate.sh",
