@@ -1221,22 +1221,17 @@ int main() {
     return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), layout);
   },
   verdict: (optId) => {
-    const CASE = [["1", "AC", "0.01", "4"], ["2", "WA", "0.02", "4"], ["3", "TLE", "2.00", "180"], ["4", "AC", "0.01", "4"]];
+    const CASE = [["1", "AC", "0.01", "4"], ["2", "WA", "0.02", "4"], ["3", "TLE", "2.00", "180"], ["4", "AC", "0.01", "4"], ["5", "AC", "0.01", "4"]];
     const pill = (v) => `<span class="vd-pill vd-${v.toLowerCase()}">${v}</span>`;
+    const fails = CASE.filter(([, v]) => v !== "AC");
+    const FAIL = `<div class="vd-first"><div class="vd-first-h"><span>Test ${fails[0][0]} · ${pill(fails[0][1])}</span><span>2 lines differ</span></div>
+      <div class="vd-io"><div><span>expected</span><pre>5</pre></div><div><span>your output</span><pre>4</pre></div></div></div>`;
+    const row = ([i, v, t, m]) => `<div class="vd-row"><span class="tl-dim">#${i}</span>${pill(v)}<span class="tl-dim">${t} s</span><span class="tl-dim">${m} MB</span></div>`;
+    const list = (from = 0) => `<div class="vd-table">${CASE.slice(from).map(row).join("")}</div>`;
     const BODY = {
-      "badge-table": `<div class="vd-table">${CASE.map(([i, v, t, m]) => `<div class="vd-row"><span class="tl-dim">#${i}</span>${pill(v)}<span class="tl-dim">${t} s</span><span class="tl-dim">${m} MB</span></div>`).join("")}</div>`,
-      grid: `<div class="vd-grid">${CASE.map(([i, v]) => `<div class="vd-cell vd-${v.toLowerCase()}"><b>${i}</b><span>${v}</span></div>`).join("")}</div>`,
-      diff: `<div class="vd-diff"><span class="vd-h">Expected</span><pre>5</pre><span class="vd-h">Your output</span><pre>4</pre></div>`,
-      log: `<pre class="vd-log">test 1  AC   0.01s   4MB
-test 2  WA   0.02s   4MB   expected 5, got 4
-test 3  TLE  2.00s  180MB   limit 1s
-test 4  AC   0.01s   4MB</pre>`,
-      timeline: timelineRun(4),
-      "timeline-few": timelineRun(4),
-      "timeline-many": timelineStrip(),
-      "timeline-tall": timelineStrip(),
-      "timeline-motion": timelineRun(4),
-      celebrate: `<div class="vd-celebrate"><b>All 4 tests passed</b><span>0.05 s total · 12 MB peak</span></div>`,
+      "first-failure-then-numbered": `${FAIL}${list()}`,
+      "numbered-only": list(),
+      "first-failure-only": FAIL,
     }[optId];
     if (BODY === undefined) return taskPage({ energy: levelFor("energy") });
     const code = `int main() {
@@ -1246,7 +1241,7 @@ test 4  AC   0.01s   4MB</pre>`,
     const lines = `<ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol>`;
     const editor = `<div class="edx edx-follow"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span></div><div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div>`;
     const statement = `<div class="stm stm-mixed"><section class="stm-s stm-article"><h2>Statement</h2><p>You are given a grid of n rows and m columns. Each cell is either free or blocked.</p></section></div>`;
-    const pane = `<div class="vd-pane"><div class="vd-result" role="status" aria-live="polite">${BODY}</div></div>`;
+    const pane = `<div class="vd-pane"><div class="vd-result" role="status" aria-live="polite"><p class="vd-sub">Subtask 1 · announced in the statement · 20 points</p>${BODY}</div></div>`;
     const layout = `<div class="tpp tpp-two tpp-resize"><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div><div class="tpp-pane">${editor}${pane}</div></div>`;
     return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), layout);
   },

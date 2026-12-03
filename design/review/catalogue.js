@@ -1191,21 +1191,16 @@ window.DESIGN_CATALOGUE = {
           id: "verdict",
           title: "The verdict",
           scope: "learner",
-          question: "How is the result of a submission shown?",
+          question: "How are the tests inside a subtask laid out after a run?",
           why:
-            "The verdict is the product's emotional peak and the end of the session (peak–end rule). It " +
-            "also has to carry precise, actionable information: which test failed, at what cost, and why.",
+            "The subtasks are fixed by the statement and the judge, so the verdict never invents them; inside one subtask the run has a first failure and a numbered list, and the layout decides whether that failure is the thing the eye lands on.",
           current: "A pushed verdict with the state; per-test cost, first-failure diff and limits beside it are not built.",
           kind: "verdict",
           mode: "single",
           options: [
-            { id: "badge-table", name: "Badge + detail table", desc: "One status, then per-test rows.", theory: "The conventional judge answer: unambiguous headline and precise detail underneath. Dense, and it makes a single wrong test feel like a spreadsheet.", demo: { type: "table" } },
-            { id: "grid", name: "Per-test grid", desc: "One square per test, colour and glyph.", theory: "Reveals at a glance whether the failure is early or late (often a complexity signal); it is a second data language and needs a legend, and a 60-test grid is intimidating.", demo: { type: "grid" } },
-            { id: "diff", name: "First-failure diff first", desc: "Expected vs actual, then the rest.", theory: "Answers the only question a learner has next (\"what went wrong\") and skips the table; it hides the overall pattern and can leak test data if the diff is not careful.", demo: { type: "diff" } },
-            { id: "log", name: "Terminal log", desc: "Compile output and test lines.", theory: "Exactly what an experienced competitor expects and it hides nothing; it is a wall of text for a beginner and its scan cost is high.", demo: { type: "log" } },
-            { id: "timeline-many", name: "Run timeline, grouped by subtask", desc: "One small cell per test, grouped per subtask, wrapping instead of scrolling.", theory: "Holds a hundred tests without a wall: the eye reads the group that failed, not the test, and a subtask boundary is the fact that usually explains a partial score. Cells this small cannot carry a glyph, so colour plus the group's own word must say the state, and a group that fails early needs its later cells dimmed rather than shown as passed.", demo: { type: "timeline-many" } },
-            { id: "timeline", name: "Run timeline", desc: "Compile, run, check as a sequence.", theory: "Explains the judge as a process, which teaches the learner what happened (good for novices); it spends the prime screen on process rather than result.", demo: { type: "timeline" } },
-            { id: "celebrate", name: "Celebratory card", desc: "Large accepted state, confetti optional.", theory: "Strong positive peak and a shareable moment; the same layout makes a wrong answer feel like a scolding, and celebration on every accepted task devalues it.", demo: { type: "celebrate" } },
+            { id: "first-failure-then-numbered", name: "The first failure, then the numbered list", desc: "The failing test first with what it expected and got, then every test in its ordinary number order.", theory: "The failing test is the only one a learner acts on, so it leads; the list behind it is ordinary and complete, which means no test has to be opened and nothing is hidden. It spends the top of the pane on one test, and on a hundred tests the list is a long scroll — which is why the list is read, not scanned.", demo: { type: "first-failure-then-numbered" } },
+            { id: "numbered-only", name: "The numbered list only", desc: "Every test in order, the failure marked where it falls.", theory: "The fewest ideas: one order, nothing repeated, and the failure is found where it happened; the learner scrolls past the passing tests to reach it.", demo: { type: "numbered-only" } },
+            { id: "first-failure-only", name: "The first failure only", desc: "Nothing but the failing test and what it expected.", theory: "The shortest path to the next edit; it hides whether the rest of the run passed, which is the first thing a learner wants to know.", demo: { type: "first-failure-only" } },
           ],
         },
         {
