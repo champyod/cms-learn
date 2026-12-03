@@ -18,14 +18,16 @@ Every step ships a gate and a falsification case; a step with neither is not don
 | E7 generation pipeline | **built in the committed tree; blocked in today's working tree** | a job is driven to `done` through the certificate the certifier wrote; today's uncommitted `generator/src/pipeline.cpp:421` does not compile, so its gate and the whole-tree `check:live`/`check:cpp` cannot run |
 | E8 continuous integration | **partly built** | `.github/workflows/ci.yml` runs both tiers; CI never deploys — a tag marks a version and an operator deploys from their own machine (F-068) |
 
-Today's numbers come from gates run in this tree, not from an earlier release: `validate` 33 topics /
-2 tracks / 8 stages / 4 levels / 2 tasks; `check:templates` 13 pages; `check:settings` 112 catalogue
-settings against 19 the code declares; `check:registry` 54 shipped, 6 partial, 7 planned; `check:live`
-38 of 38 `[live]` cases across 5 binaries and `check:judge` 9 of 9 in the bounded build. The tree
-carries 92 `[live]` tags and 401 `TEST_CASE`s. The whole-tree `check:cpp` and `check:live` runs cannot
-be measured here: the working tree carries uncommitted generator changes that do not compile at
-`generator/src/pipeline.cpp:421`, so no generator binary and no whole-tree build exists. A reader
-comparing an older number here with the gate's line should trust the gate.
+Today's numbers are the ones these commands printed in this tree, and each command is named beside its
+number so a reader can re-run it rather than trust a copy: `bun run validate` — 33 topics, 2 tracks,
+8 stages, 4 levels, 2 tasks; `bun run check:templates` — 13 pages; `bun run check:settings` — 112
+catalogue settings against 19 the code declares; `bun run check:registry` — 59 shipped, 3 partial,
+5 planned; `bun run check:judge` — 9 of 9 cases. The tree carries 88 `[live]` tags and 393
+`TEST_CASE`s. The whole-tree `check:cpp` and `check:live` runs cannot be measured here: the working
+tree carries uncommitted generator changes that do not compile at `generator/src/pipeline.cpp:421`,
+so no generator binary and no whole-tree build exists. A reader comparing an older number here with
+the gate's line should trust the gate, and `bun run check:doc-counts` refuses this paragraph when the
+registry's counts and the quoted ones disagree.
 
 ### The proposal's claims, reconciled
 
