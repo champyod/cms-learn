@@ -4,6 +4,7 @@ import { BRIEF_LEAK_GATE } from "./cases/brief_leak.ts";
 import { CONTENT_GATE } from "./cases/content.ts";
 import { DEPLOY_GATE } from "./cases/deploy.ts";
 import { DOC_COUNTS_GATE } from "./cases/doc_counts.ts";
+import { FEATURE_GATES_GATE } from "./cases/feature_gates.ts";
 import { OBJECTS_GATE } from "./cases/objects.ts";
 import { PIPELINE_GATE } from "./cases/pipeline.ts";
 import { ISOLATION_GATE } from "./cases/isolation.ts";
@@ -26,6 +27,7 @@ export const GATES: readonly Gate[] = [
   REFERENCES_GATE,
   REGISTRY_GATE,
   DOC_COUNTS_GATE,
+  FEATURE_GATES_GATE,
   SCHEMA_GATE,
   STACK_GATE,
   DEPLOY_GATE,
