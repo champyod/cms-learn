@@ -31,9 +31,24 @@ int main(int argc, char** argv) {
 }
 CPP
 
-"$cxx" -std=c++26 -O1 -Wall -Wextra -Werror -I"$repo/core/include" -I"$repo/generator/include" \
-  -I"$repo/generator/src" "$work/main.cpp" "$repo/generator/src/statement_leak.cpp" -o "$work/leak" \
-  || die "the leak rule does not compile"
+compile_rule() {
+  local output status missing include_args=()
+  for include_dir in "$repo"/build/vcpkg_installed/*/include "$repo"/vcpkg_installed/*/include; do
+    [ -d "$include_dir" ] && include_args+=("-I$include_dir")
+  done
+  output="$("$cxx" -std=c++26 -O1 -Wall -Wextra -Werror \
+    -I"$repo/core/include" -I"$repo/db/include" -I"$repo/generator/include" -I"$repo/generator/src" \
+    "${include_args[@]}" "$work/main.cpp" "$repo/generator/src/statement_leak.cpp" -o "$work/leak" 2>&1)" && status=0 || status=$?
+  if [ "$status" -eq 0 ]; then return 0; fi
+  missing="$(printf '%s\n' "$output" | sed -n 's/.*fatal error: \([^:]*\): No such file or directory.*/\1/p' | head -1)"
+  if [ -n "$missing" ]; then
+    printf 'check:algo-leak COULD NOT RUN: the check could not compile because a path it needs is missing — the compiler asked for %s; add the directory that holds it with -I beside the other include paths in tools/check-algo-leak.sh (the build tree installs them under build/vcpkg_installed)\n' "$missing" >&2
+    exit 2
+  fi
+  printf 'check:algo-leak COULD NOT RUN: the check could not compile the leak rule: %s\n' "$(printf '%s\n' "$output" | head -1)" >&2
+  exit 2
+}
+compile_rule
 
 names_of() { # <topic id>
   ( cd "$repo" && bun -e '
