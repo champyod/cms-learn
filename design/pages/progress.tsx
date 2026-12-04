@@ -1,6 +1,7 @@
 import { endWhen, otherwise, slot, when, type Mode } from "../slots.ts";
 import { RepeatList } from "../repeat.tsx";
 import { Layout } from "./layout.tsx";
+import type { Locale } from "../locale.tsx";
 
 // The learner's own record: what they touched, what passed, and nothing that the schema cannot support.
 //
@@ -35,29 +36,55 @@ export interface ProgressFixture {
   topics: TopicProgressRow[];
 }
 
-export const progressFixture: ProgressFixture = {
-  site_name: "CMS Learn",
-  heading: "ความคืบหน้า",
-  lede: "ทุกตัวเลขในหน้านี้มาจากแถวที่บันทึกไว้จริง",
-  attempted_label: "กำลังทำ",
-  solved_label: "ผ่านแล้ว",
-  untried_label: "ยังไม่เคยลอง",
-  topic_heading: "หัวข้อ",
-  no_threshold:
-    "หัวข้อที่ยังไม่เคยลองไม่ใช่หัวข้อที่อ่อนแอ เพราะยังไม่มีเกณฑ์ใดในระบบที่ตัดสินว่าอ่อนหรือแข็ง",
-  empty_label: "ยังไม่มีการส่งใด ๆ",
-  latest_label: "ล่าสุด",
-  attempted: 2,
-  solved: 1,
-  last_attempted_on: "2026-11-10",
-  last_solved_on: "2026-11-09",
-  has_activity: true,
-  has_topics: true,
-  topics: [
-    { id: "dp", label: "กำหนดการพลวัต", attempted: 1, solved: 1, is_untried: false },
-    { id: "sorting", label: "การเรียงลำดับ", attempted: 1, solved: 0, is_untried: false },
-    { id: "io", label: "การรับเข้าและส่งออก", attempted: 0, solved: 0, is_untried: true },
-  ],
+export const progressFixture: Record<Locale, ProgressFixture> = {
+  th: {
+    site_name: "CMS Learn",
+    heading: "ความคืบหน้า",
+    lede: "ทุกตัวเลขในหน้านี้มาจากแถวที่บันทึกไว้จริง",
+    attempted_label: "กำลังทำ",
+    solved_label: "ผ่านแล้ว",
+    untried_label: "ยังไม่เคยลอง",
+    topic_heading: "หัวข้อ",
+    no_threshold:
+      "หัวข้อที่ยังไม่เคยลองไม่ใช่หัวข้อที่อ่อนแอ เพราะยังไม่มีเกณฑ์ใดในระบบที่ตัดสินว่าอ่อนหรือแข็ง",
+    empty_label: "ยังไม่มีการส่งใด ๆ",
+    latest_label: "ล่าสุด",
+    attempted: 2,
+    solved: 1,
+    last_attempted_on: "2026-11-10",
+    last_solved_on: "2026-11-09",
+    has_activity: true,
+    has_topics: true,
+    topics: [
+      { id: "dp", label: "กำหนดการพลวัต", attempted: 1, solved: 1, is_untried: false },
+      { id: "sorting", label: "การเรียงลำดับ", attempted: 1, solved: 0, is_untried: false },
+      { id: "io", label: "การรับเข้าและส่งออก", attempted: 0, solved: 0, is_untried: true },
+    ],
+  },
+  en: {
+    site_name: "CMS Learn",
+    heading: "Progress",
+    lede: "Every number on this page comes from a recorded row.",
+    attempted_label: "Attempted",
+    solved_label: "Solved",
+    untried_label: "never tried",
+    topic_heading: "Topic",
+    no_threshold:
+      "A topic never tried is not a weak topic: no criterion in the system judges weak or strong.",
+    empty_label: "No submission yet",
+    latest_label: "latest",
+    attempted: 2,
+    solved: 1,
+    last_attempted_on: "2026-11-10",
+    last_solved_on: "2026-11-09",
+    has_activity: true,
+    has_topics: true,
+    topics: [
+      { id: "dp", label: "Dynamic programming", attempted: 1, solved: 1, is_untried: false },
+      { id: "sorting", label: "Sorting", attempted: 1, solved: 0, is_untried: false },
+      { id: "io", label: "Input and output", attempted: 0, solved: 0, is_untried: true },
+    ],
+  },
 };
 
 const placeholderTopic: TopicProgressRow = {

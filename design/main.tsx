@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider, useSearchParams } from "react-router";
 import { pages, type PageComponent } from "./render.tsx";
-import { LocaleProvider } from "./locale.tsx";
+import { LocaleProvider, useLocale } from "./locale.tsx";
 import { applyRecord } from "./record.ts";
 
 import "../web/app.css";
@@ -33,11 +33,18 @@ const routes = [
     element: (
       <LocaleProvider>
         <RecordTheme />
-        {Page("design")}
+        <LocalePage name={name} Page={Page} />
       </LocaleProvider>
     ),
   })),
 ];
+
+// The registry hands the page the locale the provider holds, so a ?lang= switch rebuilds the page
+// from the fixture of that locale — i18n through the data supply, not a translation pass over markup.
+function LocalePage({ name, Page }: { name: string; Page: PageComponent }) {
+  const locale = useLocale();
+  return Page("design", locale);
+}
 
 const router = createBrowserRouter(routes);
 

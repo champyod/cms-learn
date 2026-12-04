@@ -1,8 +1,13 @@
 import { slot, type Mode } from "../slots.ts";
 import { TopBar } from "../components/TopBar.tsx";
+import { useLocale, pick } from "../locale.tsx";
+import { uiStrings } from "../strings.ts";
 
 // The shell every page shares: one stylesheet generated from web/tokens.css, the site name, the navigation
 // and the language switch. It takes the body as children so a page owns only its own content.
+//
+// The shell's own words come from the same data supply as a page's: the locale context in the preview,
+// the server's fill in the shipped page. The template carries the slot; the preview picks the string.
 export interface LayoutProps {
   mode: Mode;
   site_name: string;
@@ -11,8 +16,10 @@ export interface LayoutProps {
 }
 
 export function Layout({ mode, site_name, heading, body }: LayoutProps) {
+  const locale = useLocale();
+  const ui = uiStrings(locale);
   return (
-    <html lang={slot(mode, "locale", "th")} data-theme="cms">
+    <html lang={slot(mode, "locale", locale)} data-theme="cms">
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -27,9 +34,11 @@ export function Layout({ mode, site_name, heading, body }: LayoutProps) {
         <TopBar mode={mode} site_name={site_name} />
         <main className="mx-auto max-w-5xl px-4 py-8">{body}</main>
         <footer className="mx-auto max-w-5xl px-4 py-8 text-sm opacity-70">
-          {slot(mode, "footer.notice", "เนื้อหาภาษาไทยและอังกฤษอยู่ในหน้าเดียวกัน")}
+          {slot(mode, "footer.notice", ui.footer_notice)}
         </footer>
       </body>
     </html>
   );
 }
+
+export { pick };

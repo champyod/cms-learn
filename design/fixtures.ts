@@ -1,5 +1,11 @@
 // The data a page is designed against. Deliberately realistic: a Thai title beside an English one, a stage
 // with no Thai title at all — the E6.1 falsification has to be visible in the gallery, not only in the test.
+//
+// i18n lives in the data supply: every fixture is a function of the locale, and a page asks for the
+// fixture of the locale its request carries. The template port renders the Thai set, the served default,
+// so the generated templates keep their slot expressions unchanged.
+import { type Locale } from "./locale.tsx";
+
 export interface StageFixture {
   id: string;
   title_en: string;
@@ -62,82 +68,160 @@ export interface TaskFixture {
   verdict_pending: string;
 }
 
-export const taskFixture: TaskFixture = {
-  site_name: "CMS Learn",
-  task_id: "range-sum-query",
-  title: "ผลรวมของช่วงข้อมูล",
-  limit_label: "ขีดจำกัด",
-  used_memory_label: "ใช้จริง",
-  reserved_memory_label: "ที่จองไว้",
-  time_ms: 1000,
-  memory_used_mb: 256,
-  memory_reserved_mb: 512,
-  statement: "<p>ให้ลำดับตัวเลขและคำถามหลายข้อ จงตอบผลรวมของแต่ละช่วง</p>",
-  example_label: "ตัวอย่าง",
-  example_input: "3 2\n1 2 3\n1 2\n2 3\n",
-  example_output: "3\n5\n",
-  source_label: "โค้ดของคุณ",
-  submit_label: "ส่งคำตอบ",
-  starter_source: "#include <iostream>\nint main() { return 0; }\n",
-  verdict_pending: "ยังไม่มีผลการตรวจ",
+export const taskFixture: Record<Locale, TaskFixture> = {
+  th: {
+    site_name: "CMS Learn",
+    task_id: "range-sum-query",
+    title: "ผลรวมของช่วงข้อมูล",
+    limit_label: "ขีดจำกัด",
+    used_memory_label: "ใช้จริง",
+    reserved_memory_label: "ที่จองไว้",
+    time_ms: 1000,
+    memory_used_mb: 256,
+    memory_reserved_mb: 512,
+    statement: "<p>ให้ลำดับตัวเลขและคำถามหลายข้อ จงตอบผลรวมของแต่ละช่วง</p>",
+    example_label: "ตัวอย่าง",
+    example_input: "3 2\n1 2 3\n1 2\n2 3\n",
+    example_output: "3\n5\n",
+    source_label: "โค้ดของคุณ",
+    submit_label: "ส่งคำตอบ",
+    starter_source: "#include <iostream>\nint main() { return 0; }\n",
+    verdict_pending: "ยังไม่มีผลการตรวจ",
+  },
+  en: {
+    site_name: "CMS Learn",
+    task_id: "range-sum-query",
+    title: "Range Sum Query",
+    limit_label: "Limits",
+    used_memory_label: "used",
+    reserved_memory_label: "reserved",
+    time_ms: 1000,
+    memory_used_mb: 256,
+    memory_reserved_mb: 512,
+    statement: "<p>You are given a sequence of numbers and several range questions. Answer the sum of each range.</p>",
+    example_label: "Example",
+    example_input: "3 2\n1 2 3\n1 2\n2 3\n",
+    example_output: "3\n5\n",
+    source_label: "Your code",
+    submit_label: "Submit",
+    starter_source: "#include <iostream>\nint main() { return 0; }\n",
+    verdict_pending: "No verdict yet",
+  },
 };
 
-export const homeFixture: PageFixture = {
-  site_name: "CMS Learn",
-  heading: "หลักสูตร",
-  lede: "เลือกเส้นทางและเริ่มจากขั้นที่ตรงกับคุณ",
-  band_label: "ระดับความยาก",
-  start_label: "เริ่มขั้นนี้",
-  empty_label: "ยังไม่มีหลักสูตร",
-  done_label: "ทำแล้ว",
-  next_label: "แบบฝึกหัดถัดไป",
-  finished_label: "ขั้นนี้ทำครบแล้ว",
-  no_next_label: "ยังไม่มีแบบฝึกหัดใหม่ในขั้นนี้ตอนนี้",
-  empty_stage_label: "ขั้นนี้ยังไม่มีแบบฝึกหัด",
-  has_learner: true,
-  tracks: [
-    {
-      id: "t-usaco",
-      title_en: "USACO ladder",
-      title_th: "เส้นทางแบบ USACO",
-      description_en: "Four divisions, the way USACO itself progresses.",
-      description_th: "สี่ระดับตามแนวทางของ USACO",
-      stages: [
-        {
-          id: "st-bronze",
-          title_en: "Bronze",
-          title_th: "ทองแดง",
-          difficulty_min: 800,
-          difficulty_max: 1200,
-          tags: ["io", "complexity", "simulation"],
-          done: 1,
-          total: 3,
-          has_next: true,
-          next_id: "range-sum-query",
-          next_title: "ผลรวมของช่วงข้อมูล",
-          is_finished: false,
-          is_empty: false,
-        },
-        {
-          // No Thai title on purpose: the page must fall back to English rather than render an empty
-          // heading, and the gallery shows whether it does.
-          id: "st-silver",
-          title_en: "Silver",
-          title_th: "",
-          difficulty_min: 1100,
-          difficulty_max: 1500,
-          tags: ["prefix-sums", "binary-search"],
-          done: 2,
-          total: 2,
-          has_next: false,
-          next_id: "",
-          next_title: "",
-          is_finished: true,
-          is_empty: false,
-        },
-      ],
-    },
-  ],
+export const homeFixture: Record<Locale, PageFixture> = {
+  th: {
+    site_name: "CMS Learn",
+    heading: "หลักสูตร",
+    lede: "เลือกเส้นทางและเริ่มจากขั้นที่ตรงกับคุณ",
+    band_label: "ระดับความยาก",
+    start_label: "เริ่มขั้นนี้",
+    empty_label: "ยังไม่มีหลักสูตร",
+    done_label: "ทำแล้ว",
+    next_label: "แบบฝึกหัดถัดไป",
+    finished_label: "ขั้นนี้ทำครบแล้ว",
+    no_next_label: "ยังไม่มีแบบฝึกหัดใหม่ในขั้นนี้ตอนนี้",
+    empty_stage_label: "ขั้นนี้ยังไม่มีแบบฝึกหัด",
+    has_learner: true,
+    tracks: [
+      {
+        id: "t-usaco",
+        title_en: "USACO ladder",
+        title_th: "เส้นทางแบบ USACO",
+        description_en: "Four divisions, the way USACO itself progresses.",
+        description_th: "สี่ระดับตามแนวทางของ USACO",
+        stages: [
+          {
+            id: "st-bronze",
+            title_en: "Bronze",
+            title_th: "ทองแดง",
+            difficulty_min: 800,
+            difficulty_max: 1200,
+            tags: ["io", "complexity", "simulation"],
+            done: 1,
+            total: 3,
+            has_next: true,
+            next_id: "range-sum-query",
+            next_title: "ผลรวมของช่วงข้อมูล",
+            is_finished: false,
+            is_empty: false,
+          },
+          {
+            // No Thai title on purpose: the page must fall back to English rather than render an empty
+            // heading, and the gallery shows whether it does.
+            id: "st-silver",
+            title_en: "Silver",
+            title_th: "",
+            difficulty_min: 1100,
+            difficulty_max: 1500,
+            tags: ["prefix-sums", "binary-search"],
+            done: 2,
+            total: 2,
+            has_next: false,
+            next_id: "",
+            next_title: "",
+            is_finished: true,
+            is_empty: false,
+          },
+        ],
+      },
+    ],
+  },
+  en: {
+    site_name: "CMS Learn",
+    heading: "Curriculum",
+    lede: "Pick a route and start from the stage that matches you.",
+    band_label: "Difficulty",
+    start_label: "Start this stage",
+    empty_label: "No curriculum yet",
+    done_label: "done",
+    next_label: "Next task",
+    finished_label: "This stage is finished",
+    no_next_label: "No new task in this stage yet",
+    empty_stage_label: "No task in this stage yet",
+    has_learner: true,
+    tracks: [
+      {
+        id: "t-usaco",
+        title_en: "USACO ladder",
+        title_th: "เส้นทางแบบ USACO",
+        description_en: "Four divisions, the way USACO itself progresses.",
+        description_th: "สี่ระดับตามแนวทางของ USACO",
+        stages: [
+          {
+            id: "st-bronze",
+            title_en: "Bronze",
+            title_th: "ทองแดง",
+            difficulty_min: 800,
+            difficulty_max: 1200,
+            tags: ["io", "complexity", "simulation"],
+            done: 1,
+            total: 3,
+            has_next: true,
+            next_id: "range-sum-query",
+            next_title: "Range Sum Query",
+            is_finished: false,
+            is_empty: false,
+          },
+          {
+            id: "st-silver",
+            title_en: "Silver",
+            title_th: "",
+            difficulty_min: 1100,
+            difficulty_max: 1500,
+            tags: ["prefix-sums", "binary-search"],
+            done: 2,
+            total: 2,
+            has_next: false,
+            next_id: "",
+            next_title: "",
+            is_finished: true,
+            is_empty: false,
+          },
+        ],
+      },
+    ],
+  },
 };
 
 /// A row of the all-tasks page: what the list shows, nothing it does not.
@@ -184,34 +268,65 @@ export interface TaskListFixture {
   tasks: TaskListRow[];
 }
 
-export const taskListFixture: TaskListFixture = {
-  site_name: "CMS Learn",
-  heading: "แบบฝึกหัดทั้งหมด",
-  lede: "กรองตามระดับและหัวข้อ เลือกได้หลายหัวข้อพร้อมกัน",
-  level_label: "ระดับ",
-  any_level_label: "ทุกระดับ",
-  topics_label: "หัวข้อ",
-  apply_label: "กรอง",
-  current_label: "กำลังกรอง",
-  difficulty_label: "ความยาก",
-  empty_label: "ไม่มีแบบฝึกหัดที่ตรงกับตัวกรองนี้",
-  stage_note: "ขั้น: ทองแดง",
-  topics_line: "io, complexity",
-  filter_level_name: "ค่าย 1",
-  levels: [
-    { id: "toi-zero", title: "TOI-Zero", band: "800–1400", value: "800-1400", is_chosen: false },
-    { id: "camp-1", title: "Camp 1", band: "1500–1800", value: "1500-1800", is_chosen: true },
-    { id: "camp-2", title: "Camp 2", band: "1900–2400", value: "1900-2400", is_chosen: false },
-    { id: "toi-ioi", title: "TOI-IOI", band: "2500–3500", value: "2500-3500", is_chosen: false },
-  ],
-  topics: [
-    { id: "complexity", label: "ความซับซ้อน" },
-    { id: "io", label: "การรับเข้าและส่งออก" },
-  ],
-  tasks: [
-    { id: "range-sum-query", title: "ผลรวมของช่วงข้อมูล", difficulty: 900, topics: ["io", "complexity"] },
-    { id: "two-numbers", title: "ผลรวมสองจำนวน", difficulty: 800, topics: ["io"] },
-  ],
+export const taskListFixture: Record<Locale, TaskListFixture> = {
+  th: {
+    site_name: "CMS Learn",
+    heading: "แบบฝึกหัดทั้งหมด",
+    lede: "กรองตามระดับและหัวข้อ เลือกได้หลายหัวข้อพร้อมกัน",
+    level_label: "ระดับ",
+    any_level_label: "ทุกระดับ",
+    topics_label: "หัวข้อ",
+    apply_label: "กรอง",
+    current_label: "กำลังกรอง",
+    difficulty_label: "ความยาก",
+    empty_label: "ไม่มีแบบฝึกหัดที่ตรงกับตัวกรองนี้",
+    stage_note: "ขั้น: ทองแดง",
+    topics_line: "io, complexity",
+    filter_level_name: "ค่าย 1",
+    levels: [
+      { id: "toi-zero", title: "TOI-Zero", band: "800–1400", value: "800-1400", is_chosen: false },
+      { id: "camp-1", title: "Camp 1", band: "1500–1800", value: "1500-1800", is_chosen: true },
+      { id: "camp-2", title: "Camp 2", band: "1900–2400", value: "1900-2400", is_chosen: false },
+      { id: "toi-ioi", title: "TOI-IOI", band: "2500–3500", value: "2500-3500", is_chosen: false },
+    ],
+    topics: [
+      { id: "complexity", label: "ความซับซ้อน" },
+      { id: "io", label: "การรับเข้าและส่งออก" },
+    ],
+    tasks: [
+      { id: "range-sum-query", title: "ผลรวมของช่วงข้อมูล", difficulty: 900, topics: ["io", "complexity"] },
+      { id: "two-numbers", title: "ผลรวมสองจำนวน", difficulty: 800, topics: ["io"] },
+    ],
+  },
+  en: {
+    site_name: "CMS Learn",
+    heading: "All tasks",
+    lede: "Filter by level and topic; several topics may be chosen at once.",
+    level_label: "Level",
+    any_level_label: "All levels",
+    topics_label: "Topics",
+    apply_label: "Filter",
+    current_label: "Filtering",
+    difficulty_label: "Difficulty",
+    empty_label: "No task matches this filter",
+    stage_note: "Stage: Bronze",
+    topics_line: "io, complexity",
+    filter_level_name: "Camp 1",
+    levels: [
+      { id: "toi-zero", title: "TOI-Zero", band: "800–1400", value: "800-1400", is_chosen: false },
+      { id: "camp-1", title: "Camp 1", band: "1500–1800", value: "1500-1800", is_chosen: true },
+      { id: "camp-2", title: "Camp 2", band: "1900–2400", value: "1900-2400", is_chosen: false },
+      { id: "toi-ioi", title: "TOI-IOI", band: "2500–3500", value: "2500-3500", is_chosen: false },
+    ],
+    topics: [
+      { id: "complexity", label: "Complexity" },
+      { id: "io", label: "Input and output" },
+    ],
+    tasks: [
+      { id: "range-sum-query", title: "Range Sum Query", difficulty: 900, topics: ["io", "complexity"] },
+      { id: "two-numbers", title: "Two Numbers", difficulty: 800, topics: ["io"] },
+    ],
+  },
 };
 
 export interface SigninFixture {
@@ -238,27 +353,52 @@ export interface SignupFixture {
   message: string;
 }
 
-export const signinFixture: SigninFixture = {
-  site_name: "CMS Learn",
-  title: "เข้าสู่ระบบ",
-  lede: "ใช้บัญชีที่ยืนยันอีเมลแล้วเพื่อเข้าสู่ระบบ",
-  email_label: "อีเมล",
-  password_label: "รหัสผ่าน",
-  submit_label: "เข้าสู่ระบบ",
-  signup_label: "ยังไม่มีบัญชี? สมัครสมาชิก",
-  message: "",
+export const signinFixture: Record<Locale, SigninFixture> = {
+  th: {
+    site_name: "CMS Learn",
+    title: "เข้าสู่ระบบ",
+    lede: "ใช้บัญชีที่ยืนยันอีเมลแล้วเพื่อเข้าสู่ระบบ",
+    email_label: "อีเมล",
+    password_label: "รหัสผ่าน",
+    submit_label: "เข้าสู่ระบบ",
+    signup_label: "ยังไม่มีบัญชี? สมัครสมาชิก",
+    message: "",
+  },
+  en: {
+    site_name: "CMS Learn",
+    title: "Sign in",
+    lede: "Use an account whose email is verified to sign in.",
+    email_label: "Email",
+    password_label: "Password",
+    submit_label: "Sign in",
+    signup_label: "No account yet? Sign up",
+    message: "",
+  },
 };
 
-export const signupFixture: SignupFixture = {
-  site_name: "CMS Learn",
-  title: "สมัครสมาชิก",
-  lede: "สร้างบัญชี แล้วยืนยันอีเมลของคุณก่อนเข้าสู่ระบบ",
-  email_label: "อีเมล",
-  handle_label: "ชื่อผู้ใช้",
-  password_label: "รหัสผ่าน",
-  submit_label: "สมัครสมาชิก",
-  signin_label: "มีบัญชีอยู่แล้ว? เข้าสู่ระบบ",
-  message: "",
+export const signupFixture: Record<Locale, SignupFixture> = {
+  th: {
+    site_name: "CMS Learn",
+    title: "สมัครสมาชิก",
+    lede: "สร้างบัญชี แล้วยืนยันอีเมลของคุณก่อนเข้าสู่ระบบ",
+    email_label: "อีเมล",
+    handle_label: "ชื่อผู้ใช้",
+    password_label: "รหัสผ่าน",
+    submit_label: "สมัครสมาชิก",
+    signin_label: "มีบัญชีอยู่แล้ว? เข้าสู่ระบบ",
+    message: "",
+  },
+  en: {
+    site_name: "CMS Learn",
+    title: "Sign up",
+    lede: "Create an account and verify your email before signing in.",
+    email_label: "Email",
+    handle_label: "Username",
+    password_label: "Password",
+    submit_label: "Sign up",
+    signin_label: "Already have an account? Sign in",
+    message: "",
+  },
 };
 
 /// A row of the administrator panel's roster.
@@ -313,52 +453,101 @@ export interface ModelsFixture {
   models: ModelRow[];
 }
 
-export const modelsFixture: ModelsFixture = {
-  site_name: "CMS Learn",
-  title: "Models",
-  lede: "The model the worker calls: one record is the enabled default.",
-  notice: "",
-  has_notice: false,
-  list_title: "Records",
-  name_label: "Name",
-  address_label: "Base address",
-  protocol_label: "Protocol",
-  model_label: "Model id",
-  state_label: "State",
-  enabled_label: "enabled",
-  disabled_label: "disabled",
-  default_label: "default",
-  enable_label: "Enable",
-  disable_label: "Disable",
-  pick_label: "Make default",
-  add_title: "Add a model",
-  key_label: "Key",
-  key_hint: "Stored sealed; it is never shown again.",
-  make_default_label: "Make it the default",
-  add_label: "Add record",
-  empty_label: "No model record yet: the worker refuses until one exists.",
-  action: "/admin/models",
-  csrf_token: "0f8c1a5e7b9d4c2a",
-  has_no_models: false,
-  protocols: ["openai-chat"],
-  models: [
-    {
-      name: "primary",
-      base_url: "https://api.example.com/v1",
-      protocol: "openai-chat",
-      model_id: "gpt-5.1",
-      is_default: true,
-      enabled: true,
-    },
-    {
-      name: "spare",
-      base_url: "https://backup.example.com/v1",
-      protocol: "openai-chat",
-      model_id: "gpt-5.1-mini",
-      is_default: false,
-      enabled: false,
-    },
-  ],
+export const modelsFixture: Record<Locale, ModelsFixture> = {
+  th: {
+    site_name: "CMS Learn",
+    title: "โมเดล",
+    lede: "โมเดลที่ worker เรียกใช้: มีหนึ่งรายการเป็นค่าเริ่มต้นที่เปิดใช้งาน",
+    notice: "",
+    has_notice: false,
+    list_title: "รายการ",
+    name_label: "ชื่อ",
+    address_label: "ที่อยู่",
+    protocol_label: "โปรโตคอล",
+    model_label: "รหัสโมเดล",
+    state_label: "สถานะ",
+    enabled_label: "เปิดใช้งาน",
+    disabled_label: "ปิดใช้งาน",
+    default_label: "ค่าเริ่มต้น",
+    enable_label: "เปิดใช้งาน",
+    disable_label: "ปิดใช้งาน",
+    pick_label: "ตั้งเป็นค่าเริ่มต้น",
+    add_title: "เพิ่มโมเดล",
+    key_label: "กุญแจ",
+    key_hint: "เก็บแบบปิดผนึก; จะไม่แสดงอีก",
+    make_default_label: "ตั้งเป็นค่าเริ่มต้น",
+    add_label: "เพิ่มรายการ",
+    empty_label: "ยังไม่มีรายการโมเดล: worker จะปฏิเสธจนกว่าจะมี",
+    action: "/admin/models",
+    csrf_token: "0f8c1a5e7b9d4c2a",
+    has_no_models: false,
+    protocols: ["openai-chat"],
+    models: [
+      {
+        name: "primary",
+        base_url: "https://api.example.com/v1",
+        protocol: "openai-chat",
+        model_id: "gpt-5.1",
+        is_default: true,
+        enabled: true,
+      },
+      {
+        name: "spare",
+        base_url: "https://backup.example.com/v1",
+        protocol: "openai-chat",
+        model_id: "gpt-5.1-mini",
+        is_default: false,
+        enabled: false,
+      },
+    ],
+  },
+  en: {
+    site_name: "CMS Learn",
+    title: "Models",
+    lede: "The model the worker calls: one record is the enabled default.",
+    notice: "",
+    has_notice: false,
+    list_title: "Records",
+    name_label: "Name",
+    address_label: "Base address",
+    protocol_label: "Protocol",
+    model_label: "Model id",
+    state_label: "State",
+    enabled_label: "enabled",
+    disabled_label: "disabled",
+    default_label: "default",
+    enable_label: "Enable",
+    disable_label: "Disable",
+    pick_label: "Make default",
+    add_title: "Add a model",
+    key_label: "Key",
+    key_hint: "Stored sealed; it is never shown again.",
+    make_default_label: "Make it the default",
+    add_label: "Add record",
+    empty_label: "No model record yet: the worker refuses until one exists.",
+    action: "/admin/models",
+    csrf_token: "0f8c1a5e7b9d4c2a",
+    has_no_models: false,
+    protocols: ["openai-chat"],
+    models: [
+      {
+        name: "primary",
+        base_url: "https://api.example.com/v1",
+        protocol: "openai-chat",
+        model_id: "gpt-5.1",
+        is_default: true,
+        enabled: true,
+      },
+      {
+        name: "spare",
+        base_url: "https://backup.example.com/v1",
+        protocol: "openai-chat",
+        model_id: "gpt-5.1-mini",
+        is_default: false,
+        enabled: false,
+      },
+    ],
+  },
 };
 
 export interface AdminFixture {
@@ -404,42 +593,196 @@ export interface AdminFixtureRow {
   handle: string;
 }
 
-export const adminFixture: AdminFixture = {
-  site_name: "CMS Learn",
-  title: "ผู้ดูแลระบบ",
-  lede: "ลงชื่อเข้าใช้ในชื่อ",
-  admin_handle: "operator",
-  csrf_token: "0f8c1a5e7b9d4c2a",
-  notice: "สร้างบัญชีผู้เรียนแล้ว",
-  message: "",
-  roster_label: "บัญชีผู้เรียน",
-  empty_label: "ยังไม่มีผู้เรียน",
-  id_label: "รหัสบัญชี",
-  handle_label: "ชื่อบัญชี",
-  status_label: "สถานะ",
-  level_label: "ระดับ",
-  email_label: "อีเมล",
-  password_label: "รหัสผ่าน",
-  role_label: "บทบาท",
-  learner_id_label: "รหัสผู้เรียน",
-  admin_id_label: "รหัสผู้ดูแล",
-  create_learner_label: "สร้างบัญชีผู้เรียน",
-  create_admin_label: "สร้างบัญชีผู้ดูแล",
-  approve_label: "อนุมัติผู้เรียน",
-  revoke_admin_label: "เพิกถอนผู้ดูแล",
-  issue_verification_label: "ออกรหัสยืนยัน",
-  grant_role_label: "ให้บทบาท",
-  role_name_label: "ชื่อบทบาท",
-  roles: [
-    { id: "6f1c2a94-0b7e-4c53-9a1d-2e8f7b6c5d40", name: "operator" },
-    { id: "7a2d3b05-1c8f-4d64-ab2e-3f9a8c7d6e51", name: "author" },
-  ],
-  administrators: [
-    { id: "9b3e4c16-2d9a-4e75-bc3f-4a0b9d8e7f62", handle: "operator" },
-  ],
-  submit_label: "บันทึก",
-  learners: [
-    { id: "8f14e45f-ceea-467a-9c1e-0f5a2b3c4d5e", handle: "student_one", status: "active", level: "camp-1" },
-    { id: "c9f0f895-fb98-4c4b-8b0d-1a2b3c4d5e6f", handle: "student_two", status: "pending", level: "" },
-  ],
+export const adminFixture: Record<Locale, AdminFixture> = {
+  th: {
+    site_name: "CMS Learn",
+    title: "ผู้ดูแลระบบ",
+    lede: "ลงชื่อเข้าใช้ในชื่อ",
+    admin_handle: "operator",
+    csrf_token: "0f8c1a5e7b9d4c2a",
+    notice: "สร้างบัญชีผู้เรียนแล้ว",
+    message: "",
+    roster_label: "บัญชีผู้เรียน",
+    empty_label: "ยังไม่มีผู้เรียน",
+    id_label: "รหัสบัญชี",
+    handle_label: "ชื่อบัญชี",
+    status_label: "สถานะ",
+    level_label: "ระดับ",
+    email_label: "อีเมล",
+    password_label: "รหัสผ่าน",
+    role_label: "บทบาท",
+    learner_id_label: "รหัสผู้เรียน",
+    admin_id_label: "รหัสผู้ดูแล",
+    create_learner_label: "สร้างบัญชีผู้เรียน",
+    create_admin_label: "สร้างบัญชีผู้ดูแล",
+    approve_label: "อนุมัติผู้เรียน",
+    revoke_admin_label: "เพิกถอนผู้ดูแล",
+    issue_verification_label: "ออกรหัสยืนยัน",
+    grant_role_label: "ให้บทบาท",
+    role_name_label: "ชื่อบทบาท",
+    roles: [
+      { id: "6f1c2a94-0b7e-4c53-9a1d-2e8f7b6c5d40", name: "operator" },
+      { id: "7a2d3b05-1c8f-4d64-ab2e-3f9a8c7d6e51", name: "author" },
+    ],
+    administrators: [
+      { id: "9b3e4c16-2d9a-4e75-bc3f-4a0b9d8e7f62", handle: "operator" },
+    ],
+    submit_label: "บันทึก",
+    learners: [
+      { id: "8f14e45f-ceea-467a-9c1e-0f5a2b3c4d5e", handle: "student_one", status: "active", level: "camp-1" },
+      { id: "c9f0f895-fb98-4c4b-8b0d-1a2b3c4d5e6f", handle: "student_two", status: "pending", level: "" },
+    ],
+  },
+  en: {
+    site_name: "CMS Learn",
+    title: "Administrators",
+    lede: "Signed in as",
+    admin_handle: "operator",
+    csrf_token: "0f8c1a5e7b9d4c2a",
+    notice: "Learner account created",
+    message: "",
+    roster_label: "Learner accounts",
+    empty_label: "No learner yet",
+    id_label: "Account id",
+    handle_label: "Handle",
+    status_label: "Status",
+    level_label: "Level",
+    email_label: "Email",
+    password_label: "Password",
+    role_label: "Role",
+    learner_id_label: "Learner id",
+    admin_id_label: "Administrator id",
+    create_learner_label: "Create a learner account",
+    create_admin_label: "Create an administrator account",
+    approve_label: "Approve a learner",
+    revoke_admin_label: "Revoke an administrator",
+    issue_verification_label: "Issue a verification code",
+    grant_role_label: "Grant a role",
+    role_name_label: "Role name",
+    roles: [
+      { id: "6f1c2a94-0b7e-4c53-9a1d-2e8f7b6c5d40", name: "operator" },
+      { id: "7a2d3b05-1c8f-4d64-ab2e-3f9a8c7d6e51", name: "author" },
+    ],
+    administrators: [
+      { id: "9b3e4c16-2d9a-4e75-bc3f-4a0b9d8e7f62", handle: "operator" },
+    ],
+    submit_label: "Save",
+    learners: [
+      { id: "8f14e45f-ceea-467a-9c1e-0f5a2b3c4d5e", handle: "student_one", status: "active", level: "camp-1" },
+      { id: "c9f0f895-fb98-4c4b-8b0d-1a2b3c4d5e6f", handle: "student_two", status: "pending", level: "" },
+    ],
+  },
+};
+
+/// One generation job as the page lists it: where the work stopped, never an invented progress number.
+export interface GenerationJobRow {
+  id: string;
+  task_id: string;
+  state: string;
+  refusal: string;
+  has_refusal: boolean;
+  steps_line: string;
+  steps_done: string;
+}
+
+export interface GenerateFixture {
+  site_name: string;
+  heading: string;
+  lede: string;
+  new_heading: string;
+  task_id_label: string;
+  task_version_label: string;
+  brief_label: string;
+  submit_label: string;
+  jobs_heading: string;
+  empty_label: string;
+  refusal_label: string;
+  has_jobs: boolean;
+  has_live: boolean;
+  live_stream: string;
+  live_hint: string;
+  csrf_token: string;
+  action: string;
+  jobs: GenerationJobRow[];
+}
+
+export const generateFixture: Record<Locale, GenerateFixture> = {
+  th: {
+    site_name: "CMS Learn",
+    heading: "สร้างโจทย์",
+    lede: "งานที่สั่งไว้ และขั้นตอนที่เดินไปแล้ว อ่านจากการบันทึกของแต่ละขั้น ไม่ใช่จากการประมาณ",
+    new_heading: "สั่งสร้างงานใหม่",
+    task_id_label: "รหัสโจทย์",
+    task_version_label: "เวอร์ชัน",
+    brief_label: "สิ่งที่ต้องการ",
+    submit_label: "สั่งสร้าง",
+    jobs_heading: "งานที่สั่งไว้",
+    empty_label: "ยังไม่มีงาน",
+    refusal_label: "เหตุผลที่หยุด",
+    has_jobs: true,
+    has_live: true,
+    live_stream: "/admin/generate/12/stream",
+    live_hint: "กำลังอ่านความคืบหน้าของงานล่าสุด",
+    csrf_token: "csrf",
+    action: "/admin/generate",
+    jobs: [
+      {
+        id: "12",
+        task_id: "sum-of-values",
+        state: "running",
+        refusal: "",
+        has_refusal: false,
+        steps_line: "1 2 3 · 5 6 7",
+        steps_done: "3/7",
+      },
+      {
+        id: "11",
+        task_id: "graph-walk",
+        state: "failed",
+        refusal: "step 5: the reference was wrong on the smallest case",
+        has_refusal: true,
+        steps_line: "1 2 3 4 5 6 7",
+        steps_done: "4/7",
+      },
+    ],
+  },
+  en: {
+    site_name: "CMS Learn",
+    heading: "Generate a task",
+    lede: "Ordered jobs and the steps they walked, read from each step's record, not from an estimate.",
+    new_heading: "Order a new job",
+    task_id_label: "Task id",
+    task_version_label: "Version",
+    brief_label: "Brief",
+    submit_label: "Order the job",
+    jobs_heading: "Ordered jobs",
+    empty_label: "No job yet",
+    refusal_label: "Why it stopped",
+    has_jobs: true,
+    has_live: true,
+    live_stream: "/admin/generate/12/stream",
+    live_hint: "Reading the latest job's progress",
+    csrf_token: "csrf",
+    action: "/admin/generate",
+    jobs: [
+      {
+        id: "12",
+        task_id: "sum-of-values",
+        state: "running",
+        refusal: "",
+        has_refusal: false,
+        steps_line: "1 2 3 · 5 6 7",
+        steps_done: "3/7",
+      },
+      {
+        id: "11",
+        task_id: "graph-walk",
+        state: "failed",
+        refusal: "step 5: the reference was wrong on the smallest case",
+        has_refusal: true,
+        steps_line: "1 2 3 4 5 6 7",
+        steps_done: "4/7",
+      },
+    ],
+  },
 };

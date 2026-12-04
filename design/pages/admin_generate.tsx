@@ -2,6 +2,7 @@ import { endWhen, otherwise, slot, when, type Mode } from "../slots.ts";
 import { RepeatList } from "../repeat.tsx";
 import { Button } from "../components/Button.tsx";
 import { Layout } from "./layout.tsx";
+import type { Locale } from "../locale.tsx";
 
 // The generation screen (ADR 0062). A teacher writes a brief, and the page says where the job is: each of
 // the seven steps is marked from the artefacts the worker already wrote, so the page never invents a
@@ -10,76 +11,8 @@ import { Layout } from "./layout.tsx";
 // The state cell and the refusal are separate rows on purpose: a job that failed has both, and a reader
 // needs the sentence the step refused with, not only the word "failed".
 
-export interface GenerationJobRow {
-  id: string;
-  task_id: string;
-  state: string;
-  refusal: string;
-  has_refusal: boolean;
-  steps_line: string;
-  steps_done: string;
-}
-
-export interface GenerateFixture {
-  site_name: string;
-  heading: string;
-  lede: string;
-  new_heading: string;
-  task_id_label: string;
-  task_version_label: string;
-  brief_label: string;
-  submit_label: string;
-  jobs_heading: string;
-  empty_label: string;
-  refusal_label: string;
-  has_jobs: boolean;
-  has_live: boolean;
-  live_stream: string;
-  live_hint: string;
-  csrf_token: string;
-  action: string;
-  jobs: GenerationJobRow[];
-}
-
-export const generateFixture: GenerateFixture = {
-  site_name: "CMS Learn",
-  heading: "สร้างโจทย์",
-  lede: "งานที่สั่งไว้ และขั้นตอนที่เดินไปแล้ว อ่านจากการบันทึกของแต่ละขั้น ไม่ใช่จากการประมาณ",
-  new_heading: "สั่งสร้างงานใหม่",
-  task_id_label: "รหัสโจทย์",
-  task_version_label: "เวอร์ชัน",
-  brief_label: "สิ่งที่ต้องการ",
-  submit_label: "สั่งสร้าง",
-  jobs_heading: "งานที่สั่งไว้",
-  empty_label: "ยังไม่มีงาน",
-  refusal_label: "เหตุผลที่หยุด",
-  has_jobs: true,
-  has_live: true,
-  live_stream: "/admin/generate/12/stream",
-  live_hint: "กำลังอ่านความคืบหน้าของงานล่าสุด",
-  csrf_token: "csrf",
-  action: "/admin/generate",
-  jobs: [
-    {
-      id: "12",
-      task_id: "sum-of-values",
-      state: "running",
-      refusal: "",
-      has_refusal: false,
-      steps_line: "1 2 3 · 5 6 7",
-      steps_done: "3/7",
-    },
-    {
-      id: "11",
-      task_id: "graph-walk",
-      state: "failed",
-      refusal: "step 5: the reference was wrong on the smallest case",
-      has_refusal: true,
-      steps_line: "1 2 3 4 5 6 7",
-      steps_done: "4/7",
-    },
-  ],
-};
+export type { GenerationJobRow, GenerateFixture } from "../fixtures.ts";
+import type { GenerationJobRow, GenerateFixture } from "../fixtures.ts";
 
 const placeholderJob: GenerationJobRow = {
   id: "0",

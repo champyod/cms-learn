@@ -1,6 +1,8 @@
 import { endWhen, loopEnd, loopStart, slot, when, type Mode } from "../slots.ts";
 import { RepeatList } from "../repeat.tsx";
 import { LanguagePicker } from "./LanguagePicker.tsx";
+import { useLocale } from "../locale.tsx";
+import { uiStrings } from "../strings.ts";
 
 export interface TopBarProps {
   mode: Mode;
@@ -31,6 +33,9 @@ const placeholderRung: RungChoice = {
 };
 
 export function TopBar({ mode, site_name }: TopBarProps) {
+  const locale = useLocale();
+  const ui = uiStrings(locale);
+  const currentRung = meterRungs.find((rung) => rung.is_current);
   return (
     <header className="navbar mx-auto max-w-5xl gap-4 border-b border-base-300 px-4">
       <a className="font-semibold tracking-tight" href="/">
@@ -38,29 +43,29 @@ export function TopBar({ mode, site_name }: TopBarProps) {
       </a>
       <nav className="ms-auto flex items-center gap-3 text-sm">
         <a className="link link-hover" href="/">
-          {slot(mode, "nav.curriculum", "หลักสูตร")}
+          {slot(mode, "nav.curriculum", ui.nav_curriculum)}
         </a>
         <a className="link link-hover" href="/tasks">
-          {slot(mode, "nav.tasks", "แบบฝึกหัดทั้งหมด")}
+          {slot(mode, "nav.tasks", ui.nav_tasks)}
         </a>
         <a className="link link-hover" href="/progress">
-          {slot(mode, "nav.progress", "ความก้าวหน้า")}
+          {slot(mode, "nav.progress", ui.nav_progress)}
         </a>
         <form className="flex items-center" action="/tasks" method="get" role="search">
           <input
             className="input input-sm w-56"
             type="search"
             name="q"
-            placeholder={slot(mode, "nav.search", "ค้นหาโจทย์")}
-            aria-label={slot(mode, "nav.search_label", "ค้นหาโจทย์")}
+            placeholder={slot(mode, "nav.search", ui.nav_search)}
+            aria-label={slot(mode, "nav.search_label", ui.nav_search_label)}
           />
         </form>
         <a className="btn btn-sm btn-primary" href="/signin">
-          {slot(mode, "nav.sign_in", "เข้าสู่ระบบ")}
+          {slot(mode, "nav.sign_in", ui.nav_sign_in)}
         </a>
         {when(mode, "has_level_meter")}
         <details className="dropdown dropdown-end">
-          <summary className="btn btn-ghost btn-sm gap-2" title={slot(mode, "nav.level", "ระดับ")}>
+          <summary className="btn btn-ghost btn-sm gap-2" title={slot(mode, "nav.level", ui.nav_level)}>
             <RepeatList
               mode={mode}
               tag="span"
@@ -88,14 +93,14 @@ export function TopBar({ mode, site_name }: TopBarProps) {
               {mode === "template" ? (
                 <>
                   {when(mode, "has_level_name")}
-                  {slot(mode, "level_name", "ค่าย 1")}
+                  {slot(mode, "level_name", ui.level_name)}
                   {endWhen(mode)}
                   {when(mode, "not has_level_name")}
-                  {slot(mode, "any_level_label", "ทุกระดับ")}
+                  {slot(mode, "any_level_label", ui.any_level_label)}
                   {endWhen(mode)}
                 </>
               ) : (
-                slot(mode, "level_name", meterRungs.find((rung) => rung.is_current)?.title ?? "ค่าย 1")
+                slot(mode, "level_name", currentRung?.title ?? ui.level_name)
               )}
             </span>
           </summary>

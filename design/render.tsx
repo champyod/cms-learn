@@ -1,41 +1,88 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { settingsFixture } from "./catalogue.ts";
-import { adminFixture, homeFixture, modelsFixture, signinFixture, signupFixture, taskFixture, taskListFixture } from "./fixtures.ts";
+import { taskFormFixture } from "./pages/admin_task_form.tsx";
+import { adminFixture, generateFixture, homeFixture, modelsFixture, signinFixture, signupFixture, taskFixture, taskListFixture } from "./fixtures.ts";
+import { progressFixture } from "./pages/progress.tsx";
 import { AdminHome } from "./pages/admin_home.tsx";
-import { AdminGenerate, generateFixture } from "./pages/admin_generate.tsx";
+import { AdminGenerate } from "./pages/admin_generate.tsx";
 import { AdminModels } from "./pages/admin_models.tsx";
-import { AdminTaskForm, taskFormFixture } from "./pages/admin_task_form.tsx";
+import { AdminTaskForm } from "./pages/admin_task_form.tsx";
 import { Home } from "./pages/home.tsx";
-import { Progress, progressFixture } from "./pages/progress.tsx";
+import { Progress } from "./pages/progress.tsx";
 import { Settings } from "./pages/settings.tsx";
 import { Signin } from "./pages/signin.tsx";
 import { Signup } from "./pages/signup.tsx";
 import { Task } from "./pages/task.tsx";
 import { Tasks } from "./pages/tasks.tsx";
 import type { Mode } from "./slots.ts";
+import type { Locale } from "./locale.tsx";
 
 // The registry is the single list of pages. The gate compares it against the templates on disk, so a page
 // without a generated template — or a template with no page — is a failure rather than a silent omission.
-export type PageComponent = (mode: Mode) => React.ReactElement;
+//
+// A page component is a function of the render locale as well as the mode: the template port renders the
+// Thai set, the served default, and the preview asks the locale context for the one its request carries.
+export type PageComponent = (mode: Mode, locale: Locale) => React.ReactElement;
+
+const dataOf = (locale: Locale) => ({
+  admin: adminFixture[locale],
+  generate: generateFixture[locale],
+  models: modelsFixture[locale],
+  taskForm: taskFormFixture,
+  home: homeFixture[locale],
+  progress: progressFixture[locale],
+  settings: settingsFixture,
+  signin: signinFixture[locale],
+  signup: signupFixture[locale],
+  task: taskFixture[locale],
+  tasks: taskListFixture[locale],
+});
+
+export const renderPage = (name: string, mode: Mode, locale: Locale): React.ReactElement => {
+  const data = dataOf(locale);
+  switch (name) {
+    case "admin_home":
+      return <AdminHome mode={mode} data={data.admin} />;
+    case "admin_generate":
+      return <AdminGenerate mode={mode} data={data.generate} />;
+    case "admin_models":
+      return <AdminModels mode={mode} data={data.models} />;
+    case "admin_task_form":
+      return <AdminTaskForm mode={mode} data={data.taskForm} />;
+    case "home":
+      return <Home mode={mode} data={data.home} />;
+    case "progress":
+      return <Progress mode={mode} data={data.progress} />;
+    case "settings":
+      return <Settings mode={mode} data={data.settings} />;
+    case "signin":
+      return <Signin mode={mode} data={data.signin} />;
+    case "signup":
+      return <Signup mode={mode} data={data.signup} />;
+    case "task":
+      return <Task mode={mode} data={data.task} />;
+    case "tasks":
+      return <Tasks mode={mode} data={data.tasks} />;
+    default:
+      throw new Error(`no such page: ${name}`);
+  }
+};
 
 export const pages: Record<string, PageComponent> = {
-  admin_home: (mode) => <AdminHome mode={mode} data={adminFixture} />,
-  admin_generate: (mode) => <AdminGenerate mode={mode} data={generateFixture} />,
-  admin_models: (mode) => <AdminModels mode={mode} data={modelsFixture} />,
-  admin_task_form: (mode) => <AdminTaskForm mode={mode} data={taskFormFixture} />,
-  home: (mode) => <Home mode={mode} data={homeFixture} />,
-  progress: (mode) => <Progress mode={mode} data={progressFixture} />,
-  settings: (mode) => <Settings mode={mode} data={settingsFixture} />,
-  signin: (mode) => <Signin mode={mode} data={signinFixture} />,
-  signup: (mode) => <Signup mode={mode} data={signupFixture} />,
-  task: (mode) => <Task mode={mode} data={taskFixture} />,
-  tasks: (mode) => <Tasks mode={mode} data={taskListFixture} />,
+  admin_home: (mode, locale) => renderPage("admin_home", mode, locale),
+  admin_generate: (mode, locale) => renderPage("admin_generate", mode, locale),
+  admin_models: (mode, locale) => renderPage("admin_models", mode, locale),
+  admin_task_form: (mode, locale) => renderPage("admin_task_form", mode, locale),
+  home: (mode, locale) => renderPage("home", mode, locale),
+  progress: (mode, locale) => renderPage("progress", mode, locale),
+  settings: (mode, locale) => renderPage("settings", mode, locale),
+  signin: (mode, locale) => renderPage("signin", mode, locale),
+  signup: (mode, locale) => renderPage("signup", mode, locale),
+  task: (mode, locale) => renderPage("task", mode, locale),
+  tasks: (mode, locale) => renderPage("tasks", mode, locale),
 };
 
 export const render = (name: string, mode: Mode): string => {
-  const page = pages[name];
-  if (page === undefined) {
-    throw new Error(`no such page: ${name}`);
-  }
-  return `<!doctype html>\n${renderToStaticMarkup(page(mode))}\n`;
+  // The port has no request in hand, so it renders the served default: Thai.
+  return `<!doctype html>\n${renderToStaticMarkup(renderPage(name, mode, "th"))}\n`;
 };
