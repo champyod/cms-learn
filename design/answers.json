@@ -151,5 +151,17 @@
   ],
   "submit-placement": [
     "floating-shortcut"
+  ],
+  "verdict": [
+    "numbered-expand-in-place"
+  ],
+  "sample-note": [
+    "trace-the-example"
+  ],
+  "sample-io": [
+    "tabs-side-by-side-note"
+  ],
+  "limits": [
+    "table"
   ]
 }
