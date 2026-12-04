@@ -222,9 +222,9 @@ leave the volumes in place between runs: the second run reuses them and the gate
 
 ## Carrying results out of the toolchain root
 
-A harness that builds on the lab host and needs its output after the run copies that output out of `~/.chem`
+A harness that builds on the lab host and needs its output after the run copies that output out of the toolchain root
 before the clear, because the clear removes the whole root. It must then remove its own copy before it calls
-`tools/check-chem-toolchain.sh clear`: the tool compares the home directory with the baseline it recorded
+the operator tool's `clear`: the tool compares the home directory with the baseline it recorded
 before provisioning, and an entry that was not there makes the clear refuse - correctly, because leaving the
 machine as it was found is the only reason the tool exists. The tool never learns to tolerate entries outside
 the root; the carrier removes them instead.

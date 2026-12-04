@@ -25,10 +25,6 @@ const EXERCISED_ELSEWHERE: readonly { name: string; reason: string }[] = [];
 /** Shell scripts under tools/ that are run by hand, each with the reason no tier or CI job invokes them. */
 const MANUAL_TOOLS: readonly { name: string; reason: string }[] = [
   {
-    name: "check-chem-toolchain.sh",
-    reason: "operator tool for the lab host: run by hand on that machine, never by a tier (docs/infra/runner-gate.md)",
-  },
-  {
     name: "render-assets.sh",
     reason: "renders the committed rasters from the SVG masters after a design change; run by hand (tools/README.md)",
   },

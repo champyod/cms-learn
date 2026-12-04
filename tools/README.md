@@ -116,16 +116,15 @@ tool and is not counted.
 | `tools/vocab/build.ts` | typescript | 96 | orchestration | rebuilds `seed/vocab/vocabulary.json` from the raw syllabus evidence |
 | `tools/vocab/gate.ts` | typescript | 235 | orchestration | reads the vocabulary as a graph and reports unresolved ids, duplicate meanings and loops |
 
-Two scripts in this list are run by hand and no tier invokes them: `tools/check-chem-toolchain.sh` is the
-lab host's operator tool (`docs/infra/runner-gate.md`), and `tools/render-assets.sh` renders the committed
+One script in this list is run by hand and no tier invokes it: `tools/render-assets.sh` renders the committed
 rasters from the SVG masters after a design change (`--check` compares). `tools/check-gate-reach.ts`
 reads this list as its `MANUAL_TOOLS`, so a hand-run script has to say so here or the reach gate names it.
 
 | Language | Files | Lines |
 |---|---|---|
-| shell | 49 | 7 163 |
-| typescript | 45 | 6 196 |
-| total | 94 | 13 359 |
+| shell | 50 | 6 993 |
+| typescript | 59 | 7 385 |
+| total | 109 | 14 378 |
 
 Counts cover every `.sh` and `.ts` under `tools/`, recursively.
 
