@@ -13,7 +13,6 @@ export interface UiStrings {
   nav_level: string;
   level_name: string;
   any_level_label: string;
-  footer_notice: string;
   unread_note: string;
   secret_hint: string;
   effect_hot: string;
@@ -31,7 +30,6 @@ const EN: UiStrings = {
   nav_level: "Level",
   level_name: "Camp 1",
   any_level_label: "All levels",
-  footer_notice: "Thai and English content live on the same page",
   unread_note:
     "Only the settings the system reads are offered. The rest are catalogued and unread, and are recorded rather than shown.",
   secret_hint: "Leave empty to keep the current value",
@@ -51,7 +49,6 @@ const TH: UiStrings = {
   nav_level: "ระดับ",
   level_name: "ค่าย 1",
   any_level_label: "ทุกระดับ",
-  footer_notice: "เนื้อหาภาษาไทยและอังกฤษอยู่ในหน้าเดียวกัน",
   unread_note:
     "มีเฉพาะการตั้งค่าที่ระบบอ่านจริงเท่านั้น ส่วนที่เหลือถูกบันทึกไว้ในบัญชีและไม่ถูกอ่าน",
   secret_hint: "ปล่อยว่างไว้เพื่อคงค่าเดิม",

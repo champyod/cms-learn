@@ -33,9 +33,6 @@ export function Layout({ mode, site_name, heading, body }: LayoutProps) {
       <body className="min-h-dvh bg-base-100 text-base-content">
         <TopBar mode={mode} site_name={site_name} />
         <main className="mx-auto max-w-5xl px-4 py-8">{body}</main>
-        <footer className="mx-auto max-w-5xl px-4 py-8 text-sm opacity-70">
-          {slot(mode, "footer.notice", ui.footer_notice)}
-        </footer>
       </body>
     </html>
   );
