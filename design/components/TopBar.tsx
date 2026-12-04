@@ -1,4 +1,4 @@
-import { endWhen, slot, when, type Mode } from "../slots.ts";
+import { endWhen, loopEnd, loopStart, slot, when, type Mode } from "../slots.ts";
 import { RepeatList } from "../repeat.tsx";
 import { LanguagePicker } from "./LanguagePicker.tsx";
 
@@ -72,19 +72,31 @@ export function TopBar({ mode, site_name }: TopBarProps) {
             >
               {(rung) => (
                 <span className="flex h-4 w-1.5 items-end rounded-sm border border-base-content/20">
-                  {when(mode, "rung.is_current")}
-                  <span className="h-full w-full rounded-sm bg-primary" />
-                  {endWhen(mode)}
+                  {mode === "template" ? (
+                    <>
+                      {when(mode, "rung.is_current")}
+                      <span className="h-full w-full rounded-sm bg-primary" />
+                      {endWhen(mode)}
+                    </>
+                  ) : (
+                    rung.is_current && <span className="h-full w-full rounded-sm bg-primary" />
+                  )}
                 </span>
               )}
             </RepeatList>
             <span className="text-xs opacity-70">
-              {when(mode, "has_level_name")}
-              {slot(mode, "level_name", "ค่าย 1")}
-              {endWhen(mode)}
-              {when(mode, "not has_level_name")}
-              {slot(mode, "any_level_label", "ทุกระดับ")}
-              {endWhen(mode)}
+              {mode === "template" ? (
+                <>
+                  {when(mode, "has_level_name")}
+                  {slot(mode, "level_name", "ค่าย 1")}
+                  {endWhen(mode)}
+                  {when(mode, "not has_level_name")}
+                  {slot(mode, "any_level_label", "ทุกระดับ")}
+                  {endWhen(mode)}
+                </>
+              ) : (
+                slot(mode, "level_name", meterRungs.find((rung) => rung.is_current)?.title ?? "ค่าย 1")
+              )}
             </span>
           </summary>
           <RepeatList

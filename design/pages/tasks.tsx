@@ -8,7 +8,7 @@ import { Button } from "../components/Button.tsx";
 import { RepeatList } from "../repeat.tsx";
 import { Layout } from "./layout.tsx";
 
-const placeholderTask: TaskListRow = { id: "t", title: "", difficulty: 0 };
+const placeholderTask: TaskListRow = { id: "t", title: "", difficulty: 0, topics: [] };
 const placeholderRung: LevelChoice = { id: "r", title: "", band: "", value: "", is_chosen: false };
 const placeholderTopic: TopicChoice = { id: "t", label: "" };
 
@@ -24,20 +24,49 @@ export function Tasks({ mode, data }: { mode: Mode; data: TaskListFixture }) {
 }
 
 function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
+  // The port renders this page with no router, so the query is read from the location directly and a
+  // filter click assigns it back; the browser navigation re-renders the page with the new query.
+  const params = new URLSearchParams(mode === "template" ? "" : window.location.search);
+  const level = params.get("level") ?? "";
+  const chosenTopics = params.getAll("topic").filter((topic) => topic !== "");
+  const setLevel = (value: string) => {
+    const next = new URLSearchParams(window.location.search);
+    if (value === "") {
+      next.delete("level");
+    } else {
+      next.set("level", value);
+    }
+    window.location.search = next.toString();
+  };
+  const toggleTopic = (id: string) => {
+    const next = new URLSearchParams(window.location.search);
+    const current = next.getAll("topic");
+    next.delete("topic");
+    const updated = current.includes(id) ? current.filter((topic) => topic !== id) : [...current, id];
+    for (const topic of updated) next.append("topic", topic);
+    window.location.search = next.toString();
+  };
+  const stage = params.get("stage");
+  const hasStage = stage !== null && stage !== "";
+  const showStage = mode === "template" || hasStage;
+  const tasks = mode === "template" ? data.tasks : data.tasks.filter((task) => chosenTopics.length === 0 || chosenTopics.some((topic) => task.topics.includes(topic)));
+
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight">{slot(mode, "heading", data.heading)}</h1>
       <p className="mt-1 opacity-70">{slot(mode, "lede", data.lede)}</p>
 
-      {when(mode, "has_stage")}
-      <p className="mt-4 text-sm opacity-70">{slot(mode, "stage_note", data.stage_note)}</p>
-      {endWhen(mode)}
+      {showStage && (
+        <p className="mt-4 text-sm opacity-70">{slot(mode, "stage_note", data.stage_note)}</p>
+      )}
 
-      <form className="mt-6 grid gap-6" action="/tasks" method="get">
-        {when(mode, "has_stage")}
-        <input type="hidden" name="track" value={slot(mode, "stage_track", "t")} />
-        <input type="hidden" name="stage" value={slot(mode, "stage_id", "s")} />
-        {endWhen(mode)}
+      <form className="mt-6 grid gap-6" action="/tasks" method="get" onSubmit={mode === "template" ? undefined : (event) => event.preventDefault()}>
+        {showStage && (
+          <>
+            <input type="hidden" name="track" value={slot(mode, "stage_track", "t")} />
+            <input type="hidden" name="stage" value={slot(mode, "stage_id", "s")} />
+          </>
+        )}
 
         <fieldset className="grid gap-2">
           <legend className="text-sm font-semibold">{slot(mode, "level_label", data.level_label)}</legend>
@@ -53,14 +82,26 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
             {(rung) => (
               <li>
                 <label className="flex items-center gap-1">
-                  <input type="radio" name="level" value={slot(mode, "rung.value", rung.value)} />
+                  <input
+                    type="radio"
+                    name="level"
+                    value={slot(mode, "rung.value", rung.value)}
+                    checked={mode === "template" ? undefined : rung.is_chosen}
+                    onChange={mode === "template" ? undefined : () => setLevel(rung.is_chosen ? "" : rung.value)}
+                  />
                   {slot(mode, "rung.title", rung.title)} ({slot(mode, "rung.band", rung.band)})
                 </label>
               </li>
             )}
           </RepeatList>
           <label className="flex items-center gap-1">
-            <input type="radio" name="level" value="" />
+            <input
+              type="radio"
+              name="level"
+              value=""
+              checked={mode === "template" ? undefined : level === ""}
+              onChange={mode === "template" ? undefined : () => setLevel("")}
+            />
             {slot(mode, "any_level_label", data.any_level_label)}
           </label>
         </fieldset>
@@ -79,7 +120,13 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
             {(topic) => (
               <li>
                 <label className="flex items-center gap-1">
-                  <input type="checkbox" name={"topic:" + slot(mode, "topic.id", topic.id)} value="on" />
+                  <input
+                    type="checkbox"
+                    name={"topic:" + slot(mode, "topic.id", topic.id)}
+                    value="on"
+                    checked={mode === "template" ? undefined : chosenTopics.includes(topic.id)}
+                    onChange={mode === "template" ? undefined : () => toggleTopic(topic.id)}
+                  />
                   {slot(mode, "topic.label", topic.label)}
                 </label>
               </li>
@@ -98,48 +145,75 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
         {slot(mode, "topics_line", data.topics_line)}
       </p>
 
-      {when(mode, "has_tasks")}
-      {/* The recorded answer is a table with a header band and striped rows: a bank is read down
-          columns, and the header is what makes two rows comparable. The two columns the model carries
-          today are the title and the difficulty; topic and solved-state columns are named by the record
-          and need fields the fixture does not have yet. */}
-      <table className="table table-sm mt-6 w-full">
-        <thead>
-          <tr className="border-b border-base-300">
-            <th scope="col" className="text-left font-semibold">
-              {slot(mode, "task_label", data.heading)}
-            </th>
-            <th scope="col" className="w-28 text-right font-semibold">
-              {slot(mode, "difficulty_label", data.difficulty_label)}
-            </th>
-          </tr>
-        </thead>
-        <RepeatList
-          mode={mode}
-          tag="tbody"
-          className="[&_tr:nth-child(even)]:bg-base-200"
-          alias="task"
-          collection="tasks"
-          items={data.tasks}
-          placeholder={placeholderTask}
-        >
-          {(task) => (
-            <tr>
-              <td>
-                <a className="link link-hover font-medium" href={"/tasks/" + slot(mode, "task.id", task.id)}>
-                  {slot(mode, "task.title", task.title)}
-                </a>
-              </td>
-              <td className="text-right tabular-nums opacity-70">
-                {slot(mode, "task.difficulty", String(task.difficulty))}
-              </td>
+      {mode === "template" ? (
+        <>
+          {when(mode, "has_tasks")}
+          <table className="table table-sm mt-6 w-full">
+            <thead>
+              <tr className="border-b border-base-300">
+                <th scope="col" className="text-left font-semibold">
+                  {slot(mode, "task_label", data.heading)}
+                </th>
+                <th scope="col" className="w-28 text-right font-semibold">
+                  {slot(mode, "difficulty_label", data.difficulty_label)}
+                </th>
+              </tr>
+            </thead>
+            <RepeatList
+              mode={mode}
+              tag="tbody"
+              className="[&_tr:nth-child(even)]:bg-base-200"
+              alias="task"
+              collection="tasks"
+              items={data.tasks}
+              placeholder={placeholderTask}
+            >
+              {(task) => (
+                <tr>
+                  <td>
+                    <a className="link link-hover font-medium" href={"/tasks/" + slot(mode, "task.id", task.id)}>
+                      {slot(mode, "task.title", task.title)}
+                    </a>
+                  </td>
+                  <td className="text-right tabular-nums opacity-70">
+                    {slot(mode, "task.difficulty", String(task.difficulty))}
+                  </td>
+                </tr>
+              )}
+            </RepeatList>
+          </table>
+          {otherwise(mode)}
+          <p className="mt-6 opacity-70">{slot(mode, "empty_label", data.empty_label)}</p>
+          {endWhen(mode)}
+        </>
+      ) : tasks.length > 0 ? (
+        <table className="table table-sm mt-6 w-full">
+          <thead>
+            <tr className="border-b border-base-300">
+              <th scope="col" className="text-left font-semibold">
+                {slot(mode, "task_label", data.heading)}
+              </th>
+              <th scope="col" className="w-28 text-right font-semibold">
+                {slot(mode, "difficulty_label", data.difficulty_label)}
+              </th>
             </tr>
-          )}
-        </RepeatList>
-      </table>
-      {otherwise(mode)}
-      <p className="mt-6 opacity-70">{slot(mode, "empty_label", data.empty_label)}</p>
-      {endWhen(mode)}
+          </thead>
+          <tbody className="[&_tr:nth-child(even)]:bg-base-200">
+            {tasks.map((task) => (
+              <tr key={task.id}>
+                <td>
+                  <a className="link link-hover font-medium" href={"/tasks/" + task.id}>
+                    {task.title}
+                  </a>
+                </td>
+                <td className="text-right tabular-nums opacity-70">{task.difficulty}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="mt-6 opacity-70">{slot(mode, "empty_label", data.empty_label)}</p>
+      )}
     </>
   );
 }

@@ -103,6 +103,8 @@ export function AdminGenerate({ mode, data }: { mode: Mode; data: GenerateFixtur
 }
 
 function Body({ mode, data }: { mode: Mode; data: GenerateFixture }) {
+  const liveShown = mode === "template" || data.has_live;
+  const jobsShown = mode === "template" || data.has_jobs;
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight">{slot(mode, "heading", data.heading)}</h1>
@@ -110,7 +112,12 @@ function Body({ mode, data }: { mode: Mode; data: GenerateFixture }) {
 
       <section className="mt-10">
         <h2 className="text-xl font-semibold">{slot(mode, "new_heading", data.new_heading)}</h2>
-        <form className="mt-4 grid max-w-sm gap-4" method="post" action={slot(mode, "action", data.action)}>
+        <form
+          className="mt-4 grid max-w-sm gap-4"
+          method="post"
+          action={slot(mode, "action", data.action)}
+          onSubmit={mode === "template" ? undefined : (event) => event.preventDefault()}
+        >
           <input type="hidden" name="csrf_token" value={slot(mode, "csrf_token", data.csrf_token)} />
           <label className="form-control">
             <span className="label-text">{slot(mode, "task_id_label", data.task_id_label)}</span>
@@ -130,43 +137,80 @@ function Body({ mode, data }: { mode: Mode; data: GenerateFixture }) {
 
       <section className="mt-10">
         <h2 className="text-xl font-semibold">{slot(mode, "jobs_heading", data.jobs_heading)}</h2>
-        {when(mode, "has_live")}
-        <p className="mt-4 text-sm opacity-70" id="generation-live" data-stream={slot(mode, "live_stream", data.live_stream)}>
-          {slot(mode, "live_hint", data.live_hint)}
-        </p>
-        {endWhen(mode)}
-        {when(mode, "has_jobs")}
-        <RepeatList
-          mode={mode}
-          tag="div"
-          className="mt-6 grid gap-4"
-          alias="job"
-          collection="jobs"
-          items={data.jobs.length > 0 ? data.jobs : [placeholderJob]}
-          placeholder={placeholderJob}
-        >
-          {(job) => (
-            <article className="card border border-base-300 bg-base-200">
-              <div className="card-body gap-2">
-                <header className="flex items-center justify-between gap-3">
-                  <span className="font-mono text-sm">{job.task_id}</span>
-                  <span className="badge badge-outline">{job.state}</span>
-                </header>
-                <p className="text-sm opacity-70">
-                  {job.steps_done} · <span className="font-mono">{job.steps_line}</span>
-                </p>
-                {job.has_refusal ? (
-                  <p className="text-sm text-error">
-                    {data.refusal_label}: {job.refusal}
+        {mode === "template" ? (
+          <>
+            {when(mode, "has_live")}
+            <p className="mt-4 text-sm opacity-70" id="generation-live" data-stream={slot(mode, "live_stream", data.live_stream)}>
+              {slot(mode, "live_hint", data.live_hint)}
+            </p>
+            {endWhen(mode)}
+          </>
+        ) : (
+          data.has_live && (
+            <p className="mt-4 text-sm opacity-70" id="generation-live" data-stream={data.live_stream}>
+              {data.live_hint}
+            </p>
+          )
+        )}
+        {mode === "template" ? (
+          <>
+            {when(mode, "has_jobs")}
+            <RepeatList
+              mode={mode}
+              tag="div"
+              className="mt-6 grid gap-4"
+              alias="job"
+              collection="jobs"
+              items={data.jobs.length > 0 ? data.jobs : [placeholderJob]}
+              placeholder={placeholderJob}
+            >
+              {(job) => (
+                <article className="card border border-base-300 bg-base-200">
+                  <div className="card-body gap-2">
+                    <header className="flex items-center justify-between gap-3">
+                      <span className="font-mono text-sm">{job.task_id}</span>
+                      <span className="badge badge-outline">{job.state}</span>
+                    </header>
+                    <p className="text-sm opacity-70">
+                      {job.steps_done} · <span className="font-mono">{job.steps_line}</span>
+                    </p>
+                    {job.has_refusal ? (
+                      <p className="text-sm text-error">
+                        {data.refusal_label}: {job.refusal}
+                      </p>
+                    ) : null}
+                  </div>
+                </article>
+              )}
+            </RepeatList>
+            {otherwise(mode)}
+            <p className="mt-4 opacity-70">{slot(mode, "empty_label", data.empty_label)}</p>
+            {endWhen(mode)}
+          </>
+        ) : jobsShown && data.jobs.length > 0 ? (
+          <div className="mt-6 grid gap-4">
+            {data.jobs.map((job) => (
+              <article className="card border border-base-300 bg-base-200" key={job.id}>
+                <div className="card-body gap-2">
+                  <header className="flex items-center justify-between gap-3">
+                    <span className="font-mono text-sm">{job.task_id}</span>
+                    <span className="badge badge-outline">{job.state}</span>
+                  </header>
+                  <p className="text-sm opacity-70">
+                    {job.steps_done} · <span className="font-mono">{job.steps_line}</span>
                   </p>
-                ) : null}
-              </div>
-            </article>
-          )}
-        </RepeatList>
-        {otherwise(mode)}
-        <p className="mt-4 opacity-70">{slot(mode, "empty_label", data.empty_label)}</p>
-        {endWhen(mode)}
+                  {job.has_refusal ? (
+                    <p className="text-sm text-error">
+                      {data.refusal_label}: {job.refusal}
+                    </p>
+                  ) : null}
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-4 opacity-70">{data.empty_label}</p>
+        )}
       </section>
       {mode === "template" && <script src="/static/generation.js" defer />}
     </>

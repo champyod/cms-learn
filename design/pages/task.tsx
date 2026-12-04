@@ -54,6 +54,7 @@ export function Task({ mode, data }: { mode: Mode; data: TaskFixture }) {
             className="mt-0"
             method="post"
             action={slot(mode, "submit_action", "/tasks/" + data.task_id + "/submit")}
+            onSubmit={mode === "template" ? undefined : (event) => event.preventDefault()}
           >
             <label className="mb-2 block text-sm font-medium" htmlFor="source">
               {slot(mode, "source_label", data.source_label)}

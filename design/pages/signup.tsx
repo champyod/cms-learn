@@ -21,6 +21,7 @@ export function Signup({ mode, data }: { mode: Mode; data: SignupFixture }) {
             className="mt-6 grid max-w-sm gap-4"
             method="post"
             action={slot(mode, "action", "/signup")}
+            onSubmit={mode === "template" ? undefined : (event) => event.preventDefault()}
           >
             <label className="form-control">
               <span className="label-text">{slot(mode, "email_label", data.email_label)}</span>

@@ -126,6 +126,11 @@ const placeholderField: TaskFormFieldRow = {
 };
 
 export function AdminTaskForm({ mode, data }: { mode: Mode; data: TaskFormFixture }) {
+  const noticeShown = mode === "template" || data.has_notice;
+  const messageShown = mode === "template" || data.has_message;
+  const typesShown = mode === "template" || data.has_types;
+  const selectedShown = mode === "template" || data.has_selected;
+  const fieldsShown = mode === "template" || data.has_fields;
   return (
     <Layout
       mode={mode}
@@ -135,15 +140,24 @@ export function AdminTaskForm({ mode, data }: { mode: Mode; data: TaskFormFixtur
         <>
           <h1 className="text-2xl font-semibold tracking-tight">{slot(mode, "heading", data.heading)}</h1>
           <p className="mt-1 opacity-70">{slot(mode, "lede", data.lede)}</p>
-          {when(mode, "has_notice")}
-          <p className="mt-4 text-sm text-success">{slot(mode, "notice", data.notice)}</p>
-          {endWhen(mode)}
-          {when(mode, "has_message")}
-          <p className="mt-4 text-sm text-error">{slot(mode, "message", data.message)}</p>
-          {endWhen(mode)}
+          {mode === "template" ? (
+            <>
+              {when(mode, "has_notice")}
+              <p className="mt-4 text-sm text-success">{slot(mode, "notice", data.notice)}</p>
+              {endWhen(mode)}
+              {when(mode, "has_message")}
+              <p className="mt-4 text-sm text-error">{slot(mode, "message", data.message)}</p>
+              {endWhen(mode)}
+            </>
+          ) : (
+            <>
+              {data.has_notice && <p className="mt-4 text-sm text-success">{data.notice}</p>}
+              {data.has_message && <p className="mt-4 text-sm text-error">{data.message}</p>}
+            </>
+          )}
 
           <h2 className="mt-8 text-xl font-semibold">{slot(mode, "types_label", data.types_label)}</h2>
-          {when(mode, "has_types")}
+          {typesShown ? (
           <RepeatList
             mode={mode}
             tag="div"
@@ -163,12 +177,17 @@ export function AdminTaskForm({ mode, data }: { mode: Mode; data: TaskFormFixtur
               </Button>
             )}
           </RepeatList>
-          {otherwise(mode)}
-          <p className="mt-2 opacity-70">{slot(mode, "no_types_label", data.no_types_label)}</p>
-          {endWhen(mode)}
+          ) : (
+            <p className="mt-2 opacity-70">{slot(mode, "no_types_label", data.no_types_label)}</p>
+          )}
 
-          {when(mode, "has_selected")}
-          <form className="mt-8 grid gap-4" action="/admin/tasks/new" method="post">
+          {selectedShown && (
+          <form
+            className="mt-8 grid gap-4"
+            action="/admin/tasks/new"
+            method="post"
+            onSubmit={mode === "template" ? undefined : (event) => event.preventDefault()}
+          >
             <input type="hidden" name="csrf_token" value={slot(mode, "csrf_token", data.csrf_token)} />
             <input type="hidden" name="type_id" value={slot(mode, "selected_id", data.selected_id)} />
             <h2 className="text-xl font-semibold">{slot(mode, "selected_title", data.selected_title)}</h2>
@@ -186,7 +205,7 @@ export function AdminTaskForm({ mode, data }: { mode: Mode; data: TaskFormFixtur
               <input className="input input-bordered w-full" type="text" name="difficulty" required />
             </label>
 
-            {when(mode, "has_fields")}
+            {fieldsShown ? (
             <RepeatList
               mode={mode}
               tag="div"
@@ -200,31 +219,52 @@ export function AdminTaskForm({ mode, data }: { mode: Mode; data: TaskFormFixtur
                 <label className="form-control">
                   <span className="label-text">
                     {slot(mode, "field.label", field.label)}
-                    {when(mode, "field.is_required")}
-                    <span className="opacity-60"> · {slot(mode, "required_label", data.required_label)}</span>
-                    {endWhen(mode)}
+                    {mode === "template" ? (
+                      <>
+                        {when(mode, "field.is_required")}
+                        <span className="opacity-60"> · {slot(mode, "required_label", data.required_label)}</span>
+                        {endWhen(mode)}
+                      </>
+                    ) : (
+                      field.is_required && (
+                        <span className="opacity-60"> · {slot(mode, "required_label", data.required_label)}</span>
+                      )
+                    )}
                   </span>
                   <input
                     className="input input-bordered w-full"
                     type="text"
                     name={slot(mode, "field.key", field.key)}
                   />
-                  {when(mode, "field.is_choice")}
-                  <span className="label-text-alt opacity-70">{slot(mode, "field.hint", field.hint)}</span>
-                  {endWhen(mode)}
-                  {when(mode, "field.bound_hint")}
-                  <span className="label-text-alt opacity-70">{slot(mode, "field.hint", field.hint)}</span>
-                  {endWhen(mode)}
+                  {mode === "template" ? (
+                    <>
+                      {when(mode, "field.is_choice")}
+                      <span className="label-text-alt opacity-70">{slot(mode, "field.hint", field.hint)}</span>
+                      {endWhen(mode)}
+                      {when(mode, "field.bound_hint")}
+                      <span className="label-text-alt opacity-70">{slot(mode, "field.hint", field.hint)}</span>
+                      {endWhen(mode)}
+                    </>
+                  ) : (
+                    <>
+                      {field.is_choice && (
+                        <span className="label-text-alt opacity-70">{slot(mode, "field.hint", field.hint)}</span>
+                      )}
+                      {field.bound_hint && (
+                        <span className="label-text-alt opacity-70">{slot(mode, "field.hint", field.hint)}</span>
+                      )}
+                    </>
+                  )}
                 </label>
               )}
             </RepeatList>
-            {otherwise(mode)}
-            <p className="opacity-70">{slot(mode, "no_fields_label", data.no_fields_label)}</p>
-            {endWhen(mode)}
+            ) : (
+              <p className="opacity-70">{slot(mode, "no_fields_label", data.no_fields_label)}</p>
+            )}
 
             <Button className="w-fit">{slot(mode, "submit_label", data.submit_label)}</Button>
           </form>
-          {endWhen(mode)}
+          )}
         </>
       }
     />

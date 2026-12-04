@@ -124,36 +124,62 @@ function StageList({
                 <li className="badge badge-sm badge-outline">{slot(mode, "tag", tag)}</li>
               )}
             </RepeatList>
-            {when(mode, "has_learner")}
-            <p className="text-sm opacity-70">
-              {slot(mode, "done_label", data.done_label)}{" "}
-              {slot(mode, "stage.done", String(stage.done))}/
-              {slot(mode, "stage.total", String(stage.total))}
-            </p>
-            {when(mode, "stage.has_next")}
-            <p className="text-sm">
-              {slot(mode, "next_label", data.next_label)}:{" "}
-              <a className="link link-hover" href={"/tasks/" + slot(mode, "stage.next_id", stage.next_id)}>
-                {slot(mode, "stage.next_title", stage.next_title)}
-              </a>
-            </p>
-            {endWhen(mode)}
-            {when(mode, "not stage.has_next")}
-            {when(mode, "stage.is_empty")}
-            <p className="text-sm opacity-70">{slot(mode, "empty_stage_label", data.empty_stage_label)}</p>
-            {endWhen(mode)}
-            {when(mode, "stage.is_finished")}
-            <p className="text-sm opacity-70">
-              {slot(mode, "finished_label", data.finished_label)}
-            </p>
-            {endWhen(mode)}
-            {when(mode, "not stage.is_finished")}
-            {when(mode, "not stage.is_empty")}
-            <p className="text-sm opacity-70">{slot(mode, "no_next_label", data.no_next_label)}</p>
-            {endWhen(mode)}
-            {endWhen(mode)}
-            {endWhen(mode)}
-            {endWhen(mode)}
+            {mode === "template" ? (
+              <>
+                {when(mode, "has_learner")}
+                <p className="text-sm opacity-70">
+                  {slot(mode, "done_label", data.done_label)}{" "}
+                  {slot(mode, "stage.done", String(stage.done))}/
+                  {slot(mode, "stage.total", String(stage.total))}
+                </p>
+                {when(mode, "stage.has_next")}
+                <p className="text-sm">
+                  {slot(mode, "next_label", data.next_label)}:{" "}
+                  <a className="link link-hover" href={"/tasks/" + slot(mode, "stage.next_id", stage.next_id)}>
+                    {slot(mode, "stage.next_title", stage.next_title)}
+                  </a>
+                </p>
+                {endWhen(mode)}
+                {when(mode, "not stage.has_next")}
+                {when(mode, "stage.is_empty")}
+                <p className="text-sm opacity-70">{slot(mode, "empty_stage_label", data.empty_stage_label)}</p>
+                {endWhen(mode)}
+                {when(mode, "stage.is_finished")}
+                <p className="text-sm opacity-70">
+                  {slot(mode, "finished_label", data.finished_label)}
+                </p>
+                {endWhen(mode)}
+                {when(mode, "not stage.is_finished")}
+                {when(mode, "not stage.is_empty")}
+                <p className="text-sm opacity-70">{slot(mode, "no_next_label", data.no_next_label)}</p>
+                {endWhen(mode)}
+                {endWhen(mode)}
+                {endWhen(mode)}
+                {endWhen(mode)}
+              </>
+            ) : data.has_learner ? (
+              <>
+                <p className="text-sm opacity-70">
+                  {slot(mode, "done_label", data.done_label)}{" "}
+                  {slot(mode, "stage.done", String(stage.done))}/
+                  {slot(mode, "stage.total", String(stage.total))}
+                </p>
+                {stage.has_next ? (
+                  <p className="text-sm">
+                    {slot(mode, "next_label", data.next_label)}:{" "}
+                    <a className="link link-hover" href={"/tasks/" + stage.next_id}>
+                      {stage.next_title}
+                    </a>
+                  </p>
+                ) : stage.is_empty ? (
+                  <p className="text-sm opacity-70">{data.empty_stage_label}</p>
+                ) : stage.is_finished ? (
+                  <p className="text-sm opacity-70">{data.finished_label}</p>
+                ) : (
+                  <p className="text-sm opacity-70">{data.no_next_label}</p>
+                )}
+              </>
+            ) : null}
             <Button
               className="mt-2"
               size="sm"

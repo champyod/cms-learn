@@ -145,6 +145,8 @@ export interface TaskListRow {
   id: string;
   title: string;
   difficulty: number;
+  /// The topics the row belongs to, used by the preview's own filter.
+  topics: string[];
 }
 
 /// One entry of the topic vocabulary the filter offers.
@@ -207,8 +209,8 @@ export const taskListFixture: TaskListFixture = {
     { id: "io", label: "การรับเข้าและส่งออก" },
   ],
   tasks: [
-    { id: "range-sum-query", title: "ผลรวมของช่วงข้อมูล", difficulty: 900 },
-    { id: "two-numbers", title: "ผลรวมสองจำนวน", difficulty: 800 },
+    { id: "range-sum-query", title: "ผลรวมของช่วงข้อมูล", difficulty: 900, topics: ["io", "complexity"] },
+    { id: "two-numbers", title: "ผลรวมสองจำนวน", difficulty: 800, topics: ["io"] },
   ],
 };
 

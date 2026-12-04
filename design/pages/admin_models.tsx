@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { endWhen, loopEnd, loopStart, otherwise, slot, when, type Mode } from "../slots.ts";
 import { RepeatList } from "../repeat.tsx";
 import { Button } from "../components/Button.tsx";
@@ -21,18 +22,17 @@ const placeholderModel: ModelRow = {
 };
 
 export function AdminModels({ mode, data }: { mode: Mode; data: ModelsFixture }) {
-  const verb = (enabled: boolean): string =>
-    when(mode, enabled ? "model.enabled" : "not model.enabled") +
-    (enabled ? "disable" : "enable") +
-    otherwise(mode) +
-    (enabled ? "enable" : "disable") +
-    endWhen(mode);
-  const actionLabel = (enabled: boolean): string =>
-    when(mode, enabled ? "model.enabled" : "not model.enabled") +
-    slot(mode, enabled ? "disable_label" : "enable_label", enabled ? data.disable_label : data.enable_label) +
-    otherwise(mode) +
-    slot(mode, enabled ? "enable_label" : "disable_label", enabled ? data.enable_label : data.disable_label) +
-    endWhen(mode);
+  const [models, setModels] = useState(data.models);
+  const switchModel = (name: string, verb: string) => {
+    setModels((current) =>
+      current.map((model) => {
+        if (model.name !== name) return model;
+        if (verb === "enable") return { ...model, enabled: true };
+        if (verb === "disable") return { ...model, enabled: false };
+        return { ...model, is_default: true, enabled: true };
+      }),
+    );
+  };
 
   return (
     <Layout
@@ -65,7 +65,7 @@ export function AdminModels({ mode, data }: { mode: Mode; data: ModelsFixture })
                 tag="tbody"
                 alias="model"
                 collection="models"
-                items={data.models}
+                items={mode === "template" ? data.models : models}
                 placeholder={placeholderModel}
               >
                 {(model) => (
@@ -75,48 +75,103 @@ export function AdminModels({ mode, data }: { mode: Mode; data: ModelsFixture })
                     <td>{slot(mode, "model.protocol", model.protocol)}</td>
                     <td className="font-mono text-xs">{slot(mode, "model.model_id", model.model_id)}</td>
                     <td>
-                      {when(mode, "model.is_default")}
-                      {slot(mode, "default_label", data.default_label)}
-                      {endWhen(mode)}
-                      {when(mode, "model.enabled")}
-                      {slot(mode, "enabled_label", data.enabled_label)}
-                      {endWhen(mode)}
-                      {when(mode, "not model.enabled")}
-                      {slot(mode, "disabled_label", data.disabled_label)}
-                      {endWhen(mode)}
+                      {mode === "template" ? (
+                        <>
+                          {when(mode, "model.is_default")}
+                          {slot(mode, "default_label", data.default_label)}
+                          {endWhen(mode)}
+                          {when(mode, "model.enabled")}
+                          {slot(mode, "enabled_label", data.enabled_label)}
+                          {endWhen(mode)}
+                          {when(mode, "not model.enabled")}
+                          {slot(mode, "disabled_label", data.disabled_label)}
+                          {endWhen(mode)}
+                        </>
+                      ) : (
+                        <>
+                          {model.is_default ? data.default_label : null}
+                          {model.enabled ? data.enabled_label : data.disabled_label}
+                        </>
+                      )}
                     </td>
                     <td className="text-right">
-                      <form className="inline" action={slot(mode, "action", data.action)} method="post">
-                        <input type="hidden" name="csrf_token" value={slot(mode, "csrf_token", data.csrf_token)} />
-                        <input type="hidden" name="model" value={slot(mode, "model.name", model.name)} />
-                        <input type="hidden" name="verb" value={verb(true)} />
-                        <Button size="xs">
-                          {actionLabel(true)}
-                        </Button>
-                      </form>
-                      {when(mode, "not model.is_default")}
-                      <form className="inline ms-1" action={slot(mode, "action", data.action)} method="post">
-                        <input type="hidden" name="csrf_token" value={slot(mode, "csrf_token", data.csrf_token)} />
-                        <input type="hidden" name="model" value={slot(mode, "model.name", model.name)} />
-                        <input type="hidden" name="verb" value="default" />
-                        <Button size="xs">
-                          {slot(mode, "pick_label", data.pick_label)}
-                        </Button>
-                      </form>
-                      {endWhen(mode)}
+                      {mode === "template" ? (
+                        <>
+                          <form className="inline" action={slot(mode, "action", data.action)} method="post">
+                            <input type="hidden" name="csrf_token" value={slot(mode, "csrf_token", data.csrf_token)} />
+                            <input type="hidden" name="model" value={slot(mode, "model.name", model.name)} />
+                            <input type="hidden" name="verb" value="{% if model.enabled %}disable{% else %}enable{% endif %}" />
+                            <Button size="xs">
+                              {when(mode, "model.enabled")}
+                              {slot(mode, "disable_label", data.disable_label)}
+                              {otherwise(mode)}
+                              {slot(mode, "enable_label", data.enable_label)}
+                              {endWhen(mode)}
+                            </Button>
+                          </form>
+                          {when(mode, "not model.is_default")}
+                          <form className="inline ms-1" action={slot(mode, "action", data.action)} method="post">
+                            <input type="hidden" name="csrf_token" value={slot(mode, "csrf_token", data.csrf_token)} />
+                            <input type="hidden" name="model" value={slot(mode, "model.name", model.name)} />
+                            <input type="hidden" name="verb" value="default" />
+                            <Button size="xs">
+                              {slot(mode, "pick_label", data.pick_label)}
+                            </Button>
+                          </form>
+                          {endWhen(mode)}
+                        </>
+                      ) : (
+                        <>
+                          <form
+                            className="inline"
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              switchModel(model.name, model.enabled ? "disable" : "enable");
+                            }}
+                          >
+                            <Button size="xs">
+                              {model.enabled ? data.disable_label : data.enable_label}
+                            </Button>
+                          </form>
+                          {model.is_default ? null : (
+                            <form
+                              className="inline ms-1"
+                              onSubmit={(event) => {
+                                event.preventDefault();
+                                switchModel(model.name, "default");
+                              }}
+                            >
+                              <Button size="xs">
+                                {data.pick_label}
+                              </Button>
+                            </form>
+                          )}
+                        </>
+                      )}
                     </td>
                   </tr>
                 )}
               </RepeatList>
             </table>
-            {when(mode, "has_no_models")}
-            <p className="mt-4 opacity-70">{slot(mode, "empty_label", data.empty_label)}</p>
-            {endWhen(mode)}
+            {mode === "template" ? (
+              <>
+                {when(mode, "has_no_models")}
+                <p className="mt-4 opacity-70">{slot(mode, "empty_label", data.empty_label)}</p>
+                {endWhen(mode)}
+              </>
+            ) : (
+              models.length === 0 && <p className="mt-4 opacity-70">{data.empty_label}</p>
+            )}
           </section>
 
           <section className="mt-10">
             <h2 className="text-xl font-semibold">{slot(mode, "add_title", data.add_title)}</h2>
-            <form className="mt-4 grid gap-4" action={slot(mode, "action", data.action)} method="post">
+            <form
+              className="mt-4 grid gap-4"
+              action={slot(mode, "action", data.action)}
+              method="post"
+              onSubmit={mode === "template" ? undefined : (event) => event.preventDefault()}
+            >
               <input type="hidden" name="csrf_token" value={slot(mode, "csrf_token", data.csrf_token)} />
               <input type="hidden" name="verb" value="add" />
               <Field mode={mode} label={slot(mode, "name_label", data.name_label)} name="name" required />

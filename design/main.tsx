@@ -31,19 +31,15 @@ const routes = [
   ...Object.entries(pages).map(([name, Page]: [string, PageComponent]) => ({
     path: `/${name}`,
     element: (
-      <>
+      <LocaleProvider>
         <RecordTheme />
         {Page("design")}
-      </>
+      </LocaleProvider>
     ),
   })),
 ];
 
 const router = createBrowserRouter(routes);
 
-createRoot(document).render(
-  <LocaleProvider>
-    <RouterProvider router={router} />
-  </LocaleProvider>,
-);
+createRoot(document).render(<RouterProvider router={router} />);
 

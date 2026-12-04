@@ -85,70 +85,139 @@ function Body({ mode, data }: { mode: Mode; data: ProgressFixture }) {
       <h1 className="text-2xl font-semibold tracking-tight">{slot(mode, "heading", data.heading)}</h1>
       <p className="mt-1 opacity-70">{slot(mode, "lede", data.lede)}</p>
 
-      {when(mode, "has_activity")}
-      <dl className="mt-6 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
-        <div className="card border border-base-300 bg-base-200 p-4">
-          <dt className="opacity-70">{slot(mode, "attempted_label", data.attempted_label)}</dt>
-          <dd className="text-xl font-semibold">{slot(mode, "attempted", String(data.attempted))}</dd>
-        </div>
-        <div className="card border border-base-300 bg-base-200 p-4">
-          <dt className="opacity-70">{slot(mode, "solved_label", data.solved_label)}</dt>
-          <dd className="text-xl font-semibold">{slot(mode, "solved", String(data.solved))}</dd>
-        </div>
-        <div className="card border border-base-300 bg-base-200 p-4">
-          <dt className="opacity-70">{slot(mode, "latest_label", data.latest_label)}</dt>
-          <dd className="text-sm">{slot(mode, "last_attempted_on", data.last_attempted_on)}</dd>
-        </div>
-        <div className="card border border-base-300 bg-base-200 p-4">
-          <dt className="opacity-70">
-            {slot(mode, "solved_label", data.solved_label)}{" "}
-            {slot(mode, "latest_label", data.latest_label)}
-          </dt>
-          <dd className="text-sm">{slot(mode, "last_solved_on", data.last_solved_on)}</dd>
-        </div>
-      </dl>
-      {otherwise(mode)}
-      <p className="mt-6 opacity-70">{slot(mode, "empty_label", data.empty_label)}</p>
-      {endWhen(mode)}
+      {mode === "template" ? (
+        <>
+          {when(mode, "has_activity")}
+          <dl className="mt-6 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+            <div className="card border border-base-300 bg-base-200 p-4">
+              <dt className="opacity-70">{slot(mode, "attempted_label", data.attempted_label)}</dt>
+              <dd className="text-xl font-semibold">{slot(mode, "attempted", String(data.attempted))}</dd>
+            </div>
+            <div className="card border border-base-300 bg-base-200 p-4">
+              <dt className="opacity-70">{slot(mode, "solved_label", data.solved_label)}</dt>
+              <dd className="text-xl font-semibold">{slot(mode, "solved", String(data.solved))}</dd>
+            </div>
+            <div className="card border border-base-300 bg-base-200 p-4">
+              <dt className="opacity-70">{slot(mode, "latest_label", data.latest_label)}</dt>
+              <dd className="text-sm">{slot(mode, "last_attempted_on", data.last_attempted_on)}</dd>
+            </div>
+            <div className="card border border-base-300 bg-base-200 p-4">
+              <dt className="opacity-70">
+                {slot(mode, "solved_label", data.solved_label)}{" "}
+                {slot(mode, "latest_label", data.latest_label)}
+              </dt>
+              <dd className="text-sm">{slot(mode, "last_solved_on", data.last_solved_on)}</dd>
+            </div>
+          </dl>
+          {otherwise(mode)}
+          <p className="mt-6 opacity-70">{slot(mode, "empty_label", data.empty_label)}</p>
+          {endWhen(mode)}
+        </>
+      ) : data.has_activity ? (
+        <dl className="mt-6 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+          <div className="card border border-base-300 bg-base-200 p-4">
+            <dt className="opacity-70">{slot(mode, "attempted_label", data.attempted_label)}</dt>
+            <dd className="text-xl font-semibold">{slot(mode, "attempted", String(data.attempted))}</dd>
+          </div>
+          <div className="card border border-base-300 bg-base-200 p-4">
+            <dt className="opacity-70">{slot(mode, "solved_label", data.solved_label)}</dt>
+            <dd className="text-xl font-semibold">{slot(mode, "solved", String(data.solved))}</dd>
+          </div>
+          <div className="card border border-base-300 bg-base-200 p-4">
+            <dt className="opacity-70">{slot(mode, "latest_label", data.latest_label)}</dt>
+            <dd className="text-sm">{slot(mode, "last_attempted_on", data.last_attempted_on)}</dd>
+          </div>
+          <div className="card border border-base-300 bg-base-200 p-4">
+            <dt className="opacity-70">
+              {slot(mode, "solved_label", data.solved_label)}{" "}
+              {slot(mode, "latest_label", data.latest_label)}
+            </dt>
+            <dd className="text-sm">{slot(mode, "last_solved_on", data.last_solved_on)}</dd>
+          </div>
+        </dl>
+      ) : (
+        <p className="mt-6 opacity-70">{slot(mode, "empty_label", data.empty_label)}</p>
+      )}
 
-      {when(mode, "has_topics")}
-      <section className="mt-10">
-        <h2 className="text-xl font-semibold">{slot(mode, "topic_heading", data.topic_heading)}</h2>
-        <table className="table mt-4">
-          <thead>
-            <tr>
-              <th>{slot(mode, "topic_heading", data.topic_heading)}</th>
-              <th>{slot(mode, "attempted_label", data.attempted_label)}</th>
-              <th>{slot(mode, "solved_label", data.solved_label)}</th>
-            </tr>
-          </thead>
-          <RepeatList
-            mode={mode}
-            tag="tbody"
-            alias="topic"
-            collection="topics"
-            items={data.topics}
-            placeholder={placeholderTopic}
-          >
-            {(topic) => (
+      {mode === "template" ? (
+        <>
+          {when(mode, "has_topics")}
+          <section className="mt-10">
+            <h2 className="text-xl font-semibold">{slot(mode, "topic_heading", data.topic_heading)}</h2>
+            <table className="table mt-4">
+              <thead>
+                <tr>
+                  <th>{slot(mode, "topic_heading", data.topic_heading)}</th>
+                  <th>{slot(mode, "attempted_label", data.attempted_label)}</th>
+                  <th>{slot(mode, "solved_label", data.solved_label)}</th>
+                </tr>
+              </thead>
+              <RepeatList
+                mode={mode}
+                tag="tbody"
+                alias="topic"
+                collection="topics"
+                items={data.topics}
+                placeholder={placeholderTopic}
+              >
+                {(topic) => (
+                  <tr>
+                    <td>{slot(mode, "topic.label", topic.label)}</td>
+                    <td>{slot(mode, "topic.attempted", String(topic.attempted))}</td>
+                    <td>
+                      {when(mode, "topic.is_untried")}
+                      <span className="badge badge-sm badge-ghost">
+                        {slot(mode, "untried_label", data.untried_label)}
+                      </span>
+                      {otherwise(mode)}
+                      {slot(mode, "topic.solved", String(topic.solved))}
+                      {endWhen(mode)}
+                    </td>
+                  </tr>
+                )}
+              </RepeatList>
+            </table>
+          </section>
+          {endWhen(mode)}
+        </>
+      ) : data.has_topics ? (
+        <section className="mt-10">
+          <h2 className="text-xl font-semibold">{slot(mode, "topic_heading", data.topic_heading)}</h2>
+          <table className="table mt-4">
+            <thead>
               <tr>
-                <td>{slot(mode, "topic.label", topic.label)}</td>
-                <td>{slot(mode, "topic.attempted", String(topic.attempted))}</td>
-                <td>
-                  {when(mode, "topic.is_untried")}
-                  <span className="badge badge-sm badge-ghost">
-                    {slot(mode, "untried_label", data.untried_label)}
-                  </span>
-                  {otherwise(mode)}
-                  {slot(mode, "topic.solved", String(topic.solved))}
-                  {endWhen(mode)}
-                </td>
+                <th>{slot(mode, "topic_heading", data.topic_heading)}</th>
+                <th>{slot(mode, "attempted_label", data.attempted_label)}</th>
+                <th>{slot(mode, "solved_label", data.solved_label)}</th>
               </tr>
-            )}
-          </RepeatList>
-        </table>
-      </section>
-      {endWhen(mode)}
+            </thead>
+            <RepeatList
+              mode={mode}
+              tag="tbody"
+              alias="topic"
+              collection="topics"
+              items={data.topics}
+              placeholder={placeholderTopic}
+            >
+              {(topic) => (
+                <tr>
+                  <td>{slot(mode, "topic.label", topic.label)}</td>
+                  <td>{slot(mode, "topic.attempted", String(topic.attempted))}</td>
+                  <td>
+                    {topic.is_untried ? (
+                      <span className="badge badge-sm badge-ghost">
+                        {slot(mode, "untried_label", data.untried_label)}
+                      </span>
+                    ) : (
+                      slot(mode, "topic.solved", String(topic.solved))
+                    )}
+                  </td>
+                </tr>
+              )}
+            </RepeatList>
+          </table>
+        </section>
+      ) : null}
 
       <p className="mt-8 text-sm opacity-70">{slot(mode, "no_threshold", data.no_threshold)}</p>
     </>

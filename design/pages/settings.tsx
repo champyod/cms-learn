@@ -54,7 +54,12 @@ export function Settings({ mode, data }: { mode: Mode; data: SettingsFixture }) 
 
           <GroupNav mode={mode} groups={groups} active={active?.key ?? ""} />
 
-          <form className="mt-8 grid gap-4" method="post" action={slot(mode, "action", "/settings")}>
+          <form
+            className="mt-8 grid gap-4"
+            method="post"
+            action={slot(mode, "action", "/settings")}
+            onSubmit={mode === "template" ? undefined : (event) => event.preventDefault()}
+          >
             <RepeatList
               mode={mode}
               tag="ul"
