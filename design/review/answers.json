@@ -196,5 +196,8 @@
   ],
   "text-size": [
     "none"
+  ],
+  "theme-toggle": [
+    "header"
   ]
 }
