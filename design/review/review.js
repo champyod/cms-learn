@@ -748,6 +748,46 @@ function timingRun(timing) {
     say("win card", timing.ms);
   }, timing.ms + 60);
 }
+/* Progress is the learner's place on a track, so it is drawn in the header band the record already
+ * fixed, and the five behaviours are played on that same rung rather than described. */
+function progressPage(optId) {
+  const code = `int main() {
+  int n, m; cin &gt;&gt; n &gt;&gt; m;
+  return 0;
+}`;
+  const lines = `<ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol>`;
+  const editor = `<div class="edx edx-follow"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span></div><div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div>`;
+  const statement = `<div class="stm stm-mixed"><section class="stm-s stm-article"><h2>Statement</h2><p>You are given a grid of n rows and m columns. Each cell is either free or blocked.</p></section></div>`;
+  const extras = {
+    confetti: `<div class="pa-conf" data-probe="confetti"><span>✓</span><span>✓</span><span>✓</span></div>`,
+    streak: `<div class="pa-streak"><span>6</span><span>day streak</span></div>`,
+    count: `<b class="pa-big" data-probe="count">0</b><span class="pa-unit">% of stage 2</span>`,
+  }[optId] || "";
+  const bar = ["static", "fill"].includes(optId)
+    ? `<div class="pp-prog ${optId === "fill" ? "pa-fill" : ""}" data-probe="bar"><i style="width:${optId === "fill" ? 0 : 62}%"></i></div>`
+    : "";
+  const page = `<div class="progpage" data-progress="${optId}">
+    <div class="prog-head"><span class="tl-h">TOI-Zero · Stage 2</span><div class="prog-place">${bar}${extras}</div></div>
+    <div class="tpp tpp-two tpp-resize"><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div><div class="tpp-pane">${editor}</div></div>
+  </div>`;
+  return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), page);
+}
+
+/* The behaviour is played once: a bar fills, a number counts, marks pop, a streak settles. */
+function progressCycle(optId) {
+  const pages = document.querySelectorAll("#stage .progpage");
+  const page = pages[pages.length - 1];
+  if (!page || page.dataset.started === "1") return !!page;
+  page.dataset.started = "1";
+  const bar = page.querySelector('[data-probe="bar"] i');
+  const count = page.querySelector('[data-probe="count"]');
+  if (optId === "fill" && bar) requestAnimationFrame(() => { bar.style.width = "62%"; });
+  if (optId === "count" && count) {
+    let n = 0;
+    const tick = setInterval(() => { n += 2; count.textContent = String(Math.min(n, 62)); if (n >= 62) clearInterval(tick); }, 40);
+  }
+  if (optId === "confetti") page.querySelectorAll('[data-probe="confetti"] span').forEach((m, i) => { m.style.animationDelay = `${i * 120}ms`; });
+}
 const ERROR_TERMINAL = `<div class="ep"><div class="ep-inner"><div class="ep-tui" role="dialog" aria-label="The bank did not answer">
         <div class="ep-tui-bar"><i></i><i></i><i></i><span>cms-learn — tasks</span></div>
         <div class="ep-tui-log"><span>$ open tasks</span><span><b>error 503</b> the bank did not answer</span><span>what next?</span></div>
@@ -1125,19 +1165,10 @@ int main() {
     return timingPage(CURVE);
   },
   "progress-anim": (optId) => {
-    const BODY = {
-      static: `<div class="pp-prog"><i style="width:62%"></i></div><div class="tl-empty">A bar that shows where you are, and nothing moves.</div>`,
-      fill: `<div class="pp-prog pa-fill"><i style="width:62%"></i></div><div class="tl-empty">The fill animates to its value when the page opens.</div>`,
-      count: `<div class="pa-count"><b>62%</b><span>of stage 2 complete</span></div><div class="tl-empty">A number that counts up to its value.</div>`,
-      confetti: `<div class="pa-conf"><span>✓</span><span>✓</span><span>✓</span></div><div class="tl-empty">Marks burst as tests pass.</div>`,
-      streak: `<div class="pa-streak"><span>6</span><span>day streak</span></div><div class="tl-empty">A streak that grows with each day worked.</div>`,
-    }[optId];
-    if (!BODY) return taskPage({ energy: levelFor("energy") });
-    const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`).replace(
-      /<main class="tl-main">.*<\/main>/s,
-      `<main class="tl-main"><h1 class="hm-h">Progress</h1>${BODY}</main>`,
-    );
-    return shellFrame("top", "--ppw:1024px", page);
+    const OPT = ["static", "fill", "count", "confetti", "streak"];
+    if (!OPT.includes(optId)) return taskPage({ energy: levelFor("energy") });
+    window.PROGRESS_PENDING = optId;
+    return progressPage(optId);
   },
   sound: (optId) => {
     const S = { none: "", chime: "A short chime on a verdict.", both: "A chime on a verdict and a click on submit.", optin: "Off by default; a sound setting with a preview." }[optId];
@@ -1821,6 +1852,13 @@ function startPendingMotion() {
   motionRun(pending.level);
 }
 
+function startPendingProgress() {
+  const optId = window.PROGRESS_PENDING;
+  if (!optId) return;
+  window.PROGRESS_PENDING = null;
+  progressCycle(optId);
+}
+
 function startPendingTiming() {
   const timing = window.TIMING_PENDING;
   if (!timing) return;
@@ -1866,6 +1904,7 @@ function render() {
   stage.innerHTML = viewFor(d, chosen, (answers[d.id] && answers[d.id].sel) || []);
   startPendingMotion();
   startPendingTiming();
+  startPendingProgress();
   if (d.id === "shell" && chosen === "split") {
     const editor = stage.querySelector(".sh-main .pp-ed");
     const pane = stage.querySelector(".sh-pane-right");
