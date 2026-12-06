@@ -1840,6 +1840,23 @@ window.DESIGN_CATALOGUE = {
             { id: "split", name: "Two tones: quiet text and quiet rule", desc: "Text gets #ada395 at 7.52:1; rules keep #8c8271 at 4.94:1.", theory: "Each role gets the value its floor allows, and a build no longer has to guess which of the two a call site means; the cost is one more token and a rule about when to use which.", demo: { muted: "#ada395", rule: "#8c8271", ratio: 7.52, ruleRatio: 4.94, floor: 7 } },
           ],
         },
+        {
+          id: "statement-language",
+          title: "The statement in another language",
+          scope: "learner",
+          question: "How does a learner read a statement in a language other than the page's?",
+          why:
+            "The page's system language is fixed by the address prefix, and a statement is the one thing a learner may need in a different language from the interface. The statement's language is its own variable at the end of the address, so a reader can keep a Thai interface and read the statement in English without changing the system language.",
+          current: "The statement follows the page's locale; there is no way to ask for it in another language on its own.",
+          kind: "io",
+          mode: "single",
+          options: [
+            { id: "on-statement", name: "A control on the statement", desc: "One small language control at the statement's own heading; the address gains a variable at the end.", theory: "The choice sits where the need appears, so a reader who cannot follow the statement finds it without leaving the page; it puts a control inside the reading area and adds a second language selector to a page that already has one in the header.", demo: { type: "stmt-own" } },
+            { id: "in-header", name: "A second control in the header", desc: "The header carries the page language and the statement language side by side.", theory: "Both variables are in one place and neither competes with the reading area; it asks a learner to understand that a page has two languages before they have read anything, and widens the header for every page.", demo: { type: "stmt-header" } },
+            { id: "side-by-side", name: "Both languages, side by side", desc: "The statement is shown in both, with no choice at all.", theory: "Nothing to choose and nothing to hide, and it is the most useful shape for a learner using one language to learn the other; it doubles the statement's height and forces a reading order on a reader who wanted only one of them.", demo: { type: "stmt-both" } },
+            { id: "address-only", name: "Only in the address", desc: "No control anywhere: the statement's language is a variable a link can carry.", theory: "Keeps every page free of a second selector and lets a teacher hand out links that open in the language they intend; a learner who does not read addresses cannot change it, so a link is the only route.", demo: { type: "stmt-addr" } },
+          ],
+        },
       ],
     },
   ],

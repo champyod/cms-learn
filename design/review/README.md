@@ -40,7 +40,7 @@ would make every option look worse than "what already exists" and bias the answe
 
 ## What is in it
 
-Twelve layers, 82 dimensions, 521 options. Each option carries the design-theory lens it trades on
+Twelve layers, 83 dimensions, 525 options. Each option carries the design-theory lens it trades on
 (Hick, Fitts, Gestalt, WCAG, reading measure, goal gradient, split attention, and so on), and each
 dimension carries a short comparison and, where one exists, what the shipped product does today.
 

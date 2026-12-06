@@ -552,6 +552,12 @@ body[data-wide] .wrap { max-width: 1840px; }
 .pp[data-ml-state="arrival"] .vd-result { animation: mlarrive .28s ease-out; }
 @keyframes mlarrive { from { opacity: 0; transform: translateY(6px); } }
 .pp[data-ml="none"] [data-ml-state] .vd-result, .pp[data-ml="none"] .vd-result { animation: none !important; }
+/* A statement's own language: the control sits at its heading, and the pair shows both at once. */
+.stmt-lang { float: right; }
+.stmt-headpair { display: inline-flex; gap: 6px; align-items: center; }
+.stmt-headpair .lng-sel { min-width: 7ch; }
+.stmt-pair { display: grid; gap: 14px; }
+.stmt-pair .stm-article { border-top: 1px solid #241f19; padding-top: 10px; }
 /* A first visit's language, shown as the page it produces. */
 .loc-lang .loc-hint { font-size: 11.5px; color: #6f6759; border-left: 2px solid #322c25; padding-left: 8px; }
 /* The learner's place on a track, drawn in the header band where the record puts it. */

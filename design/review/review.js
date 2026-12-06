@@ -1327,6 +1327,30 @@ int main() {
     if (!BF.includes(optId)) return taskPage({ energy: levelFor("energy") });
     return taskPage({ energy: levelFor("energy"), bf: optId });
   },
+  "statement-language": (optId) => {
+    const OPT = ["on-statement", "in-header", "side-by-side", "address-only"];
+    if (!OPT.includes(optId)) return taskPage({ energy: levelFor("energy") });
+    const TH = ["คุณได้รับตารางขนาด n แถวและ m คอลัมน์ แต่ละช่องว่างหรือถูกกั้น จงพิมพ์ความยาวของเส้นทางที่สั้นที่สุด", "บรรทัดแรกมีจำนวนเต็มสองจำนวน n และ m", "จำนวนเต็มหนึ่งจำนวน คือความยาวของเส้นทางที่สั้นที่สุด"];
+    const EN = ["You are given a grid of n rows and m columns. Each cell is free or blocked. Print the length of the shortest path.", "The first line holds two integers, n and m.", "One integer, the length of the shortest path."];
+    const block = (words, title) => `<section class="stm-s stm-article"><h2>${title}</h2><p>${words[0]}</p><h2>Input</h2><p>${words[1]}</p><h2>Output</h2><p>${words[2]}</p></section>`;
+    const stmtSelect = `<select class="lng-sel" aria-label="Statement language"><option>English</option><option>ไทย</option></select>`;
+    const pageSelect = `<select class="lng-sel" aria-label="Language"><option selected>English</option><option>ไทย</option></select>`;
+    const heading = optId === "on-statement" ? `Statement <span class="stmt-lang">${stmtSelect}</span>` : "Statement";
+    const statement = optId === "side-by-side"
+      ? `<div class="stmt-pair">${block(TH, "· ไทย")}${block(EN, "· English")}</div>`
+      : block(EN, heading);
+    const code = `int main() {
+  int n, m; cin &gt;&gt; n &gt;&gt; m;
+  return 0;
+}`;
+    const lines = `<ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol>`;
+    const editor = `<div class="edx edx-follow"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span></div><div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div>`;
+    const layout = `<div class="tpp tpp-two tpp-resize"><div class="tpp-pane"><div class="stm stm-mixed">${statement}</div></div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div><div class="tpp-pane">${editor}</div></div>`;
+    let page = shellFrame("top", "--ppw:1024px", tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), layout));
+    /* The page's own language control, and — only in the header option — one more for the statement. */
+    page = page.replace("<span>ไทย / EN</span>", optId === "in-header" ? `<span class="stmt-headpair">${pageSelect}${stmtSelect}</span>` : pageSelect);
+    return page;
+  },
   "statement-layout": (optId) => {
     if (!["stacked","two-col","resizable-collapsible","tabs","outline","accordion"].includes(optId)) return taskPage({ energy: levelFor("energy") });
     const statement = `<section class="tpp-sec"><h2>Statement</h2><p>You are given a grid of <b>n</b> rows and <b>m</b> columns. Each cell is either free or blocked. Print the length of the shortest path from the top-left cell to the bottom-right, or −1 when none exists.</p></section>
