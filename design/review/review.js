@@ -1126,20 +1126,22 @@ int main() {
     return shellFrame("top", "--ppw:1024px", page);
   },
   "lang-switch": (optId) => {
-    const C = {
-      link: `<span class="ts">ไทย / EN</span>`,
-      select: `<span class="ts"><select class="lng-sel"><option>ไทย</option><option>EN</option></select></span>`,
-      segmented: `<span class="ts lng-seg"><span class="on">ไทย</span><span>EN</span></span>`,
-      footer: `<span class="ts"></span>`,
-      inline: `<span class="ts">TH</span>`,
-      url: `<span class="ts">?lang=th</span>`,
-      auto: `<span class="ts">auto · th</span>`,
+    const HEADER = {
+      link: `<a class="lng-link" href="#" aria-label="Switch to Thai">ไทย</a>`,
+      select: `<select class="lng-sel" aria-label="Language"><option>ไทย</option><option selected>EN</option></select>`,
+      segmented: `<span class="lng-seg" role="group" aria-label="Language"><span>ไทย</span><span class="on" aria-current="true">EN</span></span>`,
+      footer: "",
+      inline: "",
     }[optId];
-    if (C === undefined) return taskPage({ energy: levelFor("energy") });
-    let html = shellFrame("top", "--ppw:1024px", tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`));
-    html = html.replace('<span>ไทย / EN</span>', C);
-    if (optId === "footer") html = html.replace('</div></div>', `</div><div class="lng-foot">ภาษาไทย / English</div></div>`);
-    if (optId === "inline") html = html.replace('<h1 class="hm-h">Tasks</h1>', '<h1 class="hm-h">Tasks</h1><span class="lng-inline">· ภาษาไทย</span>');
+    if (HEADER === undefined) return taskPage({ energy: levelFor("energy") });
+    const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""));
+    let html = shellFrame("top", "--ppw:1024px", page.replace("</aside>", "</aside>").replace('<main class="tl-main">', '<main class="tl-main">'));
+    /* The header carries the switch, or it carries nothing because the switch lives elsewhere. */
+    html = html.replace("<span>ไทย / EN</span>", HEADER);
+    if (optId === "footer") {
+      html = html.replace('</div></div>', `</div><div class="lng-foot"><span class="lng-seg" role="group" aria-label="Language"><span>ไทย</span><span class="on" aria-current="true">EN</span></span><span class="lng-foot-l">Change language</span></div></div>`);
+    }
+    if (optId === "inline") html = html.replace('<h1 class="hm-h">Tasks</h1>', '<h1 class="hm-h">Tasks <a class="lng-inline" href="#" aria-label="Switch to Thai">· ภาษาไทย</a></h1>');
     return html;
   },
   "theme-toggle": (optId) => {

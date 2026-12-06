@@ -1367,23 +1367,36 @@ window.DESIGN_CATALOGUE = {
       dimensions: [
         {
           id: "lang-switch",
-          title: "Language switcher",
+          title: "The language switch",
           scope: "both",
-          question: "How does a learner change locale?",
+          question: "What does the control that changes locale look like, and where does it sit?",
           why:
-            "Switching language changes the page's content, not its settings, so it belongs wherever a " +
-            "learner can see it without opening a menu. The current header link doubles as a language label.",
-          current: "A text link in the header showing the other locale's name, carrying ?lang=.",
+            "Switching language changes the page's content, not its settings, so it has to be findable without opening a menu. This question is the control itself: its shape and its place. How the address carries the locale is the next question, not this one.",
+          current: "A text link in the header showing the other locale's name.",
           kind: "lang",
           mode: "single",
           options: [
-            { id: "link", name: "Header text link", desc: "\"EN\" / \"ไทย\", one click.", theory: "Zero hidden state and one target; a two-character label is ambiguous about whether it names the current or the other language, which is the classic locale-switcher bug.", demo: { type: "link" } },
-            { id: "select", name: "Header select", desc: "A dropdown of locales.", theory: "Scales to more than two locales and states the current one explicitly; it is a two-step interaction for a one-step change.", demo: { type: "select" } },
-            { id: "segmented", name: "Segmented TH | EN", desc: "Both visible, current one marked.", theory: "Unambiguous, one click, and it shows that the other locale exists (recognition); takes header width and looks like a filter.", demo: { type: "segmented" } },
-            { id: "footer", name: "Footer only", desc: "Out of the working header.", theory: "Keeps chrome quiet; a learner who lands on the wrong locale has to scroll to the bottom to fix it, which is a hard failure on a long page.", demo: { type: "footer" } },
-            { id: "inline", name: "Inline on content", desc: "A link beside the statement.", theory: "Contextual and good for a translated statement; it multiplies controls and implies each block has its own locale.", demo: { type: "inline" } },
-            { id: "url", name: "URL / prefix only", desc: "/th/… and /en/…, no control.", theory: "The most honest and cacheable model, and it makes every page shareable in a locale; a learner who does not read URLs cannot switch at all.", demo: { type: "url" } },
-            { id: "auto", name: "Auto-detect + URL", desc: "Browser language chooses the first visit's locale.", theory: "Respects the setting the user already made (Jakob's law); a Thai student on a borrowed English laptop gets English, and the switch must still exist.", demo: { type: "auto" } },
+            { id: "link", name: "Header text link", desc: "One word in the header, naming the language you would switch to.", theory: "Zero hidden state and one target, and it costs no header width. The ambiguity is famous: a two-character label does not say whether it names the current locale or the other one, so half the readers click the wrong way.", demo: { type: "link" } },
+            { id: "select", name: "Header select", desc: "A dropdown of the locales.", theory: "Scales past two locales and states the current one explicitly, so nothing is ambiguous; it turns a one-click change into a two-step one, and a dropdown in chrome reads as a setting rather than as content.", demo: { type: "select" } },
+            { id: "segmented", name: "Segmented TH | EN", desc: "Both locales visible, the current one marked.", theory: "Unambiguous in one click and it shows that the other locale exists at all, which is recognition rather than recall; it spends header width and looks like a filter beside the real nav.", demo: { type: "segmented" } },
+            { id: "footer", name: "Footer only", desc: "The control sits at the bottom of the page, out of the working header.", theory: "Keeps the header quiet and leaves the reading area to the content; a learner who lands on the wrong locale must scroll to the bottom of a long statement to fix it, which is a hard failure exactly when the page is unreadable.", demo: { type: "footer" } },
+            { id: "inline", name: "Inline beside the statement", desc: "A link next to the statement heading, on the task page.", theory: "Sits where the wrong language hurts most and is impossible to miss while reading; it puts a control inside the content, implies each block has its own locale, and leaves the rest of the site without a switch.", demo: { type: "inline" } },
+          ],
+        },
+        {
+          id: "locale-address",
+          title: "How the address carries the locale",
+          scope: "both",
+          question: "Where does the chosen locale live between pages and across visits?",
+          why:
+            "The switch decides how a learner changes locale; this decides whether that choice survives a link, a bookmark, a reload and a first visit. It is what makes a page shareable in the language its reader can read.",
+          current: "The locale travels as a ?lang= query parameter, so a shared link carries it.",
+          kind: "lang",
+          mode: "single",
+          options: [
+            { id: "query", name: "A query parameter", desc: "?lang=th on every address.", theory: "One small change and it survives links and bookmarks; a query parameter is often dropped by caches and crawlers, and two addresses for one page split everything that counts them.", demo: { type: "addr-query" } },
+            { id: "prefix", name: "A path prefix", desc: "/th/tasks and /en/tasks.", theory: "The honest, cacheable, shareable model: one address per page per language, and it works with every cache and crawler; a learner who ignores addresses depends entirely on the switch, and every internal link must remember the prefix.", demo: { type: "addr-prefix" } },
+            { id: "auto-prefix", name: "Path prefix, chosen on the first visit", desc: "The first visit follows the browser's language, then the address decides.", theory: "Respects the setting a learner already made and keeps the shareable prefix; a Thai student on a borrowed English laptop lands in English on the first visit, so the switch has to be unmistakable.", demo: { type: "addr-auto" } },
           ],
         },
         {
