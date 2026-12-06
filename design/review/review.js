@@ -1129,18 +1129,29 @@ int main() {
     return shellFrame("top", "--ppw:1024px", page);
   },
   "reduced-motion": (optId) => {
-    const NOTE = {
-      always: "No motion anywhere, for everyone: the page is static by construction.",
-      "motion-only": "Motion only where it carries meaning, and never against a reduced-motion preference.",
-      optin: "Motion off by default; a setting turns it on and the preview shows the switch.",
-      ignore: "The preference is ignored: animation plays for everyone.",
+    const POLICY = {
+      always: { motion: "honour", forced: "auto", toggle: false },
+      "motion-only": { motion: "honour", forced: "none", toggle: false },
+      optin: { motion: "off", forced: "auto", toggle: true },
+      ignore: { motion: "none", forced: "none", toggle: false },
     }[optId];
-    if (!NOTE) return taskPage({ energy: levelFor("energy") });
-    const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`).replace(
-      /<main class="tl-main">.*<\/main>/s,
-      `<main class="tl-main"><h1 class="hm-h">Motion policy</h1><div class="tl-empty">${NOTE}</div>${optId === "optin" ? `<div class="ld-field"><span class="ld-label">Motion</span><span class="tl-btn">Off · turn on</span></div>` : ""}</main>`,
-    );
-    return shellFrame("top", "--ppw:1024px", page);
+    if (!POLICY) return taskPage({ energy: levelFor("energy") });
+    const code = `int main() {
+  int n, m; cin &gt;&gt; n &gt;&gt; m;
+  return 0;
+}`;
+    const lines = `<ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol>`;
+    const editor = `<div class="edx edx-follow"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span></div><div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div>`;
+    const run = `<div class="rm-run"><p class="vd-sub">Subtask 1 · running</p><div class="rm-row"><span class="tl-dim">#1</span><span class="run-state running"><i></i><i></i><i></i></span><span class="tl-dim">—</span></div><div class="rm-row"><span class="tl-dim">#2</span><span class="run-state running"><i></i><i></i><i></i></span><span class="tl-dim">—</span></div><div class="run-final win"><b>Accepted</b><span>20 of 20 points</span></div></div>`;
+    const statement = `<div class="stm stm-mixed"><section class="stm-s stm-article"><h2>Statement</h2><p>You are given a grid of n rows and m columns. Each cell is either free or blocked.</p></section></div>`;
+    const layout = `<div class="tpp tpp-two tpp-resize"><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div><div class="tpp-pane">${editor}${run}</div></div>`;
+    const ACTS = `<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`;
+    let page = tasksPage(ACTS, "", layout)
+      .replace('<div class="pp"', `<div class="pp" data-rm="${POLICY.motion}" style="forced-color-adjust:${POLICY.forced}"`);
+    if (POLICY.toggle) {
+      page = shellFrame("top", "--ppw:1024px", page).replace('<span>ไทย / EN</span>', `<select class="lng-sel" aria-label="Language"><option selected>English</option><option>ไทย</option></select><button type="button" class="th-icon rm-toggle" aria-pressed="true" title="Reduce motion">✓ motion off</button>`);
+    }
+    return page;
   },
   "lang-switch": (optId) => {
     const HEADER = {

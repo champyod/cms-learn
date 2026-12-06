@@ -519,6 +519,14 @@ body[data-wide] .wrap { max-width: 1840px; }
 .sh-bar[data-ts="three"] { font-size: 12px; }
 .sh-bar[data-ts="compact"] .ts { border: 1px solid #322c25; border-radius: 3px; padding: 1px 7px; }
 /* ---- the focus indicator ---- */
+/* The operating system's requests, honoured or not, on the same page. */
+.rm-run { margin-top: 10px; display: grid; gap: 6px; }
+.rm-row { display: grid; grid-template-columns: 44px 72px 1fr; gap: 8px; align-items: center; border-bottom: 1px solid color-mix(in srgb, var(--pp-ink, #cfc7b6) 12%, transparent); padding: 6px 2px; font-size: 12.5px; }
+@media (prefers-reduced-motion: reduce) {
+  .pp[data-rm="none"] .run-state.running i { animation: runpush .9s ease-in-out infinite !important; }
+  .pp[data-rm="none"] .run-final.win { animation: runwin .5s cubic-bezier(.2,.8,.2,1) !important; }
+  .pp[data-rm="honour"] .run-state.running i, .pp[data-rm="honour"] .run-final.win { animation: none !important; }
+}
 /* The theme switch, in the header band where it would live. */
 .th-icon { width: 26px; height: 22px; display: inline-grid; place-items: center; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); border-radius: 3px; background: none; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
 .th-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
