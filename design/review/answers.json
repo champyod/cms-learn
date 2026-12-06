@@ -181,5 +181,8 @@
   ],
   "lang-switch": [
     "select"
+  ],
+  "locale-address": [
+    "prefix"
   ]
 }
