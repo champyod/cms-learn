@@ -552,8 +552,11 @@ body[data-wide] .wrap { max-width: 1840px; }
 /* A duration is played on three surfaces at once; the value is a variable so nothing is hardcoded. */
 .timing-submit { justify-self: start; transition: transform var(--timing, 150ms) var(--timing-curve, ease-out), background-color var(--timing, 150ms) var(--timing-curve, ease-out); }
 .timing-submit.timing-pressed { transform: scale(.96); background-color: color-mix(in srgb, var(--ok) 80%, black); }
-.timing-pane { transition: opacity var(--timing, 150ms) var(--timing-curve, ease-out); }
+/* The pane arrives by movement, not by fading: a fade would be a second curve hidden in this row. */
+.timing-pane { opacity: 1; }
 .timing-win { animation: runwin var(--timing, 150ms) var(--timing-curve, ease-out); }
+.timing-pane .vd-table { animation: runslide var(--timing, 150ms) var(--timing-curve, ease-out); }
+@keyframes runslide { from { opacity: 0; transform: translateY(8px); } }
 /* The run, played: waiting is a skeleton, running is a pulse, and each answer lands in its own way. */
 .run-row .run-state { display: inline-flex; align-items: center; gap: 4px; min-width: 72px; }
 .run-state.skel { height: 14px; border-radius: 2px; background: linear-gradient(90deg, #1b1814 0%, #232019 50%, #1b1814 100%); background-size: 200% 100%; animation: ldwave 1.4s ease-in-out infinite; width: 72px; }

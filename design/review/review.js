@@ -1114,6 +1114,16 @@ int main() {
     let html = shellFrame("top", "--ppw:1024px", tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`));
     return html.replace('<span>ไทย / EN</span>', `${C}<span>ไทย / EN</span>`);
   },
+  "motion-curve": (optId) => {
+    const CURVE = {
+      linear: { ms: 400, curve: "linear", label: "400 ms · linear" },
+      "ease-out": { ms: 400, curve: "cubic-bezier(.2,.8,.2,1)", label: "400 ms · ease-out" },
+      "ease-in-out": { ms: 400, curve: "ease-in-out", label: "400 ms · ease-in-out" },
+      spring: { ms: 400, curve: "cubic-bezier(.34,1.56,.64,1)", label: "400 ms · spring" },
+    }[optId];
+    if (!CURVE) return taskPage({ energy: levelFor("energy") });
+    return timingPage(CURVE);
+  },
   "progress-anim": (optId) => {
     const BODY = {
       static: `<div class="pp-prog"><i style="width:62%"></i></div><div class="tl-empty">A bar that shows where you are, and nothing moves.</div>`,
@@ -1157,14 +1167,9 @@ int main() {
     if (!FO.includes(optId)) return taskPage({ energy: levelFor("energy") });
     return taskPage({ energy: levelFor("energy"), fo: optId });
   },
-  "motion-timing": (optId) => {
-    const TIMING = {
-      linear: { ms: 100, curve: "linear", label: "100 ms linear" },
-      out: { ms: 150, curve: "cubic-bezier(.2,.8,.2,1)", label: "150 ms ease-out" },
-      inout: { ms: 250, curve: "ease-in-out", label: "250 ms ease-in-out" },
-      spring: { ms: 320, curve: "cubic-bezier(.34,1.56,.64,1)", label: "320 ms spring, overshooting" },
-      long: { ms: 400, curve: "cubic-bezier(.4,0,.2,1)", label: "400 ms expressive" },
-    }[optId];
+  "motion-duration": (optId) => {
+    const MS = { "ms-100": 100, "ms-150": 150, "ms-250": 250, "ms-400": 400 }[optId];
+    const TIMING = MS === undefined ? undefined : { ms: MS, curve: "ease-out", label: `${MS} ms` };
     if (!TIMING) return taskPage({ energy: levelFor("energy") });
     return timingPage(TIMING);
   },
