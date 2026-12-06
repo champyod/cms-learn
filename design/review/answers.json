@@ -199,5 +199,8 @@
   ],
   "theme-toggle": [
     "header"
+  ],
+  "reduced-motion": [
+    "always"
   ]
 }
