@@ -1162,16 +1162,27 @@ int main() {
     return html;
   },
   "theme-toggle": (optId) => {
-    const C = {
-      header: `<span class="ts">◐</span>`,
-      settings: `<span class="ts"></span>`,
-      menu: `<span class="ts">A ▾</span>`,
-      os: `<span class="ts">auto</span>`,
-      cycling: `<span class="ts">◐ ▾</span>`,
+    const OPT = ["header", "settings", "menu", "os", "cycling"];
+    if (!OPT.includes(optId)) return taskPage({ energy: levelFor("energy") });
+    const lang = `<select class="lng-sel" aria-label="Language"><option selected>English</option><option>ไทย</option></select>`;
+    const CONTROL = {
+      header: `<button type="button" class="th-icon" aria-label="Switch theme" title="Theme">◐</button>`,
+      settings: `<a class="th-link" href="/settings">Settings</a>`,
+      menu: `<span class="th-menu"><button type="button" class="th-icon" aria-label="Account menu" aria-expanded="true">A ▾</button><span class="th-drop"><span class="th-row">Profile</span><span class="th-row on">Theme · Dark</span><span class="th-row">Sign out</span></span></span>`,
+      os: "",
+      cycling: `<button type="button" class="th-icon th-cycle" aria-label="Theme: dark, then light, then system"><span class="th-dots"><i class="on"></i><i></i><i></i></span></button>`,
     }[optId];
-    if (C === undefined) return taskPage({ energy: levelFor("energy") });
-    let html = shellFrame("top", "--ppw:1024px", tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`));
-    return html.replace('<span>ไทย / EN</span>', `${C}<span>ไทย / EN</span>`);
+    const code = `int main() {
+  int n, m; cin &gt;&gt; n &gt;&gt; m;
+  return 0;
+}`;
+    const lines = `<ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol>`;
+    const editor = `<div class="edx edx-follow"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span></div><div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div>`;
+    const statement = `<div class="stm stm-mixed"><section class="stm-s stm-article"><h2>Statement</h2><p>You are given a grid of n rows and m columns. Each cell is either free or blocked.</p></section></div>`;
+    const layout = `<div class="tpp tpp-two tpp-resize"><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div><div class="tpp-pane">${editor}</div></div>`;
+    const ACTS = `<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`;
+    const page = shellFrame("top", "--ppw:1024px", tasksPage(ACTS, "", layout));
+    return page.replace('<span>ไทย / EN</span>', `${lang}${CONTROL}`);
   },
   "motion-curve": (optId) => {
     const CURVE = {

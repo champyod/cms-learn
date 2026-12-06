@@ -519,6 +519,16 @@ body[data-wide] .wrap { max-width: 1840px; }
 .sh-bar[data-ts="three"] { font-size: 12px; }
 .sh-bar[data-ts="compact"] .ts { border: 1px solid #322c25; border-radius: 3px; padding: 1px 7px; }
 /* ---- the focus indicator ---- */
+/* The theme switch, in the header band where it would live. */
+.th-icon { width: 26px; height: 22px; display: inline-grid; place-items: center; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); border-radius: 3px; background: none; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.th-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.th-menu { position: relative; display: inline-flex; }
+.th-drop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 6; display: grid; min-width: 150px; padding: 4px; border: 1px solid color-mix(in srgb, currentColor 26%, transparent); border-radius: 4px; background: #17140f; color: #cfc7b6; font-size: 11.5px; box-shadow: 0 10px 24px #00000088; }
+.th-row { padding: 5px 8px; border-radius: 2px; }
+.th-row.on { background: #10b9811f; color: #10b981; }
+.th-cycle .th-dots { display: inline-flex; gap: 2px; }
+.th-cycle .th-dots i { width: 4px; height: 4px; border-radius: 50%; background: color-mix(in srgb, currentColor 40%, transparent); display: block; }
+.th-cycle .th-dots i.on { background: currentColor; }
 /* The light face: the page on paper, with its own ink, accent and status hues. */
 
 
