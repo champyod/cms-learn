@@ -187,5 +187,8 @@
   ],
   "statement-language": [
     "on-statement"
+  ],
+  "locale-first-visit": [
+    "accept-base"
   ]
 }
