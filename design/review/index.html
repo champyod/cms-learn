@@ -519,11 +519,16 @@ body[data-wide] .wrap { max-width: 1840px; }
 .sh-bar[data-ts="three"] { font-size: 12px; }
 .sh-bar[data-ts="compact"] .ts { border: 1px solid #322c25; border-radius: 3px; padding: 1px 7px; }
 /* ---- the focus indicator ---- */
-.pp[data-fo="ring"] .pp-submit:focus-visible, .pp[data-fo="ring"] .pp-run:focus-visible, .pp[data-fo="ring"] .pp-diff:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-.pp[data-fo="double"] .pp-submit:focus-visible, .pp[data-fo="double"] .pp-run:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 4px #000; }
-.pp[data-fo="underline"] .pp-submit:focus-visible, .pp[data-fo="underline"] .pp-run:focus-visible { outline: none; box-shadow: inset 0 -3px 0 var(--acc); }
-.pp[data-fo="hc"] .pp-submit:focus-visible, .pp[data-fo="hc"] .pp-run:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
-.pp[data-fo="default"] .pp-submit:focus-visible, .pp[data-fo="default"] .pp-run:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+/* The probe button sits under the editor, where the record's Submit lives. */
+.fo-target { justify-self: start; margin-top: 8px; }
+.fo-note { margin: 6px 0 0; font-size: 11px; color: #6f6759; }
+/* One rule per option, applied to every focusable control the page carries. */
+.pp[data-fo="ring"] :where(.pp-submit, .pp-run, .pp-diff, .tl-btn, .tpp-fold, .lng-sel, .tk-i):focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.pp[data-fo="double"] :where(.pp-submit, .pp-run, .pp-diff, .tl-btn, .tpp-fold, .lng-sel, .tk-i):focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 4px #000; }
+.pp[data-fo="underline"] :where(.pp-submit, .pp-run, .pp-diff, .tl-btn, .tpp-fold, .lng-sel, .tk-i):focus-visible { outline: none; box-shadow: inset 0 -3px 0 var(--acc); }
+.pp[data-fo="hc"] :where(.pp-submit, .pp-run, .pp-diff, .tl-btn, .tpp-fold, .lng-sel, .tk-i):focus-visible { outline: 0; }
+.pp[data-fo="hc"]:where(.pp) { forced-color-adjust: none; }
+@media (forced-colors: active) { .pp[data-fo="hc"] :where(.tl-btn, .tk-i, .lng-sel):focus-visible { outline: 3px solid CanvasText; outline-offset: 3px; } }
 /* ---- motion timing: the curve and the clock ---- */
 .pp[data-mt="linear"] .pp-submit, .pp[data-mt="linear"] .pp-run, .pp[data-mt="linear"] .pp-prog i { transition: all .16s linear; }
 .pp[data-mt="out"] .pp-submit, .pp[data-mt="out"] .pp-run, .pp[data-mt="out"] .pp-prog i { transition: all .18s cubic-bezier(.2,.8,.2,1); }

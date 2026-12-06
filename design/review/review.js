@@ -1213,9 +1213,20 @@ int main() {
     return html;
   },
   focus: (optId) => {
-    const FO = ["default","ring","double","underline","hc"];
+    const FO = ["default", "ring", "double", "underline", "hc"];
     if (!FO.includes(optId)) return taskPage({ energy: levelFor("energy") });
-    return taskPage({ energy: levelFor("energy"), fo: optId });
+    const code = `int main() {
+  int n, m; cin &gt;&gt; n &gt;&gt; m;
+  return 0;
+}`;
+    const lines = `<ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol>`;
+    const editor = `<div class="edx edx-follow"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span></div><div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div>`;
+    const submit = `<button type="button" class="tl-btn primary fo-target">Submit</button><p class="fo-note">${optId === "hc" ? "nothing is drawn here; only forced-colours mode shows a ring" : "the ring is drawn while the button holds keyboard focus"}</p>`;
+    const statement = `<div class="stm stm-mixed"><section class="stm-s stm-article"><h2>Statement</h2><p>You are given a grid of n rows and m columns. Each cell is either free or blocked.</p></section></div>`;
+    const layout = `<div class="tpp tpp-two tpp-resize"><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div><div class="tpp-pane">${editor}${submit}</div></div>`;
+    const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), layout);
+    window.FOCUS_PENDING = optId;
+    return page.replace('<div class="pp"', `<div class="pp" data-fo="${optId}" style="--acc: #10b981"`);
   },
   "motion-duration": (optId) => {
     const MS = { "ms-100": 100, "ms-150": 150, "ms-250": 250, "ms-400": 400 }[optId];
@@ -1895,6 +1906,17 @@ function startPendingMotion() {
   motionRun(pending.level);
 }
 
+function startPendingFocus() {
+  const optId = window.FOCUS_PENDING;
+  if (!optId) return;
+  window.FOCUS_PENDING = null;
+  const pages = document.querySelectorAll("#stage .pp");
+  const page = pages[pages.length - 1];
+  const target = page && page.querySelector(".fo-target");
+  if (!target) return;
+  target.focus({ focusVisible: true });
+}
+
 function startPendingProgress() {
   const optId = window.PROGRESS_PENDING;
   if (!optId) return;
@@ -1948,6 +1970,7 @@ function render() {
   startPendingMotion();
   startPendingTiming();
   startPendingProgress();
+  startPendingFocus();
   if (d.id === "shell" && chosen === "split") {
     const editor = stage.querySelector(".sh-main .pp-ed");
     const pane = stage.querySelector(".sh-pane-right");
