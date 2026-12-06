@@ -190,5 +190,8 @@
   ],
   "locale-first-visit": [
     "accept-base"
+  ],
+  "focus": [
+    "ring"
   ]
 }
