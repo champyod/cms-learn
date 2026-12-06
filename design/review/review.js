@@ -709,6 +709,45 @@ function motionRun(level) {
 }
 
 
+/* Every duration is played on the same three surfaces at once, because the question is what the reader
+ * feels while three things happen together, not what a number says. */
+function timingPage(timing) {
+  const code = `int main() {
+  int n, m; cin &gt;&gt; n &gt;&gt; m;
+  return 0;
+}`;
+  const lines = `<ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol>`;
+  const editor = `<div class="edx edx-follow"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span></div><div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div>`;
+  const statement = `<div class="stm stm-mixed"><section class="stm-s stm-article"><h2>Statement</h2><p>You are given a grid of n rows and m columns. Each cell is either free or blocked.</p></section></div>`;
+  const submit = `<button type="button" class="tl-btn primary ml-submit timing-submit">Submit</button>`;
+  const pane = `<div class="tpp-pane">${editor}${submit}<div class="vd-pane timing-pane" data-probe="pane"></div><p class="run-log" data-probe="log"></p></div>`;
+  const page = `<div class="tpp tpp-two tpp-resize timing" data-timing="${timing.label}"><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div>${pane}</div>`;
+  window.TIMING_PENDING = timing;
+  return tasksPage(`<span class="tl-h">Get a task</span>`, recordedTopicColumn(""), page);
+}
+
+/* The three surfaces take turns but share the duration: press, then the pane, then the win card. */
+function timingRun(timing) {
+  const pages = document.querySelectorAll("#stage .timing");
+  const page = pages[pages.length - 1];
+  if (!page || page.dataset.started === "1") return !!page;
+  page.dataset.started = "1";
+  page.style.setProperty("--timing", `${timing.ms}ms`);
+  page.style.setProperty("--timing-curve", timing.curve);
+  const pane = page.querySelector('[data-probe="pane"]');
+  const log = page.querySelector('[data-probe="log"]');
+  const btn = page.querySelector(".timing-submit");
+  const marks = [];
+  const say = (what, at) => { marks.push(`${what} ${at} ms`); log.textContent = marks.join(" · "); };
+  say("press", timing.ms);
+  btn.classList.add("timing-pressed");
+  setTimeout(() => {
+    btn.classList.remove("timing-pressed");
+    pane.innerHTML = `<div class="vd-table"><div class="vd-row"><span class="tl-dim">#1</span><span class="vd-pill vd-ac">AC</span><span class="tl-dim">0.01 s</span><span class="tl-dim">4 MB</span></div></div><div class="run-final win timing-win"><b>Accepted</b><span>20 of 20 points</span></div>`;
+    say("pane", timing.ms);
+    say("win card", timing.ms);
+  }, timing.ms + 60);
+}
 const ERROR_TERMINAL = `<div class="ep"><div class="ep-inner"><div class="ep-tui" role="dialog" aria-label="The bank did not answer">
         <div class="ep-tui-bar"><i></i><i></i><i></i><span>cms-learn — tasks</span></div>
         <div class="ep-tui-log"><span>$ open tasks</span><span><b>error 503</b> the bank did not answer</span><span>what next?</span></div>
@@ -1119,9 +1158,15 @@ int main() {
     return taskPage({ energy: levelFor("energy"), fo: optId });
   },
   "motion-timing": (optId) => {
-    const MT = ["linear","out","inout","spring","long"];
-    if (!MT.includes(optId)) return taskPage({ energy: levelFor("energy") });
-    return taskPage({ energy: levelFor("energy"), mt: optId });
+    const TIMING = {
+      linear: { ms: 100, curve: "linear", label: "100 ms linear" },
+      out: { ms: 150, curve: "cubic-bezier(.2,.8,.2,1)", label: "150 ms ease-out" },
+      inout: { ms: 250, curve: "ease-in-out", label: "250 ms ease-in-out" },
+      spring: { ms: 320, curve: "cubic-bezier(.34,1.56,.64,1)", label: "320 ms spring, overshooting" },
+      long: { ms: 400, curve: "cubic-bezier(.4,0,.2,1)", label: "400 ms expressive" },
+    }[optId];
+    if (!TIMING) return taskPage({ energy: levelFor("energy") });
+    return timingPage(TIMING);
   },
   "muted-tone": (optId) => {
     const d = demoFor("muted-tone", optId);
@@ -1771,6 +1816,13 @@ function startPendingMotion() {
   motionRun(pending.level);
 }
 
+function startPendingTiming() {
+  const timing = window.TIMING_PENDING;
+  if (!timing) return;
+  window.TIMING_PENDING = null;
+  timingRun(timing);
+}
+
 function render() {
   const d = DIMS[position - 1];
   const recorded = window.RECORDED_ANSWERS || {};
@@ -1808,6 +1860,7 @@ function render() {
   document.body.toggleAttribute("data-wide", ["shell", "width", "grid", "density"].includes(d.id));
   stage.innerHTML = viewFor(d, chosen, (answers[d.id] && answers[d.id].sel) || []);
   startPendingMotion();
+  startPendingTiming();
   if (d.id === "shell" && chosen === "split") {
     const editor = stage.querySelector(".sh-main .pp-ed");
     const pane = stage.querySelector(".sh-pane-right");
