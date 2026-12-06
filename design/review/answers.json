@@ -169,5 +169,8 @@
   ],
   "motion-duration": [
     "ms-400"
+  ],
+  "motion-curve": [
+    "spring"
   ]
 }
