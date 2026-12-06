@@ -665,9 +665,15 @@ function motionRun(level) {
   if (!pane || pane.dataset.started === "1") return !!pane;
   pane.dataset.started = "1";
   const TESTS = [["1", "AC"], ["2", "AC"], ["3", "WA"], ["4", "AC"], ["5", "AC"]];
-  pane.innerHTML = `<p class="vd-sub">Subtask 1 · 20 points</p><div class="vd-table" data-play="${level}">
+  pane.innerHTML = `<p class="vd-sub">Subtask 1 · 20 points <span class="run-count"><b data-probe="passed">0</b> passed · <b data-probe="failed">0</b> failed</span></p><div class="vd-table" data-play="${level}">
     ${TESTS.map(([i]) => `<div class="vd-row run-row" data-test="${i}" data-state="waiting"><span class="tl-dim">#${i}</span><span class="run-state skel"></span><span class="tl-dim">—</span><span class="tl-dim">—</span></div>`).join("")}
   </div><p class="run-log"></p>`;
+  let passed = 0;
+  let failed = 0;
+  const tally = () => {
+    pane.querySelector('[data-probe="passed"]').textContent = String(passed);
+    pane.querySelector('[data-probe="failed"]').textContent = String(failed);
+  };
   const rows = [...pane.querySelectorAll(".run-row")];
   const log = pane.querySelector(".run-log");
   const step = 260;
@@ -685,6 +691,8 @@ function motionRun(level) {
       row.querySelectorAll(".tl-dim")[1].textContent = "0.01 s";
       row.querySelectorAll(".tl-dim")[2].textContent = "4 MB";
       row.classList.add("landed");
+      if (state === "AC") passed += 1; else failed += 1;
+      tally();
       log.textContent = `test ${i} · ${state}`;
       if (index === TESTS.length - 1) {
         pane.insertAdjacentHTML("beforeend", `<div class="run-final ${level === "celebration" ? "win" : ""}"><b>${level === "celebration" ? "Accepted" : "Wrong answer on test 3"}</b><span>${level === "celebration" ? "20 of 20 points" : "10 of 20 points"}</span></div>`);
