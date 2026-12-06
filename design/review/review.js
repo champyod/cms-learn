@@ -1235,7 +1235,8 @@ int main() {
     const submit = `<button type="button" class="tl-btn primary fo-target">Submit</button><p class="fo-note">${optId === "hc" ? "nothing is drawn here; only forced-colours mode shows a ring" : "the ring is drawn while the button holds keyboard focus"}</p>`;
     const statement = `<div class="stm stm-mixed"><section class="stm-s stm-article"><h2>Statement</h2><p>You are given a grid of n rows and m columns. Each cell is either free or blocked.</p></section></div>`;
     const layout = `<div class="tpp tpp-two tpp-resize"><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div><div class="tpp-pane">${editor}${submit}</div></div>`;
-    const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), layout);
+    const ACTS = `<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`;
+    const page = tasksPage(ACTS, "", layout);
     window.FOCUS_PENDING = optId;
     return page.replace('<div class="pp"', `<div class="pp" data-fo="${optId}" style="--acc: #10b981"`);
   },
@@ -1867,15 +1868,24 @@ int main() {
   "colour-hierarchy": (optId) => channels("colour-hierarchy", optId),
   hierarchy: (optId) => channels("hierarchy", optId),
   "light-set": (optId) => {
-    const d = demoFor("light-set", optId);
-    if (!d) return taskPage({ energy: levelFor("energy") });
-    const face = (label, set) => `<div class="pair-label">${label}</div>${taskPage({
-      energy: levelFor("energy"),
-      ground: { bg: set.bg, ink: set.ink },
-      accent: { bg: set.acc, on: set.inkOn },
-      status: set.status,
-    })}`;
-    return `<div class="pair">${face("Dark — recorded", d.dark)}${face("Light — this decision", d.light)}</div>`;
+    const OPT = ["deepened", "second-hue", "ink-actions", "warm-paper"];
+    if (!OPT.includes(optId)) return taskPage({ energy: levelFor("energy") });
+    const LIGHT = demoFor("light-set", optId) && demoFor("light-set", optId).light;
+    if (!LIGHT) return taskPage({ energy: levelFor("energy") });
+    const code = `int main() {
+  int n, m; cin &gt;&gt; n &gt;&gt; m;
+  return 0;
+}`;
+    const lines = `<ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol>`;
+    const editor = `<div class="edx edx-follow"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span></div><div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div>`;
+    const mark = (state, hex) => `<span class="lite-mark" style="--mk:${hex}">${state}</span>`;
+    const statement = `<div class="stm stm-mixed"><section class="stm-s stm-article"><h2>Statement</h2><p>You are given a grid of n rows and m columns. Each cell is either free or blocked. Print the length of the shortest path.</p></section>
+      <section class="stm-s stm-spec"><h2>Verdict</h2><p>${mark("AC", LIGHT.status[0])} ${mark("TLE", LIGHT.status[1])} ${mark("WA", LIGHT.status[2])} ${mark("MLE", LIGHT.status[3])}</p></section></div>`;
+    const layout = `<div class="tpp tpp-two tpp-resize"><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div><div class="tpp-pane">${editor}</div></div>`;
+    const ACTS = `<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`;
+    const page = tasksPage(ACTS, "", layout);
+    const vars = `--pp-bg:${LIGHT.bg};--pp-ink:${LIGHT.ink};--acc:${LIGHT.acc};--accent:${LIGHT.acc};--accent-ink:${LIGHT.inkOn}`;
+    return page.replace('<div class="pp"', `<div class="pp lite" data-lite="${optId}" style="${vars}"`);
   },
   theme: (optId) => taskPage({ energy: levelFor("energy"), themeId: optId }) + themeCases(optId),
   status: (optId) => {
