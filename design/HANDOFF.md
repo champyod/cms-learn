@@ -217,7 +217,7 @@ Counted from `answers.json` and `catalogue.js`, not from memory:
 | 10 · Information and content decisions | 4 / 9 |
 | 11 · Output and print | 0 / 1 |
 | 12 · Behaviour the record created | 1 / 6 |
-| **Total** | **65 / 83** |
+| **Total** | **66 / 83** |
 
 Layer 12 holds the six dimensions that exist because the record created them: print, the collapse
 breakpoint, the credit economy, the code family, the surface ramp and the muted tone. Layers 2, 3 and 4
@@ -267,7 +267,7 @@ dimension.
 | Docs checked against the record | **done** — `check-docs.mjs` |
 | Deferral shape proven | **done** — tested on a copy, all three checks behave |
 | Instrument complete | **done** — every dimension renders and carries a live preview |
-| The record itself | **open** — 65 of 83; 18 dimensions need the operator |
+| The record itself | **open** — 66 of 83; 17 dimensions need the operator |
 | The muted tone | **decided** — `#ada395` at 7.52:1 clears the recorded 7:1 floor |
 | The corner radius | **decided** — 2 px |
 | Surface separation | **decided** — a 2 px border |
@@ -288,7 +288,7 @@ option space the operator can click, from the palette pair to the stage card. Th
 type, the shell and the three surfaces, the shape layer, all nine components, the task page, print,
 motion, focus, text size, language, theme, metaphor, and finally the selection dimensions.
 
-This is completeness of the **instrument**, not of the **record**. The record is 65 of 83.
+This is completeness of the **instrument**, not of the **record**. The record is 66 of 83.
 
 ## What the rebuild actually touches
 
@@ -494,6 +494,7 @@ supplies the rest; the decision is made and the data is missing.
 | `s-1` | `spacing` |
 | 64 | locale-first-visit | **Follow the browser, fall back to the base** — the first supported tag of the browser's languages picks the first page, and anything not in the supported list falls back to English |
 | 65 | focus | **Accent ring, 2 px** — a 2 px ring in the accent colour offset 2 px, applied to every focusable control; the platform default measures near-black on this ground |
+| 66 | text-size | **Browser zoom only** — no control in the product; the whole surface is scaled by the browser, and every ratio the record set survives because one scale is applied to everything |
 
 The open rows are the dimensions that also block `apply-tokens`, so the rebuild and the record close
 together or not at all.
@@ -532,7 +533,7 @@ settled by the operator's own answer, and `check-record` went green again.
 
 1. Work in **its own worktree** on `learn/frontend/design`, not in a checkout of `main`.
 2. Run the instrument: `bun design/review/serve.mjs --port 8766`, open the root, and confirm it shows
-   the decision named in `design/review/current.txt` — currently **66, text-size**.
+   the decision named in `design/review/current.txt` — currently **67, theme-toggle**.
 3. Ask that dimension, one per turn, in `catalogue.js` order, until every dimension is answered or
    deferred with a reason in `deferrals.json`. The open queue starts: `button-prominence` (37), `button-form` (38), `input` (39), `selection` (40), `table` (41),
    `difficulty` (42), `empty` (43) and the rest of layers 5 to 12. `metaphor` (1) is open too.
