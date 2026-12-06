@@ -184,5 +184,8 @@
   ],
   "locale-address": [
     "prefix"
+  ],
+  "statement-language": [
+    "on-statement"
   ]
 }
