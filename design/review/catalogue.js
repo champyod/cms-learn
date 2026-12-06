@@ -1387,16 +1387,31 @@ window.DESIGN_CATALOGUE = {
           id: "locale-address",
           title: "How the address carries the locale",
           scope: "both",
-          question: "Where does the chosen locale live between pages and across visits?",
+          question: "Where does the chosen locale live between pages, links and visits?",
           why:
-            "The switch decides how a learner changes locale; this decides whether that choice survives a link, a bookmark, a reload and a first visit. It is what makes a page shareable in the language its reader can read.",
-          current: "The locale travels as a ?lang= query parameter, so a shared link carries it.",
+            "The switch says which locale a reader wants; this says where that choice is kept. It decides whether a link, a bookmark, a reload and a first visit all land in the same language, and it is asked for a list of locales, not for two.",
+          current: "A ?lang= query parameter on the address, read by choose_locale alongside Accept-Language.",
           kind: "lang",
           mode: "single",
           options: [
-            { id: "query", name: "A query parameter", desc: "?lang=th on every address.", theory: "One small change and it survives links and bookmarks; a query parameter is often dropped by caches and crawlers, and two addresses for one page split everything that counts them.", demo: { type: "addr-query" } },
-            { id: "prefix", name: "A path prefix", desc: "/th/tasks and /en/tasks.", theory: "The honest, cacheable, shareable model: one address per page per language, and it works with every cache and crawler; a learner who ignores addresses depends entirely on the switch, and every internal link must remember the prefix.", demo: { type: "addr-prefix" } },
-            { id: "auto-prefix", name: "Path prefix, chosen on the first visit", desc: "The first visit follows the browser's language, then the address decides.", theory: "Respects the setting a learner already made and keeps the shareable prefix; a Thai student on a borrowed English laptop lands in English on the first visit, so the switch has to be unmistakable.", demo: { type: "addr-auto" } },
+            { id: "query", name: "A query parameter", desc: "?lang=th on every address, as today.", theory: "The smallest change from what the product already does and already tests, and it survives a link or a bookmark; a parameter is dropped or ignored by caches, proxies and crawlers, and it makes two addresses for one page, so anything that counts or indexes pages counts both.", demo: { type: "addr-query" } },
+            { id: "prefix", name: "A path prefix per locale", desc: "/th/tasks and /en/tasks, one address per page per language.", theory: "The honest and cacheable model: every page has one address in each language, so a link is shareable and a cache or crawler sees the language; it puts the locale into every route, every internal link and every form target, and a reader who does not watch addresses depends on the switch alone.", demo: { type: "addr-prefix" } },
+            { id: "session", name: "Nowhere in the address", desc: "The locale is remembered per session and the address stays bare.", theory: "One address per page and nothing to rewrite in links; a shared link then lands in whatever language the reader's session holds, which is the one thing a link is for, and a cache cannot tell the languages apart at all.", demo: { type: "addr-session" } },
+          ],
+        },
+        {
+          id: "locale-first-visit",
+          title: "What a first visit assumes",
+          scope: "both",
+          question: "Before anyone has chosen, which language does a page arrive in?",
+          why:
+            "This is a separate question from where the choice is kept: it is what the product decides for a reader who has not decided anything yet. The code today prefers Thai; English is the base of the content.",
+          current: "choose_locale returns Thai unless the request asks for English, and it is handed the Accept-Language header.",
+          kind: "lang",
+          mode: "single",
+          options: [
+            { id: "accept-language", name: "Follow the browser's languages", desc: "Accept-Language picks the first page's language.", theory: "Respects the setting a reader already made, which is the strongest signal available on a first visit; a Thai student on a borrowed English laptop starts in English and must find the switch, and a browser that lies sends them to a language they cannot read.", demo: { type: "first-accept" } },
+            { id: "always-base", name: "Always the base language first", desc: "Every first visit arrives in English, whatever the browser says.", theory: "One predictable default, and the base is the language every record is guaranteed to carry, so the first page can never fall back; it ignores a signal the reader has already given and makes the switch the only route to Thai.", demo: { type: "first-base" } },
           ],
         },
         {

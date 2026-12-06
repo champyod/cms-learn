@@ -14,7 +14,7 @@ frontend's visual space, one decision per turn, each answered by the operator in
 then implementable. The instrument lives in `design/review/` and is throwaway scaffolding for that
 conversation — `web/tokens.css` stays the only token source, and nothing in `design/review/` ships.
 
-**Final goal:** a complete, recorded set of frontend design decisions (twelve layers, 81 dimensions) that
+**Final goal:** a complete, recorded set of frontend design decisions (twelve layers, 82 dimensions) that
 is unambiguous enough that a build session can implement it without asking a single visual question —
 plus the ADRs those decisions require, in the same commits as the code they justify.
 
@@ -215,7 +215,7 @@ Counted from `answers.json` and `catalogue.js`, not from memory:
 | 10 · Information and content decisions | 4 / 9 |
 | 11 · Output and print | 0 / 1 |
 | 12 · Behaviour the record created | 1 / 6 |
-| **Total** | **61 / 81** |
+| **Total** | **61 / 82** |
 
 Layer 12 holds the six dimensions that exist because the record created them: print, the collapse
 breakpoint, the credit economy, the code family, the surface ramp and the muted tone. Layers 2, 3 and 4
@@ -265,7 +265,7 @@ dimension.
 | Docs checked against the record | **done** — `check-docs.mjs` |
 | Deferral shape proven | **done** — tested on a copy, all three checks behave |
 | Instrument complete | **done** — every dimension renders and carries a live preview |
-| The record itself | **open** — 61 of 81; 20 dimensions need the operator |
+| The record itself | **open** — 61 of 82; 21 dimensions need the operator |
 | The muted tone | **decided** — `#ada395` at 7.52:1 clears the recorded 7:1 floor |
 | The corner radius | **decided** — 2 px |
 | Surface separation | **decided** — a 2 px border |
@@ -286,7 +286,7 @@ option space the operator can click, from the palette pair to the stage card. Th
 type, the shell and the three surfaces, the shape layer, all nine components, the task page, print,
 motion, focus, text size, language, theme, metaphor, and finally the selection dimensions.
 
-This is completeness of the **instrument**, not of the **record**. The record is 61 of 81.
+This is completeness of the **instrument**, not of the **record**. The record is 61 of 82.
 
 ## What the rebuild actually touches
 
