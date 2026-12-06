@@ -172,5 +172,8 @@
   ],
   "motion-curve": [
     "spring"
+  ],
+  "progress-anim": [
+    "count"
   ]
 }
