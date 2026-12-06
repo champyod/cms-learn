@@ -567,6 +567,10 @@ body[data-wide] .wrap { max-width: 1840px; }
 .run-final { display: flex; justify-content: space-between; margin-top: 10px; font-size: 12.5px; color: #cfc7b6; }
 /* The run's two facts, each in its own channel: the live test moves, a finished test keeps its status
  * colour, and the counters carry the shape so far. */
+.run-state.turning { color: #10b981; font-size: 11px; animation: runturn .8s ease-in-out infinite; }
+@keyframes runturn { 0%, 100% { transform: perspective(90px) rotateX(0deg); } 50% { transform: perspective(90px) rotateX(55deg); } }
+.run-state.drawing i { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #10b98188, #10b981); display: block; animation: rundrawlive .9s ease-in-out infinite alternate; }
+@keyframes rundrawlive { from { opacity: .5; } to { opacity: 1; } }
 .run-row[data-state="run"] { background: #ffffff06; box-shadow: inset 2px 0 0 #cfc7b6; }
 .run-row[data-state="AC"] .tl-dim { color: #10b98199; }
 .run-row[data-state="WA"] .tl-dim, .run-row[data-state="TLE"] .tl-dim { color: #ff8a8a99; }

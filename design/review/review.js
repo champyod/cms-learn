@@ -681,7 +681,14 @@ function motionRun(level) {
     setTimeout(() => {
       const row = rows[index];
       row.dataset.state = "run";
-      row.querySelector(".run-state").outerHTML = `<span class="run-state running"><i></i><i></i><i></i></span>`;
+      /* Each design names the live test in its own way: dots, a turning row, a lengthening trail. */
+      const LIVE = {
+        "pulse-dots": `<span class="run-state running"><i></i><i></i><i></i></span>`,
+        "row-flip": `<span class="run-state turning">running…</span>`,
+        "graph-draw": `<span class="run-state drawing"><i style="width:${20 + index * 16}px"></i></span>`,
+        celebration: `<span class="run-state running"><i></i><i></i><i></i></span>`,
+      }[level] || `<span class="run-state running"><i></i><i></i><i></i></span>`;
+      row.querySelector(".run-state").outerHTML = LIVE;
       log.textContent = `test ${i} · running`;
     }, step * index + 120);
     setTimeout(() => {
