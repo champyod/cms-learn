@@ -1093,6 +1093,23 @@ int main() {
     );
     return shellFrame("top", "--ppw:1024px", page);
   },
+  "locale-first-visit": (optId) => {
+    const LANG = { "always-base": "en", "accept-base": "th", "thai-first": "th" }[optId];
+    if (!LANG) return taskPage({ energy: levelFor("energy") });
+    const W = {
+      en: { nav: ["Curriculum", "Tasks", "Progress"], h1: "Tasks", lede: "2 tasks match the chosen topics",
+            row1: "Shortest Path in a Grid", row2: "Range Sum Queries", state1: "solved", state2: "open",
+            hint: "arrives in English · the browser asked for Thai" },
+      th: { nav: ["หลักสูตร", "โจทย์", "ความก้าวหน้า"], h1: "โจทย์", lede: "พบ 2 โจทย์ที่ตรงกับหัวข้อที่เลือก",
+            row1: "เส้นทางสั้นที่สุดในตาราง", row2: "ผลรวมของช่วงข้อมูล", state1: "แก้แล้ว", state2: "เปิดอยู่",
+            hint: "arrives in Thai · the browser asked for Thai" },
+    }[LANG];
+    const page = `<div class="loc-lang" data-lang="${LANG}"><div class="loc-hint">${W.hint}</div></div>`;
+    const table = `<div class="tl-table"><div class="tl-row head"><span>${LANG === "th" ? "โจทย์" : "Task"}</span><span>${LANG === "th" ? "ความยาก" : "Difficulty"}</span><span>${LANG === "th" ? "หัวข้อ" : "Topic"}</span><span>${LANG === "th" ? "สถานะ" : "State"}</span></div><div class="tl-row"><span>${W.row1}</span><span class="tl-dim">1200</span><span class="tl-dim">bfs</span><span class="tl-dim">${W.state1}</span></div><div class="tl-row"><span>${W.row2}</span><span class="tl-dim">1400</span><span class="tl-dim">graphs</span><span class="tl-dim">${W.state2}</span></div></div>`;
+    const main = `<p class="tl-count">${W.lede}</p>${table}`;
+    const built = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), page + main);
+    return built.replace('<h1 class="hm-h">Tasks</h1>', `<h1 class="hm-h">${W.h1}</h1>`);
+  },
   "lang-display": (optId) => {
     const MISSING = optId === "fallback"
       ? `<p class="pp-p" lang="th">กำหนดตารางขนาด n แถว m คอลัมน์</p><p class="pp-p ld-en" lang="en">You are given a grid of n rows and m columns. (Thai not available yet — showing English.)</p>`

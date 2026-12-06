@@ -1405,13 +1405,14 @@ window.DESIGN_CATALOGUE = {
           scope: "both",
           question: "Before anyone has chosen, which language does a page arrive in?",
           why:
-            "This is a separate question from where the choice is kept: it is what the product decides for a reader who has not decided anything yet. The code today prefers Thai; English is the base of the content.",
-          current: "choose_locale returns Thai unless the request asks for English, and it is handed the Accept-Language header.",
+            "Separate from where the choice is kept: this is what the product decides for a reader who has decided nothing. The code answers it today, so the current answer is one of the options and not a hidden default.",
+          current: "The first Accept-Language tag decides, and anything that does not start with en gets Thai, so a visitor asking for German lands in Thai.",
           kind: "lang",
           mode: "single",
           options: [
-            { id: "accept-language", name: "Follow the browser's languages", desc: "Accept-Language picks the first page's language.", theory: "Respects the setting a reader already made, which is the strongest signal available on a first visit; a Thai student on a borrowed English laptop starts in English and must find the switch, and a browser that lies sends them to a language they cannot read.", demo: { type: "first-accept" } },
-            { id: "always-base", name: "Always the base language first", desc: "Every first visit arrives in English, whatever the browser says.", theory: "One predictable default, and the base is the language every record is guaranteed to carry, so the first page can never fall back; it ignores a signal the reader has already given and makes the switch the only route to Thai.", demo: { type: "first-base" } },
+            { id: "always-base", name: "Always the base language first", desc: "Every first visit arrives in English, whatever the browser asks for.", theory: "One predictable default, and English is the language every record is guaranteed to carry, so the first page can never fall back to a translation that does not exist. It ignores a signal the reader has already given, and it leaves every first-time Thai learner on a page they have to switch away from.", demo: { type: "first-base" } },
+            { id: "accept-base", name: "Follow the browser, fall back to the base", desc: "The first acceptable tag picks among the supported locales; anything unsupported lands in English.", theory: "Respects the setting a reader already made, which is the strongest signal a first visit has, and it never lands anyone in a language they cannot read because anything unknown falls to the base. It trusts a header that is sometimes wrong, and a borrowed English laptop starts a Thai learner in English anyway.", demo: { type: "first-accept" } },
+            { id: "thai-first", name: "Thai unless the request asks for English", desc: "What the product does today: a German, Japanese or Arabic visit all land in Thai.", theory: "Right for a school where nearly every reader is Thai, and cheap to write. Against a list of locales it is a defect rather than a default: an unsupported language falls to Thai, so the fallback is a translation rather than the base, and a visitor who cannot read Thai sees a page they cannot read at all.", demo: { type: "first-thai" } },
           ],
         },
         {

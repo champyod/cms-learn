@@ -409,7 +409,7 @@ body[data-wide] .wrap { max-width: 1840px; }
 /* ---- the tasks page: a list beside a topic filter ---- */
 .tl { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 0; color: #ece5da; font-family: "Inter", "Prompt", sans-serif; }
 .tl-side { border-right: 1px solid #322c25; padding: 16px 14px; display: grid; gap: 10px; align-content: start; }
-.tl-h { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: #8f8878; }
+.tl-h { font-size: 10.5px; color: #8f8878; }
 .tl-topic { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #cfc7b6; }
 .tl-box { width: 13px; height: 13px; border: 1px solid #4a4438; border-radius: 2px; display: inline-grid; place-items: center; font-size: 9px; color: #04150e; }
 .tl-box.on { background: #10b981; border-color: #10b981; }
@@ -552,6 +552,8 @@ body[data-wide] .wrap { max-width: 1840px; }
 .pp[data-ml-state="arrival"] .vd-result { animation: mlarrive .28s ease-out; }
 @keyframes mlarrive { from { opacity: 0; transform: translateY(6px); } }
 .pp[data-ml="none"] [data-ml-state] .vd-result, .pp[data-ml="none"] .vd-result { animation: none !important; }
+/* A first visit's language, shown as the page it produces. */
+.loc-lang .loc-hint { font-size: 11.5px; color: #6f6759; border-left: 2px solid #322c25; padding-left: 8px; }
 /* The learner's place on a track, drawn in the header band where the record puts it. */
 .progpage { display: grid; gap: 12px; }
 .prog-head { display: grid; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid #241f19; }
