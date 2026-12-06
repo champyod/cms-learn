@@ -519,6 +519,14 @@ body[data-wide] .wrap { max-width: 1840px; }
 .sh-bar[data-ts="three"] { font-size: 12px; }
 .sh-bar[data-ts="compact"] .ts { border: 1px solid #322c25; border-radius: 3px; padding: 1px 7px; }
 /* ---- the focus indicator ---- */
+/* Text size: one scale for the whole surface, or a preset that grows only the reading surfaces. */
+.pp[data-text="scale"] { zoom: var(--tx-scale, 1); }
+.pp[data-text="compact"] :where([data-surface="statement"] p, [data-surface="statement"] h2) { font-size: 15px; line-height: 1.75; }
+.pp[data-text="compact"] [data-surface="editor"] .edx-c, .pp[data-text="compact"] [data-surface="editor"] .edx-n { font-size: 13px; line-height: 1.85; }
+.tx-ctrl { display: inline-flex; gap: 4px; align-items: center; font-size: 11.5px; }
+.tx-step { border: 1px solid #322c25; border-radius: 3px; background: none; color: #a3988a; font: inherit; font-size: 11px; padding: 2px 7px; }
+.tx-step.on { border-color: #10b981; color: #10b981; }
+.tx-acc { color: #6f6759; font-size: 11px; }
 /* The probe button sits under the editor, where the record's Submit lives. */
 .fo-target { justify-self: start; margin-top: 8px; }
 .fo-note { margin: 6px 0 0; font-size: 11px; color: #6f6759; }

@@ -1199,18 +1199,29 @@ int main() {
     return shellFrame("top", "--ppw:1024px", page);
   },
   "text-size": (optId) => {
-    const CTRL = {
+    const OPT = ["none", "three", "slider", "account", "compact"];
+    if (!OPT.includes(optId)) return taskPage({ energy: levelFor("energy") });
+    const CONTROL = {
       none: "",
-      three: `<span class="ts">A− A A+</span>`,
-      slider: `<span class="ts"><input type="range" min="0" max="2" value="1" class="ts-range"></span>`,
-      account: `<span class="ts">Text size: 100% (in account)</span>`,
-      compact: `<span class="ts">Aa</span>`,
+      three: `<span class="tx-ctrl" role="group" aria-label="Text size"><button type="button" class="tx-step">A−</button><span class="tx-step on" aria-current="true">A</span><button type="button" class="tx-step">A+</button></span>`,
+      slider: `<span class="tx-ctrl"><input type="range" min="1" max="3" step="1" value="3" class="ts-range" aria-label="Text size"></span>`,
+      account: `<span class="tx-ctrl tx-acc">Text size 125% · in account settings</span>`,
+      compact: `<span class="tx-ctrl" role="group" aria-label="Text density"><span class="tx-step on" aria-current="true">Compact</span><span class="tx-step">Comfortable</span></span>`,
     }[optId];
-    if (CTRL === undefined) return taskPage({ energy: levelFor("energy") });
-    let html = shellFrame("top", "--ppw:1024px", tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`));
-    html = html.replace('class="sh-bar"', `class="sh-bar" data-ts="${optId}"`);
-    html = html.replace('<span>ไทย / EN</span>', `${CTRL}<span>ไทย / EN</span>`);
-    return html;
+    const code = `int main() {
+  int n, m; cin &gt;&gt; n &gt;&gt; m;
+  return 0;
+}`;
+    const lines = `<ol class="edx-n">${code.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol>`;
+    const editor = `<div class="edx edx-follow" data-surface="editor"><div class="edx-bar"><span>main.cpp</span><span class="tl-btn">Run tests</span></div><div class="edx-body">${lines}<pre class="edx-c">${code}</pre></div></div>`;
+    const statement = `<div class="stm stm-mixed" data-surface="statement"><section class="stm-s stm-article"><h2>Statement</h2><p>You are given a grid of n rows and m columns. Each cell is either free or blocked. Print the length of the shortest path from the top-left cell to the bottom-right, or −1 when none exists.</p></section></div>`;
+    const layout = `<div class="tpp tpp-two tpp-resize"><div class="tpp-pane">${statement}</div><div class="tpp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panes"><span></span></div><div class="tpp-pane">${editor}</div></div>`;
+    const page = shellFrame("top", "--ppw:1024px", tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), layout));
+    const scale = optId === "none" || optId === "compact" ? 1 : 1.25;
+    const mode = optId === "compact" ? "compact" : "scale";
+    return page
+      .replace('<div class="pp"', `<div class="pp" data-text="${mode}" style="--tx-scale: ${scale}"`)
+      .replace('<span>ไทย / EN</span>', `<select class="lng-sel" aria-label="Language"><option selected>English</option><option>ไทย</option></select>${CONTROL}`);
   },
   focus: (optId) => {
     const FO = ["default", "ring", "double", "underline", "hc"];
