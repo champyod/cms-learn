@@ -519,6 +519,10 @@ body[data-wide] .wrap { max-width: 1840px; }
 .sh-bar[data-ts="three"] { font-size: 12px; }
 .sh-bar[data-ts="compact"] .ts { border: 1px solid #322c25; border-radius: 3px; padding: 1px 7px; }
 /* ---- the focus indicator ---- */
+/* A bank row that grows a column for every fact added, and runs past the page when it carries them all. */
+.tc-table { max-width: none; overflow-x: auto; }
+.tc-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(96px, auto); gap: 10px; align-items: center; border-bottom: 1px solid #2a251e; padding: 7px 2px; font-size: 12.5px; white-space: nowrap; }
+.tc-row.head { color: color-mix(in srgb, var(--pp-ink, #8f8878) 60%, transparent); font-size: 11px; }
 /* The operating system's requests, honoured or not, on the same page. */
 .rm-run { margin-top: 10px; display: grid; gap: 6px; }
 .rm-row { display: grid; grid-template-columns: 44px 72px 1fr; gap: 8px; align-items: center; border-bottom: 1px solid color-mix(in srgb, var(--pp-ink, #cfc7b6) 12%, transparent); padding: 6px 2px; font-size: 12.5px; }

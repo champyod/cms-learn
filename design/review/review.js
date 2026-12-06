@@ -1044,30 +1044,30 @@ int main() {
     return shellFrame("top", "--ppw:1024px", page);
   },
   "task-card": (optId, optIds) => {
-    const FIELDS = {
-      title: ["Title", "Shortest Path in a Grid"],
-      difficulty: ["Difficulty", "1200"],
-      rung: ["Rung", "stage 2 · rung 3"],
-      topics: ["Topics", "bfs · queue"],
-      stage: ["Stage", "TOI-Zero › Stage 2"],
-      solved: ["Solved", "solved 3 days ago"],
-      acceptance: ["Acceptance", "41% of attempts pass"],
-      time: ["Time", "median 14 min"],
-      source: ["Source", "TOI 2019"],
-      author: ["Author", "curated by MWIT"],
+    const EXTRA = {
+      rung: ["Rung", "TOI-Silver"],
+      stage: ["Stage", "Stage 2"],
+      acceptance: ["Accept", "38%"],
+      time: ["Time", "21 min"],
+      source: ["Source", "TOI 2023"],
+      author: ["Author", "S. Prasert"],
       limits: ["Limits", "1 s · 256 MB"],
-      example: ["Example", "3 4 · .#.."],
-      hints: ["Hints", "2 hints available"],
+      example: ["Preview", "A grid of free and blocked cells…"],
+      hints: ["Hints", "2 · 5 ◈"],
     };
-    const picked = (optIds || []).map((id) => FIELDS[id]).filter(Boolean);
-    if (!picked.length) return taskPage({ energy: levelFor("energy") });
-    const rows = picked.map(([k, v]) => `<div class="tc-row"><span class="tc-k">${k}</span><span class="tc-v">${v}</span></div>`).join("");
-    const card = `<div class="tc">${rows}<div class="tc-note">${picked.length} of thirteen fields, drawn as the bank would carry them. Click a chip to add or remove one.</div></div>`;
-    const page = tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`).replace(
-      /<main class="tl-main">.*<\/main>/s,
-      `<main class="tl-main"><h1 class="hm-h">Task card field</h1>${card}</main>`,
-    );
-    return shellFrame("top", "--ppw:1024px", page);
+    /* The four columns the table decision already fixed, then every fact the operator adds. */
+    const picked = (optIds || []).filter((id) => EXTRA[id]);
+    const cols = [["Task", "Shortest Path in a Grid"], ["Difficulty", "1200"], ["Topic", "bfs"], ["State", "solved"]]
+      .concat(picked.map((id) => EXTRA[id]));
+    const grid = `grid-template-columns: 260px repeat(${cols.length - 1}, minmax(96px, auto))`;
+    const head = `<div class="tc-row head" style="${grid}">${cols.map(([k]) => `<span>${k}</span>`).join("")}</div>`;
+    const row = (title, diff, topic, state, vals) => `<div class="tc-row" style="${grid}">${cols.map(([k, v], i) => {
+      const text = i === 0 ? title : i === 1 ? diff : i === 2 ? topic : i === 3 ? state : vals[i - 4];
+      return `<span>${text}</span>`;
+    }).join("")}</div>`;
+    const vals = picked.map((id) => EXTRA[id][1]);
+    const table = `<div class="tl-table tc-table">${head}${row("Shortest Path in a Grid", 1200, "bfs", "solved", vals)}${row("Range Sum Queries", 1400, "graphs", "open", vals)}</div>`;
+    return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), table);
   },
   "verdict-fields": (optId, optIds) => {
     const F = {
