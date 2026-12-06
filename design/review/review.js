@@ -1127,9 +1127,9 @@ int main() {
   },
   "lang-switch": (optId) => {
     const HEADER = {
-      link: `<a class="lng-link" href="#" aria-label="Switch to Thai">ไทย</a>`,
-      select: `<select class="lng-sel" aria-label="Language"><option>ไทย</option><option selected>EN</option></select>`,
-      segmented: `<span class="lng-seg" role="group" aria-label="Language"><span>ไทย</span><span class="on" aria-current="true">EN</span></span>`,
+      link: `<a class="lng-link" href="#" aria-label="Switch language">ไทย</a>`,
+      select: `<select class="lng-sel" aria-label="Language"><option selected>English</option><option>ไทย</option></select>`,
+      segmented: `<span class="lng-seg" role="group" aria-label="Language"><span class="on" aria-current="true">English</span><span>ไทย</span></span>`,
       footer: "",
       inline: "",
     }[optId];
