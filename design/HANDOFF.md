@@ -533,7 +533,7 @@ settled by the operator's own answer, and `check-record` went green again.
 
 1. Work in **its own worktree** on `learn/frontend/design`, not in a checkout of `main`.
 2. Run the instrument: `bun design/review/serve.mjs --port 8766`, open the root, and confirm it shows
-   the decision named in `design/review/current.txt` — currently **67, theme-toggle**.
+   the decision named in `design/review/current.txt` — currently **11, light-set**.
 3. Ask that dimension, one per turn, in `catalogue.js` order, until every dimension is answered or
    deferred with a reason in `deferrals.json`. The open queue starts: `button-prominence` (37), `button-form` (38), `input` (39), `selection` (40), `table` (41),
    `difficulty` (42), `empty` (43) and the rest of layers 5 to 12. `metaphor` (1) is open too.
