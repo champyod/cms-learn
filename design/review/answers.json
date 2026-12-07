@@ -208,5 +208,8 @@
     "difficulty",
     "topics",
     "solved"
+  ],
+  "paging": [
+    "bar"
   ]
 }

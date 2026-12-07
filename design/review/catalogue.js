@@ -1889,6 +1889,23 @@ window.DESIGN_CATALOGUE = {
             { id: "none", name: "One list, no paging", desc: "Every matching task in one table, as today.", theory: "The simplest and the honest: nothing hides, the count is the row count, and search inside the page works; a stage with hundreds of tasks becomes a scroll nobody finishes.", demo: { type: "none" } },
           ],
         },
+        {
+          id: "pager-anatomy",
+          title: "What the pager is made of",
+          scope: "learner",
+          question: "Which controls does the pager carry, and where does the count sit among them?",
+          why:
+            "Paging is recorded; its anatomy is not. A pager can be a row of page numbers, a range with four step controls, a compact prev/next pair, or a range with a box to type a page. Each one answers a different reader: a jumper, a stepper, or someone who only wants the next page, and each costs a different amount of width under the table.",
+          current: "No pager at all; the bank renders every matching task into one table.",
+          kind: "plain",
+          mode: "single",
+          options: [
+            { id: "controls-range", name: "Range, then four step controls", desc: "Showing 1–20 of 84, then First · ‹ Prev · page 1 of 5 · Next › · Last.", theory: "Every route is one click and the count is stated in the same line, which is the shape the operator named; four controls plus a count is the widest of the four and spends the right side on a page-size control as well.", demo: { type: "controls-range" } },
+            { id: "numbers", name: "Page numbers", desc: "‹ · 1 · 2 · 3 · … · 5 · › with the range above.", theory: "A reader can jump to any nearby page in one click and sees how many there are at a glance; with many pages the numbers have to truncate, and a truncation hides exactly the pages a jumper wanted.", demo: { type: "numbers" } },
+            { id: "compact", name: "Prev, position, next", desc: "‹ Prev · 1 of 5 · Next › with the range stated above the table.", theory: "The least width and the least to misread, and it is what a phone can hold; there is no first or last, so a reader at page 4 of 20 can only walk there one press at a time.", demo: { type: "compact" } },
+            { id: "jump", name: "Range, a page box, and steps", desc: "Showing 1–20 of 84, a box to type a page, then ‹ Prev · Next › and Last.", theory: "A reader who knows where they want to go types it; a typed box is a form control in a navigation row, it needs validation and an error state, and it is the heaviest thing under a table.", demo: { type: "jump" } },
+          ],
+        },
       ],
     },
   ],

@@ -1385,6 +1385,19 @@ int main() {
     const table = `<div class="tl-table">${head}${body}</div>${SHAPE}`;
     return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), table);
   },
+  "pager-anatomy": (optId) => {
+    const SHAPE = {
+      "controls-range": `<div class="pg-bar"><span class="pg-range">Showing 1–20 of 84</span><span class="pg-ctl"><span class="pg-btn">First</span><span class="pg-btn">‹ Prev</span><span class="pg-num">page <b>1</b> of <b>5</b></span><span class="pg-btn">Next ›</span><span class="pg-btn">Last</span></span><span class="pg-size">20 per page ▾</span></div>`,
+      numbers: `<div class="pg-bar"><span class="pg-range">Showing 1–20 of 84</span><span class="pg-ctl pg-numbs"><span class="pg-btn">‹</span><span class="pg-num on">1</span><span class="pg-num">2</span><span class="pg-num">3</span><span class="pg-num">…</span><span class="pg-num">5</span><span class="pg-btn">›</span></span><span class="pg-size">20 per page ▾</span></div>`,
+      compact: `<div class="pg-bar"><span class="pg-ctl"><span class="pg-btn">‹ Prev</span><span class="pg-num">1 of 5</span><span class="pg-btn">Next ›</span></span></div>`,
+      jump: `<div class="pg-bar"><span class="pg-range">Showing 1–20 of 84</span><span class="pg-ctl"><input class="pg-box" value="1" aria-label="Page"> <span class="pg-num">of <b>5</b></span><span class="pg-btn">‹ Prev</span><span class="pg-btn">Next ›</span><span class="pg-btn">Last</span></span></div>`,
+    }[optId];
+    if (SHAPE === undefined) return taskPage({ energy: levelFor("energy") });
+    const rows = [["Shortest Path in a Grid", "1200", "bfs", "solved"], ["Range Sum Queries", "1400", "graphs", "open"], ["Bracket Matching", "1000", "strings", "open"]];
+    const head = `<div class="tl-row head"><span>Task</span><span>Difficulty</span><span>Topic</span><span>State</span></div>`;
+    const body = rows.map((r) => `<div class="tl-row"><span>${r[0]}</span><span class="tl-dim">${r[1]}</span><span class="tl-dim">${r[2]}</span><span class="tl-dim">${r[3]}</span></div>`).join("");
+    return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), `<div class="tl-table">${head}${body}</div>${SHAPE}`);
+  },
   table: (optId) => {
     const TB = ["hairline","zebra","card-rows","sticky","borderless","matrix"];
     if (!TB.includes(optId)) return taskPage({ energy: levelFor("energy") });
