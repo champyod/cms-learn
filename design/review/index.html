@@ -519,6 +519,15 @@ body[data-wide] .wrap { max-width: 1840px; }
 .sh-bar[data-ts="three"] { font-size: 12px; }
 .sh-bar[data-ts="compact"] .ts { border: 1px solid #322c25; border-radius: 3px; padding: 1px 7px; }
 /* ---- the focus indicator ---- */
+/* The pager under the table: the range on the left, the controls in the middle, rows per page on the right. */
+.pg-bar { display: flex; align-items: center; gap: 14px; margin-top: 10px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--pp-ink, #322c25) 18%, transparent); font-size: 11.5px; color: color-mix(in srgb, var(--pp-ink, #8f8878) 72%, transparent); }
+.pg-range { flex: 1; font-variant-numeric: tabular-nums; }
+.pg-ctl { display: inline-flex; align-items: center; gap: 6px; }
+.pg-btn { border: 1px solid color-mix(in srgb, var(--pp-ink, #4a4438) 24%, transparent); border-radius: 3px; padding: 3px 9px; color: inherit; cursor: pointer; }
+.pg-btn.primary { border-color: var(--accent, #10b981); color: var(--accent, #10b981); }
+.pg-num { font-variant-numeric: tabular-nums; }
+.pg-num b { color: var(--pp-ink, #ece5da); font-weight: 600; }
+.pg-size { flex: 1; text-align: right; }
 /* The line above the first row: one count, one caption line, or nothing. */
 .tl-cap { color: color-mix(in srgb, var(--pp-ink, #8f8878) 78%, transparent); }
 /* A bank row that grows a column for every fact added, and runs past the page when it carries them all. */

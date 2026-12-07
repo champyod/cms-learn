@@ -1873,6 +1873,22 @@ window.DESIGN_CATALOGUE = {
             { id: "heading-only", name: "Nothing: the heading names it", desc: "The page heading names the table and no line sits above the first row.", theory: "The fewest words and the calmest page; a reader who arrives mid-table gets no name and no size, and an assistive reader gets a table with nothing to announce it.", demo: { type: "heading-only" } },
           ],
         },
+        {
+          id: "paging",
+          title: "Whether the bank is paged, and what the pager says",
+          scope: "learner",
+          question: "Is the bank one endless list, a paged list, or a list that grows on demand?",
+          why:
+            "The bank returns every task the filter matches: read_task_list takes no limit and the template has no pager, so the count and the row count are the same fact today. A paged list puts the count where a reader acts on it — the range they are looking at — and it makes the table's size independent of how many rows a stage holds.",
+          current: "No paging and no pager: every matching task is rendered into one table, and nothing states how many there are.",
+          kind: "plain",
+          mode: "single",
+          options: [
+            { id: "bar", name: "Paged, with a pager bar", desc: "Showing 1–20 of 84, then First · ‹ Prev · page 1 of 5 · Next › · Last, and 20 per page on the right.", theory: "The count and the position are the same line, so a reader knows how much they are not seeing and can jump to it; a page change must return the list to its top and keep the filters, and a reader who lands on page 3 of a filtered set is looking at a subset of a subset.", demo: { type: "bar" } },
+            { id: "load-more", name: "Grows on demand", desc: "Showing 20 of 84, then a Show 20 more control under the rows.", theory: "No page numbers and no state to restore, and the reader keeps their place as rows are added; the count never tells them where they are in the set, and the last rows of a long list are a lot of clicking.", demo: { type: "load-more" } },
+            { id: "none", name: "One list, no paging", desc: "Every matching task in one table, as today.", theory: "The simplest and the honest: nothing hides, the count is the row count, and search inside the page works; a stage with hundreds of tasks becomes a scroll nobody finishes.", demo: { type: "none" } },
+          ],
+        },
       ],
     },
   ],
