@@ -1857,6 +1857,22 @@ window.DESIGN_CATALOGUE = {
             { id: "address-only", name: "Only in the address", desc: "No control anywhere: the statement's language is a variable a link can carry.", theory: "Keeps every page free of a second selector and lets a teacher hand out links that open in the language they intend; a learner who does not read addresses cannot change it, so a link is the only route.", demo: { type: "stmt-addr" } },
           ],
         },
+        {
+          id: "orientation-line",
+          title: "What the table tells a reader above its first row",
+          scope: "learner",
+          question: "What line sits between the page heading and the table's first row?",
+          why:
+            "The heading names the page; the rows carry four facts and no names of their own. GOV.UK asks a table for a caption that describes it the way a heading would, Deque records what a table without a description does to a non-sighted reader, and NN/g finds that a reader on a small screen needs to know what they are scanning before they scan it. The question is which of those becomes one line, and whether that line is also the result count.",
+          current: "No caption, no count: the level filter sits between the heading and the first row, and the table itself has a header row of two names.",
+          kind: "plain",
+          mode: "single",
+          options: [
+            { id: "count", name: "The result count", desc: "One line: how many rows the current filter matched.", theory: "The shortest orientation that earns its place: it tells a reader whether to scan or to narrow, and it doubles as the filter's feedback. It does not say what the table is, so a reader who lands mid-page from a link still has to look up at the heading.", demo: { type: "count" } },
+            { id: "caption-count", name: "A caption line, with the count", desc: "Stage 2 tasks that match your topics · 24 — one sentence naming the table and its size.", theory: "Gives the table its own name and its size in one line, which is what a caption is for, and it survives a scroll or a link that drops the reader into the middle; it repeats the heading in words, and a caption that repeats a heading becomes noise on every visit.", demo: { type: "caption-count" } },
+            { id: "heading-only", name: "Nothing: the heading names it", desc: "The page heading names the table and no line sits above the first row.", theory: "The fewest words and the calmest page; a reader who arrives mid-table gets no name and no size, and an assistive reader gets a table with nothing to announce it.", demo: { type: "heading-only" } },
+          ],
+        },
       ],
     },
   ],

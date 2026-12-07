@@ -519,6 +519,8 @@ body[data-wide] .wrap { max-width: 1840px; }
 .sh-bar[data-ts="three"] { font-size: 12px; }
 .sh-bar[data-ts="compact"] .ts { border: 1px solid #322c25; border-radius: 3px; padding: 1px 7px; }
 /* ---- the focus indicator ---- */
+/* The line above the first row: one count, one caption line, or nothing. */
+.tl-cap { color: color-mix(in srgb, var(--pp-ink, #8f8878) 78%, transparent); }
 /* A bank row that grows a column for every fact added, and runs past the page when it carries them all. */
 .tc-table { max-width: none; overflow-x: auto; }
 .tc-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(96px, auto); gap: 10px; align-items: center; border-bottom: 1px solid #2a251e; padding: 7px 2px; font-size: 12.5px; white-space: nowrap; }
@@ -1032,7 +1034,7 @@ body[data-wide] .wrap { max-width: 1840px; }
 .tl-empty-art { width: 54px; height: 54px; border: 1px solid #3a3428; border-radius: 6px; background: repeating-linear-gradient(45deg, #ffffff08 0 6px, transparent 6px 12px); }
 .tl-main { padding: 16px 18px; display: grid; gap: 10px; align-content: start; }
 .tl-row { display: grid; grid-template-columns: minmax(0,1fr) 70px 110px 90px; gap: 12px; align-items: center; border-bottom: 1px solid #2a251e; padding: 9px 2px; font-size: 13px; }
-.tl-row.head { color: #8f8878; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; border-bottom-color: #322c25; }
+.tl-row.head { color: color-mix(in srgb, var(--pp-ink, #8f8878) 62%, transparent); font-size: 11px; border-bottom-color: color-mix(in srgb, var(--pp-ink, #322c25) 22%, transparent); }
 .tl-table .tl-row { grid-template-columns: minmax(0,1fr) 90px 130px 100px; border-bottom: 1px solid #3a3428; }
 .tl-table .tl-row.head { background: #1c1915; padding: 7px 8px; border-bottom: 1px solid #4a4438; }
 .tl-table .tl-row:not(.head) { padding: 10px 8px; }

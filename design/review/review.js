@@ -1358,6 +1358,20 @@ int main() {
     if (!ML.includes(optId)) return taskPage({ energy: levelFor("energy") });
     return motionPage(optId);
   },
+  "orientation-line": (optId) => {
+    const OPT = ["count", "caption-count", "heading-only"];
+    if (!OPT.includes(optId)) return taskPage({ energy: levelFor("energy") });
+    const rows = [["Shortest Path in a Grid", "1200", "bfs", "solved"], ["Range Sum Queries", "1400", "graphs", "open"], ["Bracket Matching", "1000", "strings", "open"]];
+    const head = `<div class="tl-row head"><span>Task</span><span>Difficulty</span><span>Topic</span><span>State</span></div>`;
+    const body = rows.map((r) => `<div class="tl-row"><span>${r[0]}</span><span class="tl-dim">${r[1]}</span><span class="tl-dim">${r[2]}</span><span class="tl-dim">${r[3]}</span></div>`).join("");
+    const orient = {
+      count: `<p class="tl-count">24 tasks match your topics</p>`,
+      "caption-count": `<p class="tl-count tl-cap">Stage 2 tasks that match your topics · 24</p>`,
+      "heading-only": "",
+    }[optId];
+    const table = `${orient}<div class="tl-table">${head}${body}</div>`;
+    return tasksPage(`<span class="tl-h">Get a task</span><span class="tl-btn primary">Random task</span>`, recordedTopicColumn(""), table);
+  },
   table: (optId) => {
     const TB = ["hairline","zebra","card-rows","sticky","borderless","matrix"];
     if (!TB.includes(optId)) return taskPage({ energy: levelFor("energy") });
