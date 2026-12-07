@@ -217,7 +217,7 @@ Counted from `answers.json` and `catalogue.js`, not from memory:
 | 10 · Information and content decisions | 4 / 9 |
 | 11 · Output and print | 0 / 1 |
 | 12 · Behaviour the record created | 1 / 6 |
-| **Total** | **68 / 83** |
+| **Total** | **69 / 83** |
 
 Layer 12 holds the six dimensions that exist because the record created them: print, the collapse
 breakpoint, the credit economy, the code family, the surface ramp and the muted tone. Layers 2, 3 and 4
@@ -267,7 +267,7 @@ dimension.
 | Docs checked against the record | **done** — `check-docs.mjs` |
 | Deferral shape proven | **done** — tested on a copy, all three checks behave |
 | Instrument complete | **done** — every dimension renders and carries a live preview |
-| The record itself | **open** — 68 of 83; 15 dimensions need the operator |
+| The record itself | **open** — 69 of 83; 14 dimensions need the operator |
 | The muted tone | **decided** — `#ada395` at 7.52:1 clears the recorded 7:1 floor |
 | The corner radius | **decided** — 2 px |
 | Surface separation | **decided** — a 2 px border |
@@ -288,7 +288,7 @@ option space the operator can click, from the palette pair to the stage card. Th
 type, the shell and the three surfaces, the shape layer, all nine components, the task page, print,
 motion, focus, text size, language, theme, metaphor, and finally the selection dimensions.
 
-This is completeness of the **instrument**, not of the **record**. The record is 68 of 83.
+This is completeness of the **instrument**, not of the **record**. The record is 69 of 83.
 
 ## What the rebuild actually touches
 
@@ -497,6 +497,7 @@ supplies the rest; the decision is made and the data is missing.
 | 66 | text-size | **Browser zoom only** — no control in the product; the whole surface is scaled by the browser, and every ratio the record set survives because one scale is applied to everything |
 | 67 | theme-toggle | **Header icon** — one control beside the language select, one click from anywhere, drawn with a name for anyone who does not read the glyph |
 | 68 | reduced-motion | **Always honour both** — the system's less-motion and high-contrast requests are honoured for every reader, with no switch and no product-side preference |
+| 69 | task-card | **The recorded four, and nothing else** — Task, Difficulty, Topic, State. Dropped with reasons: rung and stage are derivable from the track the reader is already on; limits, preview and hint count are actionable on the task page, not while browsing; acceptance rate and typical solve time are social facts a school platform should not put on a browse row; source and author are provenance for a teacher, not a chooser |
 
 The open rows are the dimensions that also block `apply-tokens`, so the rebuild and the record close
 together or not at all.

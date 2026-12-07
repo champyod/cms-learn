@@ -202,5 +202,11 @@
   ],
   "reduced-motion": [
     "always"
+  ],
+  "task-card": [
+    "title",
+    "difficulty",
+    "topics",
+    "solved"
   ]
 }
