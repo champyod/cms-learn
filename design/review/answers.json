@@ -211,5 +211,8 @@
   ],
   "paging": [
     "bar"
+  ],
+  "pager-anatomy": [
+    "numbers"
   ]
 }
