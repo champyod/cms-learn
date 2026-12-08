@@ -1,6 +1,0 @@
-{
-  "error-mark": {
-    "kind": "withdrawn",
-    "why": "the error layer is settled by the full-page terminal (decision 46, page-tui); an inline message mark would build a second error path the record does not use"
-  }
-}
