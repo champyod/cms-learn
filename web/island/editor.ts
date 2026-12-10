@@ -13,8 +13,22 @@ import {
 
 // Writes every change back into the textarea the form posts: the island is presentation, and a page
 // where this script never loads keeps submitting the field it rendered.
+//
+// Ctrl+Enter submits the form it belongs to. The button floats away from the field, so the keyboard
+// shortcut is the second way to the same submit, on the editor and on the plain textarea alike.
 const ISLAND_SELECTOR = '[data-island="editor"]';
 const MIN_EDITOR_HEIGHT = "21rem";
+
+function submitsOnCtrlEnter(event: KeyboardEvent, field: HTMLElement): void {
+  if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) {
+    return;
+  }
+  const form = field.closest("form");
+  if (form !== null) {
+    event.preventDefault();
+    form.requestSubmit();
+  }
+}
 
 const EXTENSIONS = [
   lineNumbers(),
@@ -70,6 +84,20 @@ function start(): void {
   if (container !== null) {
     mount(container);
   }
+  // The shortcut is bound on the document rather than on the editor, so it also works before the island
+  // mounts and on a page that never loads it: the form is the only thing that matters, and it is present
+  // from the first paint. The editor's own content is a contenteditable, so both shapes are accepted.
+  document.addEventListener("keydown", (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) {
+      return;
+    }
+    const isSource = (target instanceof HTMLTextAreaElement && target.name === "source") ||
+      target.closest(".cm-editor") !== null;
+    if (isSource) {
+      submitsOnCtrlEnter(event, target);
+    }
+  });
 }
 
 if (document.readyState === "loading") {

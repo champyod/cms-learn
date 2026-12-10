@@ -64,6 +64,7 @@ struct Words {
   std::string_view sample_note;
   std::string_view source_label;
   std::string_view submit_label;
+  std::string_view submit_hint;
   std::string_view verdict_pending;
   std::string_view list_heading;
   std::string_view list_lede;
@@ -115,6 +116,7 @@ constexpr Words THAI_WORDS{.curriculum = "หลักสูตร",
                            .sample_note = "ไล่ตัวอย่างด้วยมือก่อนเขียนโค้ด",
                            .source_label = "โค้ดของคุณ",
                            .submit_label = "ส่งคำตอบ",
+                           .submit_hint = "ส่งโค้ดนี้ ปุ่มยังลอยอยู่แม้เลื่อนหน้า",
                            .verdict_pending = "ยังไม่มีผลการตรวจ",
                            .list_heading = "แบบฝึกหัดทั้งหมด",
                            .list_lede = "กรองตามระดับและหัวข้อ เลือกได้หลายหัวข้อพร้อมกัน",
@@ -167,6 +169,7 @@ constexpr Words ENGLISH_WORDS{.curriculum = "Curriculum",
                               .sample_note = "Trace the example by hand before writing code.",
                               .source_label = "Your code",
                               .submit_label = "Submit",
+                              .submit_hint = "Submit this code; the button stays in place while the page scrolls",
                               .verdict_pending = "No verdict yet",
                               .list_heading = "All tasks",
                               .list_lede = "Filter by level and topic; more than one topic at a time",
@@ -338,6 +341,7 @@ auto task_model(const Locale& locale, const TaskPage& task, std::string_view sit
   data["example_label"] = std::string{words.example_label};
   data["source_label"] = std::string{words.source_label};
   data["submit_label"] = std::string{words.submit_label};
+  data["submit_hint"] = std::string{words.submit_hint};
   data["verdict_pending"] = std::string{words.verdict_pending};
   data["submit_action"] = "/tasks/" + task.id + "/submit";
   data["verdict_stream_url"] = "/tasks/" + task.id + "/verdict/stream";

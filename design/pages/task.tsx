@@ -88,6 +88,7 @@ export function Task({ mode, data }: { mode: Mode; data: TaskFixture }) {
 
             <div>
               <form
+                id="submit-form"
                 className="mt-0"
                 method="post"
                 action={slot(mode, "submit_action", "/tasks/" + data.task_id + "/submit")}
@@ -107,10 +108,24 @@ export function Task({ mode, data }: { mode: Mode; data: TaskFixture }) {
                 {/* The island mounts here when its script loads. It replaces the textarea's presentation, never
                     the field: the name and value stay on the form. */}
                 <div data-island="editor" data-field="source" hidden={mode === "template" ? undefined : true} />
-                <Button className="mt-3">{slot(mode, "submit_label", data.submit_label)}</Button>
               </form>
             </div>
           </div>
+
+          {/* Submit floats above the page rather than sitting under the editor: on a long statement the
+              button would otherwise be scrolled away from the code it submits. It carries `form`, so it
+              submits the form it names without being inside it, and that works with no script at all. */}
+          <button
+            className="btn btn-primary fixed bottom-6 end-6 z-20 shadow-none"
+            type="submit"
+            form="submit-form"
+            title={slot(mode, "submit_hint", data.submit_hint)}
+          >
+            {slot(mode, "submit_label", data.submit_label)}
+            <kbd className="ms-2 hidden rounded border border-primary-content/30 px-1 text-xs sm:inline">
+              Ctrl+Enter
+            </kbd>
+          </button>
 
           {/* Outside the form: the submission must never depend on the island loading. */}
           {mode === "template" && <script src="/static/island.js" defer />}

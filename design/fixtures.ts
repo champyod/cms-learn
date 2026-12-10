@@ -70,6 +70,8 @@ export interface TaskFixture {
   example_output: string;
   source_label: string;
   submit_label: string;
+  /// The sentence the floating button's tooltip carries: what the button does and why it is where it is.
+  submit_hint: string;
   starter_source: string;
   verdict_pending: string;
 }
@@ -97,6 +99,7 @@ export const taskFixture: Record<Locale, TaskFixture> = {
     example_output: "3\n5\n",
     source_label: "โค้ดของคุณ",
     submit_label: "ส่งคำตอบ",
+    submit_hint: "ส่งโค้ดนี้ ยังลอยอยู่แม้เลื่อนหน้า",
     starter_source: "#include <iostream>\nint main() { return 0; }\n",
     verdict_pending: "ยังไม่มีผลการตรวจ",
   },
@@ -122,6 +125,7 @@ export const taskFixture: Record<Locale, TaskFixture> = {
     example_output: "3\n5\n",
     source_label: "Your code",
     submit_label: "Submit",
+    submit_hint: "Submit this code; the button stays in place while the page scrolls",
     starter_source: "#include <iostream>\nint main() { return 0; }\n",
     verdict_pending: "No verdict yet",
   },
