@@ -129,6 +129,11 @@
   --border-w: 2px;
   --shadow: none;
 
+  /* texture — a fine noise at 3.5% over the ground. It is the body's own background image, so it never
+     enters the text layer and costs no element: a large flat fill reads as paper rather than as a swatch.
+     Named `--texture` rather than `--noise` because daisyUI's theme owns that name for its own layer. */
+  --texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+
   /* motion — one duration and one curve for every change, and a spring is approximated by a curve
      that overshoots its target by a few percent before settling. */
   --motion-duration: 400ms;
@@ -139,9 +144,13 @@
 }
 
 /* Latin prose in Inter, headings in Trirong; a Thai paragraph keeps Prompt and its own metrics, so a
-   title written in Thai never borrows Latin spacing. */
+   title written in Thai never borrows Latin spacing. The noise sits under everything as the page's own
+   ground, fixed so scrolling does not drag a texture past the text. */
 body {
   font-family: var(--font-sans);
+  background-image: var(--texture);
+  background-repeat: repeat;
+  background-attachment: fixed;
 }
 
 /* Light is the same hues deepened for a pale ground, chosen by the OS rather than a switch. Text keeps
