@@ -86,7 +86,11 @@ export function Task({ mode, data }: { mode: Mode; data: TaskFixture }) {
               </section>
             </div>
 
-            <div>
+            {/* The editor follows the page rather than scrolling on its own: the column holds its place
+                while the statement above scrolls past, so the code stays where the reader left it. It is
+                a stick, not a pinned pane — below the large breakpoint the columns stack and it scrolls
+                with everything else. */}
+            <div className="lg:sticky lg:top-6 lg:self-start">
               <form
                 id="submit-form"
                 className="mt-0"
