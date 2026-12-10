@@ -97,3 +97,10 @@ details > ul {
   transition-duration: var(--motion-duration);
   transition-timing-function: var(--motion-curve);
 }
+
+/* Numbers are set in the mono family with a slashed zero, so a column of digits lines up and a 0 is
+   never read as an O. Sizes, limits and counts take this; prose does not. */
+.digits {
+  font-family: var(--font-mono);
+  font-variant-numeric: slashed-zero tabular-nums;
+}

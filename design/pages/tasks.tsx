@@ -245,7 +245,7 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
                   </td>
                   <td className="text-right">
                     <span className="flex items-center justify-end gap-2">
-                      <span className="tabular-nums opacity-70">
+                      <span className="digits opacity-70">
                         {slot(mode, "task.difficulty", String(task.difficulty))}
                       </span>
                       <RepeatList
@@ -307,7 +307,7 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
                 </td>
                 <td className="text-right">
                   <span className="flex items-center justify-end gap-2">
-                    <span className="tabular-nums opacity-70">{task.difficulty}</span>
+                    <span className="digits opacity-70">{task.difficulty}</span>
                     <span className="flex items-end gap-0.5">
                       {task.difficulty_squares.map((square) => (
                         <span

@@ -28,7 +28,7 @@ export function Task({ mode, data }: { mode: Mode; data: TaskFixture }) {
                 <th scope="row" className="py-1 pe-8 text-left font-normal opacity-70">
                   {slot(mode, "task.limits_time_label", data.limits_time_label)}
                 </th>
-                <td className="py-1 text-right tabular-nums">
+                <td className="digits py-1 text-right">
                   {slot(mode, "task.time_ms", String(data.time_ms))} ms
                 </td>
               </tr>
@@ -36,7 +36,7 @@ export function Task({ mode, data }: { mode: Mode; data: TaskFixture }) {
                 <th scope="row" className="py-1 pe-8 text-left font-normal opacity-70">
                   {slot(mode, "task.limits_memory_label", data.limits_memory_label)}
                 </th>
-                <td className="py-1 text-right tabular-nums">
+                <td className="digits py-1 text-right">
                   {slot(mode, "task.memory_used_mb", String(data.memory_used_mb))} MB
                 </td>
               </tr>
@@ -44,7 +44,7 @@ export function Task({ mode, data }: { mode: Mode; data: TaskFixture }) {
                 <th scope="row" className="py-1 pe-8 text-left font-normal opacity-70">
                   {slot(mode, "task.limits_reserved_label", data.limits_reserved_label)}
                 </th>
-                <td className="py-1 text-right tabular-nums">
+                <td className="digits py-1 text-right">
                   {slot(mode, "task.memory_reserved_mb", String(data.memory_reserved_mb))} MB
                 </td>
               </tr>
@@ -57,8 +57,8 @@ export function Task({ mode, data }: { mode: Mode; data: TaskFixture }) {
           <div className="mt-6 grid gap-8 lg:grid-cols-2">
             <div>
               <article className="prose max-w-none">
-            <div dangerouslySetInnerHTML={{ __html: slot(mode, "task.statement", data.statement) }} />
-          </article>
+                <div dangerouslySetInnerHTML={{ __html: slot(mode, "task.statement", data.statement) }} />
+              </article>
 
               <section className="mt-6">
                 <h2 className="text-lg font-semibold">{slot(mode, "example_label", data.example_label)}</h2>
@@ -88,29 +88,28 @@ export function Task({ mode, data }: { mode: Mode; data: TaskFixture }) {
 
             <div>
               <form
-            className="mt-0"
-            method="post"
-            action={slot(mode, "submit_action", "/tasks/" + data.task_id + "/submit")}
-            onSubmit={mode === "template" ? undefined : (event) => event.preventDefault()}
-          >
-            <label className="mb-2 block text-sm font-medium" htmlFor="source">
-              {slot(mode, "source_label", data.source_label)}
-            </label>
-            <textarea
-              id="source"
-              name="source"
-              rows={16}
-              className="textarea textarea-bordered w-full font-mono text-sm"
-              spellCheck={false}
-              defaultValue={slot(mode, "task.starter_source", data.starter_source)}
-            />
-            {/* The island mounts here when its script loads. It replaces the textarea's presentation, never
-                the field: the name and value stay on the form. */}
-            <div data-island="editor" data-field="source" hidden={mode === "template" ? undefined : true} />
-            <Button className="mt-3">{slot(mode, "submit_label", data.submit_label)}</Button>
-          </form>
-
-              </div>
+                className="mt-0"
+                method="post"
+                action={slot(mode, "submit_action", "/tasks/" + data.task_id + "/submit")}
+                onSubmit={mode === "template" ? undefined : (event) => event.preventDefault()}
+              >
+                <label className="mb-2 block text-sm font-medium" htmlFor="source">
+                  {slot(mode, "source_label", data.source_label)}
+                </label>
+                <textarea
+                  id="source"
+                  name="source"
+                  rows={16}
+                  className="textarea textarea-bordered w-full font-mono text-sm"
+                  spellCheck={false}
+                  defaultValue={slot(mode, "task.starter_source", data.starter_source)}
+                />
+                {/* The island mounts here when its script loads. It replaces the textarea's presentation, never
+                    the field: the name and value stay on the form. */}
+                <div data-island="editor" data-field="source" hidden={mode === "template" ? undefined : true} />
+                <Button className="mt-3">{slot(mode, "submit_label", data.submit_label)}</Button>
+              </form>
+            </div>
           </div>
 
           {/* Outside the form: the submission must never depend on the island loading. */}
