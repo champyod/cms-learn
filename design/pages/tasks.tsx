@@ -33,7 +33,7 @@ const placeholderTask: TaskListRow = {
   is_solved: false,
 };
 const placeholderRung: LevelChoice = { id: "r", title: "", band: "", value: "", is_chosen: false };
-const placeholderTopic: TopicChoice = { id: "t", label: "" };
+const placeholderTopic: TopicChoice = { id: "t", label: "", is_chosen: true, href: "/tasks" };
 const placeholderSquare: DifficultySquare = { id: "0", is_filled: false };
 const placeholderTag: TopicTag = { id: "t", label: "" };
 const placeholderSuggestion: EmptySuggestion = { id: "s", label: "", href: "" };
@@ -259,13 +259,45 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
 
         <fieldset className="grid gap-2">
           <legend className="text-sm font-semibold">{slot(mode, "topics_label", data.topics_label)}</legend>
+          {/* The topic chooser is the chosen tokens above the list they filter: each token is a link that
+              removes it, and the list below holds only the topics still off. That is the filter, and it is
+              a plain link — the form posts the boxes, and nothing here needs a script to work. */}
+          <RepeatList
+            mode={mode}
+            tag="ul"
+            className="flex min-h-8 flex-wrap gap-2 text-sm"
+            alias="token"
+            collection="chosen_topics"
+            items={data.topics.filter((topic) => topic.is_chosen)}
+            placeholder={placeholderTopic}
+          >
+            {(topic) => (
+              <li>
+                <a
+                  className="badge badge-sm badge-primary gap-1"
+                  href={slot(mode, "token.href", "/tasks")}
+                  onClick={
+                    mode === "design"
+                      ? (event) => {
+                          event.preventDefault();
+                          toggleTopic(topic.id);
+                        }
+                      : undefined
+                  }
+                >
+                  {slot(mode, "token.label", topic.label)}
+                  <span aria-hidden="true">&times;</span>
+                </a>
+              </li>
+            )}
+          </RepeatList>
           <RepeatList
             mode={mode}
             tag="ul"
             className="flex flex-wrap gap-3 text-sm"
             alias="topic"
-            collection="topics"
-            items={data.topics}
+            collection="unchosen_topics"
+            items={data.topics.filter((topic) => !topic.is_chosen)}
             placeholder={placeholderTopic}
           >
             {(topic) => (

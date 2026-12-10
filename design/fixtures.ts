@@ -274,6 +274,10 @@ export interface TaskListRow {
 export interface TopicChoice {
   id: string;
   label: string;
+  /// Whether this request already has it on, which is what the token strip above the list draws.
+  is_chosen: boolean;
+  /// The address that drops this one and keeps every other filter, so a token is a link that removes it.
+  href: string;
 }
 
 /// One rung as the page filter offers it: the same shape the shell's meter draws.
@@ -388,8 +392,8 @@ export const taskListFixture: Record<Locale, TaskListFixture> = {
       { id: "toi-ioi", title: "TOI-IOI", band: "2500–3500", value: "2500-3500", is_chosen: false },
     ],
     topics: [
-      { id: "complexity", label: "ความซับซ้อน" },
-      { id: "io", label: "การรับเข้าและส่งออก" },
+      { id: "complexity", label: "ความซับซ้อน", is_chosen: true, href: "/tasks?topic:io=on&level=1500-1800" },
+      { id: "io", label: "การรับเข้าและส่งออก", is_chosen: true, href: "/tasks?topic:complexity=on&level=1500-1800" },
     ],
     tasks: [
       {
@@ -455,8 +459,8 @@ export const taskListFixture: Record<Locale, TaskListFixture> = {
       { id: "toi-ioi", title: "TOI-IOI", band: "2500–3500", value: "2500-3500", is_chosen: false },
     ],
     topics: [
-      { id: "complexity", label: "Complexity" },
-      { id: "io", label: "Input and output" },
+      { id: "complexity", label: "Complexity", is_chosen: true, href: "/tasks?topic:io=on&level=1500-1800" },
+      { id: "io", label: "Input and output", is_chosen: true, href: "/tasks?topic:complexity=on&level=1500-1800" },
     ],
     tasks: [
       {

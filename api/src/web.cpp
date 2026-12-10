@@ -396,8 +396,32 @@ auto task_list_model(const Locale& locale, const TaskListPage& page,
   auto listed = nlohmann::json::array();
   for (const auto& topic : vocabulary) {
     const auto topic_label = label(locale, topic.label_en, topic.label_th);
-    listed.push_back({{"id", topic.id}, {"label", topic_label}});
-    if (std::find(page.topics.begin(), page.topics.end(), topic.id) != page.topics.end()) {
+    const auto is_chosen =
+        std::find(page.topics.begin(), page.topics.end(), topic.id) != page.topics.end();
+    // A token is a link, so it needs the address that drops it: every other filter stays as it was.
+    auto without = std::string{"/tasks?"};
+    auto query = std::string{};
+    for (const auto& other : page.topics) {
+      if (other == topic.id) {
+        continue;
+      }
+      if (!query.empty()) {
+        query += "&";
+      }
+      query += "topic:" + other + "=on";
+    }
+    if (page.level_min != 0) {
+      if (!query.empty()) {
+        query += "&";
+      }
+      query += "level=" + std::to_string(page.level_min) + "-" + std::to_string(page.level_max);
+    }
+    without += query;
+    listed.push_back({{"id", topic.id},
+                      {"label", topic_label},
+                      {"is_chosen", is_chosen},
+                      {"href", without}});
+    if (is_chosen) {
       if (!chosen.empty()) {
         chosen += ", ";
       }
@@ -421,6 +445,22 @@ auto task_list_model(const Locale& locale, const TaskListPage& page,
             }();
 
   data["topics"] = std::move(listed);
+  // The tokens above the list are the chosen rows of that same vocabulary, so a token and its checkbox can
+  // never disagree about the label or about whether it is on.
+  data["chosen_topics"] = nlohmann::json::array();
+  for (const auto& topic : data["topics"]) {
+    if (topic["is_chosen"] == true) {
+      data["chosen_topics"].push_back(topic);
+    }
+  }
+  // The list under the tokens holds only the topics still off, each a box that adds it. Two lists over one
+  // vocabulary, so a topic is in exactly one of them.
+  data["unchosen_topics"] = nlohmann::json::array();
+  for (const auto& topic : data["topics"]) {
+    if (topic["is_chosen"] == false) {
+      data["unchosen_topics"].push_back(topic);
+    }
+  }
   data["topics_line"] = chosen.empty() ? std::string{words.all_topics} : chosen;
   data["solved_label"] = std::string{words.solved};
   data["attempted_label"] = std::string{words.attempted};
