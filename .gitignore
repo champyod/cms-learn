@@ -36,3 +36,14 @@ CLAUDE.local.md
 
 # Rendered previews are one-use and never tracked: each is deleted after it is shown.
 design/preview/
+
+# The design track's working files. The instrument, the record it writes, the research it rests on
+# and the planning around it are how a decision was reached, not what was decided: they stay local,
+# and only docs/design-decisions.md states the outcome. logo-brief.md is a product asset brief, not
+# one of these.
+design/review/
+design/research/
+design/HANDOFF.md
+design/*-brief.md
+!design/logo-brief.md
+design/*-research-plan.md
