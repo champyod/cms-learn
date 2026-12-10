@@ -129,6 +129,11 @@
   --border-w: 2px;
   --shadow: none;
 
+  /* motion — one duration and one curve for every change, and a spring is approximated by a curve
+     that overshoots its target by a few percent before settling. */
+  --motion-duration: 400ms;
+  --motion-curve: cubic-bezier(0.2, 0.9, 0.25, 1.08);
+
   font-synthesis: none;
   text-transform: none;
 }

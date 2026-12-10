@@ -80,3 +80,20 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+/* One duration and one curve for every change: a control that reacts at its own pace makes the same
+   surface feel like two products. Motion is decoration here, so the reduced-motion rule above wins. */
+a,
+button,
+input,
+select,
+textarea,
+summary,
+tr,
+.card,
+.badge,
+details > ul {
+  transition-property: color, background-color, border-color, opacity, transform;
+  transition-duration: var(--motion-duration);
+  transition-timing-function: var(--motion-curve);
+}
