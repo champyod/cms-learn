@@ -139,6 +139,30 @@ body {
   font-family: var(--font-sans);
 }
 
+/* Light is the same hues deepened for a pale ground, chosen by the OS rather than a switch. Text keeps
+   the 7:1 floor on every one of these surfaces, and the muted tone is darkened to hold it there. */
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f7f8f3;
+    --surface: #f2f3ed;
+    --surface-2: #eceee6;
+    --surface-3: #e5e7dd;
+    --border: #dcded2;
+    --border-strong: #b9bead;
+    --text: #161a12;
+    --muted: #4f4639;
+    --faint: #6a6051;
+    --accent: #086043;
+    --accent-ink: #ffffff;
+    --accent-soft: #08604314;
+
+    --ok: #04664a;
+    --warn: #7a4a02;
+    --bad: #a01b1b;
+    --info: #1e3a8a;
+  }
+}
+
 h1,
 h2,
 h3 {
