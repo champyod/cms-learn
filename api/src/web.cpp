@@ -22,6 +22,22 @@ constexpr std::string_view ENGLISH = "en";
 constexpr std::string_view LOCALE_LABEL_THAI = "ไทย";
 constexpr std::string_view LOCALE_LABEL_ENGLISH = "English";
 
+/// How many squares draw a difficulty, and the two edges of the one scale they divide. The content gate
+/// enforces the same 800-3500 range, so the drawing can never need a sixth square.
+constexpr auto DIFFICULTY_SQUARE_COUNT = 5;
+constexpr auto DIFFICULTY_FLOOR = 800;
+constexpr auto DIFFICULTY_CEILING = 3500;
+
+/// @brief How many of the five squares a difficulty fills, counted from the left.
+/// @return At least one square, so the lowest difficulty still reads as a mark rather than a blank.
+[[nodiscard]] auto difficulty_squares(std::int32_t difficulty) -> int {
+  const auto span = DIFFICULTY_CEILING - DIFFICULTY_FLOOR;
+  const auto clamped = std::clamp(difficulty, DIFFICULTY_FLOOR, DIFFICULTY_CEILING);
+  const auto step =
+      ((clamped - DIFFICULTY_FLOOR) * (DIFFICULTY_SQUARE_COUNT - 1) + span / 2) / span;
+  return std::min(DIFFICULTY_SQUARE_COUNT, std::max(1, step + 1));
+}
+
 /// The navigation and footer words the shell needs in both languages. Kept here rather than in a template
 /// so one call site decides what a missing word falls back to.
 struct Words {
@@ -390,9 +406,16 @@ auto task_list_model(const Locale& locale, const TaskListPage& page,
   data["has_tasks"] = !page.tasks.empty();
   data["tasks"] = nlohmann::json::array();
   for (const auto& task : page.tasks) {
+    // The number is the stored difficulty; the squares are drawn from it, never stored beside it.
+    auto squares = nlohmann::json::array();
+    const auto filled = difficulty_squares(task.difficulty);
+    for (auto index = 0; index < DIFFICULTY_SQUARE_COUNT; ++index) {
+      squares.push_back({{"id", std::to_string(index)}, {"is_filled", index < filled}});
+    }
     data["tasks"].push_back({{"id", task.id},
                              {"title", label(locale, task.title_en, task.title_th)},
-                             {"difficulty", task.difficulty}});
+                             {"difficulty", task.difficulty},
+                             {"difficulty_squares", std::move(squares)}});
   }
   return data;
 }

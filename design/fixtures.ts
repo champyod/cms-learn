@@ -242,11 +242,20 @@ export const homeFixture: Record<Locale, PageFixture> = {
   },
 };
 
+/// One square of a row's difficulty drawing: a filled square or an empty one.
+export interface DifficultySquare {
+  id: string;
+  is_filled: boolean;
+}
+
 /// A row of the all-tasks page: what the list shows, nothing it does not.
 export interface TaskListRow {
   id: string;
   title: string;
   difficulty: number;
+  /// Five squares, filled from the left by how hard the task is. Computed from the number, never a
+  /// second stored difficulty.
+  difficulty_squares: DifficultySquare[];
   /// The topics the row belongs to, used by the preview's own filter.
   topics: string[];
 }
@@ -286,6 +295,16 @@ export interface TaskListFixture {
   tasks: TaskListRow[];
 }
 
+/// The row's difficulty drawing: five squares over the one 800-3500 scale, filled from the left. One
+/// function so the port and the preview cannot draw the same difficulty two ways.
+export const difficultySquares = (difficulty: number): DifficultySquare[] => {
+  const filled = Math.min(5, Math.max(1, Math.round(((difficulty - 800) / 2700) * 4) + 1));
+  return Array.from({ length: 5 }, (_, index) => ({
+    id: String(index),
+    is_filled: index < filled,
+  }));
+};
+
 export const taskListFixture: Record<Locale, TaskListFixture> = {
   th: {
     site_name: "CMS Learn",
@@ -312,8 +331,20 @@ export const taskListFixture: Record<Locale, TaskListFixture> = {
       { id: "io", label: "การรับเข้าและส่งออก" },
     ],
     tasks: [
-      { id: "range-sum-query", title: "ผลรวมของช่วงข้อมูล", difficulty: 900, topics: ["io", "complexity"] },
-      { id: "two-numbers", title: "ผลรวมสองจำนวน", difficulty: 800, topics: ["io"] },
+      {
+        id: "range-sum-query",
+        title: "ผลรวมของช่วงข้อมูล",
+        difficulty: 900,
+        difficulty_squares: difficultySquares(900),
+        topics: ["io", "complexity"],
+      },
+      {
+        id: "two-numbers",
+        title: "ผลรวมสองจำนวน",
+        difficulty: 800,
+        difficulty_squares: difficultySquares(800),
+        topics: ["io"],
+      },
     ],
   },
   en: {
@@ -341,8 +372,20 @@ export const taskListFixture: Record<Locale, TaskListFixture> = {
       { id: "io", label: "Input and output" },
     ],
     tasks: [
-      { id: "range-sum-query", title: "Range Sum Query", difficulty: 900, topics: ["io", "complexity"] },
-      { id: "two-numbers", title: "Two Numbers", difficulty: 800, topics: ["io"] },
+      {
+        id: "range-sum-query",
+        title: "Range Sum Query",
+        difficulty: 900,
+        difficulty_squares: difficultySquares(900),
+        topics: ["io", "complexity"],
+      },
+      {
+        id: "two-numbers",
+        title: "Two Numbers",
+        difficulty: 800,
+        difficulty_squares: difficultySquares(800),
+        topics: ["io"],
+      },
     ],
   },
 };

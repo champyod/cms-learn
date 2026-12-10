@@ -3,14 +3,27 @@
 // The rungs the filter offers are the rows the shell's meter draws (the server reads both from the same
 // level table), so this page holds no copy of a band: the words and the numbers arrive in the model.
 import { endWhen, otherwise, slot, when, type Mode } from "../slots.ts";
-import type { LevelChoice, TaskListFixture, TaskListRow, TopicChoice } from "../fixtures.ts";
+import type { DifficultySquare, LevelChoice, TaskListFixture, TaskListRow, TopicChoice } from "../fixtures.ts";
 import { Button } from "../components/Button.tsx";
 import { RepeatList } from "../repeat.tsx";
 import { Layout } from "./layout.tsx";
 
-const placeholderTask: TaskListRow = { id: "t", title: "", difficulty: 0, topics: [] };
+const placeholderTask: TaskListRow = {
+  id: "t",
+  title: "",
+  difficulty: 0,
+  difficulty_squares: [
+    { id: "0", is_filled: false },
+    { id: "1", is_filled: false },
+    { id: "2", is_filled: false },
+    { id: "3", is_filled: false },
+    { id: "4", is_filled: false },
+  ],
+  topics: [],
+};
 const placeholderRung: LevelChoice = { id: "r", title: "", band: "", value: "", is_chosen: false };
 const placeholderTopic: TopicChoice = { id: "t", label: "" };
+const placeholderSquare: DifficultySquare = { id: "0", is_filled: false };
 
 export function Tasks({ mode, data }: { mode: Mode; data: TaskListFixture }) {
   return (
@@ -174,8 +187,37 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
                       {slot(mode, "task.title", task.title)}
                     </a>
                   </td>
-                  <td className="text-right tabular-nums opacity-70">
-                    {slot(mode, "task.difficulty", String(task.difficulty))}
+                  <td className="text-right">
+                    <span className="flex items-center justify-end gap-2">
+                      <span className="tabular-nums opacity-70">
+                        {slot(mode, "task.difficulty", String(task.difficulty))}
+                      </span>
+                      <RepeatList
+                        mode={mode}
+                        tag="span"
+                        className="flex items-end gap-0.5"
+                        alias="square"
+                        collection="task.difficulty_squares"
+                        items={task.difficulty_squares}
+                        placeholder={placeholderSquare}
+                      >
+                        {(square) => (
+                          <span className="h-2 w-2 rounded-sm border border-base-content/25">
+                            {mode === "template" ? (
+                              <>
+                                {when(mode, "square.is_filled")}
+                                <span className="block h-full w-full rounded-sm bg-primary" />
+                                {endWhen(mode)}
+                              </>
+                            ) : (
+                              square.is_filled && (
+                                <span className="block h-full w-full rounded-sm bg-primary" />
+                              )
+                            )}
+                          </span>
+                        )}
+                      </RepeatList>
+                    </span>
                   </td>
                 </tr>
               )}
@@ -205,7 +247,23 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
                     {task.title}
                   </a>
                 </td>
-                <td className="text-right tabular-nums opacity-70">{task.difficulty}</td>
+                <td className="text-right">
+                  <span className="flex items-center justify-end gap-2">
+                    <span className="tabular-nums opacity-70">{task.difficulty}</span>
+                    <span className="flex items-end gap-0.5">
+                      {task.difficulty_squares.map((square) => (
+                        <span
+                          key={square.id}
+                          className="h-2 w-2 rounded-sm border border-base-content/25"
+                        >
+                          {square.is_filled && (
+                            <span className="block h-full w-full rounded-sm bg-primary" />
+                          )}
+                        </span>
+                      ))}
+                    </span>
+                  </span>
+                </td>
               </tr>
             ))}
           </tbody>
