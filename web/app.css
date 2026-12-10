@@ -43,6 +43,9 @@
 }
 
 @theme inline {
+  --font-sans: var(--font-sans);
+  --font-thai: var(--font-thai);
+  --font-display: var(--font-display);
   --font-mono: var(--font-mono);
 
   --text-xs: var(--font-size-xs);

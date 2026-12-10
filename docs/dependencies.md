@@ -165,7 +165,10 @@ Application images (`web`, `api`, `judge`, `schema`, `backup`) are built here an
 | testlib | 0.9.41 | MIT | checker library |
 | Trivy | 0.66.0 | Apache-2.0 | security gate |
 | age | current | BSD-3-Clause | backup encryption |
-| Arundina Sans Mono | — | GPL-2+ | Thai and Latin monospace, licence text beside the file |
+| Arundina Sans Mono | — | GPL-2+ | monospace for code and for digits that must line up, licence text beside the file |
+| Inter | 21 | OFL-1.1 | Latin prose face, licence text beside the file |
+| Prompt | 12 | OFL-1.1 | Thai face, licence text beside the file |
+| Trirong | 17 | OFL-1.1 | display face for titles, licence text beside the file |
 
 The compiler is pinned by image tag rather than by a distribution package: the api image builds on
 `gcc:16.2.0-trixie`, CI runs that same tag, and `cmake/ProjectSettings.cmake` refuses to configure under a

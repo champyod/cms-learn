@@ -1,7 +1,9 @@
 /* cms-learn design tokens — the single source for colour, type and spacing.
  *
- * Direction: "judge mono" (operator, 2026-10-25). A terminal-adjacent surface: one monospace family
- * for Latin and Thai, near-black olive ground, one status-green accent, 2px radius, no shadows.
+ * Direction: warm black ground, one emerald accent, three families, 2px radius, no shadows.
+ *
+ * Three families do three jobs: Inter sets Latin prose, Prompt sets Thai, and Trirong sets titles.
+ * A single mono family stays for code and for numbers that must line up in a column.
  *
  * Two Thai-specific rules are part of the token layer, not a stylesheet detail, because they are
  * the two ways this direction breaks on Thai text:
@@ -14,9 +16,55 @@
  * Italic is not a Thai tradition either; `font-synthesis: none` stops the browser slanting glyphs
  * the family does not have, and emphasis uses weight or the accent instead.
  *
- * The font file is Arundina Sans Mono (GPL-2+, Thai + Latin in one monospace design, Bitstream
- * Vera metrics). Licence text ships beside it in public/fonts/.
+ * Every face is self-hosted so production fetches nothing at runtime. Inter, Prompt and Trirong are
+ * OFL-1.1 and Arundina Sans Mono is GPL-2+, each with its licence text beside the file in
+ * public/fonts/.
  */
+
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/Inter-latin.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Thai and Latin are separate files on purpose: Prompt carries the Thai block and falls back to
+   Inter for Latin, so mixed text keeps each script in the family drawn for it. */
+@font-face {
+  font-family: "Prompt";
+  src: url("/fonts/Prompt-thai-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Prompt";
+  src: url("/fonts/Prompt-thai-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Trirong";
+  src: url("/fonts/Trirong-thai-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+02D7, U+0303, U+0331, U+0E01-0E5B, U+200C-200D, U+25CC;
+}
+
+@font-face {
+  font-family: "Trirong";
+  src: url("/fonts/Trirong-latin-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 @font-face {
   font-family: "Arundina Sans Mono";
@@ -26,35 +74,39 @@
   font-display: swap;
   /* Deliberately NOT subset by unicode-range. Subsetting to Thai saves ~70 KB but hands Latin to
      the system mono, whose advance differs from Arundina's — mixed Thai/Latin columns then stop
-     aligning, which is the one thing this direction exists to guarantee. Measured: 8.44 px/char
+     aligning, which is what this family is here to guarantee. Measured: 8.44 px/char
      (Thai, Arundina) against 5.91 px/char (Latin, system mono) when subset. */
 }
 
 :root {
-  /* colour — dark ground, one accent. Two accents is how a learning tool starts looking like a
-     dashboard, so anything that is not "act here" stays neutral. */
-  --bg: #0f110c;
-  --surface: #161a12;
-  --surface-2: #1e2417;
-  --surface-3: #28301f;
-  --border: #2f3826;
-  --border-strong: #46543a;
-  --text: #e4ead6;
-  --muted: #97a381;
-  --faint: #6d7759;
-  --accent: #9ae600;
-  --accent-ink: #0f110c;
-  --accent-soft: #9ae6001f;
+  /* colour — warm black ground, one emerald accent. A second accent is how a learning tool starts
+     looking like a dashboard, so anything that is not "act here" stays neutral. */
+  --bg: #141210;
+  --surface: #1a1714;
+  --surface-2: #201c18;
+  --surface-3: #262119;
+  --border: #322c25;
+  --border-strong: #463f36;
+  --text: #ece5da;
+  --muted: #ada395;
+  --faint: #8b8071;
+  --accent: #10b981;
+  --accent-ink: #04120c;
+  --accent-soft: #10b9811f;
 
-  /* status — judgement states only, never decoration */
-  --ok: #9ae600;
-  --warn: #e6c300;
-  --bad: #ff6b6b;
-  --info: #6bb8ff;
+  /* status — judgement states only, never decoration. A hue never travels alone: every state carries
+     a glyph, so the four are still told apart without colour. */
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --bad: #f87171;
+  --info: #60a5fa;
 
-  /* type — 16 px base on a 1.333 scale */
-  --font-mono: "Arundina Sans Mono", ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo,
-    "Noto Sans Thai", monospace;
+  /* type — 16 px base on a 1.333 scale. Inter for Latin prose, Prompt for Thai, Trirong for titles,
+     and the one mono family for code and for digits that must line up. */
+  --font-sans: "Inter", "Prompt", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-thai: "Prompt", "Inter", sans-serif;
+  --font-display: "Trirong", "Prompt", Georgia, serif;
+  --font-mono: "Arundina Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --font-size: 16px;
   --font-size-sm: 12px;
   --font-size-xs: 12px;
@@ -81,17 +133,37 @@
   text-transform: none;
 }
 
+/* Latin prose in Inter, headings in Trirong; a Thai paragraph keeps Prompt and its own metrics, so a
+   title written in Thai never borrows Latin spacing. */
+body {
+  font-family: var(--font-sans);
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  line-height: var(--lh-tight);
+}
+
+:lang(th) {
+  font-family: var(--font-thai);
+  line-height: var(--lh);
+}
+
+code,
+kbd,
+pre,
+samp {
+  font-family: var(--font-mono);
+}
+
 /* A page that needs the two directions to read differently uses weight, not case. */
 .label {
   font-size: var(--font-size-xs);
   color: var(--muted);
   letter-spacing: var(--tracking-label);
   font-weight: 600;
-}
-
-/* Thai paragraphs own their own line-height: never inherit a Latin-tuned compact value. */
-:lang(th) {
-  line-height: var(--lh);
 }
 
 @media (prefers-reduced-motion: reduce) {
