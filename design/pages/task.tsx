@@ -20,14 +20,36 @@ export function Task({ mode, data }: { mode: Mode; data: TaskFixture }) {
           <h1 className="text-2xl font-semibold tracking-tight">
             {slot(mode, "task.title", data.title)}
           </h1>
-          <p className="mt-1 text-sm opacity-70">
-            {slot(mode, "task.limit_label", data.limit_label)} {slot(mode, "task.time_ms", String(data.time_ms))} ms
-            {" · "}
-            {slot(mode, "task.used_memory_label", data.used_memory_label)}{" "}
-            {slot(mode, "task.memory_used_mb", String(data.memory_used_mb))} MB{" · "}
-            {slot(mode, "task.reserved_memory_label", data.reserved_memory_label)}{" "}
-            {slot(mode, "task.memory_reserved_mb", String(data.memory_reserved_mb))} MB
-          </p>
+
+          <h2 className="mt-3 text-sm font-semibold">{slot(mode, "task.limit_label", data.limit_label)}</h2>
+          <table className="table table-sm mt-1 w-auto text-sm">
+            <tbody>
+              <tr className="border-b border-base-300">
+                <th scope="row" className="py-1 pe-8 text-left font-normal opacity-70">
+                  {slot(mode, "task.limits_time_label", data.limits_time_label)}
+                </th>
+                <td className="py-1 text-right tabular-nums">
+                  {slot(mode, "task.time_ms", String(data.time_ms))} ms
+                </td>
+              </tr>
+              <tr className="border-b border-base-300">
+                <th scope="row" className="py-1 pe-8 text-left font-normal opacity-70">
+                  {slot(mode, "task.limits_memory_label", data.limits_memory_label)}
+                </th>
+                <td className="py-1 text-right tabular-nums">
+                  {slot(mode, "task.memory_used_mb", String(data.memory_used_mb))} MB
+                </td>
+              </tr>
+              <tr className="border-b border-base-300">
+                <th scope="row" className="py-1 pe-8 text-left font-normal opacity-70">
+                  {slot(mode, "task.limits_reserved_label", data.limits_reserved_label)}
+                </th>
+                <td className="py-1 text-right tabular-nums">
+                  {slot(mode, "task.memory_reserved_mb", String(data.memory_reserved_mb))} MB
+                </td>
+              </tr>
+            </tbody>
+          </table>
 
           {/* The recorded shell is split on the task page only: the statement and examples on the left,
               the editor and its verdict on the right, so a learner reads and types without scrolling
@@ -40,12 +62,27 @@ export function Task({ mode, data }: { mode: Mode; data: TaskFixture }) {
 
               <section className="mt-6">
                 <h2 className="text-lg font-semibold">{slot(mode, "example_label", data.example_label)}</h2>
-            <pre className="mt-2 overflow-x-auto rounded border border-base-300 bg-base-200 p-3 text-sm">
-              {slot(mode, "task.example_input", data.example_input)}
-            </pre>
-            <pre className="mt-2 overflow-x-auto rounded border border-base-300 bg-base-200 p-3 text-sm">
-              {slot(mode, "task.example_output", data.example_output)}
-            </pre>
+                <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <h3 className="text-sm font-semibold opacity-70">
+                      {slot(mode, "task.sample_input_label", data.sample_input_label)}
+                    </h3>
+                    <pre className="mt-1 overflow-x-auto rounded border border-base-300 bg-base-200 p-3 text-sm">
+                      {slot(mode, "task.example_input", data.example_input)}
+                    </pre>
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold opacity-70">
+                      {slot(mode, "task.sample_output_label", data.sample_output_label)}
+                    </h3>
+                    <pre className="mt-1 overflow-x-auto rounded border border-base-300 bg-base-200 p-3 text-sm">
+                      {slot(mode, "task.example_output", data.example_output)}
+                    </pre>
+                  </div>
+                </div>
+                <p className="mt-2 text-sm opacity-70">
+                  {slot(mode, "task.sample_note", data.sample_note)}
+                </p>
               </section>
             </div>
 

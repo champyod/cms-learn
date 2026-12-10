@@ -53,6 +53,9 @@ export interface TaskFixture {
   task_id: string;
   title: string;
   limit_label: string;
+  limits_time_label: string;
+  limits_memory_label: string;
+  limits_reserved_label: string;
   used_memory_label: string;
   reserved_memory_label: string;
   time_ms: number;
@@ -60,6 +63,9 @@ export interface TaskFixture {
   memory_reserved_mb: number;
   statement: string;
   example_label: string;
+  sample_input_label: string;
+  sample_output_label: string;
+  sample_note: string;
   example_input: string;
   example_output: string;
   source_label: string;
@@ -74,6 +80,9 @@ export const taskFixture: Record<Locale, TaskFixture> = {
     task_id: "range-sum-query",
     title: "ผลรวมของช่วงข้อมูล",
     limit_label: "ขีดจำกัด",
+    limits_time_label: "เวลา",
+    limits_memory_label: "หน่วยความจำ",
+    limits_reserved_label: "หน่วยความจำที่จอง",
     used_memory_label: "ใช้จริง",
     reserved_memory_label: "ที่จองไว้",
     time_ms: 1000,
@@ -81,6 +90,9 @@ export const taskFixture: Record<Locale, TaskFixture> = {
     memory_reserved_mb: 512,
     statement: "<p>ให้ลำดับตัวเลขและคำถามหลายข้อ จงตอบผลรวมของแต่ละช่วง</p>",
     example_label: "ตัวอย่าง",
+    sample_input_label: "ข้อมูลเข้า",
+    sample_output_label: "ข้อมูลออก",
+    sample_note: "ไล่ตัวอย่างด้วยมือก่อนเขียนโค้ด",
     example_input: "3 2\n1 2 3\n1 2\n2 3\n",
     example_output: "3\n5\n",
     source_label: "โค้ดของคุณ",
@@ -93,6 +105,9 @@ export const taskFixture: Record<Locale, TaskFixture> = {
     task_id: "range-sum-query",
     title: "Range Sum Query",
     limit_label: "Limits",
+    limits_time_label: "Time",
+    limits_memory_label: "Memory",
+    limits_reserved_label: "Reserved memory",
     used_memory_label: "used",
     reserved_memory_label: "reserved",
     time_ms: 1000,
@@ -100,6 +115,9 @@ export const taskFixture: Record<Locale, TaskFixture> = {
     memory_reserved_mb: 512,
     statement: "<p>You are given a sequence of numbers and several range questions. Answer the sum of each range.</p>",
     example_label: "Example",
+    sample_input_label: "Input",
+    sample_output_label: "Output",
+    sample_note: "Trace the example by hand before writing code.",
     example_input: "3 2\n1 2 3\n1 2\n2 3\n",
     example_output: "3\n5\n",
     source_label: "Your code",

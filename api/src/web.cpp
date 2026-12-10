@@ -36,9 +36,15 @@ struct Words {
   std::string_view start;
   std::string_view empty;
   std::string_view limit_label;
+  std::string_view limits_time_label;
+  std::string_view limits_memory_label;
+  std::string_view limits_reserved_label;
   std::string_view used_memory_label;
   std::string_view reserved_memory_label;
   std::string_view example_label;
+  std::string_view sample_input_label;
+  std::string_view sample_output_label;
+  std::string_view sample_note;
   std::string_view source_label;
   std::string_view submit_label;
   std::string_view verdict_pending;
@@ -75,9 +81,15 @@ constexpr Words THAI_WORDS{.curriculum = "หลักสูตร",
                            .start = "เริ่มขั้นนี้",
                            .empty = "ยังไม่มีหลักสูตร",
                            .limit_label = "ขีดจำกัด",
+                           .limits_time_label = "เวลา",
+                           .limits_memory_label = "หน่วยความจำ",
+                           .limits_reserved_label = "หน่วยความจำที่จอง",
                            .used_memory_label = "ใช้จริง",
                            .reserved_memory_label = "ที่จองไว้",
                            .example_label = "ตัวอย่าง",
+                           .sample_input_label = "ข้อมูลเข้า",
+                           .sample_output_label = "ข้อมูลออก",
+                           .sample_note = "ไล่ตัวอย่างด้วยมือก่อนเขียนโค้ด",
                            .source_label = "โค้ดของคุณ",
                            .submit_label = "ส่งคำตอบ",
                            .verdict_pending = "ยังไม่มีผลการตรวจ",
@@ -115,9 +127,15 @@ constexpr Words ENGLISH_WORDS{.curriculum = "Curriculum",
                               .start = "Start this stage",
                               .empty = "No curriculum yet",
                               .limit_label = "Limits",
+                              .limits_time_label = "Time",
+                              .limits_memory_label = "Memory",
+                              .limits_reserved_label = "Reserved memory",
                               .used_memory_label = "used",
                               .reserved_memory_label = "reserved",
                               .example_label = "Example",
+                              .sample_input_label = "Input",
+                              .sample_output_label = "Output",
+                              .sample_note = "Trace the example by hand before writing code.",
                               .source_label = "Your code",
                               .submit_label = "Submit",
                               .verdict_pending = "No verdict yet",
@@ -290,11 +308,17 @@ auto task_model(const Locale& locale, const TaskPage& task, std::string_view sit
   data["verdict_stream_url"] = "/tasks/" + task.id + "/verdict/stream";
   data["task"] = {{"title", label(locale, task.title_en, task.title_th)},
                   {"limit_label", std::string{words.limit_label}},
+                  {"limits_time_label", std::string{words.limits_time_label}},
+                  {"limits_memory_label", std::string{words.limits_memory_label}},
+                  {"limits_reserved_label", std::string{words.limits_reserved_label}},
                   {"time_ms", task.time_limit_ms},
                   {"used_memory_label", std::string{words.used_memory_label}},
                   {"memory_used_mb", task.memory_used_limit_mb},
                   {"reserved_memory_label", std::string{words.reserved_memory_label}},
                   {"memory_reserved_mb", task.memory_reserved_limit_mb},
+                  {"sample_input_label", std::string{words.sample_input_label}},
+                  {"sample_output_label", std::string{words.sample_output_label}},
+                  {"sample_note", std::string{words.sample_note}},
                   {"statement", label(locale, task.statement_en, task.statement_th)},
                   {"example_input", task.example_input},
                   {"example_output", task.example_output},
