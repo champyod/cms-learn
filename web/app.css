@@ -104,3 +104,17 @@ details > ul {
   font-family: var(--font-mono);
   font-variant-numeric: slashed-zero tabular-nums;
 }
+
+/* A skeleton is the shape of what is coming, drawn in the surface tone: the same boxes the loaded row
+   will occupy, so nothing jumps when the data arrives. It travels the one duration so the pulse reads as
+   waiting rather than as breakage, and the reduced-motion rule above leaves it a still, flat block. */
+.skeleton {
+  border-radius: var(--radius);
+  background-color: var(--surface-2);
+  animation: skeleton-pulse var(--motion-duration) ease-in-out infinite alternate;
+}
+
+@keyframes skeleton-pulse {
+  from { opacity: 0.45; }
+  to { opacity: 1; }
+}

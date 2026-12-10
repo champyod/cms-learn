@@ -7,7 +7,10 @@ namespace cms::api {
 namespace {
 
 constexpr std::string_view PENDING_FRAGMENT =
-    R"(<section class="mt-8" id="verdict"><p class="opacity-70">{{ verdict_pending }}</p></section>)";
+    R"(<section class="mt-8" id="verdict"><p class="opacity-70">{{ verdict_pending }}</p>)"
+    R"(<div class="mt-2 grid gap-2" aria-hidden="true">)"
+    R"(<div class="skeleton h-3 w-32"></div><div class="skeleton h-3 w-48"></div>)"
+    R"(<div class="skeleton h-3 w-40"></div></div></section>)";
 constexpr std::string_view FINISHED_FRAGMENT =
     R"(<section class="mt-8" id="verdict"><p class="opacity-70">{{ verdict_label }}</p></section>)";
 

@@ -123,6 +123,13 @@ export function Task({ mode, data }: { mode: Mode; data: TaskFixture }) {
           >
             <section className="mt-8" id="verdict">
               <p className="opacity-70">{slot(mode, "verdict_pending", data.verdict_pending)}</p>
+              {/* The waiting state is drawn as the shape of what arrives: three lines where the verdict's
+                  own lines will sit, so the panel does not jump when the stream replaces it. */}
+              <div className="mt-2 grid gap-2" aria-hidden="true">
+                <div className="skeleton h-3 w-32" />
+                <div className="skeleton h-3 w-48" />
+                <div className="skeleton h-3 w-40" />
+              </div>
             </section>
           </div>
           {mode === "template" && <script src="/static/verdict.js" defer />}
