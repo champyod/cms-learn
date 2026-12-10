@@ -7,6 +7,7 @@ import type {
   DifficultySquare,
   EmptySuggestion,
   LevelChoice,
+  PageLink,
   TaskListFixture,
   TaskListRow,
   TopicChoice,
@@ -36,6 +37,57 @@ const placeholderTopic: TopicChoice = { id: "t", label: "" };
 const placeholderSquare: DifficultySquare = { id: "0", is_filled: false };
 const placeholderTag: TopicTag = { id: "t", label: "" };
 const placeholderSuggestion: EmptySuggestion = { id: "s", label: "", href: "" };
+const placeholderPage: PageLink = { id: "p", label: "", href: "", is_current: false };
+
+/// The pager bar: previous, every page number, next. One page is not a pager, so the whole bar is behind
+/// `has_pager` in the template and absent in the preview when the bank fits on one page.
+function Pager({ mode, data }: { mode: Mode; data: TaskListFixture }) {
+  return (
+    <nav className="mt-6 flex flex-wrap items-center gap-1 text-sm" aria-label={slot(mode, "pager_label", "pager")}>
+      <a className="btn btn-ghost btn-sm" href={slot(mode, "pager_previous_href", data.pager_previous_href)}>
+        {slot(mode, "pager_previous_label", data.pager_previous_label)}
+      </a>
+      <RepeatList
+        mode={mode}
+        tag="span"
+        className="flex items-center gap-1"
+        alias="page"
+        collection="pager_pages"
+        items={data.pager_pages}
+        placeholder={placeholderPage}
+      >
+        {(page) => (
+          <span>
+            {mode === "template" ? (
+              <>
+                {when(mode, "page.is_current")}
+                <span className="btn btn-sm pointer-events-none border border-base-300 bg-base-200 digits">
+                  {slot(mode, "page.label", page.label)}
+                </span>
+                {otherwise(mode)}
+                <a className="btn btn-ghost btn-sm digits" href={slot(mode, "page.href", page.href)}>
+                  {slot(mode, "page.label", page.label)}
+                </a>
+                {endWhen(mode)}
+              </>
+            ) : page.is_current ? (
+              <span className="btn btn-sm pointer-events-none border border-base-300 bg-base-200 digits">
+                {slot(mode, "page.label", page.label)}
+              </span>
+            ) : (
+              <a className="btn btn-ghost btn-sm digits" href={slot(mode, "page.href", page.href)}>
+                {slot(mode, "page.label", page.label)}
+              </a>
+            )}
+          </span>
+        )}
+      </RepeatList>
+      <a className="btn btn-ghost btn-sm" href={slot(mode, "pager_next_href", data.pager_next_href)}>
+        {slot(mode, "pager_next_label", data.pager_next_label)}
+      </a>
+    </nav>
+  );
+}
 
 /// The sentence an empty result shows, and the filters it offers to drop. The nearest alternative comes
 /// first: the narrowing that is still standing, widest last, so the reader's shortest path is the top link.
@@ -311,6 +363,9 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
               )}
             </RepeatList>
           </table>
+          {when(mode, "has_pager")}
+          <Pager mode={mode} data={data} />
+          {endWhen(mode)}
           {otherwise(mode)}
           <EmptyResult mode={mode} data={data} />
           {endWhen(mode)}
@@ -361,6 +416,7 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
       ) : (
         <EmptyResult mode={mode} data={data} />
       )}
+      {mode === "design" && data.has_pager && <Pager mode={mode} data={data} />}
     </>
   );
 }

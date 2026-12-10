@@ -294,6 +294,14 @@ export interface EmptySuggestion {
   href: string;
 }
 
+/// One page of the bank, as the pager bar names it.
+export interface PageLink {
+  id: string;
+  label: string;
+  href: string;
+  is_current: boolean;
+}
+
 /// The all-tasks page: two filters, the words they need, and the sentence an empty result shows.
 export interface TaskListFixture {
   site_name: string;
@@ -312,6 +320,15 @@ export interface TaskListFixture {
   /// The filters an empty result offers to drop, nearest first.
   has_suggestions: boolean;
   empty_suggestions: EmptySuggestion[];
+  /// The pager bar: every page the bank fits into, its current one, and the two the reader steps through.
+  /// Empty when the bank fits on one page, because a pager with one page is furniture.
+  has_pager: boolean;
+  pager_pages: PageLink[];
+  pager_label: string;
+  pager_previous_label: string;
+  pager_previous_href: string;
+  pager_next_label: string;
+  pager_next_href: string;
   stage_note: string;
   topics_line: string;
   filter_level_name: string;
@@ -350,6 +367,17 @@ export const taskListFixture: Record<Locale, TaskListFixture> = {
       { id: "drop-topics", label: "ลองทุกหัวข้อ", href: "/tasks?level=1500-1800" },
       { id: "drop-all", label: "ล้างตัวกรองทั้งหมด", href: "/tasks" },
     ],
+    has_pager: true,
+    pager_pages: [
+      { id: "1", label: "1", href: "/tasks?page=1", is_current: false },
+      { id: "2", label: "2", href: "/tasks?page=2", is_current: true },
+      { id: "3", label: "3", href: "/tasks?page=3", is_current: false },
+    ],
+    pager_label: "การแบ่งหน้า",
+    pager_previous_label: "ก่อนหน้า",
+    pager_previous_href: "/tasks?page=1",
+    pager_next_label: "ถัดไป",
+    pager_next_href: "/tasks?page=3",
     stage_note: "ขั้น: ทองแดง",
     topics_line: "io, complexity",
     filter_level_name: "ค่าย 1",
@@ -402,10 +430,21 @@ export const taskListFixture: Record<Locale, TaskListFixture> = {
     empty_label: "No task matches this filter",
     has_suggestions: true,
     empty_suggestions: [
-      { id: "drop-level", label: "Try every level", href: "/tasks?topic:io=on" },
+      { id: "drop-level", label: "Try every level", href: "/tasks?topic:complexity=on&topic:io=on" },
       { id: "drop-topics", label: "Try every topic", href: "/tasks?level=1500-1800" },
       { id: "drop-all", label: "Clear every filter", href: "/tasks" },
     ],
+    has_pager: true,
+    pager_pages: [
+      { id: "1", label: "1", href: "/tasks?page=1", is_current: false },
+      { id: "2", label: "2", href: "/tasks?page=2", is_current: true },
+      { id: "3", label: "3", href: "/tasks?page=3", is_current: false },
+    ],
+    pager_label: "Pages",
+    pager_previous_label: "Previous",
+    pager_previous_href: "/tasks?page=1",
+    pager_next_label: "Next",
+    pager_next_href: "/tasks?page=3",
     stage_note: "Stage: Bronze",
     topics_line: "io, complexity",
     filter_level_name: "Camp 1",

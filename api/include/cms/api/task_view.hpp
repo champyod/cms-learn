@@ -71,6 +71,20 @@ struct TaskListFilters {
   std::vector<std::string> topics;
   /// The applied stage's tags, the same rule as `topics`.
   std::vector<std::string> stage_topics;
+  /// The page the request asked for, 1-based, and how many rows a page holds. The route clamps both; the
+  /// reader here only slices, so the page never has to be re-read to know how many there are.
+  std::int32_t page{1};
+  std::int32_t page_size{25};
+};
+
+/// @brief One page of the bank: the rows it shows and the count the pager divides.
+struct TaskListSlice {
+  /// Every row the filters left, before paging: the pager's denominator.
+  std::int64_t total{0};
+  /// The page this slice is, clamped into `1..ceil(total / page_size)`, and the size it was cut by.
+  std::int32_t page{1};
+  std::int32_t page_size{25};
+  std::vector<TaskListItem> rows;
 };
 
 /// @brief The published, visible tasks the filters leave, easiest first.
@@ -84,8 +98,9 @@ struct TaskListFilters {
 /// reason the read failed.
 ///
 /// A task with no visibility row is absent for a learner and present for a reader, the same rule the task
-/// page applies, so the list cannot show a link the page would then refuse.
-[[nodiscard]] Result<std::vector<TaskListItem>> read_task_list(
+/// page applies, so the list cannot show a link the page would then refuse. The rows are cut to the page the
+/// filters name, and the count the pager divides travels beside them.
+[[nodiscard]] Result<TaskListSlice> read_task_list(
     db::connection& database, const TaskListFilters& filters,
     std::span<const std::int64_t> audience, bool may_read_hidden);
 

@@ -19,6 +19,7 @@
 #include <cms/api/http.hpp>
 #include <cms/api/progress_view.hpp>
 #include <cms/api/route_text.hpp>
+#include <cms/api/settings_defaults.hpp>
 #include <cms/api/settings_page.hpp>
 #include <cms/api/settings_route.hpp>
 #include <cms/api/settings_view.hpp>
@@ -505,6 +506,25 @@ auto register_task_list_route(const std::shared_ptr<SettingsStore>& store,
         page.topics = selected;
         filters.topics = selected;
 
+        // One number for the whole bank, read from the settings the page already loads elsewhere: a paging
+        // size invented per request would make the same filter show a different page to two readers.
+        const auto snapshot = store->load();
+        if (snapshot == nullptr) {
+          callback(text_response(std::string{INTERNAL_ERROR_BODY},
+                                 drogon::k500InternalServerError));
+          return;
+        }
+        const auto requested_page = request->getParameter("page");
+        auto page_number = std::int32_t{1};
+        if (!requested_page.empty() && !parse_whole_number(requested_page, page_number)) {
+          callback(text_response("the page is a whole number", drogon::k400BadRequest));
+          return;
+        }
+        const auto page_size =
+            static_cast<std::int32_t>(setting_int(*snapshot, "ui.page_size"));
+        filters.page = page_number;
+        filters.page_size = page_size;
+
         const auto listed =
             read_task_list(database, filters, viewer->audience, permitted.has_value());
         if (!listed) {
@@ -512,7 +532,10 @@ auto register_task_list_route(const std::shared_ptr<SettingsStore>& store,
                                  drogon::k500InternalServerError));
           return;
         }
-        page.tasks = *listed;
+        page.page = listed->page;
+        page.page_size = listed->page_size;
+        page.total = listed->total;
+        page.tasks = std::move(listed->rows);
         // One read for the whole list, and only for a learner: an administrator's or a visitor's rows
         // carry no marker, because the marks are the learner's own record rather than a property of the
         // task.

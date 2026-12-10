@@ -1,6 +1,7 @@
 #include <cms/api/task_view.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <map>
@@ -458,7 +459,7 @@ auto carries_one_of(const std::vector<std::string>& wanted, const std::set<std::
 
 auto read_task_list(db::connection& database, const TaskListFilters& filters,
                std::span<const std::int64_t> audience, bool may_read_hidden)
-    -> Result<std::vector<TaskListItem>> {
+    -> Result<TaskListSlice> {
   if (!may_read_hidden && audience.empty()) {
     return std::unexpected(
         Error::make(ErrorCode::invalid_argument, "the audience is empty; a request carries its viewer"));
@@ -493,7 +494,23 @@ auto read_task_list(db::connection& database, const TaskListFilters& filters,
       }
       return left.id < right.id;
     });
-    return listed;
+
+    // The page is clamped rather than refused: a bookmarked page past the end shows the last page, and one
+    // before the first shows the first, because a 404 for a filter change is worse than the nearest page.
+    auto slice = TaskListSlice{};
+    slice.page_size = filters.page_size > 0 ? filters.page_size : 25;
+    slice.total = static_cast<std::int64_t>(listed.size());
+    const auto page_count = (slice.total + slice.page_size - 1) / slice.page_size;
+    const auto last_page = page_count == 0 ? std::int32_t{1} : static_cast<std::int32_t>(page_count);
+    slice.page = std::clamp(filters.page, std::int32_t{1}, last_page);
+    const auto begin = static_cast<std::size_t>(slice.page - 1) *
+                       static_cast<std::size_t>(slice.page_size);
+    const auto end = std::min(listed.size(), begin + static_cast<std::size_t>(slice.page_size));
+    if (begin < end) {
+      slice.rows.assign(listed.begin() + static_cast<std::ptrdiff_t>(begin),
+                        listed.begin() + static_cast<std::ptrdiff_t>(end));
+    }
+    return slice;
   } catch (const std::exception& error) {
     return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));
   }

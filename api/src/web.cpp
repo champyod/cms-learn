@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <optional>
@@ -77,6 +78,9 @@ struct Words {
   std::string_view try_every_level;
   std::string_view try_every_topic;
   std::string_view clear_filters;
+  std::string_view pager_previous;
+  std::string_view pager_next;
+  std::string_view pager_label;
   std::string_view stage;
   std::string_view progress_heading;
   std::string_view progress_lede;
@@ -125,6 +129,9 @@ constexpr Words THAI_WORDS{.curriculum = "หลักสูตร",
                            .try_every_level = "ลองทุกระดับ",
                            .try_every_topic = "ลองทุกหัวข้อ",
                            .clear_filters = "ล้างตัวกรองทั้งหมด",
+                           .pager_previous = "ก่อนหน้า",
+                           .pager_next = "ถัดไป",
+                           .pager_label = "การแบ่งหน้า",
                            .stage = "ขั้น",
                            .progress_heading = "ความคืบหน้า",
                            .progress_lede = "ทุกตัวเลขในหน้านี้มาจากแถวที่บันทึกไว้จริง",
@@ -174,6 +181,9 @@ constexpr Words ENGLISH_WORDS{.curriculum = "Curriculum",
                               .try_every_level = "Try every level",
                               .try_every_topic = "Try every topic",
                               .clear_filters = "Clear every filter",
+                              .pager_previous = "Previous",
+                              .pager_next = "Next",
+                              .pager_label = "Pages",
                               .stage = "Stage",
                               .progress_heading = "Progress",
                               .progress_lede = "Every number here comes from a stored row",
@@ -446,6 +456,46 @@ auto task_list_model(const Locale& locale, const TaskListPage& page,
   }
   data["has_suggestions"] = !suggestions.empty();
   data["empty_suggestions"] = std::move(suggestions);
+
+  // The pager: one link per page, carrying the filters this request ran with, so stepping a page cannot
+  // silently drop the narrowing the reader chose. A single page is not a pager, so nothing is emitted.
+  const auto page_count = page.total == 0
+                              ? std::int64_t{1}
+                              : (page.total + page.page_size - 1) / page.page_size;
+  auto base_query = std::string{};
+  for (const auto& topic_id : page.topics) {
+    if (!base_query.empty()) {
+      base_query += "&";
+    }
+    base_query += "topic:" + topic_id + "=on";
+  }
+  if (page.level_min != 0) {
+    if (!base_query.empty()) {
+      base_query += "&";
+    }
+    base_query += "level=" + std::to_string(page.level_min) + "-" + std::to_string(page.level_max);
+  }
+  const auto page_href = [&base_query](std::int64_t number) {
+    auto query = base_query;
+    if (!query.empty()) {
+      query += "&";
+    }
+    query += "page=" + std::to_string(number);
+    return "/tasks?" + query;
+  };
+  data["has_pager"] = page_count > 1;
+  data["pager_pages"] = nlohmann::json::array();
+  for (auto number = std::int64_t{1}; number <= page_count; ++number) {
+    data["pager_pages"].push_back({{"id", std::to_string(number)},
+                                   {"label", std::to_string(number)},
+                                   {"href", page_href(number)},
+                                   {"is_current", number == page.page}});
+  }
+  data["pager_previous_label"] = std::string{words.pager_previous};
+  data["pager_next_label"] = std::string{words.pager_next};
+  data["pager_label"] = std::string{words.pager_label};
+  data["pager_previous_href"] = page_href(std::max<std::int64_t>(1, page.page - 1));
+  data["pager_next_href"] = page_href(std::min<std::int64_t>(page_count, page.page + 1));
   data["tasks"] = nlohmann::json::array();
   for (const auto& task : page.tasks) {
     // The number is the stored difficulty; the squares are drawn from it, never stored beside it.

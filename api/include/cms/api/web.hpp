@@ -143,6 +143,11 @@ struct TaskListPage {
   std::string stage_title_th;
   /// The selected vocabulary ids, in the order the request named them.
   std::vector<std::string> topics;
+  /// The page shown, how many rows a page holds, and how many rows there are across every page. The pager
+  /// divides `total` by `page_size` and never trusts a request's own arithmetic.
+  std::int32_t page{1};
+  std::int32_t page_size{25};
+  std::int64_t total{0};
   /// One mark per task id for the requesting learner; empty when the request carries no learner.
   std::map<std::string, TaskMark> marks;
   std::vector<TaskListItem> tasks;
