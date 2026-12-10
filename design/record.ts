@@ -1,10 +1,83 @@
 // The design decisions, applied by the dev server.
 //
-// answers.json records the choices taken in the decision track (see design/HANDOFF.md). The theme
-// layer turns the decisions that map onto CSS variables into one declaration list and sets them on
-// the document element, so the real pages render in the recorded direction without a second copy of
-// the product. What the record does not yet fill keeps its shipped value from web/tokens.css.
-import answers from "./answers.json";
+// docs/design-decisions.md records the choices taken in the decision track. The theme layer turns
+// the decisions that map onto CSS variables into one declaration list and sets them on the document
+// element, so the real pages render in the recorded direction without a second copy of the product.
+// What the record does not yet fill keeps its shipped value from web/tokens.css. The answers below
+// restate the decided rows of docs/design-decisions.md; a row marked open contributes nothing here.
+const answers: Record<string, string[]> = {
+  energy: ["balanced"],
+  technicality: ["tool"],
+  era: ["terminal"],
+  voice: ["neutral"],
+  logo: ["mark-word"],
+  ground: ["warm-dark"],
+  accent: ["emerald"],
+  "accent-count": ["one-plus"],
+  scheme: ["ink-emerald"],
+  "light-set": ["deepened"],
+  status: ["dual"],
+  contrast: ["aaa"],
+  theme: ["os"],
+  "colour-hierarchy": ["type-plus-rule"],
+  pairing: ["three"],
+  "latin-face": ["inter"],
+  "thai-face": ["prompt"],
+  "display-face": ["serif"],
+  scale: ["1.333"],
+  "base-size": ["16"],
+  measure: ["full"],
+  hierarchy: ["all"],
+  numerals: ["mono-slashed"],
+  "code-face": ["distinct"],
+  shell: ["split"],
+  width: ["1024"],
+  grid: ["single"],
+  density: ["statement-air"],
+  "nav-ia": ["three"],
+  "header-info": ["set-links-search"],
+  home: ["map"],
+  "task-list": ["table"],
+  spacing: ["4"],
+  "muted-tone": ["darken"],
+  radius: ["2"],
+  elevation: ["thick"],
+  texture: ["noise"],
+  "button-prominence": ["solid"],
+  "button-form": ["rect"],
+  input: ["prompt-placeholder-chevron"],
+  "topic-chooser": ["tokens-above-filtered-list"],
+  table: ["sticky"],
+  difficulty: ["number-dots-band"],
+  empty: ["suggestion"],
+  loading: ["skeleton"],
+  error: ["page"],
+  "error-page-layout": ["page-tui"],
+  "statement-layout": ["resizable-collapsible"],
+  "statement-mode": ["mixed"],
+  editor: ["follow-page"],
+  "submit-placement": ["floating-shortcut"],
+  verdict: ["numbered-expand-in-place"],
+  "sample-note": ["trace-the-example"],
+  "sample-io": ["tabs-side-by-side-note"],
+  limits: ["table"],
+  "motion-level": ["a-win-worth-watching"],
+  "motion-duration": ["400"],
+  "motion-curve": ["spring"],
+  "progress-anim": ["count-up"],
+  sound: ["silent"],
+  "lang-switch": ["header-select"],
+  "locale-address": ["path-prefix"],
+  "locale-first-visit": ["browser-fallback-base"],
+  focus: ["accent-ring"],
+  "text-size": ["browser-zoom"],
+  "theme-toggle": ["header-icon"],
+  "reduced-motion": ["always-honour"],
+  "task-card": ["title-difficulty-topics-state"],
+  paging: ["paged"],
+  "pager-anatomy": ["page-numbers"],
+  "statement-language": ["control-on-statement"],
+};
 
 interface GroundOption {
   bg: string;
@@ -58,7 +131,7 @@ type Demo = (typeof CATALOGUE)["ground"]["warm-dark"];
 const optionDemo = (dimensionId: string, optionId: string): Demo | undefined => {
   const dimension = CATALOGUE[dimensionId];
   if (dimension === undefined) return undefined;
-  const chosen = answers[dimensionId as keyof typeof answers];
+  const chosen = answers[dimensionId];
   if (!Array.isArray(chosen) || chosen[0] !== optionId) return undefined;
   return dimension[optionId];
 };
