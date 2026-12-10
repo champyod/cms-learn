@@ -458,7 +458,7 @@ TEST_CASE("the standard the compiler is handed is the task's, then the site's, b
     SKIP("CMSLEAN_TEST_DSN is not set");
   }
   auto database = live_database();
-  const auto client = live_client();
+  const auto& client = live_client();
   // The audited writes below name this administrator, and audit_events carries a foreign key to the row, so
   // the account exists before anything it signs.
   database.execute_text("INSERT INTO admin_accounts (id, handle, status) "
@@ -530,7 +530,7 @@ TEST_CASE("the detail level the site and the task name is the level the stored v
     SKIP("CMSLEAN_TEST_DSN is not set");
   }
   auto database = live_database();
-  const auto client = live_client();
+  const auto& client = live_client();
   // The audited writes below name this administrator, and audit_events carries a foreign key to the row.
   database.execute_text("INSERT INTO admin_accounts (id, handle, status) "
                         "VALUES ($1::uuid, 'detail_probe', 'active') ON CONFLICT (id) DO NOTHING",
@@ -620,7 +620,7 @@ TEST_CASE("the detail level the site and the task name is the level the stored v
   CHECK(*bad_site == "0");
   const auto refused_site = cms::judge::resolve_verdict_detail(*bad_site, "");
   REQUIRE(!refused_site.has_value());
-  CHECK(refused_site.error().message.find("0") != std::string::npos);
+  CHECK(refused_site.error().message.find('0') != std::string::npos);
   write_task_detail(client, "\"9\"");
   const auto bad_field = cms::judge::task_verdict_detail(database, DETAIL_TASK, TASK_VERSION);
   REQUIRE(bad_field.has_value());
@@ -628,7 +628,7 @@ TEST_CASE("the detail level the site and the task name is the level the stored v
   CHECK(*bad_field == "9");
   const auto refused_field = cms::judge::resolve_verdict_detail(*bad_site, **bad_field);
   REQUIRE(!refused_field.has_value());
-  CHECK(refused_field.error().message.find("9") != std::string::npos);
+  CHECK(refused_field.error().message.find('9') != std::string::npos);
 
   clear_detail_fixtures(client);
 }

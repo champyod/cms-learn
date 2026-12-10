@@ -168,7 +168,7 @@ TEST_CASE("a task's standard wins over the site's and an unknown one is refused 
 
   // The accepted list is one declaration, and every member compiles a task without a refusal.
   for (const auto accepted : cms::judge::k_cpp_standards) {
-    const auto chosen = cms::judge::resolve_cpp_standard(std::string{accepted}, "");
+    const auto chosen = cms::judge::resolve_cpp_standard(accepted, "");
     REQUIRE(chosen.has_value());
     CHECK(*chosen == accepted);
   }
@@ -187,14 +187,14 @@ TEST_CASE("a task's verdict detail wins over the site's, and an unknown level is
   const auto unknown = cms::judge::resolve_verdict_detail("5", "");
   REQUIRE(!unknown.has_value());
   CHECK(unknown.error().code == cms::ErrorCode::invalid_argument);
-  CHECK(unknown.error().message.find("5") != std::string::npos);
+  CHECK(unknown.error().message.find('5') != std::string::npos);
 
   const auto missing = cms::judge::resolve_verdict_detail("", "");
   REQUIRE(!missing.has_value());
   CHECK(missing.error().message.find("judge.verdict_detail") != std::string::npos);
 
   for (const auto accepted : cms::judge::k_verdict_detail_levels) {
-    const auto chosen = cms::judge::resolve_verdict_detail(std::string{accepted}, "");
+    const auto chosen = cms::judge::resolve_verdict_detail(accepted, "");
     REQUIRE(chosen.has_value());
     CHECK(cms::judge::verdict_detail_name(*chosen) == accepted);
   }

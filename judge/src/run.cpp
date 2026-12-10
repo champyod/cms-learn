@@ -139,7 +139,7 @@ auto clipped(std::string_view text) -> std::string {
     return std::string{text};
   }
   auto end = VERDICT_DATA_BYTES;
-  while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) {
+  while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0U) == 0x80U) {
     --end;
   }
   return std::string{text.substr(0, end)};
