@@ -489,6 +489,7 @@ export interface SigninFixture {
   title: string;
   lede: string;
   email_label: string;
+  email_placeholder: string;
   password_label: string;
   submit_label: string;
   signup_label: string;
@@ -501,6 +502,7 @@ export interface SignupFixture {
   title: string;
   lede: string;
   email_label: string;
+  email_placeholder: string;
   handle_label: string;
   password_label: string;
   submit_label: string;
@@ -514,6 +516,7 @@ export const signinFixture: Record<Locale, SigninFixture> = {
     title: "เข้าสู่ระบบ",
     lede: "ใช้บัญชีที่ยืนยันอีเมลแล้วเพื่อเข้าสู่ระบบ",
     email_label: "อีเมล",
+    email_placeholder: "you@example.com",
     password_label: "รหัสผ่าน",
     submit_label: "เข้าสู่ระบบ",
     signup_label: "ยังไม่มีบัญชี? สมัครสมาชิก",
@@ -524,6 +527,7 @@ export const signinFixture: Record<Locale, SigninFixture> = {
     title: "Sign in",
     lede: "Use an account whose email is verified to sign in.",
     email_label: "Email",
+    email_placeholder: "you@example.com",
     password_label: "Password",
     submit_label: "Sign in",
     signup_label: "No account yet? Sign up",
@@ -537,6 +541,7 @@ export const signupFixture: Record<Locale, SignupFixture> = {
     title: "สมัครสมาชิก",
     lede: "สร้างบัญชี แล้วยืนยันอีเมลของคุณก่อนเข้าสู่ระบบ",
     email_label: "อีเมล",
+    email_placeholder: "you@example.com",
     handle_label: "ชื่อผู้ใช้",
     password_label: "รหัสผ่าน",
     submit_label: "สมัครสมาชิก",
@@ -548,6 +553,7 @@ export const signupFixture: Record<Locale, SignupFixture> = {
     title: "Sign up",
     lede: "Create an account and verify your email before signing in.",
     email_label: "Email",
+    email_placeholder: "you@example.com",
     handle_label: "Username",
     password_label: "Password",
     submit_label: "Sign up",

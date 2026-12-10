@@ -82,6 +82,8 @@ auto signin_model(const Locale& locale, std::string_view site_name, std::string_
   data["title"] = label(locale, ENGLISH_SIGNIN.title, THAI_SIGNIN.title);
   data["lede"] = label(locale, ENGLISH_SIGNIN.lede, THAI_SIGNIN.lede);
   data["email_label"] = label(locale, ENGLISH_SIGNIN.email_label, THAI_SIGNIN.email_label);
+  // An address shape, not a translated word: the example is the same in both locales and names no product.
+  data["email_placeholder"] = "you@example.com";
   data["password_label"] =
       label(locale, ENGLISH_SIGNIN.password_label, THAI_SIGNIN.password_label);
   data["submit_label"] = label(locale, ENGLISH_SIGNIN.submit_label, THAI_SIGNIN.submit_label);
@@ -98,6 +100,7 @@ auto signup_model(const Locale& locale, std::string_view site_name, std::string_
   data["title"] = label(locale, ENGLISH_SIGNUP.title, THAI_SIGNUP.title);
   data["lede"] = label(locale, ENGLISH_SIGNUP.lede, THAI_SIGNUP.lede);
   data["email_label"] = label(locale, ENGLISH_SIGNUP.email_label, THAI_SIGNUP.email_label);
+  data["email_placeholder"] = "you@example.com";
   data["handle_label"] = label(locale, ENGLISH_SIGNUP.handle_label, THAI_SIGNUP.handle_label);
   data["password_label"] =
       label(locale, ENGLISH_SIGNUP.password_label, THAI_SIGNUP.password_label);

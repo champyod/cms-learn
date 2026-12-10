@@ -1,6 +1,7 @@
 import { slot, type Mode } from "../slots.ts";
 import type { SignupFixture } from "../fixtures.ts";
 import { Button } from "../components/Button.tsx";
+import { PromptField } from "../components/PromptField.tsx";
 import { Layout } from "./layout.tsx";
 
 // The sign-up page. Like the sign-in form it writes no value attribute, so a refused submission is shown a
@@ -23,36 +24,30 @@ export function Signup({ mode, data }: { mode: Mode; data: SignupFixture }) {
             action={slot(mode, "action", "/signup")}
             onSubmit={mode === "template" ? undefined : (event) => event.preventDefault()}
           >
-            <label className="form-control">
-              <span className="label-text">{slot(mode, "email_label", data.email_label)}</span>
-              <input
-                className="input input-bordered w-full"
-                type="email"
-                name="email"
-                autoComplete="email"
-                required
-              />
-            </label>
-            <label className="form-control">
-              <span className="label-text">{slot(mode, "handle_label", data.handle_label)}</span>
-              <input
-                className="input input-bordered w-full"
-                type="text"
-                name="handle"
-                autoComplete="username"
-                required
-              />
-            </label>
-            <label className="form-control">
-              <span className="label-text">{slot(mode, "password_label", data.password_label)}</span>
-              <input
-                className="input input-bordered w-full"
-                type="password"
-                name="password"
-                autoComplete="new-password"
-                required
-              />
-            </label>
+            <PromptField
+              mode={mode}
+              name="email"
+              label={slot(mode, "email_label", data.email_label)}
+              type="email"
+              autoComplete="email"
+              isRequired
+              placeholder={slot(mode, "email_placeholder", data.email_label)}
+            />
+            <PromptField
+              mode={mode}
+              name="handle"
+              label={slot(mode, "handle_label", data.handle_label)}
+              autoComplete="username"
+              isRequired
+            />
+            <PromptField
+              mode={mode}
+              name="password"
+              label={slot(mode, "password_label", data.password_label)}
+              type="password"
+              autoComplete="new-password"
+              isRequired
+            />
             <Button className="mt-2" size="sm">{slot(mode, "submit_label", data.submit_label)}</Button>
           </form>
 

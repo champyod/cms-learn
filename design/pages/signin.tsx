@@ -1,6 +1,7 @@
 import { slot, type Mode } from "../slots.ts";
 import type { SigninFixture } from "../fixtures.ts";
 import { Button } from "../components/Button.tsx";
+import { PromptField } from "../components/PromptField.tsx";
 import { Layout } from "./layout.tsx";
 
 // The sign-in page. Neither input carries a default: the form is written again empty on every visit, so a
@@ -23,26 +24,23 @@ export function Signin({ mode, data }: { mode: Mode; data: SigninFixture }) {
             action={slot(mode, "action", "/signin")}
             onSubmit={mode === "template" ? undefined : (event) => event.preventDefault()}
           >
-            <label className="form-control">
-              <span className="label-text">{slot(mode, "email_label", data.email_label)}</span>
-              <input
-                className="input input-bordered w-full"
-                type="email"
-                name="email"
-                autoComplete="email"
-                required
-              />
-            </label>
-            <label className="form-control">
-              <span className="label-text">{slot(mode, "password_label", data.password_label)}</span>
-              <input
-                className="input input-bordered w-full"
-                type="password"
-                name="password"
-                autoComplete="current-password"
-                required
-              />
-            </label>
+            <PromptField
+              mode={mode}
+              name="email"
+              label={slot(mode, "email_label", data.email_label)}
+              type="email"
+              autoComplete="email"
+              isRequired
+              placeholder={slot(mode, "email_placeholder", data.email_label)}
+            />
+            <PromptField
+              mode={mode}
+              name="password"
+              label={slot(mode, "password_label", data.password_label)}
+              type="password"
+              autoComplete="current-password"
+              isRequired
+            />
             <Button className="mt-2" size="sm">{slot(mode, "submit_label", data.submit_label)}</Button>
           </form>
 

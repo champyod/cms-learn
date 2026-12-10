@@ -105,6 +105,37 @@ details > ul {
   font-variant-numeric: slashed-zero tabular-nums;
 }
 
+/* A text field is a prompt line: one rule under the value, a chevron marking where typing begins, and the
+   accent on the rule while the field holds focus. The line replaces the boxed input on the pages a learner
+   types on, so the field reads as a place to answer rather than as a form control. */
+.prompt-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  border-bottom: var(--border-w) solid var(--border);
+  padding-block: var(--s-2);
+}
+
+.prompt-line:focus-within {
+  border-bottom-color: var(--accent);
+}
+
+.prompt-line > .prompt-mark {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  user-select: none;
+}
+
+.prompt-line > input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+}
+
 /* A skeleton is the shape of what is coming, drawn in the surface tone: the same boxes the loaded row
    will occupy, so nothing jumps when the data arrives. It travels the one duration so the pulse reads as
    waiting rather than as breakage, and the reduced-motion rule above leaves it a still, flat block. */
