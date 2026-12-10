@@ -99,30 +99,40 @@ auto failure_count(db::connection& database, std::string_view kind, std::string_
   return counted;
 }
 
-/// Records one more failure and returns the count including it; zero would mean the row cannot exist.
+/// Records one more failure and returns the count including it, or why the count could not be kept.
 auto record_failure(db::connection& database, std::string_view kind, std::string_view account_id)
-    -> std::int64_t {
-  const auto counted = failure_count(database, kind, account_id) + 1;
-  const auto stamp = db::now_stamp();
-  if (counted == 1) {
-    database(sqlpp::insert_into(db::signInFailures).set(
-        db::signInFailures.accountKind = std::string{kind},
-        db::signInFailures.accountId = std::string{account_id},
-        db::signInFailures.failures = counted, db::signInFailures.lastFailedAt = stamp));
-  } else {
-    database(sqlpp::update(db::signInFailures)
-                 .set(db::signInFailures.failures = counted, db::signInFailures.lastFailedAt = stamp)
-                 .where(db::signInFailures.accountKind == std::string{kind} &&
-                        db::signInFailures.accountId == std::string{account_id}));
+    -> Result<std::int64_t> {
+  try {
+    const auto counted = failure_count(database, kind, account_id) + 1;
+    const auto stamp = db::now_stamp();
+    if (counted == 1) {
+      database(sqlpp::insert_into(db::signInFailures).set(
+          db::signInFailures.accountKind = std::string{kind},
+          db::signInFailures.accountId = std::string{account_id},
+          db::signInFailures.failures = counted, db::signInFailures.lastFailedAt = stamp));
+    } else {
+      database(sqlpp::update(db::signInFailures)
+                   .set(db::signInFailures.failures = counted,
+                        db::signInFailures.lastFailedAt = stamp)
+                   .where(db::signInFailures.accountKind == std::string{kind} &&
+                          db::signInFailures.accountId == std::string{account_id}));
+    }
+    return counted;
+  } catch (const std::exception& error) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));
   }
-  return counted;
 }
 
 auto clear_failures(db::connection& database, std::string_view kind, std::string_view account_id)
-    -> void {
-  database(sqlpp::delete_from(db::signInFailures)
-               .where(db::signInFailures.accountKind == std::string{kind} &&
-                      db::signInFailures.accountId == std::string{account_id}));
+    -> Result<void> {
+  try {
+    database(sqlpp::delete_from(db::signInFailures)
+                 .where(db::signInFailures.accountKind == std::string{kind} &&
+                        db::signInFailures.accountId == std::string{account_id}));
+  } catch (const std::exception& error) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));
+  }
+  return {};
 }
 
 auto admin_row(db::connection& database, std::string_view handle) -> AccountRow {
@@ -209,7 +219,7 @@ auto set_password(db::connection& database, const SettingsSnapshot& settings,
 }
 
 auto authenticate(db::connection& database, std::string_view identifier, std::string_view password,
-                  SignInSettle settle) -> Result<Account> {
+                  const SignInSettle& settle) -> Result<Account> {
   if (identifier.empty() || password.empty()) {
     return std::unexpected(credentials_refused());
   }
@@ -235,24 +245,25 @@ auto authenticate(db::connection& database, std::string_view identifier, std::st
     return std::unexpected(credentials_refused());
   }
   if (!stored_hash_check(row.hash, password)) {
-    try {
-      const auto counted = record_failure(database, kind, row.account_id);
-      settle(sign_in_delay_seconds(counted));
-    } catch (const std::exception&) {
-      // A counter that cannot be written must not turn the refusal into a different answer: the sign-in is
-      // still refused, and only the wait it would have earned is lost.
+    // A count that cannot be written and a callback that throws are both best effort: neither may
+    // change the refusal, and the callback's own message must not reach a public form.
+    const auto counted = record_failure(database, kind, row.account_id);
+    if (counted) {
+      try {
+        settle(sign_in_delay_seconds(*counted));
+      } catch (const std::exception& error) {
+        static_cast<void>(error);
+        return std::unexpected(credentials_refused());
+      }
     }
     return std::unexpected(credentials_refused());
   }
   if (row.status != ACTIVE_STATUS) {
     return std::unexpected(credentials_refused());
   }
-  try {
-    clear_failures(database, kind, row.account_id);
-  } catch (const std::exception&) {
-    // A stale counter delays only the account it belongs to, which is cheaper than refusing a sign-in
-    // the password proved.
-  }
+  // A stale counter delays only the account it belongs to, which is cheaper than refusing a sign-in
+  // the password proved.
+  static_cast<void>(clear_failures(database, kind, row.account_id));
   return Account{.kind = std::string{kind}, .id = row.account_id};
 }
 

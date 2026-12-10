@@ -773,7 +773,7 @@ auto handle_organisations_post(const std::shared_ptr<Panel>& panel,
     callback(text_response(outcome.error().message, status_of(outcome.error().code)));
     return;
   }
-  callback(redirect(std::string{ORGANISATIONS_PATH}));
+  callback(redirect(ORGANISATIONS_PATH));
 }
 
 auto register_admin_routes(const std::shared_ptr<const db::connection_config>& database_config,

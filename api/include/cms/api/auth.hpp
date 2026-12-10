@@ -79,7 +79,7 @@ struct Account {
 /// identifier has no account to key, so it is refused immediately.
 [[nodiscard]] Result<Account> authenticate(db::connection& database, std::string_view identifier,
                                            std::string_view password,
-                                           SignInSettle settle = sleep_for_seconds);
+                                           const SignInSettle& settle = sleep_for_seconds);
 
 /// @brief Revokes the session named by @p session_id, ending it for every later request.
 [[nodiscard]] Result<void> end_session(db::connection& database, std::string_view session_id);
