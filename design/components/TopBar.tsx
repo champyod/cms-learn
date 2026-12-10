@@ -52,8 +52,6 @@ export function TopBar({ mode, site_name }: TopBarProps) {
           {slot(mode, "nav.progress", ui.nav_progress)}
         </a>
         <form className="flex items-center" action="/tasks" method="get" role="search">
-          {/* The one other field a reader types in: the same prompt line, so a search and a sign-in look
-              like the same control rather than two products' inputs. */}
           <span className="prompt-line text-sm">
             <span className="prompt-mark" aria-hidden="true">&rsaquo;</span>
             <input

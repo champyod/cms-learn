@@ -1,9 +1,7 @@
 /* cms-learn design tokens — the single source for colour, type and spacing.
  *
- * Direction: warm black ground, one emerald accent, three families, 2px radius, no shadows.
- *
- * Three families do three jobs: Inter sets Latin prose, Prompt sets Thai, and Trirong sets titles.
- * A single mono family stays for code and for numbers that must line up in a column.
+ * Direction: "judge mono" (operator, 2026-10-25). A terminal-adjacent surface: one monospace family
+ * for Latin and Thai, near-black olive ground, one status-green accent, 2px radius, no shadows.
  *
  * Two Thai-specific rules are part of the token layer, not a stylesheet detail, because they are
  * the two ways this direction breaks on Thai text:
@@ -16,9 +14,8 @@
  * Italic is not a Thai tradition either; `font-synthesis: none` stops the browser slanting glyphs
  * the family does not have, and emphasis uses weight or the accent instead.
  *
- * Every face is self-hosted so production fetches nothing at runtime. Inter, Prompt and Trirong are
- * OFL-1.1 and Arundina Sans Mono is GPL-2+, each with its licence text beside the file in
- * public/fonts/.
+ * The font file is Arundina Sans Mono (GPL-2+, Thai + Latin in one monospace design, Bitstream
+ * Vera metrics). Licence text ships beside it in public/fonts/.
  */
 
 @font-face {
@@ -29,8 +26,6 @@
   font-display: swap;
 }
 
-/* Thai and Latin are separate files on purpose: Prompt carries the Thai block and falls back to
-   Inter for Latin, so mixed text keeps each script in the family drawn for it. */
 @font-face {
   font-family: "Prompt";
   src: url("/fonts/Prompt-thai-400.woff2") format("woff2");
@@ -74,13 +69,13 @@
   font-display: swap;
   /* Deliberately NOT subset by unicode-range. Subsetting to Thai saves ~70 KB but hands Latin to
      the system mono, whose advance differs from Arundina's — mixed Thai/Latin columns then stop
-     aligning, which is what this family is here to guarantee. Measured: 8.44 px/char
+     aligning, which is the one thing this direction exists to guarantee. Measured: 8.44 px/char
      (Thai, Arundina) against 5.91 px/char (Latin, system mono) when subset. */
 }
 
 :root {
-  /* colour — warm black ground, one emerald accent. A second accent is how a learning tool starts
-     looking like a dashboard, so anything that is not "act here" stays neutral. */
+  /* colour — dark ground, one accent. Two accents is how a learning tool starts looking like a
+     dashboard, so anything that is not "act here" stays neutral. */
   --bg: #141210;
   --surface: #1a1714;
   --surface-2: #201c18;
@@ -94,15 +89,13 @@
   --accent-ink: #04120c;
   --accent-soft: #10b9811f;
 
-  /* status — judgement states only, never decoration. A hue never travels alone: every state carries
-     a glyph, so the four are still told apart without colour. */
+  /* status — judgement states only, never decoration */
   --ok: #34d399;
   --warn: #fbbf24;
   --bad: #f87171;
   --info: #60a5fa;
 
-  /* type — 16 px base on a 1.333 scale. Inter for Latin prose, Prompt for Thai, Trirong for titles,
-     and the one mono family for code and for digits that must line up. */
+  /* type */
   --font-sans: "Inter", "Prompt", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-thai: "Prompt", "Inter", sans-serif;
   --font-display: "Trirong", "Prompt", Georgia, serif;
@@ -129,13 +122,8 @@
   --border-w: 2px;
   --shadow: none;
 
-  /* texture — a fine noise at 3.5% over the ground. It is the body's own background image, so it never
-     enters the text layer and costs no element: a large flat fill reads as paper rather than as a swatch.
-     Named `--texture` rather than `--noise` because daisyUI's theme owns that name for its own layer. */
   --texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
 
-  /* motion — one duration and one curve for every change, and a spring is approximated by a curve
-     that overshoots its target by a few percent before settling. */
   --motion-duration: 400ms;
   --motion-curve: cubic-bezier(0.2, 0.9, 0.25, 1.08);
 
@@ -143,9 +131,6 @@
   text-transform: none;
 }
 
-/* Latin prose in Inter, headings in Trirong; a Thai paragraph keeps Prompt and its own metrics, so a
-   title written in Thai never borrows Latin spacing. The noise sits under everything as the page's own
-   ground, fixed so scrolling does not drag a texture past the text. */
 body {
   font-family: var(--font-sans);
   background-image: var(--texture);
@@ -153,8 +138,6 @@ body {
   background-attachment: fixed;
 }
 
-/* Light is the same hues deepened for a pale ground, chosen by the OS rather than a switch. Text keeps
-   the 7:1 floor on every one of these surfaces, and the muted tone is darkened to hold it there. */
 @media (prefers-color-scheme: light) {
   :root {
     --bg: #f7f8f3;
@@ -184,6 +167,7 @@ h3 {
   line-height: var(--lh-tight);
 }
 
+/* Thai paragraphs own their own line-height: never inherit a Latin-tuned compact value. */
 :lang(th) {
   font-family: var(--font-thai);
   line-height: var(--lh);

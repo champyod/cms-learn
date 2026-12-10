@@ -86,10 +86,6 @@ export function Task({ mode, data }: { mode: Mode; data: TaskFixture }) {
               </section>
             </div>
 
-            {/* The editor follows the page rather than scrolling on its own: the column holds its place
-                while the statement above scrolls past, so the code stays where the reader left it. It is
-                a stick, not a pinned pane — below the large breakpoint the columns stack and it scrolls
-                with everything else. */}
             <div className="lg:sticky lg:top-6 lg:self-start">
               <form
                 id="submit-form"
@@ -116,9 +112,6 @@ export function Task({ mode, data }: { mode: Mode; data: TaskFixture }) {
             </div>
           </div>
 
-          {/* Submit floats above the page rather than sitting under the editor: on a long statement the
-              button would otherwise be scrolled away from the code it submits. It carries `form`, so it
-              submits the form it names without being inside it, and that works with no script at all. */}
           <button
             className="btn btn-primary fixed bottom-6 end-6 z-20 shadow-none"
             type="submit"
@@ -142,8 +135,6 @@ export function Task({ mode, data }: { mode: Mode; data: TaskFixture }) {
           >
             <section className="mt-8" id="verdict">
               <p className="opacity-70">{slot(mode, "verdict_pending", data.verdict_pending)}</p>
-              {/* The waiting state is drawn as the shape of what arrives: three lines where the verdict's
-                  own lines will sit, so the panel does not jump when the stream replaces it. */}
               <div className="mt-2 grid gap-2" aria-hidden="true">
                 <div className="skeleton h-3 w-32" />
                 <div className="skeleton h-3 w-48" />

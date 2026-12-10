@@ -37,23 +37,11 @@ struct ProgressView {
   std::string last_solved_on;
 };
 
-/// @brief One task as the list marks it for the reader: touched, passed, or neither.
-///
-/// Solved wins over attempted: a learner who solved one version and only attempted another has solved the
-/// task, and the row must not say otherwise.
 struct TaskMark {
   bool is_attempted{false};
   bool is_solved{false};
 };
 
-/// @brief Every mark a learner has, keyed by task id.
-///
-/// @param database The connection to read through.
-/// @param learner_id The learner whose UUID names the rows.
-/// @return The marks, empty when the learner has touched nothing, or the reason the read failed.
-///
-/// One read for the whole list: the page asks once, so a row's mark and its neighbour's come from the same
-/// moment rather than from two reads that could straddle a submission.
 [[nodiscard]] Result<std::map<std::string, TaskMark>> read_task_marks(db::connection& database,
                                                                     std::string_view learner_id);
 

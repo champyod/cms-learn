@@ -23,14 +23,10 @@ constexpr std::string_view ENGLISH = "en";
 constexpr std::string_view LOCALE_LABEL_THAI = "ไทย";
 constexpr std::string_view LOCALE_LABEL_ENGLISH = "English";
 
-/// How many squares draw a difficulty, and the two edges of the one scale they divide. The content gate
-/// enforces the same 800-3500 range, so the drawing can never need a sixth square.
 constexpr auto DIFFICULTY_SQUARE_COUNT = 5;
 constexpr auto DIFFICULTY_FLOOR = 800;
 constexpr auto DIFFICULTY_CEILING = 3500;
 
-/// @brief How many of the five squares a difficulty fills, counted from the left.
-/// @return At least one square, so the lowest difficulty still reads as a mark rather than a blank.
 [[nodiscard]] auto difficulty_squares(std::int32_t difficulty) -> int {
   const auto span = DIFFICULTY_CEILING - DIFFICULTY_FLOOR;
   const auto clamped = std::clamp(difficulty, DIFFICULTY_FLOOR, DIFFICULTY_CEILING);
@@ -402,7 +398,6 @@ auto task_list_model(const Locale& locale, const TaskListPage& page,
     const auto topic_label = label(locale, topic.label_en, topic.label_th);
     const auto is_chosen =
         std::find(page.topics.begin(), page.topics.end(), topic.id) != page.topics.end();
-    // A token is a link, so it needs the address that drops it: every other filter stays as it was.
     auto without = std::string{"/tasks?"};
     auto query = std::string{};
     for (const auto& other : page.topics) {
@@ -449,16 +444,12 @@ auto task_list_model(const Locale& locale, const TaskListPage& page,
             }();
 
   data["topics"] = std::move(listed);
-  // The tokens above the list are the chosen rows of that same vocabulary, so a token and its checkbox can
-  // never disagree about the label or about whether it is on.
   data["chosen_topics"] = nlohmann::json::array();
   for (const auto& topic : data["topics"]) {
     if (topic["is_chosen"] == true) {
       data["chosen_topics"].push_back(topic);
     }
   }
-  // The list under the tokens holds only the topics still off, each a box that adds it. Two lists over one
-  // vocabulary, so a topic is in exactly one of them.
   data["unchosen_topics"] = nlohmann::json::array();
   for (const auto& topic : data["topics"]) {
     if (topic["is_chosen"] == false) {
@@ -470,9 +461,6 @@ auto task_list_model(const Locale& locale, const TaskListPage& page,
   data["attempted_label"] = std::string{words.attempted};
   data["has_tasks"] = !page.tasks.empty();
 
-  // An empty result offers the nearest alternative: the widest narrowing it can drop and still show
-  // something, its opposite, and then the whole filter. Each address is built from the filters this request
-  // actually ran with, so a suggestion can never lead to a page that applies a filter the reader never set.
   auto suggestions = nlohmann::json::array();
   const auto is_filtered = page.level_min != 0 || !page.topics.empty();
   if (is_filtered) {
@@ -501,8 +489,6 @@ auto task_list_model(const Locale& locale, const TaskListPage& page,
   data["has_suggestions"] = !suggestions.empty();
   data["empty_suggestions"] = std::move(suggestions);
 
-  // The pager: one link per page, carrying the filters this request ran with, so stepping a page cannot
-  // silently drop the narrowing the reader chose. A single page is not a pager, so nothing is emitted.
   const auto page_count = page.total == 0
                               ? std::int64_t{1}
                               : (page.total + page.page_size - 1) / page.page_size;
@@ -542,14 +528,11 @@ auto task_list_model(const Locale& locale, const TaskListPage& page,
   data["pager_next_href"] = page_href(std::min<std::int64_t>(page_count, page.page + 1));
   data["tasks"] = nlohmann::json::array();
   for (const auto& task : page.tasks) {
-    // The number is the stored difficulty; the squares are drawn from it, never stored beside it.
     auto squares = nlohmann::json::array();
     const auto filled = difficulty_squares(task.difficulty);
     for (auto index = 0; index < DIFFICULTY_SQUARE_COUNT; ++index) {
       squares.push_back({{"id", std::to_string(index)}, {"is_filled", index < filled}});
     }
-    // The row's tags are named from the vocabulary the filter offers, so a chip and a checkbox cannot
-    // carry two spellings of one topic.
     auto tags = nlohmann::json::array();
     for (const auto& id : task.topics) {
       for (const auto& topic : vocabulary) {

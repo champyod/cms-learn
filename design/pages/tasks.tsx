@@ -39,8 +39,6 @@ const placeholderTag: TopicTag = { id: "t", label: "" };
 const placeholderSuggestion: EmptySuggestion = { id: "s", label: "", href: "" };
 const placeholderPage: PageLink = { id: "p", label: "", href: "", is_current: false };
 
-/// The pager bar: previous, every page number, next. One page is not a pager, so the whole bar is behind
-/// `has_pager` in the template and absent in the preview when the bank fits on one page.
 function Pager({ mode, data }: { mode: Mode; data: TaskListFixture }) {
   return (
     <nav className="mt-6 flex flex-wrap items-center gap-1 text-sm" aria-label={slot(mode, "pager_label", "pager")}>
@@ -89,8 +87,6 @@ function Pager({ mode, data }: { mode: Mode; data: TaskListFixture }) {
   );
 }
 
-/// The sentence an empty result shows, and the filters it offers to drop. The nearest alternative comes
-/// first: the narrowing that is still standing, widest last, so the reader's shortest path is the top link.
 function EmptyResult({ mode, data }: { mode: Mode; data: TaskListFixture }) {
   const suggestions = mode === "template" ? data.empty_suggestions : data.has_suggestions ? data.empty_suggestions : [];
   return (
@@ -119,8 +115,6 @@ function EmptyResult({ mode, data }: { mode: Mode; data: TaskListFixture }) {
   );
 }
 
-/// The marker a row carries about this learner's own work: solved, attempted, or nothing at all. It is
-/// three states of one cell rather than two flags in two places, because a row can only be one of them.
 function RowState({ mode, task, data }: { mode: Mode; task: TaskListRow; data: TaskListFixture }) {
   if (mode === "template") {
     return (
@@ -259,9 +253,6 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
 
         <fieldset className="grid gap-2">
           <legend className="text-sm font-semibold">{slot(mode, "topics_label", data.topics_label)}</legend>
-          {/* The topic chooser is the chosen tokens above the list they filter: each token is a link that
-              removes it, and the list below holds only the topics still off. That is the filter, and it is
-              a plain link — the form posts the boxes, and nothing here needs a script to work. */}
           <RepeatList
             mode={mode}
             tag="ul"

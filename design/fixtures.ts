@@ -70,7 +70,6 @@ export interface TaskFixture {
   example_output: string;
   source_label: string;
   submit_label: string;
-  /// The sentence the floating button's tooltip carries: what the button does and why it is where it is.
   submit_hint: string;
   starter_source: string;
   verdict_pending: string;
@@ -246,14 +245,11 @@ export const homeFixture: Record<Locale, PageFixture> = {
   },
 };
 
-/// One square of a row's difficulty drawing: a filled square or an empty one.
 export interface DifficultySquare {
   id: string;
   is_filled: boolean;
 }
 
-/// One topic tag on a row: the vocabulary id and the label the reader sees. Both travel, so the row
-/// never has to look a name up twice or disagree with the filter's vocabulary.
 export interface TopicTag {
   id: string;
   label: string;
@@ -264,12 +260,8 @@ export interface TaskListRow {
   id: string;
   title: string;
   difficulty: number;
-  /// Five squares, filled from the left by how hard the task is. Computed from the number, never a
-  /// second stored difficulty.
   difficulty_squares: DifficultySquare[];
-  /// The topics the row belongs to, named from the one vocabulary the filter offers.
   topics: TopicTag[];
-  /// Whether this learner has a recorded attempt, and whether one of them passed.
   is_attempted: boolean;
   is_solved: boolean;
 }
@@ -278,9 +270,7 @@ export interface TaskListRow {
 export interface TopicChoice {
   id: string;
   label: string;
-  /// Whether this request already has it on, which is what the token strip above the list draws.
   is_chosen: boolean;
-  /// The address that drops this one and keeps every other filter, so a token is a link that removes it.
   href: string;
 }
 
@@ -293,16 +283,12 @@ export interface LevelChoice {
   is_chosen: boolean;
 }
 
-/// One way out of an empty result: the filter it removes and the address that removes it. The nearest
-/// alternative is the widest narrowing still standing, so a page never leaves a reader with a sentence and
-/// no next move.
 export interface EmptySuggestion {
   id: string;
   label: string;
   href: string;
 }
 
-/// One page of the bank, as the pager bar names it.
 export interface PageLink {
   id: string;
   label: string;
@@ -321,15 +307,11 @@ export interface TaskListFixture {
   apply_label: string;
   current_label: string;
   difficulty_label: string;
-  /// The two markers a row can carry about this learner's own work.
   solved_label: string;
   attempted_label: string;
   empty_label: string;
-  /// The filters an empty result offers to drop, nearest first.
   has_suggestions: boolean;
   empty_suggestions: EmptySuggestion[];
-  /// The pager bar: every page the bank fits into, its current one, and the two the reader steps through.
-  /// Empty when the bank fits on one page, because a pager with one page is furniture.
   has_pager: boolean;
   pager_pages: PageLink[];
   pager_label: string;
@@ -345,8 +327,6 @@ export interface TaskListFixture {
   tasks: TaskListRow[];
 }
 
-/// The row's difficulty drawing: five squares over the one 800-3500 scale, filled from the left. One
-/// function so the port and the preview cannot draw the same difficulty two ways.
 export const difficultySquares = (difficulty: number): DifficultySquare[] => {
   const filled = Math.min(5, Math.max(1, Math.round(((difficulty - 800) / 2700) * 4) + 1));
   return Array.from({ length: 5 }, (_, index) => ({

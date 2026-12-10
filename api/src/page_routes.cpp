@@ -506,8 +506,6 @@ auto register_task_list_route(const std::shared_ptr<SettingsStore>& store,
         page.topics = selected;
         filters.topics = selected;
 
-        // One number for the whole bank, read from the settings the page already loads elsewhere: a paging
-        // size invented per request would make the same filter show a different page to two readers.
         const auto snapshot = store->load();
         if (snapshot == nullptr) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},
@@ -536,9 +534,6 @@ auto register_task_list_route(const std::shared_ptr<SettingsStore>& store,
         page.page_size = listed->page_size;
         page.total = listed->total;
         page.tasks = std::move(listed->rows);
-        // One read for the whole list, and only for a learner: an administrator's or a visitor's rows
-        // carry no marker, because the marks are the learner's own record rather than a property of the
-        // task.
         if (viewer->account_kind == "learner") {
           const auto marks = read_task_marks(database, viewer->account_id);
           if (!marks) {

@@ -1,10 +1,4 @@
 // The design decisions, applied by the dev server.
-//
-// docs/design-decisions.md records the choices taken in the decision track. The theme layer turns
-// the decisions that map onto CSS variables into one declaration list and sets them on the document
-// element, so the real pages render in the recorded direction without a second copy of the product.
-// What the record does not yet fill keeps its shipped value from web/tokens.css. The answers below
-// restate the decided rows of docs/design-decisions.md; a row marked open contributes nothing here.
 const answers: Record<string, string[]> = {
   energy: ["balanced"],
   technicality: ["tool"],

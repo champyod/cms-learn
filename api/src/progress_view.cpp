@@ -25,7 +25,6 @@ SQLPP_CREATE_NAME_TAG(topic_label_th);
 SQLPP_CREATE_NAME_TAG(topic_attempted);
 SQLPP_CREATE_NAME_TAG(topic_solved);
 
-/// A mark row: one task id and what the learner did with it.
 SQLPP_CREATE_NAME_TAG(mark_task_id);
 SQLPP_CREATE_NAME_TAG(mark_is_solved);
 SQLPP_CREATE_NAME_TAG(mark_is_attempted);
@@ -72,8 +71,6 @@ GROUP BY t.id, t.label_en, t.label_th
 ORDER BY t.id
 )";
 
-/// Every task a learner has touched, marked solved or attempted, keyed by task id so the list can ask once
-/// for each row. A task with a solved row on any version reads as solved, which is the stronger fact.
 constexpr std::string_view MARKS_SQL = R"(
 SELECT task_id,
        (bool_or(status = 'solved'))::int AS is_solved,

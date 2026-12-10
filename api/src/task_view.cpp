@@ -495,8 +495,6 @@ auto read_task_list(db::connection& database, const TaskListFilters& filters,
       return left.id < right.id;
     });
 
-    // The page is clamped rather than refused: a bookmarked page past the end shows the last page, and one
-    // before the first shows the first, because a 404 for a filter change is worse than the nearest page.
     auto slice = TaskListSlice{};
     slice.page_size = filters.page_size > 0 ? filters.page_size : 25;
     slice.total = static_cast<std::int64_t>(listed.size());
