@@ -285,6 +285,15 @@ export interface LevelChoice {
   is_chosen: boolean;
 }
 
+/// One way out of an empty result: the filter it removes and the address that removes it. The nearest
+/// alternative is the widest narrowing still standing, so a page never leaves a reader with a sentence and
+/// no next move.
+export interface EmptySuggestion {
+  id: string;
+  label: string;
+  href: string;
+}
+
 /// The all-tasks page: two filters, the words they need, and the sentence an empty result shows.
 export interface TaskListFixture {
   site_name: string;
@@ -300,6 +309,9 @@ export interface TaskListFixture {
   solved_label: string;
   attempted_label: string;
   empty_label: string;
+  /// The filters an empty result offers to drop, nearest first.
+  has_suggestions: boolean;
+  empty_suggestions: EmptySuggestion[];
   stage_note: string;
   topics_line: string;
   filter_level_name: string;
@@ -332,6 +344,12 @@ export const taskListFixture: Record<Locale, TaskListFixture> = {
     solved_label: "ผ่านแล้ว",
     attempted_label: "กำลังทำ",
     empty_label: "ไม่มีแบบฝึกหัดที่ตรงกับตัวกรองนี้",
+    has_suggestions: true,
+    empty_suggestions: [
+      { id: "drop-level", label: "ลองทุกระดับ", href: "/tasks?topic:complexity=on&topic:io=on" },
+      { id: "drop-topics", label: "ลองทุกหัวข้อ", href: "/tasks?level=1500-1800" },
+      { id: "drop-all", label: "ล้างตัวกรองทั้งหมด", href: "/tasks" },
+    ],
     stage_note: "ขั้น: ทองแดง",
     topics_line: "io, complexity",
     filter_level_name: "ค่าย 1",
@@ -382,6 +400,12 @@ export const taskListFixture: Record<Locale, TaskListFixture> = {
     solved_label: "solved",
     attempted_label: "attempted",
     empty_label: "No task matches this filter",
+    has_suggestions: true,
+    empty_suggestions: [
+      { id: "drop-level", label: "Try every level", href: "/tasks?topic:io=on" },
+      { id: "drop-topics", label: "Try every topic", href: "/tasks?level=1500-1800" },
+      { id: "drop-all", label: "Clear every filter", href: "/tasks" },
+    ],
     stage_note: "Stage: Bronze",
     topics_line: "io, complexity",
     filter_level_name: "Camp 1",

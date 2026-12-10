@@ -5,6 +5,7 @@
 import { endWhen, otherwise, slot, when, type Mode } from "../slots.ts";
 import type {
   DifficultySquare,
+  EmptySuggestion,
   LevelChoice,
   TaskListFixture,
   TaskListRow,
@@ -34,6 +35,37 @@ const placeholderRung: LevelChoice = { id: "r", title: "", band: "", value: "", 
 const placeholderTopic: TopicChoice = { id: "t", label: "" };
 const placeholderSquare: DifficultySquare = { id: "0", is_filled: false };
 const placeholderTag: TopicTag = { id: "t", label: "" };
+const placeholderSuggestion: EmptySuggestion = { id: "s", label: "", href: "" };
+
+/// The sentence an empty result shows, and the filters it offers to drop. The nearest alternative comes
+/// first: the narrowing that is still standing, widest last, so the reader's shortest path is the top link.
+function EmptyResult({ mode, data }: { mode: Mode; data: TaskListFixture }) {
+  const suggestions = mode === "template" ? data.empty_suggestions : data.has_suggestions ? data.empty_suggestions : [];
+  return (
+    <>
+      <p className="mt-6 opacity-70">{slot(mode, "empty_label", data.empty_label)}</p>
+      {when(mode, "has_suggestions")}
+      <RepeatList
+        mode={mode}
+        tag="ul"
+        className="mt-2 flex flex-wrap gap-4 text-sm"
+        alias="suggestion"
+        collection="empty_suggestions"
+        items={suggestions}
+        placeholder={placeholderSuggestion}
+      >
+        {(suggestion) => (
+          <li>
+            <a className="link link-hover text-primary" href={slot(mode, "suggestion.href", suggestion.href)}>
+              {slot(mode, "suggestion.label", suggestion.label)}
+            </a>
+          </li>
+        )}
+      </RepeatList>
+      {endWhen(mode)}
+    </>
+  );
+}
 
 /// The marker a row carries about this learner's own work: solved, attempted, or nothing at all. It is
 /// three states of one cell rather than two flags in two places, because a row can only be one of them.
@@ -280,7 +312,7 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
             </RepeatList>
           </table>
           {otherwise(mode)}
-          <p className="mt-6 opacity-70">{slot(mode, "empty_label", data.empty_label)}</p>
+          <EmptyResult mode={mode} data={data} />
           {endWhen(mode)}
         </>
       ) : tasks.length > 0 ? (
@@ -327,7 +359,7 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
           </tbody>
         </table>
       ) : (
-        <p className="mt-6 opacity-70">{slot(mode, "empty_label", data.empty_label)}</p>
+        <EmptyResult mode={mode} data={data} />
       )}
     </>
   );

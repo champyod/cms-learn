@@ -74,6 +74,9 @@ struct Words {
   std::string_view difficulty;
   std::string_view all_topics;
   std::string_view no_task;
+  std::string_view try_every_level;
+  std::string_view try_every_topic;
+  std::string_view clear_filters;
   std::string_view stage;
   std::string_view progress_heading;
   std::string_view progress_lede;
@@ -119,6 +122,9 @@ constexpr Words THAI_WORDS{.curriculum = "หลักสูตร",
                            .difficulty = "ความยาก",
                            .all_topics = "ทุกหัวข้อ",
                            .no_task = "ไม่มีแบบฝึกหัดที่ตรงกับตัวกรองนี้",
+                           .try_every_level = "ลองทุกระดับ",
+                           .try_every_topic = "ลองทุกหัวข้อ",
+                           .clear_filters = "ล้างตัวกรองทั้งหมด",
                            .stage = "ขั้น",
                            .progress_heading = "ความคืบหน้า",
                            .progress_lede = "ทุกตัวเลขในหน้านี้มาจากแถวที่บันทึกไว้จริง",
@@ -165,6 +171,9 @@ constexpr Words ENGLISH_WORDS{.curriculum = "Curriculum",
                               .difficulty = "Difficulty",
                               .all_topics = "All topics",
                               .no_task = "No task matches these filters",
+                              .try_every_level = "Try every level",
+                              .try_every_topic = "Try every topic",
+                              .clear_filters = "Clear every filter",
                               .stage = "Stage",
                               .progress_heading = "Progress",
                               .progress_lede = "Every number here comes from a stored row",
@@ -406,6 +415,37 @@ auto task_list_model(const Locale& locale, const TaskListPage& page,
   data["solved_label"] = std::string{words.solved};
   data["attempted_label"] = std::string{words.attempted};
   data["has_tasks"] = !page.tasks.empty();
+
+  // An empty result offers the nearest alternative: the widest narrowing it can drop and still show
+  // something, its opposite, and then the whole filter. Each address is built from the filters this request
+  // actually ran with, so a suggestion can never lead to a page that applies a filter the reader never set.
+  auto suggestions = nlohmann::json::array();
+  const auto is_filtered = page.level_min != 0 || !page.topics.empty();
+  if (is_filtered) {
+    auto topics_query = std::string{};
+    for (const auto& topic_id : page.topics) {
+      if (!topics_query.empty()) {
+        topics_query += "&";
+      }
+      topics_query += "topic:" + topic_id + "=on";
+    }
+    if (!page.topics.empty()) {
+      suggestions.push_back({{"id", "drop-level"},
+                             {"label", std::string{words.try_every_level}},
+                             {"href", "/tasks?" + topics_query}});
+    }
+    if (page.level_min != 0) {
+      suggestions.push_back(
+          {{"id", "drop-topics"},
+           {"label", std::string{words.try_every_topic}},
+           {"href", "/tasks?level=" + std::to_string(page.level_min) + "-" +
+                        std::to_string(page.level_max)}});
+    }
+    suggestions.push_back(
+        {{"id", "drop-all"}, {"label", std::string{words.clear_filters}}, {"href", "/tasks"}});
+  }
+  data["has_suggestions"] = !suggestions.empty();
+  data["empty_suggestions"] = std::move(suggestions);
   data["tasks"] = nlohmann::json::array();
   for (const auto& task : page.tasks) {
     // The number is the stored difficulty; the squares are drawn from it, never stored beside it.
