@@ -17,6 +17,7 @@
 #include <cms/api/authorize.hpp>
 #include <cms/api/form_body.hpp>
 #include <cms/api/http.hpp>
+#include <cms/api/progress_view.hpp>
 #include <cms/api/route_text.hpp>
 #include <cms/api/settings_page.hpp>
 #include <cms/api/settings_route.hpp>
@@ -512,6 +513,18 @@ auto register_task_list_route(const std::shared_ptr<SettingsStore>& store,
           return;
         }
         page.tasks = *listed;
+        // One read for the whole list, and only for a learner: an administrator's or a visitor's rows
+        // carry no marker, because the marks are the learner's own record rather than a property of the
+        // task.
+        if (viewer->account_kind == "learner") {
+          const auto marks = read_task_marks(database, viewer->account_id);
+          if (!marks) {
+            callback(text_response(std::string{INTERNAL_ERROR_BODY},
+                                   drogon::k500InternalServerError));
+            return;
+          }
+          page.marks = *marks;
+        }
 
         const auto levels = level_view(database, request->getCookie("cms_session"));
         if (!levels) {

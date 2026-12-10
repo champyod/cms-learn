@@ -3,7 +3,14 @@
 // The rungs the filter offers are the rows the shell's meter draws (the server reads both from the same
 // level table), so this page holds no copy of a band: the words and the numbers arrive in the model.
 import { endWhen, otherwise, slot, when, type Mode } from "../slots.ts";
-import type { DifficultySquare, LevelChoice, TaskListFixture, TaskListRow, TopicChoice } from "../fixtures.ts";
+import type {
+  DifficultySquare,
+  LevelChoice,
+  TaskListFixture,
+  TaskListRow,
+  TopicChoice,
+  TopicTag,
+} from "../fixtures.ts";
 import { Button } from "../components/Button.tsx";
 import { RepeatList } from "../repeat.tsx";
 import { Layout } from "./layout.tsx";
@@ -19,11 +26,58 @@ const placeholderTask: TaskListRow = {
     { id: "3", is_filled: false },
     { id: "4", is_filled: false },
   ],
-  topics: [],
+  topics: [{ id: "t", label: "" }],
+  is_attempted: false,
+  is_solved: false,
 };
 const placeholderRung: LevelChoice = { id: "r", title: "", band: "", value: "", is_chosen: false };
 const placeholderTopic: TopicChoice = { id: "t", label: "" };
 const placeholderSquare: DifficultySquare = { id: "0", is_filled: false };
+const placeholderTag: TopicTag = { id: "t", label: "" };
+
+/// The marker a row carries about this learner's own work: solved, attempted, or nothing at all. It is
+/// three states of one cell rather than two flags in two places, because a row can only be one of them.
+function RowState({ mode, task, data }: { mode: Mode; task: TaskListRow; data: TaskListFixture }) {
+  if (mode === "template") {
+    return (
+      <>
+        {when(mode, "task.is_solved")}
+        <span className="text-xs text-success">{"✓ "}{slot(mode, "solved_label", data.solved_label)}</span>
+        {endWhen(mode)}
+        {when(mode, "not task.is_solved")}
+        {when(mode, "task.is_attempted")}
+        <span className="text-xs opacity-70">{"· "}{slot(mode, "attempted_label", data.attempted_label)}</span>
+        {endWhen(mode)}
+        {endWhen(mode)}
+      </>
+    );
+  }
+  if (task.is_solved) {
+    return <span className="text-xs text-success">{"✓ "}{slot(mode, "solved_label", data.solved_label)}</span>;
+  }
+  if (task.is_attempted) {
+    return <span className="text-xs opacity-70">{"· "}{slot(mode, "attempted_label", data.attempted_label)}</span>;
+  }
+  return null;
+}
+
+function TopicTags({ mode, task }: { mode: Mode; task: TaskListRow }) {
+  return (
+    <RepeatList
+      mode={mode}
+      tag="ul"
+      className="mt-1 flex flex-wrap gap-1"
+      alias="tag"
+      collection="task.topics"
+      items={task.topics}
+      placeholder={placeholderTag}
+    >
+      {(tag) => (
+        <li className="badge badge-sm badge-outline">{slot(mode, "tag.label", tag.label)}</li>
+      )}
+    </RepeatList>
+  );
+}
 
 export function Tasks({ mode, data }: { mode: Mode; data: TaskListFixture }) {
   return (
@@ -62,7 +116,7 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
   const stage = params.get("stage");
   const hasStage = stage !== null && stage !== "";
   const showStage = mode === "template" || hasStage;
-  const tasks = mode === "template" ? data.tasks : data.tasks.filter((task) => chosenTopics.length === 0 || chosenTopics.some((topic) => task.topics.includes(topic)));
+  const tasks = mode === "template" ? data.tasks : data.tasks.filter((task) => chosenTopics.length === 0 || chosenTopics.some((topic) => task.topics.some((tag) => tag.id === topic)));
 
   return (
     <>
@@ -186,6 +240,8 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
                     <a className="link link-hover font-medium" href={"/tasks/" + slot(mode, "task.id", task.id)}>
                       {slot(mode, "task.title", task.title)}
                     </a>
+                    <RowState mode={mode} task={task} data={data} />
+                    <TopicTags mode={mode} task={task} />
                   </td>
                   <td className="text-right">
                     <span className="flex items-center justify-end gap-2">
@@ -246,6 +302,8 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
                   <a className="link link-hover font-medium" href={"/tasks/" + task.id}>
                     {task.title}
                   </a>
+                  <RowState mode={mode} task={task} data={data} />
+                  <TopicTags mode={mode} task={task} />
                 </td>
                 <td className="text-right">
                   <span className="flex items-center justify-end gap-2">

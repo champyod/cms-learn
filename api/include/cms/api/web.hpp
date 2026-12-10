@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -122,6 +123,9 @@ struct TaskListItem {
   std::string title_en;
   std::string title_th;
   std::int32_t difficulty{0};
+  /// The vocabulary ids the task carries, so the row can name its topics from the one vocabulary the
+  /// filter offers rather than a second list.
+  std::vector<std::string> topics;
 };
 
 /// @brief What the all-tasks page shows: the narrowing the request asked for, and the rows that survived it.
@@ -139,6 +143,8 @@ struct TaskListPage {
   std::string stage_title_th;
   /// The selected vocabulary ids, in the order the request named them.
   std::vector<std::string> topics;
+  /// One mark per task id for the requesting learner; empty when the request carries no learner.
+  std::map<std::string, TaskMark> marks;
   std::vector<TaskListItem> tasks;
 };
 

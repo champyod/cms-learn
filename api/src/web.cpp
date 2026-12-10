@@ -403,6 +403,8 @@ auto task_list_model(const Locale& locale, const TaskListPage& page,
 
   data["topics"] = std::move(listed);
   data["topics_line"] = chosen.empty() ? std::string{words.all_topics} : chosen;
+  data["solved_label"] = std::string{words.solved};
+  data["attempted_label"] = std::string{words.attempted};
   data["has_tasks"] = !page.tasks.empty();
   data["tasks"] = nlohmann::json::array();
   for (const auto& task : page.tasks) {
@@ -412,10 +414,25 @@ auto task_list_model(const Locale& locale, const TaskListPage& page,
     for (auto index = 0; index < DIFFICULTY_SQUARE_COUNT; ++index) {
       squares.push_back({{"id", std::to_string(index)}, {"is_filled", index < filled}});
     }
+    // The row's tags are named from the vocabulary the filter offers, so a chip and a checkbox cannot
+    // carry two spellings of one topic.
+    auto tags = nlohmann::json::array();
+    for (const auto& id : task.topics) {
+      for (const auto& topic : vocabulary) {
+        if (topic.id == id) {
+          tags.push_back({{"id", topic.id}, {"label", label(locale, topic.label_en, topic.label_th)}});
+          break;
+        }
+      }
+    }
+    const auto mark = page.marks.find(task.id);
     data["tasks"].push_back({{"id", task.id},
                              {"title", label(locale, task.title_en, task.title_th)},
                              {"difficulty", task.difficulty},
-                             {"difficulty_squares", std::move(squares)}});
+                             {"difficulty_squares", std::move(squares)},
+                             {"topics", std::move(tags)},
+                             {"is_attempted", mark != page.marks.end() && mark->second.is_attempted},
+                             {"is_solved", mark != page.marks.end() && mark->second.is_solved}});
   }
   return data;
 }

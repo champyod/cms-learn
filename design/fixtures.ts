@@ -248,6 +248,13 @@ export interface DifficultySquare {
   is_filled: boolean;
 }
 
+/// One topic tag on a row: the vocabulary id and the label the reader sees. Both travel, so the row
+/// never has to look a name up twice or disagree with the filter's vocabulary.
+export interface TopicTag {
+  id: string;
+  label: string;
+}
+
 /// A row of the all-tasks page: what the list shows, nothing it does not.
 export interface TaskListRow {
   id: string;
@@ -256,8 +263,11 @@ export interface TaskListRow {
   /// Five squares, filled from the left by how hard the task is. Computed from the number, never a
   /// second stored difficulty.
   difficulty_squares: DifficultySquare[];
-  /// The topics the row belongs to, used by the preview's own filter.
-  topics: string[];
+  /// The topics the row belongs to, named from the one vocabulary the filter offers.
+  topics: TopicTag[];
+  /// Whether this learner has a recorded attempt, and whether one of them passed.
+  is_attempted: boolean;
+  is_solved: boolean;
 }
 
 /// One entry of the topic vocabulary the filter offers.
@@ -286,6 +296,9 @@ export interface TaskListFixture {
   apply_label: string;
   current_label: string;
   difficulty_label: string;
+  /// The two markers a row can carry about this learner's own work.
+  solved_label: string;
+  attempted_label: string;
   empty_label: string;
   stage_note: string;
   topics_line: string;
@@ -316,6 +329,8 @@ export const taskListFixture: Record<Locale, TaskListFixture> = {
     apply_label: "กรอง",
     current_label: "กำลังกรอง",
     difficulty_label: "ความยาก",
+    solved_label: "ผ่านแล้ว",
+    attempted_label: "กำลังทำ",
     empty_label: "ไม่มีแบบฝึกหัดที่ตรงกับตัวกรองนี้",
     stage_note: "ขั้น: ทองแดง",
     topics_line: "io, complexity",
@@ -336,14 +351,21 @@ export const taskListFixture: Record<Locale, TaskListFixture> = {
         title: "ผลรวมของช่วงข้อมูล",
         difficulty: 900,
         difficulty_squares: difficultySquares(900),
-        topics: ["io", "complexity"],
+        topics: [
+          { id: "io", label: "การรับเข้าและส่งออก" },
+          { id: "complexity", label: "ความซับซ้อน" },
+        ],
+        is_attempted: false,
+        is_solved: true,
       },
       {
         id: "two-numbers",
         title: "ผลรวมสองจำนวน",
         difficulty: 800,
         difficulty_squares: difficultySquares(800),
-        topics: ["io"],
+        topics: [{ id: "io", label: "การรับเข้าและส่งออก" }],
+        is_attempted: true,
+        is_solved: false,
       },
     ],
   },
@@ -357,6 +379,8 @@ export const taskListFixture: Record<Locale, TaskListFixture> = {
     apply_label: "Filter",
     current_label: "Filtering",
     difficulty_label: "Difficulty",
+    solved_label: "solved",
+    attempted_label: "attempted",
     empty_label: "No task matches this filter",
     stage_note: "Stage: Bronze",
     topics_line: "io, complexity",
@@ -377,14 +401,21 @@ export const taskListFixture: Record<Locale, TaskListFixture> = {
         title: "Range Sum Query",
         difficulty: 900,
         difficulty_squares: difficultySquares(900),
-        topics: ["io", "complexity"],
+        topics: [
+          { id: "io", label: "Input and output" },
+          { id: "complexity", label: "Complexity" },
+        ],
+        is_attempted: false,
+        is_solved: true,
       },
       {
         id: "two-numbers",
         title: "Two Numbers",
         difficulty: 800,
         difficulty_squares: difficultySquares(800),
-        topics: ["io"],
+        topics: [{ id: "io", label: "Input and output" }],
+        is_attempted: true,
+        is_solved: false,
       },
     ],
   },

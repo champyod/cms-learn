@@ -484,7 +484,8 @@ auto read_task_list(db::connection& database, const TaskListFilters& filters,
       listed.push_back(TaskListItem{.id = candidate.id,
                                     .title_en = candidate.title_en,
                                     .title_th = candidate.title_th,
-                                    .difficulty = candidate.difficulty});
+                                    .difficulty = candidate.difficulty,
+                                    .topics = {carried.begin(), carried.end()}});
     }
     std::sort(listed.begin(), listed.end(), [](const TaskListItem& left, const TaskListItem& right) {
       if (left.difficulty != right.difficulty) {
