@@ -23,6 +23,14 @@ TEST_CASE("the cheapest method over one group earns the whole task", "[generate]
   CHECK(*points == std::vector<std::int32_t>{100});
 }
 
+TEST_CASE("every shipped class earns the whole task when it is the only group", "[generate]") {
+  for (const auto& entry : shipped_weights()) {
+    const auto points = cms::generate::derive_points({entry.first}, shipped_weights());
+    REQUIRE(points.has_value());
+    CHECK(*points == std::vector<std::int32_t>{100});
+  }
+}
+
 TEST_CASE("a weak method earns very little and the strong one earns the rest", "[generate]") {
   const auto points = cms::generate::derive_points({"2^n", "n"}, shipped_weights());
   REQUIRE(points.has_value());

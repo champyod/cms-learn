@@ -100,8 +100,8 @@ auto overridden_record(cms::db::connection& database, std::string model_id) -> R
 
 }  // namespace
 
-auto RecordBackedClient::with_model(std::shared_ptr<const cms::db::connection_config> config,
-                                    std::string prompt_version, std::int64_t seed, std::string model_id)
+auto RecordBackedClient::with_model(const std::shared_ptr<const cms::db::connection_config>& config,
+                                    const std::string& prompt_version, std::int64_t seed, std::string model_id)
     -> std::unique_ptr<ModelClient> {
   auto database = cms::db::connection{*config};
   const auto record = overridden_record(database, std::move(model_id));

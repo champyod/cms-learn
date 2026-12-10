@@ -81,6 +81,11 @@ auto derive_points(const std::vector<std::string>& classes,
     }
     total_weight += found->second;
   }
+  if (total_weight <= 0) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                       "the cost classes the groups name add up to a weight of nothing in "
+                                       "content/scoring.json, so no group can be worth a share of the whole score"));
+  }
 
   // Floor first, then hand the remainder to the largest fractional parts, so the total is exactly the whole score.
   auto points = std::vector<std::int32_t>{};

@@ -145,13 +145,13 @@ TEST_CASE("a shortcut answer never reaches the prover", "[generate]") {
 
 TEST_CASE("a prover command that exits zero accepts the file it was given", "[generate]") {
   auto prover = cms::generate::make_process_prover("/bin/true");
-  const auto accepted = prover->check(std::string{HONEST_PROOF});
+  const auto accepted = prover->check(HONEST_PROOF);
   REQUIRE(accepted.has_value());
 }
 
 TEST_CASE("a prover command that exits non-zero refuses, and says so", "[generate]") {
   auto prover = cms::generate::make_process_prover("/bin/false");
-  const auto refused = prover->check(std::string{HONEST_PROOF});
+  const auto refused = prover->check(HONEST_PROOF);
   REQUIRE(!refused.has_value());
   CHECK(refused.error().message.find("refused the proof") != std::string::npos);
 }

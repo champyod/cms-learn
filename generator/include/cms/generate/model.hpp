@@ -125,8 +125,8 @@ class RecordBackedClient final : public ModelClient {
   ///
   /// The address, the protocol and the sealed key stay the record's; only the model id changes, because a stage
   /// that needs an argument and a stage that needs strict JSON are not always served by the same model.
-  [[nodiscard]] static auto with_model(std::shared_ptr<const cms::db::connection_config> config,
-                                       std::string prompt_version, std::int64_t seed, std::string model_id)
+  [[nodiscard]] static auto with_model(const std::shared_ptr<const cms::db::connection_config>& config,
+                                       const std::string& prompt_version, std::int64_t seed, std::string model_id)
       -> std::unique_ptr<ModelClient>;
 
   [[nodiscard]] auto complete(std::string_view prompt) -> Result<Completion> override;
