@@ -150,11 +150,11 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
           {when(mode, "has_tasks")}
           <table className="table table-sm mt-6 w-full">
             <thead>
-              <tr className="border-b border-base-300">
-                <th scope="col" className="text-left font-semibold">
+              <tr>
+                <th scope="col" className="sticky top-0 z-10 border-b border-base-300 bg-base-100 text-left font-semibold">
                   {slot(mode, "task_label", data.heading)}
                 </th>
-                <th scope="col" className="w-28 text-right font-semibold">
+                <th scope="col" className="sticky top-0 z-10 w-28 border-b border-base-300 bg-base-100 text-right font-semibold">
                   {slot(mode, "difficulty_label", data.difficulty_label)}
                 </th>
               </tr>
@@ -162,14 +162,13 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
             <RepeatList
               mode={mode}
               tag="tbody"
-              className="[&_tr:nth-child(even)]:bg-base-200"
               alias="task"
               collection="tasks"
               items={data.tasks}
               placeholder={placeholderTask}
             >
               {(task) => (
-                <tr>
+                <tr className="border-b border-base-300">
                   <td>
                     <a className="link link-hover font-medium" href={"/tasks/" + slot(mode, "task.id", task.id)}>
                       {slot(mode, "task.title", task.title)}
@@ -189,18 +188,18 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
       ) : tasks.length > 0 ? (
         <table className="table table-sm mt-6 w-full">
           <thead>
-            <tr className="border-b border-base-300">
-              <th scope="col" className="text-left font-semibold">
+            <tr>
+              <th scope="col" className="sticky top-0 z-10 border-b border-base-300 bg-base-100 text-left font-semibold">
                 {slot(mode, "task_label", data.heading)}
               </th>
-              <th scope="col" className="w-28 text-right font-semibold">
+              <th scope="col" className="sticky top-0 z-10 w-28 border-b border-base-300 bg-base-100 text-right font-semibold">
                 {slot(mode, "difficulty_label", data.difficulty_label)}
               </th>
             </tr>
           </thead>
-          <tbody className="[&_tr:nth-child(even)]:bg-base-200">
+          <tbody>
             {tasks.map((task) => (
-              <tr key={task.id}>
+              <tr key={task.id} className="border-b border-base-300">
                 <td>
                   <a className="link link-hover font-medium" href={"/tasks/" + task.id}>
                     {task.title}
