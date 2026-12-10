@@ -74,7 +74,7 @@
 
   /* shape */
   --radius: 2px;
-  --border-w: 1px;
+  --border-w: 2px;
   --shadow: none;
 
   font-synthesis: none;
