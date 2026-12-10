@@ -52,14 +52,14 @@
   --bad: #ff6b6b;
   --info: #6bb8ff;
 
-  /* type */
+  /* type — 16 px base on a 1.333 scale */
   --font-mono: "Arundina Sans Mono", ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo,
     "Noto Sans Thai", monospace;
-  --font-size: 14px;
+  --font-size: 16px;
   --font-size-sm: 12px;
-  --font-size-xs: 11px;
-  --font-size-lg: 17px;
-  --font-size-xl: 22px;
+  --font-size-xs: 12px;
+  --font-size-lg: 21.3px;
+  --font-size-xl: 37.9px;
   --lh: 1.7;          /* body — room for stacked Thai marks */
   --lh-tight: 1.5;    /* headings, labels */
   --tracking-label: 0.08em; /* Latin labels only; Thai text is never tracked */
