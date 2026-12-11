@@ -39,4 +39,16 @@ namespace cms::api {
                                             const std::vector<VisibleSetting>& settings,
                                             std::string_view requested_group);
 
+/// @brief One setting as the field the admin surface renders.
+/// @param setting A visible setting, already redacted by `visible_settings`.
+/// @return The field's model. A secret's value is replaced with the sealed mark here as well as being redacted
+/// upstream, so a template that lost its tier branch still could not render one.
+///
+/// The page and its region fragment are two surfaces over one field shape: built twice from two places, a
+/// field could state one thing on the page and another in the repaint.
+[[nodiscard]] nlohmann::json setting_field(const VisibleSetting& setting);
+
+/// @brief The hint a secret field carries: that a stored value is sealed, and that an empty answer keeps it.
+[[nodiscard]] std::string secret_hint_label(const Locale& locale);
+
 }  // namespace cms::api

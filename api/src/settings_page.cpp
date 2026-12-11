@@ -2,8 +2,10 @@
 
 #include <cms/api/settings_catalogue.hpp>
 #include <cms/settings_defaults.hpp>
+#include <cms/settings_read.hpp>
 
 #include <algorithm>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -39,10 +41,6 @@ constexpr SettingsWords ENGLISH_SETTINGS{.title = "Settings",
                                          .submit_label = "Save",
                                          .secret_hint = "Stored sealed; leave it empty to keep the current value"};
 
-auto group_of(std::string_view key) -> std::string {
-  const auto separator = key.find('.');
-  return std::string{key.substr(0, separator)};
-}
 
 auto pick(const Locale& locale, std::string_view english, std::string_view thai) -> std::string {
   return label(locale, english, thai);
@@ -52,17 +50,16 @@ auto pick(const Locale& locale, std::string_view english, std::string_view thai)
 
 auto site_name_of(const SettingsStore& store) -> std::string {
   const auto settings = store.load();
-  return settings == nullptr ? std::string{}
-                             : setting_value<std::string>(*settings, "site.name").value_or("");
+  const auto snapshot =
+      settings == nullptr ? std::make_shared<const SettingsSnapshot>() : settings;
+  return cms::setting_text(*snapshot, "site.name");
 }
 
 auto retention_notice_of(const SettingsStore& store) -> std::string {
   const auto settings = store.load();
-  if (settings == nullptr) {
-    return std::string{cms::setting_default_of(RETENTION_NOTICE_KEY)};
-  }
-  const auto notice = setting_value<std::string>(*settings, RETENTION_NOTICE_KEY);
-  return notice.value_or(std::string{cms::setting_default_of(RETENTION_NOTICE_KEY)});
+  const auto snapshot =
+      settings == nullptr ? std::make_shared<const SettingsSnapshot>() : settings;
+  return cms::setting_text(*snapshot, RETENTION_NOTICE_KEY);
 }
 
 auto settings_model(const Locale& locale, std::string_view site_name,
@@ -73,7 +70,7 @@ auto settings_model(const Locale& locale, std::string_view site_name,
     if (!is_implemented(setting.key)) {
       continue;
     }
-    const auto group = group_of(setting.key);
+    const auto group = setting_scope(setting.key);
     if (std::find(groups.begin(), groups.end(), group) == groups.end()) {
       groups.push_back(group);
     }
@@ -87,7 +84,7 @@ auto settings_model(const Locale& locale, std::string_view site_name,
   data["title"] = pick(locale, ENGLISH_SETTINGS.title, THAI_SETTINGS.title);
   data["lede"] = pick(locale, ENGLISH_SETTINGS.lede, THAI_SETTINGS.lede);
   data["submit_label"] = pick(locale, ENGLISH_SETTINGS.submit_label, THAI_SETTINGS.submit_label);
-  data["secret_hint"] = pick(locale, ENGLISH_SETTINGS.secret_hint, THAI_SETTINGS.secret_hint);
+  data["secret_hint"] = secret_hint_label(locale);
   data["action"] = "/settings";
   data["active_group"] = active;
 
@@ -112,28 +109,35 @@ auto settings_model(const Locale& locale, std::string_view site_name,
                              "Only the settings the system reads are offered. The rest are catalogued and unread, and are "
                              "recorded rather than shown.",
                              "แสดงเฉพาะค่าที่ระบบอ่านจริง ค่าที่เหลืออยู่ในสารบัญแต่ยังไม่มีใครอ่าน จึงบันทึกไว้แทนการแสดง");
-
   data["settings"] = nlohmann::json::array();
   for (const auto& setting : offered) {
-    if (group_of(setting.key) != active) {
+    if (setting_scope(setting.key) != active) {
       continue;
     }
-    const auto is_secret = setting.tier == SECRET_TIER;
-    // A secret is write-only on a page: it shows that a value is stored and that it is sealed, and the value itself never
-    // leaves the row (ADR 0054 §4).
-    const auto shown = is_secret ? (setting.value == REDACTED_MARK ? std::string{SEALED_MARK} : std::string{})
-                                 : setting.value;
-    const auto reload = setting.reload;
-    data["settings"].push_back({{"key", setting.key},
-                                {"tier", setting.tier},
-                                {"description", setting.key},
-                                {"value", shown},
-                                {"scope", setting_scope(setting.key)},
-                                {"permission", setting_permission(setting.tier)},
-                                {"effect", setting_effect(reload)},
-                                {"sealed", is_secret}});
+    data["settings"].push_back(setting_field(setting));
   }
   return data;
+}
+
+auto setting_field(const VisibleSetting& setting) -> nlohmann::json {
+  const auto is_secret = setting.tier == SECRET_TIER;
+  // A secret is write-only on a page: it shows that a value is stored and that it is sealed, and the value itself never
+  // leaves the row (ADR 0054 §4).
+  const auto shown = is_secret
+                         ? (setting.value == REDACTED_MARK ? std::string{SEALED_MARK} : std::string{})
+                         : setting.value;
+  return {{"key", setting.key},
+          {"tier", setting.tier},
+          {"description", setting.key},
+          {"value", shown},
+          {"scope", setting_scope(setting.key)},
+          {"permission", setting_permission(setting.tier)},
+          {"effect", setting_effect(setting.reload)},
+          {"sealed", is_secret}};
+}
+
+auto secret_hint_label(const Locale& locale) -> std::string {
+  return pick(locale, ENGLISH_SETTINGS.secret_hint, THAI_SETTINGS.secret_hint);
 }
 
 }  // namespace cms::api

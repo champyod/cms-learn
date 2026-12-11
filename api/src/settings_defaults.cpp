@@ -1,56 +1,28 @@
 #include <cms/api/settings_defaults.hpp>
 
-#include <charconv>
 #include <cstdint>
 #include <string>
 #include <string_view>
 
+#include <cms/settings_read.hpp>
+
 namespace cms::api {
-namespace {
 
-auto declared(std::string_view key) -> std::string_view {
-  for (const auto& entry : k_setting_defaults) {
-    if (entry.key == key) {
-      return entry.value;
-    }
-  }
-  return {};
-}
-
-auto raw_text(const SettingsSnapshot& snapshot, std::string_view key) -> std::string_view {
-  if (const auto* value = snapshot.find(key); value != nullptr) {
-    if (const auto* text = std::get_if<std::string>(value); text != nullptr) {
-      return *text;
-    }
-  }
-  return declared(key);
-}
-
-}  // namespace
+// The read-and-fall-back rule lives once, in cms/settings_read.hpp. These three names stay because every reader
+// of a setting in this service is in this namespace and a call site should not have to know which header owns the
+// rule; they delegate, so a row that is absent and a kind that does not match answer the same way here as in the
+// judge.
 
 auto setting_bool(const SettingsSnapshot& snapshot, std::string_view key) -> bool {
-  if (const auto* value = snapshot.find(key); value != nullptr) {
-    if (const auto* flag = std::get_if<bool>(value); flag != nullptr) {
-      return *flag;
-    }
-  }
-  return declared(key) == "true";
+  return cms::setting_flag(snapshot, key);
 }
 
 auto setting_text(const SettingsSnapshot& snapshot, std::string_view key) -> std::string {
-  return std::string{raw_text(snapshot, key)};
+  return cms::setting_text(snapshot, key);
 }
 
 auto setting_int(const SettingsSnapshot& snapshot, std::string_view key) -> std::int64_t {
-  if (const auto* value = snapshot.find(key); value != nullptr) {
-    if (const auto* number = std::get_if<std::int64_t>(value); number != nullptr) {
-      return *number;
-    }
-  }
-  const auto text = declared(key);
-  auto parsed = std::int64_t{};
-  const auto [stop, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
-  return error == std::errc{} && stop == text.data() + text.size() ? parsed : 0;
+  return cms::setting_number(snapshot, key);
 }
 
 }  // namespace cms::api

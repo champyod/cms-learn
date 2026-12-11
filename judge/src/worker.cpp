@@ -10,9 +10,9 @@
 #include <sqlpp23/sqlpp23.h>
 
 #include <cms/db/connection.hpp>
-#include <cms/db/settings_query.hpp>
+#include <cms/db/settings_loader.hpp>
 #include <cms/db/tables.hpp>
-#include <cms/settings_defaults.hpp>
+#include <cms/settings_read.hpp>
 
 namespace cms::judge {
 namespace {
@@ -119,20 +119,21 @@ auto claim_submission(cms::db::connection& database, std::string_view worker_id)
 
 namespace {
 
-/// The value of a setting, or the declared default when no row exists. One read for every key: the row is
-/// what an operator changed, and when there is none the shared declaration is the site's answer
-/// (cms/settings_defaults.hpp), the same one the api and the catalogue read.
+/// The value of a setting as text, or the declared default when no row exists.
+///
+/// The rule lives once (`cms/settings_read.hpp`) and the rows are read once, by the loader the api also uses: a judge
+/// that answered a default differently from the api would hand a learner a limit the site never promised.
 auto setting_value(db::connection& database, std::string_view key) -> Result<std::string> {
   try {
-    for (const auto& row : database(db::settings_snapshot_query())) {
-      if (std::string_view{row.key} == key) {
-        return std::string{row.valueText};
-      }
+    const auto snapshot = cms::db::load_settings(database);
+    if (!snapshot) {
+      return std::unexpected(snapshot.error());
     }
+    const auto loaded = *snapshot;
+    return cms::setting_value_text(*loaded, key);
   } catch (const std::exception& failure) {
     return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
   }
-  return std::string{cms::setting_default_of(key)};
 }
 
 /// The text one task field holds, when the task declares it. A jsonb column arrives as text, so a string
