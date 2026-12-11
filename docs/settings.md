@@ -166,9 +166,10 @@ why it is not offered as a setting.
 | `judge.verdict_detail` | int | operator | `3` | hot |
 | `judge.enabled` | bool | operator | `true` | hot |
 | `judge.concurrency` | int | operator | `4` | restart |
-| `judge.time_limit_ms` | int | operator | `2000` | hot |
+| `judge.time_limit_ms` | int | operator | `1000` | hot |
 | `judge.wall_limit_ms` | int | operator | `10000` | hot |
 | `judge.memory_bytes` | int | operator | `268435456` | hot |
+| `judge.memory_reserved_bytes` | int | operator | `536870912` | hot |
 | `judge.stack_bytes` | int | operator | `67108864` | hot |
 | `judge.disk_bytes` | int | operator | `67108864` | hot |
 | `judge.process_limit` | int | operator | `32` | hot |
@@ -252,6 +253,11 @@ value outside `1`–`4` is refused by name at the judge rather than silently def
 | `backup.offsite_access_key_id` | text | secret | empty | hot |
 | `backup.offsite_secret_access_key` | text | secret | empty | hot |
 
+The offsite URL is declared and read like any other text setting. The two credentials beside it are
+catalogued and undeclared on purpose: a declaration carries a default, and a default for a credential is
+a credential in git. `check:settings` therefore lists both as catalogued-but-unread, with that reason
+beside each key, and the offsite surface that would read them is not in this tree yet.
+
 ### Feature switches
 
 | Key | Kind | Tier | Default | Reload |
@@ -266,6 +272,11 @@ value outside `1`–`4` is refused by name at the judge rather than silently def
 A feature switch hides an entry point and refuses its routes. It does not delete data and it does not
 skip an authorization check; turning `features.forum` off must not become a way to make a permission
 disappear.
+
+`features.practice` is read by the practice list route, which answers 404 when it is off. The other five
+(`contests`, `forum`, `certificates`, `search`, `profile_editing`) name surfaces this backend does not serve
+yet: they are declared so an operator's intent can be recorded now, and a surface that ships has to read its
+switch before it is announced, because a switch no route reads is a promise nobody keeps.
 
 ## How a value travels
 
@@ -283,6 +294,20 @@ disappear.
    missed.
 5. **Audit.** The trigger writes `settings_audit` with the tier, kind and value; a `secret` value is
    replaced by `<redacted>` on both sides of the change.
+
+### A change repaints one region
+
+`POST /settings` answers one of two things. A plain form post gets a 303 to `/settings`, which is what a
+client without a fragment asks for. A request carrying `HX-Request: true` gets the group the change
+touched and nothing else: the markup `api/include/cms/api/settings_region.hpp` holds, wrapped in the
+element `id="settings-region"`, sent with the settings version it answers from in
+`x-cms-settings-version`. The same region is served by `GET /settings/region?group=<group>`, so a client
+can repaint without writing, and an unauthenticated request there answers 401 rather than a redirect,
+because a fragment cannot send the page it will replace to the sign-in page.
+
+The shell — header, navigation, footer, group tabs — is not rendered by that path: one change costs one
+partial response and one repaint. `settings_route_test.sh` holds the routes to it: the fragment answer
+carries no doctype, the page answer still does.
 
 The CLI and the panel are both thin clients of that service. Neither owns a second code path, which is
 what makes "customisable from the panel" and "customisable from the CLI" the same claim rather than

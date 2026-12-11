@@ -24,6 +24,8 @@
 #include <cms/api/page_routes.hpp>
 #include <cms/api/progress_routes.hpp>
 #include <cms/api/route_text.hpp>
+#include <cms/api/settings_region.hpp>
+#include <cms/api/settings_region_route.hpp>
 #include <cms/api/settings_route.hpp>
 #include <cms/api/settings_source.hpp>
 #include <cms/api/settings_view.hpp>
@@ -31,6 +33,7 @@
 #include <cms/api/submissions.hpp>
 #include <cms/api/task_view.hpp>
 #include <cms/api/verdict_routes.hpp>
+#include <cms/api/web.hpp>
 #include <cms/capability.hpp>
 #include <cms/db/connection.hpp>
 #include <cms/settings_snapshot.hpp>
@@ -69,7 +72,8 @@ using cms::api::text_response;
 
 auto register_routes(const std::shared_ptr<cms::SettingsStore>& store,
                      const std::shared_ptr<const cms::db::connection_config>& database_config,
-                     const std::vector<cms::api::CatalogueEntry>& catalogue) -> void {
+                     const std::vector<cms::api::CatalogueEntry>& catalogue,
+                     const std::shared_ptr<const cms::api::SettingsView>& view) -> void {
   auto& app = drogon::app();
 
   app.registerHandler(
@@ -160,8 +164,8 @@ auto register_routes(const std::shared_ptr<cms::SettingsStore>& store,
   // cannot write settings as somebody else by editing a field.
   app.registerHandler(
       "/settings",
-      [database_config, catalogue](const drogon::HttpRequestPtr& request,
-                                   std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+      [store, view, database_config, catalogue](const drogon::HttpRequestPtr& request,
+                                                std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         auto database = cms::db::connection{database_config};
         const auto principal =
             cms::api::account_of_session(database, request->getCookie("cms_session"));
@@ -195,6 +199,22 @@ auto register_routes(const std::shared_ptr<cms::SettingsStore>& store,
         const auto written = cms::api::commit_settings(database_config, catalogue, changes, writer);
         if (!written) {
           callback(text_response(written.error().message, drogon::k400BadRequest));
+          return;
+        }
+        // The write is committed, so the snapshot this process holds is stale. Publishing the rows the transaction
+        // left is what makes the change reach the running service now rather than at the next poll.
+        const auto republished = cms::api::load_settings(database);
+        if (republished) {
+          store->publish(*republished);
+        }
+
+        // A fragment request asks for the one region the change touched: the shell around it is already on the
+        // reader's screen, so answering with it again would cost a page and repaint everything.
+        if (cms::api::is_region_request(request->getHeader("hx-request"))) {
+          const auto locale = cms::api::choose_locale(request->getParameter("lang"),
+                                                      request->getHeader("accept-language"));
+          callback(cms::api::settings_region_response(*store, *view, locale,
+                                                      cms::api::touched_group(changes)));
           return;
         }
         callback(drogon::HttpResponse::newRedirectionResponse("/settings", drogon::k303SeeOther));
@@ -265,7 +285,7 @@ auto run() -> int {
 
   auto store = std::make_shared<cms::SettingsStore>(*snapshot);
   auto settings_view = std::make_shared<cms::api::SettingsView>(*catalogue);
-  register_routes(store, database_config, *catalogue);
+  register_routes(store, database_config, *catalogue, settings_view);
   cms::api::register_home_route(store, database_config, config->template_root);
   cms::api::register_policy_route(store, config->template_root);
   cms::api::register_task_route(store, database_config, config->template_root);
@@ -273,6 +293,7 @@ auto run() -> int {
   cms::api::register_level_route(database_config);
   cms::api::register_progress_route(store, database_config, config->template_root);
   cms::api::register_settings_route(store, database_config, settings_view, config->template_root);
+  cms::api::register_settings_region_route(store, database_config, settings_view);
   cms::api::register_auth_routes(store, database_config, config->template_root, config->tls_mode);
   // The panel is mounted only when the operator gave it a listener; an unconfigured feature is absent,
   // never merely hidden behind a check.
