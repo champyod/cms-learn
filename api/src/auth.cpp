@@ -262,8 +262,8 @@ auto authenticate(db::connection& database, std::string_view identifier, std::st
     return std::unexpected(credentials_refused());
   }
   // A stale counter delays only the account it belongs to, which is cheaper than refusing a sign-in
-  // the password proved.
-  static_cast<void>(clear_failures(database, kind, row.account_id));
+  // the password proved, so the counter's own failure is not the sign-in's answer.
+  [[maybe_unused]] const auto cleared = clear_failures(database, kind, row.account_id);
   return Account{.kind = std::string{kind}, .id = row.account_id};
 }
 
