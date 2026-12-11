@@ -48,6 +48,11 @@ constexpr std::array<SectionName, 6> SECTIONS{{
     {"scoring", "Scoring"},
 }};
 
+/// @brief The places a situation may be told through. The job's own number chooses one, so two tasks never share one.
+constexpr std::array<std::string_view, 8> SETTINGS{
+    "a market stall", "a bus depot", "a hospital ward", "a building site",
+    "a football league", "a bakery", "a weather station", "a post office"};
+
 constexpr std::string_view TRAP_KEY = "trap";
 
 auto refuse(std::string_view message) -> Error {
@@ -291,6 +296,35 @@ auto trap_sentence(std::string_view plan_json) -> Result<std::string> {
   return trap;
 }
 
+auto plan_field_sentence(std::string_view plan_json, std::string_view key, std::string_view missing) -> Result<std::string> {
+  auto value = std::string{};
+  const auto used = detail::with_object(plan_json, "the chosen plan", [&](const object& plan) -> Result<void> {
+    const auto read = detail::field_text(plan, key);
+    if (!read || trimmed(*read).empty()) {
+      return std::unexpected(refuse(std::string{missing}));
+    }
+    value = std::string{trimmed(*read)};
+    return {};
+  });
+  if (!used) {
+    return std::unexpected(used.error());
+  }
+  return value;
+}
+
+auto setting_sentence(std::string_view plan_json) -> Result<std::string> {
+  return plan_field_sentence(plan_json, "setting",
+                             "the chosen plan carries no setting (key \"setting\"); the research step has "
+                             "nothing to research, so it is refused rather than guessed");
+}
+
+auto setting_names_sentence(std::string_view plan_json) -> Result<std::string> {
+  return plan_field_sentence(plan_json, "setting_names",
+                             "the chosen plan carries no setting names (key \"setting_names\"); the research "
+                             "step has no words to research from, so it is refused rather than guessed");
+}
+
+
 auto read_technique_names(const std::filesystem::path& vocabulary, std::string_view id) -> Result<TechniqueNames> {
   auto stream = std::ifstream{vocabulary, std::ios::binary};
   if (!stream) {
@@ -329,8 +363,110 @@ auto read_technique_names(const std::filesystem::path& vocabulary, std::string_v
   return std::unexpected(refuse("the topic vocabulary does not define the technique \"" + std::string{id} + "\""));
 }
 
+auto situation_prompt(const Specification& specification, std::string_view trap, std::size_t setting)
+    -> Result<std::string> {
+  if (trimmed(trap).empty()) {
+    return std::unexpected(refuse("the situation needs the trap sentence the plan carries (ADR 0036 §3)"));
+  }
+  const auto input = framed("the input", specification.input);
+  const auto output = framed("the output", specification.output);
+  const auto constraints = framed("the constraints", constraints_text(specification));
+  const auto shape = framed("what the reader is meant to believe", trap);
+  for (const auto* block : {&input, &output, &constraints, &shape}) {
+    if (!*block) {
+      return std::unexpected(block->error());
+    }
+  }
+  return std::string{"You are step 4 of a task-generation pipeline, and this call chooses the situation the task "
+                     "will be told through. The facts of the task are below as data.\n\n"} +
+         *input + "\n" + *output + "\n" + *constraints + "\n" + *shape +
+         "\n\nChoose one concrete situation where this computation happens: who does it, for whom, and what fails "
+         "when it is slow or wrong. Keep exactly this input and this output, and never name the algorithm.\n"
+         "The setting is fixed: " + std::string{SETTINGS[setting % SETTINGS.size()]} + ". No bare array.\n"
+         "Answer with one JSON object and nothing else, and nothing after it: four keys, each a plain string, and "
+         "exactly one closing brace at the end.\n"
+         "{\"situation\": \"<the place, the people and the reason, in two or three sentences>\", "
+         "\"names\": \"<the words this task will use, separated by commas>\", "
+         "\"include\": \"<what each statement must state, separated by commas>\", "
+         "\"avoid\": \"<what no statement may say, separated by commas>\"}\n";
+}
+auto research_prompt(std::string_view setting, std::string_view setting_names) -> Result<std::string> {
+  if (trimmed(setting).empty()) {
+    return std::unexpected(refuse("the research needs the chosen candidate's setting"));
+  }
+  const auto block = framed("the chosen setting", setting);
+  if (!block) {
+    return std::unexpected(block.error());
+  }
+  return std::string{"You research one setting for a school programming task. The setting is below as data.\n\n"} +
+         *block +
+         "\n\nWords this setting may supply: " + std::string{setting_names} + ".\n"
+         "Name five to eight real things from this world: people and their roles, places, objects, units, "
+         "numbers and practices that a reader could check. Give each a short real detail — a real name, a real "
+         "place, a real quantity or a real practice — and say nothing about programming in general.\n"
+         "Answer with one JSON object and nothing else, and nothing after it: one key only.\n"
+         "{\"facts\": \"<the real detail, in sentences>\"}\n";
+}
+
+auto parse_research_answer(std::string_view answer) -> Result<std::string> {
+  auto facts = std::string{};
+  const auto used = detail::with_object(
+      answer, "the research answer", [&](const simdjson::dom::object& body) -> Result<void> {
+        const auto read = detail::field_text(body, "facts");
+        if (!read || trimmed(*read).empty()) {
+          return std::unexpected(refuse("the research answer carries no facts"));
+        }
+        facts = std::string{trimmed(*read)};
+        return {};
+      });
+  if (!used) {
+    return std::unexpected(used.error());
+  }
+  return facts;
+}
+
+
+auto parse_situation_answer(std::string_view answer) -> Result<Situation> {
+  auto situation = Situation{};
+  const auto used = detail::with_object(
+      answer, "the situation answer", [&](const simdjson::dom::object& body) -> Result<void> {
+        const auto story = detail::field_text(body, "situation");
+        if (!story || trimmed(*story).empty()) {
+          return std::unexpected(refuse("the situation answer carries no situation"));
+        }
+        situation.story = std::string{trimmed(*story)};
+        for (const auto& [key, into] : {std::pair{"names", &situation.names},
+                                        std::pair{"include", &situation.states},
+                                        std::pair{"avoid", &situation.avoids}}) {
+          const auto value = detail::field_text(body, key);
+          if (!value || trimmed(*value).empty()) {
+            return std::unexpected(refuse(std::string{"the situation answer carries no "} + key));
+          }
+          auto piece = std::string{};
+          for (const auto character : std::string_view{*value}) {
+            if (character == ',') {
+              if (!piece.empty()) {
+                into->push_back(piece);
+              }
+              piece.clear();
+              continue;
+            }
+            piece.push_back(character);
+          }
+          if (!trimmed(piece).empty()) {
+            into->push_back(std::string{trimmed(piece)});
+          }
+        }
+        return {};
+      });
+  if (!used) {
+    return std::unexpected(used.error());
+  }
+  return situation;
+}
+
 auto statement_prompt(const Specification& specification, std::string_view trap,
-                      const LocaleDeclaration& locale) -> Result<std::string> {
+                      const LocaleDeclaration& locale, const Situation& situation) -> Result<std::string> {
   if (!is_locale_tag(locale.tag) || trimmed(locale.name).empty()) {
     return std::unexpected(refuse("step 4 cannot write a statement for the locale \"" + locale.tag +
                                   "\": a locale needs a tag and the language's own name"));
@@ -342,7 +478,21 @@ auto statement_prompt(const Specification& specification, std::string_view trap,
   const auto output = framed("the output", specification.output);
   const auto constraints = framed("the constraints", constraints_text(specification));
   const auto shape = framed("what the reader is meant to believe", trap);
-  for (const auto* block : {&input, &output, &constraints, &shape}) {
+  auto told = std::string{situation.story};
+  const auto list = [&told](std::string_view label, const std::vector<std::string>& values) {
+    told += "\n" + std::string{label} + ": ";
+    for (std::size_t index = 0; index < values.size(); ++index) {
+      told += (index == 0 ? "" : ", ") + values[index];
+    }
+  };
+  list("names", situation.names);
+  if (!trimmed(situation.researched_facts).empty()) {
+    told += "\nresearched facts: " + situation.researched_facts;
+  }
+  list("must state", situation.states);
+  list("never says", situation.avoids);
+  const auto told_block = framed("the situation this task is told through", told);
+  for (const auto* block : {&input, &output, &constraints, &shape, &told_block}) {
     if (!*block) {
       return std::unexpected(block->error());
     }
@@ -353,10 +503,12 @@ auto statement_prompt(const Specification& specification, std::string_view trap,
   prompt +=
       ".\n"
       "You are not told the intended algorithm, and the statement must not name one, or hint at one by its "
-      "common name. The reader is meant to believe what the last block below describes; write so that belief is "
-      "natural, and let a careful reader find the way out from the constraints alone.\n\n"
+      "common name. The reader is meant to believe the block named what the reader is meant to believe; write so "
+      "that belief is natural, and let a careful reader find the way out from the constraints alone.\n\n"
+      "Write the statement as the situation describes it: use the names it gives, play with its information, and "
+      "never restate the input and output as a list of what to read and print.\n\n"
       "The facts of the task are below as data. Read them; do not copy them word for word.\n\n";
-  prompt += *input + "\n" + *output + "\n" + *constraints + "\n" + *shape;
+  prompt += *input + "\n" + *output + "\n" + *constraints + "\n" + *shape + "\n" + *told_block;
   prompt +=
       "\nAnswer with one JSON object and nothing else. It carries:\n"
       "  \"title\": the page heading, one line;\n"
@@ -451,17 +603,47 @@ auto write_statement(ModelClient& client, const StatementInput& input, const Ora
     return std::unexpected(refuse("the oracle was checked on a case the bounds do not name: the bounds sample \"" +
                                   smallest->input + "\", the check ran on \"" + oracle_check.smallest_input + "\""));
   }
+  if (trimmed(input.candidate_setting).empty()) {
+    return std::unexpected(refuse("step 4 was handed no chosen setting; the situation cannot be researched"));
+  }
   if (const auto named = named_technique(input.trap, input.technique)) {
     return std::unexpected(refuse("the trap sentence names the technique \"" + *named +
                                   "\"; a plan whose trap cannot be described without the name is refused rather "
                                   "than guessed (ADR 0036 §3)"));
   }
+  const auto research_asked = research_prompt(input.candidate_setting, input.candidate_setting_names);
+  if (!research_asked) {
+    return std::unexpected(research_asked.error());
+  }
+  const auto researched = ask_again(client, *research_asked);
+  if (!researched) {
+    return std::unexpected(researched.error());
+  }
+  const auto facts = parse_research_answer(researched->text);
+  if (!facts) {
+    return std::unexpected(facts.error());
+  }
+  const auto asked = situation_prompt(input.specification, input.trap, input.setting);
+  if (!asked) {
+    return std::unexpected(asked.error());
+  }
+  const auto chosen = ask_again(client, *asked);
+  if (!chosen) {
+    return std::unexpected(chosen.error());
+  }
+  auto situation = parse_situation_answer(chosen->text);
+  if (!situation) {
+    return std::unexpected(situation.error());
+  }
+  situation->researched_facts = *facts;
   auto answer = Step4Answer{.statements = {},
                             .example = ExamplePair{.input = oracle_check.smallest_input, .answer = oracle_check.answer},
                             .answer_json = {},
-                            .calls = {}};
+                            .calls = {},
+                            .research_answer = researched->text,
+                            .research_call = researched->call};
   for (const auto& declaration : input.locales) {
-    const auto prompt = statement_prompt(input.specification, input.trap, declaration);
+    const auto prompt = statement_prompt(input.specification, input.trap, declaration, *situation);
     if (!prompt) {
       return std::unexpected(prompt.error());
     }

@@ -19,17 +19,23 @@ auto named(std::string& message, std::string_view name) -> void {
   message += name;
 }
 
+auto required_text(const simdjson::dom::object& answer, std::string_view name, std::string& wrong) -> std::string {
+  const auto value = detail::field_text(answer, name);
+  if (!value || trimmed(*value).empty()) {
+    named(wrong, name);
+  }
+  return value ? std::string{trimmed(*value)} : std::string{};
+}
+
 auto read_candidate(const simdjson::dom::object& answer, CandidatePlan& candidate,
                     std::string_view what) -> Result<void> {
   auto wrong = std::string{};
-  const auto approach = detail::field_text(answer, "approach");
-  if (!approach || trimmed(*approach).empty()) {
-    named(wrong, "approach");
-  }
-  const auto complexity = detail::field_text(answer, "intended_complexity");
-  if (!complexity || trimmed(*complexity).empty()) {
-    named(wrong, "intended_complexity");
-  }
+  const auto approach = required_text(answer, "approach", wrong);
+  const auto concept_text = required_text(answer, "technique_concept", wrong);
+  const auto setting = required_text(answer, "setting", wrong);
+  const auto setting_names = required_text(answer, "setting_names", wrong);
+  const auto distinctive = required_text(answer, "why_distinct", wrong);
+  const auto complexity = required_text(answer, "intended_complexity", wrong);
   const auto fits = detail::field_bool(answer, "fits_bounds");
   if (!fits) {
     named(wrong, "fits_bounds");
@@ -38,13 +44,18 @@ auto read_candidate(const simdjson::dom::object& answer, CandidatePlan& candidat
     return std::unexpected(Error::make(
         ErrorCode::invalid_argument,
         std::string{what} +
-            " must carry a non-blank approach, a non-blank intended_complexity and a boolean fits_bounds; this "
+            " must carry a non-blank approach, technique_concept, setting, setting_names and why_distinct, a "
+            "non-blank intended_complexity and a boolean fits_bounds; this "
             "one is missing or has wrong: " +
             wrong));
   }
-  candidate.approach = std::string{trimmed(*approach)};
-  candidate.intended_complexity = std::string{trimmed(*complexity)};
+  candidate.approach = approach;
+  candidate.intended_complexity = complexity;
   candidate.fits_bounds = *fits;
+  candidate.technique_concept = concept_text;
+  candidate.setting = setting;
+  candidate.setting_names = setting_names;
+  candidate.why_distinct = distinctive;
   candidate.plan_json = detail::minified(answer);
   return {};
 }
@@ -55,6 +66,10 @@ auto parse_candidate(const Completion& completion) -> Result<CandidatePlan> {
   auto candidate = CandidatePlan{.approach = {},
                                  .intended_complexity = {},
                                  .fits_bounds = false,
+                                 .technique_concept = {},
+                                 .setting = {},
+                                 .setting_names = {},
+                                 .why_distinct = {},
                                  .plan_json = {},
                                  .call = completion.call};
   const auto what = "the planner's answer for call " + std::to_string(completion.call.call_index + 1);
@@ -70,6 +85,10 @@ auto parse_candidate(const Completion& completion) -> Result<CandidatePlan> {
 auto render_candidate(const CandidateRecord& record) -> std::string {
   auto block = "position " + std::to_string(record.position) + "\n";
   block += "approach: " + record.plan.approach + "\n";
+  block += "technique concept: " + record.plan.technique_concept + "\n";
+  block += "setting: " + record.plan.setting + "\n";
+  block += "setting names: " + record.plan.setting_names + "\n";
+  block += "why it differs: " + record.plan.why_distinct + "\n";
   block += "intended complexity: " + record.plan.intended_complexity + "\n";
   block += std::string{"fits the declared bounds: "} + (record.plan.fits_bounds ? "yes" : "no") + "\n";
   block += "plan: " + record.plan.plan_json + "\n";

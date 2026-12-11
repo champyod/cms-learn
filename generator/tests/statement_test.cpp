@@ -149,17 +149,44 @@ auto prefix_sums() -> TechniqueNames {
   return TechniqueNames{.id = "prefix-sums", .english = "Prefix sums", .thai = "ผลรวมสะสม", .acronym = "ps"};
 }
 
+auto a_situation() -> cms::generate::Situation {
+  return cms::generate::Situation{.story = "A vendor weighs orders at a night market stall.",
+                                  .names = {"stall", "dish", "vendor", "price"},
+                                  .states = {"what is weighed"},
+                                  .avoids = {"algorithm"},
+                                  .researched_facts = "A stall vendor weighs dishes on a brass scale."};
+}
+
 auto statement_input(std::string trap = "the reader is meant to believe a scan of every pair is fast enough")
     -> StatementInput {
   return StatementInput{.specification = specification(),
                         .trap = std::move(trap),
                         .technique = prefix_sums(),
                         .locales = {cms::generate::LocaleDeclaration{.tag = "en", .name = "English"},
-                                    cms::generate::LocaleDeclaration{.tag = "th", .name = "Thai"}}};
+                                    cms::generate::LocaleDeclaration{.tag = "th", .name = "Thai"}},
+                        .candidate_setting = "a night food market",
+                        .candidate_setting_names = "stall, dish, vendor, price"};
 }
 
 auto recorded(std::vector<std::string> answers) -> cms::generate::RecordedClient {
   return cms::generate::RecordedClient{"recorded-model", "statement-v1", 17, std::move(answers)};
+}
+
+auto research_answer() -> std::string {
+  return "{\"facts\": \"A stall vendor weighs dishes on a brass scale. Prices are written on "
+         "chalkboards in baht.\"}";
+}
+
+auto situation_answer() -> std::string {
+  return "{\"situation\": \"A vendor weighs orders at a night market stall.\", "
+         "\"names\": \"stall, dish, vendor, price\", "
+         "\"include\": \"what is weighed\", \"avoid\": \"algorithm\"}";
+}
+
+auto recorded_full(std::vector<std::string> statement_answers) -> cms::generate::RecordedClient {
+  auto answers = std::vector<std::string>{research_answer(), situation_answer()};
+  answers.insert(answers.end(), statement_answers.begin(), statement_answers.end());
+  return recorded(std::move(answers));
 }
 
 auto plan_texts() -> PlanTexts {
@@ -221,7 +248,7 @@ void store_request(cms::db::connection& database, std::int64_t job, std::string_
 }  // namespace
 
 TEST_CASE("a recorded answer renders both locales with the six sections in the order 0031 names", "[generate]") {
-  auto client = recorded({answer_json("en"), answer_json("th")});
+  auto client = recorded_full({answer_json("en"), answer_json("th")});
 
   const auto written = cms::generate::write_statement(client, statement_input(), oracle_check());
 
@@ -229,8 +256,9 @@ TEST_CASE("a recorded answer renders both locales with the six sections in the o
   REQUIRE(written->statements.size() == 2);
   CHECK(written->statements[0].locale == "en");
   CHECK(written->statements[1].locale == "th");
-  CHECK(written->calls[0].call_index == 0);
-  CHECK(written->calls[1].call_index == 1);
+  CHECK(written->calls[0].call_index == 2);
+  CHECK(written->calls[1].call_index == 3);
+  CHECK(written->research_call.call_index == 0);
   CHECK(written->example.input == oracle_check().smallest_input);
   CHECK(written->example.answer == oracle_check().answer);
 
@@ -264,7 +292,7 @@ TEST_CASE("a recorded answer renders both locales with the six sections in the o
 }
 
 TEST_CASE("an answer missing a section is refused by name and never padded", "[generate]") {
-  auto client = recorded({answer_json("en"), answer_json("th", "scoring")});
+  auto client = recorded_full({answer_json("en"), answer_json("th", "scoring")});
 
   const auto written = cms::generate::write_statement(client, statement_input(), oracle_check());
 
@@ -275,7 +303,7 @@ TEST_CASE("an answer missing a section is refused by name and never padded", "[g
 }
 
 TEST_CASE("the example is the oracle's bytes, and a changed digit is refused by name", "[generate]") {
-  auto client = recorded({answer_json("en"), answer_json("th")});
+  auto client = recorded_full({answer_json("en"), answer_json("th")});
   const auto written = cms::generate::write_statement(client, statement_input(), oracle_check());
   REQUIRE(written.has_value());
 
@@ -299,7 +327,7 @@ TEST_CASE("the constraints line is the bounds' own, and the smallest case is sta
   spec.bounds.min_n = 3;
   spec.bounds.max_n = 5;
 
-  const auto prompt = cms::generate::statement_prompt(spec, "the answer looks cheap", english());
+  const auto prompt = cms::generate::statement_prompt(spec, "the answer looks cheap", english(), a_situation());
 
   REQUIRE(prompt.has_value());
   CHECK(prompt->find("3 <= n <= 5") != std::string::npos);
@@ -309,7 +337,7 @@ TEST_CASE("the constraints line is the bounds' own, and the smallest case is sta
 }
 
 TEST_CASE("a write is refused until both checks have run, naming the one that has not", "[generate]") {
-  auto client = recorded({answer_json("en"), answer_json("th")});
+  auto client = recorded_full({answer_json("en"), answer_json("th")});
   const auto written = cms::generate::write_statement(client, statement_input(), oracle_check());
   REQUIRE(written.has_value());
 
@@ -343,7 +371,7 @@ TEST_CASE("a write is refused until both checks have run, naming the one that ha
 }
 
 TEST_CASE("an example section carrying a number is refused, since ADR 0034 derives every number", "[generate]") {
-  auto client = recorded({answer_json("en"), answer_json("th")});
+  auto client = recorded_full({answer_json("en"), answer_json("th")});
   const auto written = cms::generate::write_statement(client, statement_input(), oracle_check());
   REQUIRE(written.has_value());
 
@@ -367,7 +395,7 @@ TEST_CASE("an example section carrying a number is refused, since ADR 0034 deriv
 }
 
 TEST_CASE("the model's answer is recorded beside the rendered rows", "[generate]") {
-  auto client = recorded({answer_json("en"), answer_json("th")});
+  auto client = recorded_full({answer_json("en"), answer_json("th")});
   const auto written = cms::generate::write_statement(client, statement_input(), oracle_check());
   REQUIRE(written.has_value());
 
@@ -390,13 +418,13 @@ TEST_CASE("the model's answer is recorded beside the rendered rows", "[generate]
 TEST_CASE("an English-only task writes one statement and passes both checks", "[generate]") {
   auto input = statement_input();
   input.locales = {english()};
-  auto client = recorded({answer_json("en")});
+  auto client = recorded_full({answer_json("en")});
 
   const auto written = cms::generate::write_statement(client, input, oracle_check());
   REQUIRE(written.has_value());
   REQUIRE(written->statements.size() == 1);
   CHECK(written->statements[0].locale == "en");
-  CHECK(client.prompts().size() == 1);
+  CHECK(client.prompts().size() == 3);
 
   const auto subject = LeakSubject{.locale = "en",
                                    .title = written->statements[0].title,
@@ -415,17 +443,17 @@ TEST_CASE("an English-only task writes one statement and passes both checks", "[
 TEST_CASE("a third locale is written by its own call and checked like any other", "[generate]") {
   auto input = statement_input();
   input.locales = {english(), cms::generate::LocaleDeclaration{.tag = "fr", .name = "French"}};
-  auto client = recorded({answer_json("en"), answer_json("fr")});
+  auto client = recorded_full({answer_json("en"), answer_json("fr")});
 
   const auto written = cms::generate::write_statement(client, input, oracle_check());
   REQUIRE(written.has_value());
   REQUIRE(written->statements.size() == 2);
   CHECK(written->statements[1].locale == "fr");
-  REQUIRE(client.prompts().size() == 2);
-  CHECK(client.prompts()[0].find("English") != std::string::npos);
-  CHECK(client.prompts()[0].find("French") == std::string::npos);
-  CHECK(client.prompts()[1].find("French") != std::string::npos);
-  CHECK(client.prompts()[1].find("English") == std::string::npos);
+  REQUIRE(client.prompts().size() == 4);
+  CHECK(client.prompts()[2].find("English") != std::string::npos);
+  CHECK(client.prompts()[2].find("French") == std::string::npos);
+  CHECK(client.prompts()[3].find("French") != std::string::npos);
+  CHECK(client.prompts()[3].find("English") == std::string::npos);
 
   const auto french = LeakSubject{.locale = "fr",
                                   .title = written->statements[1].title,
@@ -451,25 +479,29 @@ TEST_CASE("a third locale is written by its own call and checked like any other"
 TEST_CASE("each locale is written from its own instruction, never from another locale's text", "[generate]") {
   auto input = statement_input();
   input.locales = {english(), cms::generate::LocaleDeclaration{.tag = "fr", .name = "French"}};
-  auto client = recorded({answer_json("en", {}, "MARKER-EN-ONLY"), answer_json("fr", {}, "MARKER-FR-ONLY")});
+  auto client = recorded_full({answer_json("en", {}, "MARKER-EN-ONLY"), answer_json("fr", {}, "MARKER-FR-ONLY")});
 
   const auto written = cms::generate::write_statement(client, input, oracle_check());
 
   REQUIRE(written.has_value());
-  REQUIRE(client.prompts().size() == 2);
+  REQUIRE(client.prompts().size() == 4);
   for (const auto& prompt : client.prompts()) {
     CHECK(prompt.find("MARKER-EN-ONLY") == std::string::npos);
     CHECK(prompt.find("MARKER-FR-ONLY") == std::string::npos);
   }
-  CHECK(client.prompts()[1].find(written->statements[0].title) == std::string::npos);
-  CHECK(client.prompts()[1].find(written->statements[0].sections.task) == std::string::npos);
-  CHECK(client.prompts()[1].find("French") != std::string::npos);
-  CHECK(client.prompts()[0].find("English") != std::string::npos);
+  CHECK(client.prompts()[3].find(written->statements[0].title) == std::string::npos);
+  CHECK(client.prompts()[3].find(written->statements[0].sections.task) == std::string::npos);
+  CHECK(client.prompts()[3].find("French") != std::string::npos);
+  CHECK(client.prompts()[2].find("English") != std::string::npos);
+  CHECK(client.prompts()[0].find("a night food market") != std::string::npos);
+  CHECK(client.prompts()[0].find("prefix sums") == std::string::npos);
+  CHECK(client.prompts()[0].find("their sum") == std::string::npos);
+  CHECK(client.prompts()[2].find("brass scale") != std::string::npos);
 }
 
 TEST_CASE("a declared set without English, with a duplicate, or with a malformed tag is refused by name",
           "[generate]") {
-  auto client = recorded({answer_json("en"), answer_json("th")});
+  auto client = recorded_full({answer_json("en"), answer_json("th")});
 
   auto no_english = statement_input();
   no_english.locales = {cms::generate::LocaleDeclaration{.tag = "th", .name = "Thai"}};
@@ -501,7 +533,7 @@ TEST_CASE("a declared set without English, with a duplicate, or with a malformed
 TEST_CASE("the prompt is the specification's own fields, and the request cannot reach it", "[generate]") {
   const auto request = StatementRequest{.brief = "SECRET-REQUEST-BY-THE-TEACHER with extra words",
                                         .description = "SECRET-DESCRIPTION"};
-  const auto prompt = cms::generate::statement_prompt(specification(), "the answer looks cheap", english());
+  const auto prompt = cms::generate::statement_prompt(specification(), "the answer looks cheap", english(), a_situation());
 
   REQUIRE(prompt.has_value());
   CHECK(prompt->find("SECRET-REQUEST") == std::string::npos);
@@ -526,7 +558,7 @@ TEST_CASE("a plan without a trap sentence, or a trap that names the technique, i
   REQUIRE(present.has_value());
   CHECK(*present == "the answer looks cheap");
 
-  auto client = recorded({answer_json("en"), answer_json("th")});
+  auto client = recorded_full({answer_json("en"), answer_json("th")});
   const auto written =
       cms::generate::write_statement(client, statement_input("a prefix sums answer is fast enough"), oracle_check());
 
@@ -688,7 +720,7 @@ TEST_CASE("a job row with an empty request is refused by name, and nothing is co
   REQUIRE(stored.has_value());
   CHECK(stored->brief == "SECRET-REQUEST-BY-THE-TEACHER");
 
-  const auto prompt = cms::generate::statement_prompt(specification(), "the answer looks cheap", english());
+  const auto prompt = cms::generate::statement_prompt(specification(), "the answer looks cheap", english(), a_situation());
   REQUIRE(prompt.has_value());
   CHECK(prompt->find(stored->brief) == std::string::npos);
 }
@@ -712,7 +744,7 @@ TEST_CASE("a leaked statement writes no row and ends the claim failed", "[genera
   const auto leaky_task =
       std::string{"Each query asks for the sum of the array between two indices chosen by the reader, and the "
                   "answer is printed"};
-  auto client = recorded({answer_json("en", {}, leaky_task), answer_json("th")});
+  auto client = recorded_full({answer_json("en", {}, leaky_task), answer_json("th")});
   const auto written = cms::generate::write_statement(client, statement_input(), oracle_check());
   REQUIRE(written.has_value());
 
@@ -742,7 +774,7 @@ TEST_CASE("both locale rows are written, and read back one locale at a time", "[
   }
   auto database = cms::generate::test::live_database();
   const auto job = cms::generate::test::prepare_job(database, "statement-locale-probe");
-  auto client = recorded({answer_json("en"), answer_json("th")});
+  auto client = recorded_full({answer_json("en"), answer_json("th")});
   const auto written = cms::generate::write_statement(client, statement_input(), oracle_check());
   REQUIRE(written.has_value());
 
@@ -778,8 +810,8 @@ TEST_CASE("both locale rows are written, and read back one locale at a time", "[
 }
 
 TEST_CASE("two runs over the same recorded answers produce identical bytes", "[generate]") {
-  auto first = recorded({answer_json("en"), answer_json("th")});
-  auto second = recorded({answer_json("en"), answer_json("th")});
+  auto first = recorded_full({answer_json("en"), answer_json("th")});
+  auto second = recorded_full({answer_json("en"), answer_json("th")});
 
   const auto one = cms::generate::write_statement(first, statement_input(), oracle_check());
   const auto two = cms::generate::write_statement(second, statement_input(), oracle_check());
@@ -811,7 +843,7 @@ TEST_CASE("the check's temporary copy is removed, and the request never reaches 
   REQUIRE(workspace->write(prefix_sums()).has_value());
   CHECK(std::filesystem::exists(workspace->path(cms::generate::leak_file::TECHNIQUE)));
 
-  auto client = recorded({answer_json("en"), answer_json("th")});
+  auto client = recorded_full({answer_json("en"), answer_json("th")});
   const auto written = cms::generate::write_statement(client, statement_input(), oracle_check());
   REQUIRE(written.has_value());
   REQUIRE(workspace->write(*written).has_value());

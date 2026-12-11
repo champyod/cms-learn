@@ -217,14 +217,21 @@ auto parse_specification_answer(std::string_view answer, const ModelCall& call,
   return parsed;
 }
 
-auto specification_prompt(const CandidatePlan& chosen, std::string_view score_mode) -> Result<std::string> {
+auto specification_prompt(const CandidatePlan& chosen, std::string_view score_mode, std::string_view io)
+    -> Result<std::string> {
   const auto framed = frame_data(ModelData{.label = "the chosen plan", .text = chosen.plan_json});
+  const auto format =
+      frame_data(ModelData{.label = "the format the teacher asked for", .text = std::string{io}});
   if (!framed) {
     return std::unexpected(framed.error());
   }
-  return "You are step 3 of a task-generation pipeline. The chosen plan is below as data. Read it into a\n"
-         "specification, and write a brute-force oracle program that answers the specification exactly.\n\n" +
-         *framed +
+  if (!format) {
+    return std::unexpected(format.error());
+  }
+  return "You are step 3 of a task-generation pipeline. The chosen plan is below as data, and so is the input and\n"
+         "output format the teacher asked for. Read both into a specification, and write a brute-force oracle\n"
+         "program that answers that specification exactly.\n\n" +
+         *framed + "\n" + *format +
          "\n\nAnswer with one JSON object and nothing else:\n"
          "{\"input\": \"<what the program reads, in words>\",\n"
          " \"output\": \"<what it writes, in words>\",\n"
@@ -234,8 +241,10 @@ auto specification_prompt(const CandidatePlan& chosen, std::string_view score_mo
          "               \"max_n\": <int?>, \"value_min\": <int?>, \"value_max\": <int?>}],\n"
          "               \"value_min\": <int?>, \"value_max\": <int?>}],\n"
          " \"oracle\": \"<a complete C++17 program: reads the input shape, prints the answer>\"}\n"
-         "A subtask's bounds narrow the task's own: every field is optional, an absent field is the task's value, at\n"
-         "least one field must be present, and no field may leave the task's bound.\n"
+         "A subtask's bounds narrow the task's own: every field is optional and an absent field is the task's value,\n"
+         "but a group that names no bound at all admits every case the task admits, so it is refused: at least one\n"
+         "of min_n, max_n, value_min or value_max must be narrower than the task's own, and a bound equal to it is\n"
+         "no narrowing. No field may leave the task's bound.\n"
          "Leave out a bound the group does not narrow, instead of writing null or a string in its place: a null is\n"
          "refused, because a reader cannot tell it from a bound the group never had.\n"
          "Every subtask names the cost class of the method that earns it, written exactly as one of O(1), O(log n),\n"
@@ -248,9 +257,9 @@ auto specification_prompt(const CandidatePlan& chosen, std::string_view score_mo
                     "row nobody can be graded on.\n");
 }
 
-auto specify_step3(ModelClient& client, const CandidatePlan& chosen, std::string_view score_mode)
-    -> Result<Step3Answer> {
-  const auto prompt = specification_prompt(chosen, score_mode);
+auto specify_step3(ModelClient& client, const CandidatePlan& chosen, std::string_view score_mode,
+                   std::string_view io, std::int64_t base_time_ms) -> Result<Step3Answer> {
+  const auto prompt = specification_prompt(chosen, score_mode, io);
   if (!prompt) {
     return std::unexpected(prompt.error());
   }
@@ -262,7 +271,7 @@ auto specify_step3(ModelClient& client, const CandidatePlan& chosen, std::string
   if (!answer) {
     return std::unexpected(answer.error());
   }
-  const auto limit = derive_limit(chosen.intended_complexity, answer->specification.bounds);
+  const auto limit = derive_limit(chosen.intended_complexity, answer->specification.bounds, base_time_ms);
   if (!limit) {
     return std::unexpected(limit.error());
   }

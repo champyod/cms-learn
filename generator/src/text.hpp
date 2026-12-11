@@ -1,8 +1,11 @@
 #pragma once
 
+#include <algorithm>
 #include <cctype>
+#include <cstddef>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace cms::generate::detail {
 
@@ -60,6 +63,58 @@ namespace cms::generate::detail {
     folded.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(character))));
   }
   return folded;
+}
+
+/// @return The set of noun-like words @p text treats as objects, lowercased and de-duplicated.
+///
+/// Two concepts are the same plan when they choose the same objects, however differently they are phrased:
+/// "precompute prefix sums and subtract endpoints" and "cumulative prices at each stall, endpoints
+/// subtracted" both take positions as objects and compute running totals over them. Words that only carry
+/// grammar — the, a, each, and, to, of, by, with, two — are dropped, so remaining words name the objects.
+[[nodiscard]] inline auto object_words(std::string_view text) -> std::vector<std::string> {
+  auto words = std::vector<std::string>{};
+  auto current = std::string{};
+  const auto flush = [&]() {
+    if (current.empty()) {
+      return;
+    }
+    const auto stop = current == "the" || current == "a" || current == "an" || current == "each" ||
+                      current == "and" || current == "to" || current == "of" || current == "by" ||
+                      current == "with" || current == "two" || current == "its" || current == "it" ||
+                      current == "at" || current == "in" || current == "on" || current == "be" ||
+                      current == "is" || current == "are" || current == "for";
+    if (!stop && std::find(words.begin(), words.end(), current) == words.end()) {
+      words.push_back(current);
+    }
+    current.clear();
+  };
+  for (const auto character : trimmed(text)) {
+    const auto ch = static_cast<unsigned char>(character);
+    if (std::isalnum(ch) != 0) {
+      current.push_back(static_cast<char>(std::tolower(ch)));
+    } else {
+      flush();
+    }
+  }
+  flush();
+  return words;
+}
+
+/// @return Whether two concepts take the same objects: their object-word sets overlap in at least half of
+/// the smaller set, so one concept written twice in different words is still refused as one plan.
+[[nodiscard]] inline auto same_objects(const std::vector<std::string>& left,
+                                        const std::vector<std::string>& right) -> bool {
+  if (left.empty() || right.empty()) {
+    return false;
+  }
+  auto shared = std::size_t{0};
+  for (const auto& word : left) {
+    if (std::find(right.begin(), right.end(), word) != right.end()) {
+      ++shared;
+    }
+  }
+  const auto smaller = left.size() < right.size() ? left.size() : right.size();
+  return shared * 2 >= smaller;
 }
 
 }  // namespace cms::generate::detail

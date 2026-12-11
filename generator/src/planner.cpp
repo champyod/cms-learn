@@ -10,6 +10,7 @@
 
 #include <cms/generate/data_frame.hpp>
 
+#include "json.hpp"
 #include "text.hpp"
 
 namespace cms::generate {
@@ -22,18 +23,37 @@ constexpr std::string_view ANSWER_SHAPE =
     "10^6), and an expression or a range written as a string (write \"1 <= n <= 2000\", never the same characters "
     "unquoted). A value that is not valid JSON fails the whole plan.\n"
     "The object carries:\n"
-    "  \"approach\": the algorithmic family this plan is built on, in a few words;\n"
+    "  \"approach\": the specific idea this plan uses, named by what it maintains or how it moves (for example a "
+    "running prefix total, or halving the interval), never the family name you were told to build on;\n"
     "  \"intended_complexity\": exactly one of O(1), O(log n), O(n), O(n log n), O(n log^2 n), O(n^2), "
     "O(n^2 log n), O(n^3), O(n sqrt n) or O(2^n), written exactly as listed and with nothing else in the field, "
     "because the limit this task gets is derived from that one form;\n"
     "  \"fits_bounds\": true when that cost fits the declared constraints, false when it cannot.\n"
+    "  \"fits_bounds\" is a JSON boolean — true or false, never a string, never 1 or 0.\n"
     "  \"trap\": one sentence naming what a reader is meant to believe about the task — the plausible but wrong "
     "first idea the statement will tempt them with — because step 4 writes the statement from that sentence alone.\n"
-    "Every other key of the object is the plan itself: the constraints, the subtasks and their intents, the "
-    "limits you would derive, and the technique. Later steps read those keys, so name a fact you would defend.\n"
-    "Each subtask is a group that admits fewer cases than the task: it must narrow at least one bound — a smaller "
-    "max_n, a larger min_n, a smaller value_max or a larger value_min — because a subtask that admits every case "
-    "the task admits is the whole task and is refused, and no two subtasks may admit the same set of cases.\n"
+    "Spell the four names exactly as they appear above: approach, intended_complexity, fits_bounds, trap. A "
+    "misspelled name is a missing field and the whole answer is refused.\n"
+    "Every other key of the object is the plan itself: the constraints, the subtasks and their intents, and one "
+    "limits object. Two of them say what this candidate is, and step 1 reads them before any other step does.\n"
+    "  \"technique_concept\": how the solution models this problem and moves over it, in one or two sentences "
+    "— what it treats as objects (positions, ranges, intervals, a graph of neighbours) and what it computes over "
+    "them. Not a textbook name on its own: write what the objects are and what happens to them.\n"
+    "  \"setting\": one concrete world this task can live in, drawn from the theme you are given, in one "
+    "sentence.\n"
+    "  \"setting_names\": the five to eight words that world supplies (people, places, things, units), "
+    "comma separated.\n"
+    "  \"why_distinct\": one sentence naming how this concept differs from the other three candidates' concepts.\n"
+    "Two candidates whose concepts take the same objects are one plan written twice, however differently they "
+    "are phrased, and the round is refused.\n"
+    "  \"limits\": {\"time_ms\": <whole number>, \"memory_mb\": <whole number>} — exactly these two keys, each a "
+    "whole number; a sentence, a float or an extra key where an object belongs fails the plan.\n"
+    "Each subtask is a group that admits fewer cases than the task: it must name at least one bound narrower than "
+    "the task's own — a smaller max_n, a larger min_n, a smaller value_max or a larger value_min. A bound equal to "
+    "the task's own narrows nothing, so a group carrying only those admits every case and fails the plan before "
+    "any group is scored. No two subtasks may admit the same set of cases.\n"
+    "  With a task admitting n up to 2000, a group {\"position\": 3, \"max_n\": 2000} is refused because it names "
+    "the task's own bound; {\"position\": 3, \"min_n\": 1001} stands, because it admits fewer cases.\n"
     "Subtask keys position, min_n, max_n, value_min and value_max are whole numbers: leave out a bound the group "
     "does not narrow instead of writing null or a string, and never write an expression in a numeric field.\n"
     "Each subtask's \"method_class\" names the cost class of the method that earns it, written exactly as one of "
@@ -53,21 +73,39 @@ constexpr std::array PARADIGM_BY_SHARD = {
     std::string_view{"dynamic programming over a position: at each index keep the best value that ends there"},
 };
 
+/// The theme each candidate places its task in, by shard. Naming the theme keeps the four settings different
+/// worlds rather than one world written four ways; the candidate still chooses the concrete setting inside it.
+constexpr std::array SETTING_THEME_BY_SHARD = {
+    std::string_view{"planets and their orbits"},
+    std::string_view{"a night food market"},
+    std::string_view{"a hospital ward"},
+    std::string_view{"a mountain railway"},
+};
+
 /// A model occasionally answers a well-formed request with text that is not the JSON object it was asked for.
 /// Asking the identical question again is the recovery; repairing the text would be a guess about what it meant.
 constexpr std::size_t MAX_ANSWERS_PER_CANDIDATE = 2;
 
-auto repeated_approach(const std::vector<CandidatePlan>& candidates) -> std::optional<std::string> {
-  auto seen = std::vector<std::string>{};
+/// @brief The objects a candidate's concept takes: its stated concept, falling back to its approach.
+auto concept_objects(const CandidatePlan& candidate) -> std::vector<std::string> {
+  if (!candidate.technique_concept.empty()) {
+    return detail::object_words(candidate.technique_concept);
+  }
+  return detail::object_words(candidate.approach);
+}
+
+/// @brief Whether two candidates' concepts take the same objects.
+auto repeated_concept(const std::vector<CandidatePlan>& candidates) -> std::optional<std::string> {
+  auto seen = std::vector<std::vector<std::string>>{};
   seen.reserve(candidates.size());
   for (const auto& candidate : candidates) {
-    const auto folded = detail::normalised(candidate.approach);
+    const auto objects = concept_objects(candidate);
     for (const auto& other : seen) {
-      if (other == folded) {
-        return candidate.approach;
+      if (detail::same_objects(objects, other)) {
+        return candidate.technique_concept.empty() ? candidate.approach : candidate.technique_concept;
       }
     }
-    seen.push_back(folded);
+    seen.push_back(objects);
   }
   return std::nullopt;
 }
@@ -79,13 +117,15 @@ auto planner_prompt(const Brief& brief, std::size_t shard, std::size_t count) ->
   if (!data) {
     return std::unexpected(data.error());
   }
+  const auto index = (shard - 1) % PARADIGM_BY_SHARD.size();
   auto prompt = std::string{ROLE};
   prompt += "\n\n";
   prompt += *data;
   prompt += "\nThis is candidate " + std::to_string(shard) + " of " + std::to_string(count) +
-            ". Build this plan on " + std::string{PARADIGM_BY_SHARD[(shard - 1) % PARADIGM_BY_SHARD.size()]} +
+            ". Build this plan on " + std::string{PARADIGM_BY_SHARD[index]} +
             ". The candidates must be four different families, so do not reach for another candidate's family "
-            "even when it is the better one for this task.\n\n";
+            "even when it is the better one for this task. Place the task in the theme \"" +
+            std::string{SETTING_THEME_BY_SHARD[index]} + "\".\n\n";
   prompt += ANSWER_SHAPE;
   return prompt;
 }
@@ -133,11 +173,11 @@ auto plan_candidates(ModelClient& client, const Brief& brief, std::size_t count)
     candidates.push_back(std::move(*candidate));
   }
 
-  const auto repeated = repeated_approach(candidates);
+  const auto repeated = repeated_concept(candidates);
   if (repeated) {
     return std::unexpected(Error::make(
         ErrorCode::invalid_argument,
-        "two of the " + std::to_string(count) + " candidates name the same approach (\"" + *repeated +
+        "two of the " + std::to_string(count) + " candidates take the same objects (\"" + *repeated +
             "\"); four candidates are four plans, and a plan written twice is not a second opinion"));
   }
   return candidates;
