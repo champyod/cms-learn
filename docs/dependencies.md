@@ -134,6 +134,7 @@ added.
 | tailwindcss | 4.3.3 | MIT | build-time CSS generation |
 | @tailwindcss/cli | 4.3.3 | MIT | the `build:css` command |
 | daisyui | 5.7.50 | MIT | component classes, CSS only |
+| @webtui/css | 0.1.10 | MIT | the terminal-idiom reference (ADR 0068); base stylesheet imported, components adopted row by row |
 | htmx | 4.0.0, vendored | 0BSD | partial page updates; no build step |
 | CodeMirror | 6 | MIT | the editor island |
 
