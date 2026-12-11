@@ -40,6 +40,19 @@ const ISSUE = "deploy/schema/settings.sql";
 const REPOSITORY = join(import.meta.dir, "..");
 const CMS_INCLUDE = /#include\s+<cms\/([^>]+)>/g;
 
+/// Every catalogued key no service reads, with the reason it is catalogued anyway.
+///
+/// A key in the catalogue and in none of the declarations is a promise an operator can set and nothing
+/// honours. Two secrets are that on purpose: a credential committed to a file is a credential in git, so no
+/// declaration carries their default, and the job that needs them reads them where it runs. Any other key in
+/// this state is a defect, which is why an unlisted one fails the gate rather than passing silently.
+const UNREAD_REASONS: Record<string, string> = {
+  "backup.offsite_access_key_id":
+    "secret tier: a secret may not declare a default, so no declaration names it; the offsite backup surface is not in this tree yet",
+  "backup.offsite_secret_access_key":
+    "secret tier: a secret may not declare a default, so no declaration names it; the offsite backup surface is not in this tree yet",
+};
+
 interface DeclaredDefaults {
   /// The file the declarations were read from, which is not the file a caller may have named.
   source: string;
@@ -179,6 +192,7 @@ function main(): void {
 
   const catalogue = JSON.parse(readFileSync(cataloguePath, "utf8")) as Catalogue;
   const failures: string[] = [];
+  let unread: string[] = [];
 
   const secrets = secretDefaults(catalogue.settings);
   if (secrets.length > 0) {
@@ -213,6 +227,21 @@ function main(): void {
     if (missing.length > 0) {
       failures.push(`a setting the code reads is not in the catalogue: ${missing.join(", ")}`);
     }
+    unread = catalogue.settings
+      .map((entry) => entry.key)
+      .filter((key) => !keys.includes(key));
+    for (const key of unread) {
+      if (UNREAD_REASONS[key] === undefined) {
+        failures.push(
+          `setting "${key}" is catalogued, no service reads it and no reason is recorded for it`,
+        );
+      }
+    }
+    for (const key of Object.keys(UNREAD_REASONS)) {
+      if (!unread.includes(key)) {
+        failures.push(`the recorded reason for "${key}" is stale: a service reads it now`);
+      }
+    }
     if (rules !== null) {
       for (const key of keys) {
         if (!rules.keyPattern.test(key)) {
@@ -235,8 +264,14 @@ function main(): void {
     declared === undefined
       ? ""
       : `; the code reads ${declared.keys.length} declared setting(s) in ${relative(REPOSITORY, declared.source)}`;
+  const unreadSummary =
+    unread.length === 0
+      ? "; every catalogued setting is read by a service"
+      : `\n  ${unread.length} catalogued setting(s) no service reads, each with its reason:\n${unread
+          .map((key) => `    ${key} — ${UNREAD_REASONS[key]}`)
+          .join("\n")}`;
   console.log(
-    `  ${catalogue.settings.length} setting(s) fit the catalogue, the code and ${ISSUE}${codeSummary}`,
+    `  ${catalogue.settings.length} setting(s) fit the catalogue, the code and ${ISSUE}${codeSummary}${unreadSummary}`,
   );
 }
 

@@ -84,5 +84,26 @@ else
       "$(head -2 "$work/schema-check.log")"
 fi
 
+# A catalogued key no service reads and no reason records: an operator can set it and nothing honours it. The
+# copy gains one key while the declarations stay the shipped ones, so the only rule that can refuse it is the
+# reason this change added — the schema would accept the key, as its shape is valid.
+orphan_key="probe.orphan"
+bun -e '
+const fs = require("node:fs");
+const catalogue = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+catalogue.settings.push({ key: process.argv[3], kind: "text", tier: "operator", default: "", reload: "hot" });
+fs.writeFileSync(process.argv[2], JSON.stringify(catalogue, null, 2));
+' "$catalogue" "$work/catalogue.json" "$orphan_key"
+if bash "$gate" "$template" "$work/catalogue.json" >"$work/unread-check.log" 2>&1; then
+  bad "a catalogued setting no service reads is refused and named" \
+      "the gate accepted a setting nothing honours"
+elif grep -q "no reason is recorded" "$work/unread-check.log" \
+  && grep -q "$orphan_key" "$work/unread-check.log"; then
+  ok "a catalogued setting no service reads is refused and named"
+else
+  bad "a catalogued setting no service reads is refused and named" \
+      "$(head -2 "$work/unread-check.log")"
+fi
+
 printf '\n%s assertion(s) behaved, %s did not\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
