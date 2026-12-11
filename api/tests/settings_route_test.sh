@@ -227,5 +227,74 @@ port_row="$(psql_db -c "SELECT count(*) FROM settings WHERE key = 'mail.port'")"
   && ok "the refused form wrote none of its fields" \
   || bad "the refused form wrote none of its fields" "allowlist $allowlist row(s), port $port_row row(s)"
 
+# A settings change costs one partial response. A fragment request is answered with the region the change touched,
+# and that answer is not a page: the shell the reader is already looking at is not rendered again.
+before_region="$(psql_db -c 'SELECT version FROM settings_meta')"
+reply="$(curl -s --max-time 20 -D "$work/region-headers" -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.name=CMS Learn Region" \
+  -H "Cookie: cms_session=$writer_session" \
+  -H "HX-Request: true")"
+status="$(printf '%s' "$reply" | tail -1)"
+region="$(printf '%s' "$reply" | head -n -1)"
+
+[ "$status" = "200" ] && ok "a fragment request is answered with the region, not a redirect" \
+  || bad "a fragment request is answered with the region, not a redirect" "HTTP $status: $region"
+
+case "$region" in
+  *'<!doctype'*|*'<html'*|*'<header'*) bad "the answer is a fragment, not a page" "the body carries the shell" ;;
+  *) ok "the answer is a fragment, not a page" ;;
+esac
+case "$region" in
+  *'id="settings-region"'*) ok "the fragment names the element a repaint replaces" ;;
+  *) bad "the fragment names the element a repaint replaces" "got: ${region:-nothing}" ;;
+esac
+case "$region" in
+  *'data-group="site"'*) ok "the fragment names the group the change touched" ;;
+  *) bad "the fragment names the group the change touched" "got: ${region:-nothing}" ;;
+esac
+case "$region" in
+  *'CMS Learn Region'*) ok "the fragment carries the value the change wrote" ;;
+  *) bad "the fragment carries the value the change wrote" "got: ${region:-nothing}" ;;
+esac
+
+version_header="$(grep -i '^x-cms-settings-version:' "$work/region-headers" | tr -d '\r' | cut -d' ' -f2 | tail -1)"
+case "$version_header" in
+  ''|*[!0-9]*) bad "the fragment names the settings version it answers from" "header: ${version_header:-missing}" ;;
+  *) [ "$version_header" -ge "$before_region" ] \
+       && ok "the fragment names the settings version it answers from ($before_region or later)" \
+       || bad "the fragment names the settings version it answers from" "header $version_header, row $before_region before the write" ;;
+esac
+
+# The same region is asked for directly, so a client that repaints without a write costs one element too.
+status="$(curl -s -o "$work/region-get" -w '%{http_code}' --max-time 20 \
+  -H "Cookie: cms_session=$writer_session" \
+  "http://127.0.0.1:$listen_port/settings/region?group=mail")"
+[ "$status" = "200" ] && ok "the page server answers a region request for one group" \
+  || bad "the page server answers a region request for one group" "HTTP $status"
+case "$(cat "$work/region-get" 2>/dev/null || true)" in
+  *'name="mail.password"'*) ok "the region carries the group's fields" ;;
+  *) bad "the region carries the group's fields" "no mail.password field" ;;
+esac
+case "$(cat "$work/region-get" 2>/dev/null || true)" in
+  *'<!doctype'*) bad "the region is not a page" "the body carries the shell" ;;
+  *) ok "the region is not a page" ;;
+esac
+case "$(cat "$work/region-get" 2>/dev/null || true)" in
+  *hunter2*) bad "the region renders no part of the secret" "the body repeats hunter2" ;;
+  *) ok "the region renders no part of the secret" ;;
+esac
+
+status="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
+  "http://127.0.0.1:$listen_port/settings/region?group=site")"
+[ "$status" = "401" ] && ok "a region request with no session is refused" \
+  || bad "a region request with no session is refused" "HTTP $status"
+
+# The page is unchanged: the same route the reader navigates to still renders the whole document.
+case "$page_site" in
+  *'<!doctype html'*) ok "the page route still renders the whole page" ;;
+  *) bad "the page route still renders the whole page" "the page carries no doctype" ;;
+esac
+
 printf '\n%s assertion(s) behaved, %s did not\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
