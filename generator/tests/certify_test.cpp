@@ -572,7 +572,7 @@ int main() {
                                                                  .value_max = 3},
                                                       .subtasks = {SubtaskConstraint{
                                                           .position = 1, .method_class = "n",
-                                                          .bounds = cms::SubtaskBounds{.max_n = 4}}}},
+                                                          .bounds = cms::SubtaskBounds{.max_n = 2}}}},
         .generator_source = generator,
         .checker_source = "",
         .validator_source = std::move(validator),
@@ -586,12 +586,15 @@ int main() {
   };
   const auto accepts_everything = "int main() { return 0; }";
   const auto methods = cms::generate::re_run_methods(evidence(accepts_everything));
+  const auto first_sentence = methods.empty() ? std::string{"no method at all"} : methods[0].sentence;
+  INFO(first_sentence);
 
   const auto named = std::find_if(methods.begin(), methods.end(), [](const auto& method) {
     return method.sentence.find("the validator on every case") != std::string::npos;
   });
   REQUIRE(named != methods.end());
   CHECK(!named->is_passed);
+  INFO(named->sentence);
   CHECK(named->sentence.find("it accepted the") != std::string::npos);
 }
 
@@ -633,7 +636,7 @@ int main() {
                                                                    .value_max = 3},
                                                         .subtasks = {SubtaskConstraint{
                                                             .position = 1, .method_class = "n",
-                                                            .bounds = cms::SubtaskBounds{.max_n = 4}}}},
+                                                            .bounds = cms::SubtaskBounds{.max_n = 2}}}},
           .generator_source = generator,
           .checker_source = "",
           .validator_source = refuses_everything,
@@ -650,6 +653,7 @@ int main() {
   });
   REQUIRE(named != methods.end());
   CHECK(!named->is_passed);
+  INFO(named->sentence);
   CHECK(named->sentence.find("it refused a case the generator printed") != std::string::npos);
 }
 

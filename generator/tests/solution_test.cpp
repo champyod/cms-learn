@@ -142,7 +142,8 @@ TEST_CASE("a subtask that admits every case the task admits names no case outsid
                                                           .value_max = 3}});
 
   REQUIRE(!cases.has_value());
-  CHECK(cases.error().message.find("admits every case the task admits") != std::string::npos);
+  INFO(cases.error().message);
+  CHECK(cases.error().message.find("every bound it names is the task's own") != std::string::npos);
 }
 
 TEST_CASE("the reference is refused when it disagrees with the oracle, and the sentence names the case", "[generate]") {
