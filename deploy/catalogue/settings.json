@@ -398,7 +398,7 @@
       "key": "judge.time_limit_ms",
       "kind": "int",
       "tier": "operator",
-      "default": "2000",
+      "default": "1000",
       "reload": "hot"
     },
     {
@@ -413,6 +413,13 @@
       "kind": "int",
       "tier": "operator",
       "default": "268435456",
+      "reload": "hot"
+    },
+    {
+      "key": "judge.memory_reserved_bytes",
+      "kind": "int",
+      "tier": "operator",
+      "default": "536870912",
       "reload": "hot"
     },
     {
