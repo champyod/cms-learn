@@ -5,6 +5,7 @@
 #include <cms/generate/scoring.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <cstdint>
 #include <fstream>
 #include <sstream>
@@ -20,6 +21,7 @@
 #include <cms/db/connection.hpp>
 #include <cms/db/tables.hpp>
 #include <cms/db/transaction.hpp>
+#include <cms/db/settings_query.hpp>
 #include <cms/generate/planner.hpp>
 #include "json.hpp"
 #include "text.hpp"
@@ -52,6 +54,28 @@ constexpr std::string_view FAILED = "failed";
 
 auto refused(std::string_view message) -> Error {
   return Error::make(ErrorCode::invalid_argument, message);
+}
+
+/// @brief The configured judge base, read once per job from the settings snapshot.
+auto read_base_time(cms::db::connection& database) -> Result<std::int64_t> {
+  const auto key = std::string{"judge.time_limit_ms"};
+  try {
+    for (const auto& row : database(cms::db::settings_snapshot_query())) {
+      if (std::string{row.key} == key) {
+        auto value = std::int64_t{0};
+        const auto text = std::string{row.valueText};
+        const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
+        if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size()) {
+          return std::unexpected(refused("setting judge.time_limit_ms holds " + text +
+                                         ", which is not a whole number of milliseconds"));
+        }
+        return value;
+      }
+    }
+  } catch (const std::exception& error) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));
+  }
+  return std::int64_t{1000};
 }
 
 /// @brief The specification step 3 recorded, with the limits it derived.
@@ -377,8 +401,12 @@ auto run_pipeline(ModelClient& client, cms::db::connection& database, std::strin
     return std::unexpected(refuse(JUDGE_STEP, "judge", recorded_candidates.error()));
   }
   report.steps.emplace_back("judge");
+  const auto base_time = read_base_time(database);
+  if (!base_time) {
+    return std::unexpected(refuse(SPECIFICATION_STEP, "the judge base", base_time.error()));
+  }
 
-  auto answer = specify_step3(client, chosen_of(*judged).plan, brief->score_mode);
+  auto answer = specify_step3(client, chosen_of(*judged).plan, brief->score_mode, brief->io, *base_time);
   if (!answer) {
     return std::unexpected(refuse(SPECIFICATION_STEP, "specification", answer.error()));
   }
@@ -525,6 +553,14 @@ auto run_second_half(ModelClient& client, cms::db::connection& database, std::st
   if (!trap) {
     return std::unexpected(refuse(STATEMENT_STEP, "the plan", trap.error()));
   }
+  const auto setting = setting_sentence(chosen->plan_json);
+  if (!setting) {
+    return std::unexpected(refuse(STATEMENT_STEP, "the plan", setting.error()));
+  }
+  const auto setting_names = setting_names_sentence(chosen->plan_json);
+  if (!setting_names) {
+    return std::unexpected(refuse(STATEMENT_STEP, "the plan", setting_names.error()));
+  }
   const auto request = read_statement_request(ports.client, claim.id);
   if (!request) {
     return std::unexpected(refuse(STATEMENT_STEP, "the request", request.error()));
@@ -532,7 +568,9 @@ auto run_second_half(ModelClient& client, cms::db::connection& database, std::st
   const auto statement_input = StatementInput{.specification = specification->specification,
                                               .trap = *trap,
                                               .technique = *technique,
-                                              .locales = locales};
+                                              .locales = locales,
+                                              .candidate_setting = *setting,
+                                              .candidate_setting_names = *setting_names};
   const auto written = write_statement(client, statement_input, *oracle_check);
   if (!written) {
     return std::unexpected(refuse(STATEMENT_STEP, "statement", written.error()));

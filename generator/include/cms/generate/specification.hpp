@@ -87,9 +87,12 @@ inline constexpr std::int64_t OPERATIONS_PER_MILLISECOND = 100'000;
 
 /// @brief Derives the one limit pair from @p complexity at @p bounds, and states the derivation.
 ///
+/// @param base_time_ms The configured judge base, `judge.time_limit_ms`. The computed milliseconds are
+/// scaled by base / 1000, so the default base of 1000 changes nothing; the allowed band itself does not move.
 /// @return The pair and its sentence, or a refusal naming the reason: no bound to derive from, a complexity this
 /// step cannot read, or a derivation that lands outside the band.
-[[nodiscard]] auto derive_limit(std::string_view complexity, const cms::TaskBounds& bounds) -> Result<DerivedLimit>;
+[[nodiscard]] auto derive_limit(std::string_view complexity, const cms::TaskBounds& bounds,
+                                std::int64_t base_time_ms = 1000) -> Result<DerivedLimit>;
 
 /// @brief The specification as step 3's row stores it, written and read by one definition in `specification_sink.cpp`.
 ///
@@ -110,13 +113,16 @@ inline constexpr std::int64_t OPERATIONS_PER_MILLISECOND = 100'000;
                                               std::string_view score_mode = "subtasks")
     -> Result<Step3Answer>;
 
-/// @brief The prompt step 3 sends: the chosen plan as framed data, and the JSON shape of the answer.
-[[nodiscard]] auto specification_prompt(const CandidatePlan& chosen,
-                                        std::string_view score_mode = "subtasks") -> Result<std::string>;
+/// @brief The prompt step 3 sends: the chosen plan and the brief's io row as framed data, and the JSON shape.
+[[nodiscard]] auto specification_prompt(const CandidatePlan& chosen, std::string_view score_mode = "subtasks",
+                                        std::string_view io = {}) -> Result<std::string>;
 
 /// @brief Runs step 3: one model call, the specification read back, the limit derived from the plan's complexity.
+///
+/// @param base_time_ms The configured judge base, `judge.time_limit_ms`; the derivation scales by base / 1000.
 [[nodiscard]] auto specify_step3(ModelClient& client, const CandidatePlan& chosen,
-                                 std::string_view score_mode = "subtasks") -> Result<Step3Answer>;
+                                 std::string_view score_mode = "subtasks", std::string_view io = {},
+                                 std::int64_t base_time_ms = 1000) -> Result<Step3Answer>;
 
 /// @brief What the oracle check proved: the program compiled, ran on the smallest case, and answered.
 struct OracleCheck {

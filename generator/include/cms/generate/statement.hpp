@@ -65,6 +65,9 @@ struct Step4Answer {
   ExamplePair example;
   std::vector<std::string> answer_json;
   std::vector<ModelCall> calls;
+  /// @brief The setting-only research answer and its call.
+  std::string research_answer;
+  ModelCall research_call;
 };
 
 /// @brief One locale the task ships: the tag its rows carry, and the language's own name for the prompt.
@@ -148,6 +151,42 @@ inline constexpr std::string_view LOCALES = "locales.txt";
 /// @brief Reads the trap sentence the chosen plan carries, refusing a plan that has none (ADR 0036 §3).
 [[nodiscard]] auto trap_sentence(std::string_view plan_json) -> Result<std::string>;
 
+/// @brief Reads the setting the chosen plan carries, refusing a plan that has none.
+[[nodiscard]] auto setting_sentence(std::string_view plan_json) -> Result<std::string>;
+
+/// @brief Reads the setting names the chosen plan carries, refusing a plan that has none.
+[[nodiscard]] auto setting_names_sentence(std::string_view plan_json) -> Result<std::string>;
+
+/// @brief The situation a task is told through: the story, the names it uses, and what each statement states.
+///
+/// It is chosen before any statement is written, so every language starts from one decision instead of inventing
+/// its own story, and so the statement can be written from a situation rather than from the input and output.
+struct Situation {
+  std::string story;
+  std::vector<std::string> names;
+  std::vector<std::string> states;
+  std::vector<std::string> avoids;
+  /// @brief Real-world detail researched from the chosen setting before any statement is written.
+  std::string researched_facts;
+};
+
+/// @brief The prompt that asks the model to choose a situation: who is doing the work, for whom, and why the
+/// computation happens.
+/// @param setting Which place the situation happens in, chosen by the pipeline so two tasks never share one.
+[[nodiscard]] auto situation_prompt(const Specification& specification, std::string_view trap,
+                                    std::size_t setting) -> Result<std::string>;
+
+/// @brief The prompt that researches one chosen setting: real names, facts and practices from that world.
+/// @param setting The chosen candidate's setting, framed as data; nothing about the technique or the task's
+/// algorithm reaches this prompt.
+[[nodiscard]] auto research_prompt(std::string_view setting, std::string_view setting_names) -> Result<std::string>;
+
+/// @brief Reads the research answer, or refuses it naming what is missing.
+[[nodiscard]] auto parse_research_answer(std::string_view answer) -> Result<std::string>;
+
+/// @brief Reads the situation answer, or refuses it naming what is missing.
+[[nodiscard]] auto parse_situation_answer(std::string_view answer) -> Result<Situation>;
+
 /// @brief Resolves one technique's four names from the vocabulary, refusing an id the vocabulary does not define.
 [[nodiscard]] auto read_technique_names(const std::filesystem::path& vocabulary, std::string_view id)
     -> Result<TechniqueNames>;
@@ -156,7 +195,7 @@ inline constexpr std::string_view LOCALES = "locales.txt";
 ///
 /// The request, the plan, the approach and the technique are not parameters, so no prompt can carry them.
 [[nodiscard]] auto statement_prompt(const Specification& specification, std::string_view trap,
-                                    const LocaleDeclaration& locale) -> Result<std::string>;
+                                    const LocaleDeclaration& locale, const Situation& situation) -> Result<std::string>;
 
 /// @brief Reads one locale's answer: its title and the six sections, each named when it is missing or blank.
 [[nodiscard]] auto parse_statement_answer(std::string_view answer, std::string_view locale,
@@ -171,6 +210,12 @@ struct StatementInput {
   std::string trap;
   TechniqueNames technique;
   std::vector<LocaleDeclaration> locales;
+  /// @brief Which setting the situation is told through, taken from the job so two tasks never share one.
+  std::size_t setting{0};
+  /// @brief The chosen candidate's setting, researched before any statement is written.
+  std::string candidate_setting;
+  /// @brief The chosen candidate's setting names, researched with the setting itself.
+  std::string candidate_setting_names;
 };
 
 /// @brief Runs step 4: one call per locale, the example taken from @p oracle_check, and both statements rendered.

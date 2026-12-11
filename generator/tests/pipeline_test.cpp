@@ -212,11 +212,25 @@ auto json_string(std::string_view text) -> std::string {
 }
 
 /// @return One shard's answer: the three facts step 2 reads, and the trap sentence ADR 0036 §3 makes the plan carry.
-auto planner_answer(std::string_view approach) -> std::string {
+auto planner_answer(std::string_view approach, std::string_view concept_text) -> std::string {
   return "{\"approach\": \"" + std::string{approach} +
          "\", \"intended_complexity\": \"O(n log n)\", \"fits_bounds\": true, "
+         "\"technique_concept\": \"" + std::string{concept_text} + "\", "
+         "\"setting\": \"a night food market\", \"setting_names\": \"stall, dish, vendor, price\", "
+         "\"why_distinct\": \"its objects differ\", "
          "\"trap\": \"the reader is meant to believe a scan of every range is fast enough\", "
          "\"constraints\": {\"n\": 200000}}";
+}
+
+auto research_answer() -> std::string {
+  return "{\"facts\": \"A stall vendor weighs dishes on a brass scale. Prices are written on "
+         "chalkboards in baht.\"}";
+}
+
+auto situation_answer() -> std::string {
+  return "{\"situation\": \"A vendor weighs orders at a night market stall.\", "
+         "\"names\": \"stall, dish, vendor, price\", "
+         "\"include\": \"what is weighed\", \"avoid\": \"algorithm\"}";
 }
 
 auto judge_answer() -> std::string {
@@ -254,8 +268,11 @@ auto statement_answer(std::string_view locale) -> std::string {
 /// The twelve answers a whole job asks for, in order. Kept as text so a socket can serve exactly what the recorded client
 /// answers: the model's shape is the product's, and only where it comes from differs.
 auto whole_job_answers(std::string_view reference = SUM_REFERENCE) -> std::vector<std::string> {
-  return {planner_answer("prefix sums"), planner_answer("segment tree"), planner_answer("sqrt decomposition"),
-          planner_answer("sparse table"), judge_answer(), specification_answer(), statement_answer("en"),
+  return {planner_answer("prefix sums", "positions are objects and a running total is computed over them"),
+          planner_answer("segment tree", "nodes of a binary tree are objects and intervals are combined over nodes"),
+          planner_answer("sqrt decomposition", "blocks of positions are objects and each block keeps its own total"),
+          planner_answer("sparse table", "precomputed interval tables are objects and queries read two tables"),
+          judge_answer(), specification_answer(), research_answer(), situation_answer(), statement_answer("en"),
           std::string{reference}, std::string{FIRST_PARTIAL}, std::string{SECOND_PARTIAL}, std::string{GENERATOR},
           std::string{CHECKER}, std::string{VALIDATOR}};
 }
@@ -631,6 +648,9 @@ auto content_root_with_one_locale() -> std::filesystem::path {
   std::filesystem::create_directories(limited);
   std::filesystem::copy_file(root / "topics.json", limited / "topics.json",
                              std::filesystem::copy_options::overwrite_existing);
+  // Step 3 reads the class weights before step 4 checks a locale, so a root missing them fails one step early.
+  std::filesystem::copy_file(root / "scoring.json", limited / "scoring.json",
+                             std::filesystem::copy_options::overwrite_existing);
   auto file = std::ofstream{limited / "locales.json"};
   REQUIRE(file.good());
   // A synthetic language, so this fixture proves the refusal without naming a real one anywhere in the generator.
@@ -797,7 +817,9 @@ TEST_CASE("a step's refusal ends the job failed and is recorded on the job", "[g
   // Two answers, because a refused answer is asked again: the step spends both on the same defect, and the
   // refusal it records is the planner's own sentence rather than the recording running out of answers.
   const auto malformed = std::string{"{\"approach\": \"\", \"intended_complexity\": \"O(n log n)\", "
-                                     "\"fits_bounds\": true, \"trap\": \"a scan is fast enough\"}"};
+                                     "\"fits_bounds\": true, \"technique_concept\": \"positions are objects\", "
+                                     "\"setting\": \"a market stall\", \"setting_names\": \"stall, price\", "
+                                     "\"why_distinct\": \"objects\", \"trap\": \"a scan is fast enough\"}"};
   auto client = cms::generate::RecordedClient{"deployer-model", "prompt-v1", 7, {malformed, malformed}};
 
   const auto report = cms::generate::run_pipeline(client, database, WORKER, wired.ports, facts());

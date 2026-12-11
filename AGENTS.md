@@ -168,6 +168,14 @@ finding, not a variation.
   repeated snapshot is refused"` is a sentence, not an operator.
 - **Case:** PascalCase types; snake_case functions and variables; snake_case enumerators
   (`ErrorCode::invalid_argument`); UPPER_SNAKE constants (`SEAL_KEY_BYTES`).
+- **`struct` for data, `class` for an invariant.** `struct` is a passive aggregate whose members may
+  vary independently — row types, bounds, requests, views — so a caller brace-constructs it and reads
+  its fields. `class` means the type protects something: private state, a virtual interface, an
+  invariant. It carries `public:` for exactly the part meant to be open.
+- Neither keyword changes layout, codegen or ABI. A `class` with no `public:` makes its members
+  private and stops brace-initialisation from compiling, and that is the whole mechanical difference.
+  No gate checks the choice — the curated `clang-tidy` set keeps analyzer, bugprone and performance —
+  so review is what holds it.
 - **Predicates** take `is_` / `has_` / `should_` / `can_`; **accessors** stay bare nouns (`text()`,
   `version()`). **Private members** end with an underscore; locals never do.
 - **Abbreviations:** spell them out. The allowlisted acronyms are `id`, `url`, `json`, `http`, `db`.

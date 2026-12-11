@@ -11,7 +11,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 
 import {
   hasFailure,
@@ -61,6 +61,36 @@ function run(command: string, args: string[], cwd: string, env?: Record<string, 
   };
 }
 
+/**
+ * The install directory of the compiler that builds the tree, which clang-tidy has to be pointed at.
+ *
+ * clang++ resolves the libstdc++ it was configured for, not the one the build compiled against, so a
+ * unit that includes <expected> dies on a header the compiler itself read fine. g++ names its own
+ * include directory, and one dirname step up is the install directory --gcc-install-dir wants. The
+ * answer is derived on every run and never written down: the repository carries the command, not the
+ * host's path — and a derivation that fails is a reason, never a tidy run with incomplete flags.
+ */
+function standardLibraryDir(root: string): { dir: string } | { reason: string } {
+  const command = "g++ -print-file-name=include";
+  const derived = run("g++", ["-print-file-name=include"], root);
+  if (derived.status !== 0) {
+    return { reason: `standard-library directory unknown: ${command} exited ${derived.status}` };
+  }
+  const include = derived.output.trim();
+  // A driver that cannot find the file prints its own argument back, which is a relative name; taking it
+  // would hand clang-tidy a directory that is not the compiler's install tree.
+  if (!isAbsolute(include) || !existsSync(include)) {
+    return {
+      reason: `standard-library directory unknown: ${command} named no existing absolute include directory`,
+    };
+  }
+  const dir = dirname(include);
+  if (!existsSync(dir)) {
+    return { reason: `standard-library directory unknown: the install directory named by ${command} does not exist` };
+  }
+  return { dir };
+}
+
 /** More than one clang-tidy over a slice of the units; four is what the memory a unit costs allows. */
 const DEFAULT_TIDY_WORKERS = 4;
 
@@ -103,8 +133,10 @@ interface TidyPoolResult {
  * The pool exists because one clang-tidy over every unit is the whole cost of the slow pass. Slices are
  * disjoint, so the merged finding set is the single run's set with nothing lost or counted twice; and a
  * worker that dies leaves its units unread, which must fail the gate rather than pass as an empty slice.
+ * Every worker is handed the same compiler install directory, so no slice is analysed against another
+ * standard library.
  */
-export function analyseTidy(root: string, units: string[], workers: number): TidyPoolResult {
+export function analyseTidy(root: string, units: string[], workers: number, gccInstallDir: string): TidyPoolResult {
   const slices = tidySlices(units, workers);
   const scratch = mkdtempSync(join(tmpdir(), "cms-tidy-"));
   const database = join(root, "build", TIDY_PRESET);
@@ -112,7 +144,16 @@ export function analyseTidy(root: string, units: string[], workers: number): Tid
   const started = Date.now();
   // The compile database is written by the compiler that builds the tree, so it can carry an option
   // only that compiler knows; clang refuses an unknown -W option and would fail a unit it understands.
-  const flags = ["-p", database, "--config-file", config, "-extra-arg=-Wno-unknown-warning-option"];
+  // The install directory is what makes clang read the same standard library the build did; it reaches
+  // every worker through this list and is never printed, because a gate log travels with the repository.
+  const flags = [
+    "-p",
+    database,
+    "--config-file",
+    config,
+    "-extra-arg=-Wno-unknown-warning-option",
+    `--extra-arg=--gcc-install-dir=${gccInstallDir}`,
+  ];
   // Each worker is a subshell of its own: without the parentheses the `&` would background only the
   // status write and the workers would run one after another.
   const commands = slices.map(
@@ -441,6 +482,14 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
   }
 
   // 4. Static analysis over the compile database the build just produced.
+  // The directory clang-tidy must be given belongs to the compiler that builds the tree, so it is
+  // derived here rather than written down; a run that cannot derive it stops instead of analysing
+  // every unit against a standard library the build never used.
+  const standardLibrary = standardLibraryDir(cpp);
+  if ("reason" in standardLibrary) {
+    report.reasons.push(standardLibrary.reason);
+    return report;
+  }
   const tidyConfigured = run("cmake", ["--preset", TIDY_PRESET], cpp);
   const database = join(root, "build", TIDY_PRESET, "compile_commands.json");
   if (tidyConfigured.status !== 0 || !existsSync(database)) {
@@ -467,7 +516,7 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
   // as if it were a diagnostic. Promotion belongs in .clang-tidy (`WarningsAsErrors: '*'`), where it
   // is visible and applies the same way to a human running the tool by hand.
   const unitList = [...units].sort();
-  const pool = analyseTidy(cpp, unitList, tidyWorkerCount(unitList.length));
+  const pool = analyseTidy(cpp, unitList, tidyWorkerCount(unitList.length), standardLibrary.dir);
   report.findings.push(...pool.findings);
   report.analysed = unitList.length;
   report.workers = pool.slices.length;

@@ -10,16 +10,21 @@
 
 namespace cms::generate {
 
-/// @brief One candidate plan: the three facts generation_candidates lifts into columns, plus the plan itself.
+/// @brief One candidate plan: the three facts generation_candidates lifts into columns, the concept and
+/// setting the candidate proposes, plus the plan itself.
 ///
-/// The plan body is the model's own JSON, minified, and is what `generation_candidates.plan` stores. Nothing in
-/// steps 1 and 2 reads it field by field: the vocabulary a plan is written in belongs to the steps that
-/// consume it, so this code refuses an answer that is not an object and invents nothing beyond the three
-/// columns the schema already fixes.
+/// The plan body is the model's own JSON, minified, and is what `generation_candidates.plan` stores. Step 1
+/// reads the concept it carries — what the solution treats as objects and computes over them — to tell whether
+/// two candidates describe one plan. The setting it carries is what step 4 writes the statement through.
+/// Nothing is invented beyond the three columns the schema already fixes.
 struct CandidatePlan {
   std::string approach;
   std::string intended_complexity;
   bool fits_bounds{false};
+  std::string technique_concept;
+  std::string setting;
+  std::string setting_names;
+  std::string why_distinct;
   std::string plan_json;
   ModelCall call;
 };
@@ -38,7 +43,8 @@ struct CandidateRecord {
 /// @brief Reads one candidate out of the model's answer.
 /// @param completion The answer, and the call facts that produced it.
 /// @return The candidate, or one refusal naming every fact the answer is missing or has wrong: a blank
-/// approach, a blank intended complexity, no boolean `fits_bounds`, or an answer that is not a JSON object.
+/// approach, concept, setting, setting names or distinctive mark, a blank intended complexity, no boolean
+/// `fits_bounds`, or an answer that is not a JSON object.
 [[nodiscard]] auto parse_candidate(const Completion& completion) -> Result<CandidatePlan>;
 
 /// @brief Renders one candidate as the block step 2 reads: its approach, its cost, its fit and the plan itself.

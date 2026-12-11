@@ -136,7 +136,7 @@ auto specification() -> Specification {
                        .subtasks = {cms::generate::SubtaskConstraint{
                                         .position = 1, .method_class = "n", .bounds = cms::SubtaskBounds{.max_n = 100}},
                                     cms::generate::SubtaskConstraint{
-                                        .position = 2, .method_class = "n", .bounds = cms::SubtaskBounds{.max_n = 200000}}}};
+                                        .position = 2, .method_class = "n", .bounds = cms::SubtaskBounds{.min_n = 101, .max_n = 200000}}}};
 }
 
 auto call(std::int32_t index) -> ModelCall {

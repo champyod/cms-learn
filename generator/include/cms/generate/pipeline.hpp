@@ -90,12 +90,17 @@ struct PipelinePorts {
   ModelClient* proof_model{nullptr};
 };
 
-/// @brief What the runner needs that is neither a model call nor a row: the content root it reads two files from.
+/// @brief What the runner needs that is neither a model call nor a row: the content root it reads two files from,
+/// and the judge time base one job's limits are scaled by.
 struct RunnerFacts {
   /// The content tree: `topics.json` names the technique for the leak check, and `locales.json` carries every
   /// language's tag and display name (ADR 0056). Both are content, so the test and the deployment read one source, and
   /// ADR 0031 §2 keeps a language's name out of the code.
   std::filesystem::path content_root;
+  /// @brief The configured judge base, `judge.time_limit_ms`. The derivation scales by base / 1000, so the default
+  /// of 1000 changes nothing and a different base moves every generated limit predictably; the allowed band does not
+  /// move. The pipeline reads it once per job from the settings snapshot.
+  std::int64_t base_time_ms{1000};
 };
 
 /// @brief The brief step 1 reads, assembled from the job row and the task it belongs to.
