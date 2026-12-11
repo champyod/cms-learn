@@ -29,7 +29,7 @@ struct ModelData {
 /// and nowhere else.
 ///
 /// @param data The label (ours, never the teacher's) and the text.
-/// @return The framed block, or a refusal naming the label and the marker the text tried to close.
+/// @return The framed block, or a refusal naming the label when its text opens a boundary of its own.
 [[nodiscard]] auto frame_data(const ModelData& data) -> Result<std::string>;
 
 /// @brief Renders several pieces of data, each in its own block, in order.
