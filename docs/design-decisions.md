@@ -95,5 +95,6 @@ agent's round is recorded as a decision — a decision exists when the operator 
 | 84 | `orientation-line` — What the table tells a reader above its first row | **open** |
 | 85 | `paging` — Whether the bank is paged, and what the pager says | Paged, with a pager bar |
 | 86 | `pager-anatomy` — What the pager is made of | Page numbers |
+| 87 | `reference` — The library the terminal idiom follows | WebTUI |
 
-Recorded: 71 of 86. Open rows are the questions still to ask.
+Recorded: 72 of 87. Open rows are the questions still to ask.
