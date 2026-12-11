@@ -28,15 +28,21 @@ auto brief() -> cms::generate::Brief {
   return value;
 }
 
-auto answer(std::string_view approach, bool fits = true) -> std::string {
+auto answer(std::string_view approach, bool fits = true,
+            std::string_view concept_text = "positions are objects and a running total is computed over them") -> std::string {
   return "{\"approach\": \"" + std::string{approach} +
          "\", \"intended_complexity\": \"O(n log n)\", \"fits_bounds\": " + (fits ? "true" : "false") +
-         ", \"constraints\": {\"n\": 200000}}";
+         ", \"technique_concept\": \"" + std::string{concept_text} +
+         "\", \"setting\": \"a market stall\", \"setting_names\": \"stall, price, scale\", "
+         "\"why_distinct\": \"it treats positions as objects\", "
+         "\"constraints\": {\"n\": 200000}}";
 }
 
 auto four_answers() -> std::vector<std::string> {
-  return {answer("prefix sums"), answer("segment tree"), answer("sqrt decomposition"),
-          answer("mo's algorithm")};
+  return {answer("prefix sums", true, "positions are objects and a running total is computed over them"),
+          answer("segment tree", true, "nodes of a binary tree are objects and intervals are combined over nodes"),
+          answer("sqrt decomposition", true, "blocks of positions are objects and each block keeps its own total"),
+          answer("mo's algorithm", true, "queries are objects and their endpoints move over the sequence")};
 }
 
 auto planner_for(std::vector<std::string> answers) -> cms::generate::RecordedClient {
@@ -73,8 +79,11 @@ TEST_CASE("each candidate carries the call that produced it", "[generate]") {
 
 TEST_CASE("the plan body is kept as one minified JSON object", "[generate]") {
   auto answers = four_answers();
-  answers[0] = "{\n  \"approach\": \"prefix sums\",\n  \"intended_complexity\": \"O(n + q)\",\n"
-               "  \"fits_bounds\": true\n}\n";
+  answers[0] = "{\"approach\": \"prefix sums\", \"intended_complexity\": \"O(n + q)\", "
+               "\"fits_bounds\": true, \"technique_concept\": \"positions are objects and a running total is computed "
+               "over them\", "
+               "\"setting\": \"a market stall\", \"setting_names\": \"stall, price\", "
+               "\"why_distinct\": \"positions as objects\"}";
   auto client = planner_for(answers);
 
   const auto planned = cms::generate::plan_candidates(client, brief());
@@ -135,21 +144,23 @@ TEST_CASE("a brief without the rows the form requires is refused before a call",
   CHECK(client.prompts().empty());
 }
 
-TEST_CASE("four candidates that share one approach are refused as one plan written four times",
+TEST_CASE("four candidates whose concepts take the same objects are refused as one plan written four times",
           "[generate]") {
   auto answers = four_answers();
-  answers[2] = answer("Prefix   Sums");
+  answers[2] = answer("prefix sums again", true,
+                      "cumulative prices at each stall keep positions as objects and running totals over them");
   auto client = planner_for(answers);
 
   const auto planned = cms::generate::plan_candidates(client, brief());
 
   REQUIRE(!planned.has_value());
-  CHECK(planned.error().message.find("same approach") != std::string::npos);
+  CHECK(planned.error().message.find("take the same objects") != std::string::npos);
 }
 
 TEST_CASE("a malformed answer is asked again instead of ending the step", "[generate]") {
   auto answers = four_answers();
-  answers.push_back(answer("fenwick tree"));
+  answers.push_back(answer("fenwick tree", true,
+                           "cells of a binary indexed tree are objects and each keeps a partial total"));
   answers[1] = "{\"approach\": \"\", \"fits_bounds\": true}";
   auto client = planner_for(answers);
 
@@ -163,7 +174,8 @@ TEST_CASE("a malformed answer is asked again instead of ending the step", "[gene
 
 TEST_CASE("the retry carries the reason the previous answer was refused", "[generate]") {
   auto answers = four_answers();
-  answers.push_back(answer("fenwick tree"));
+  answers.push_back(answer("fenwick tree", true,
+                           "cells of a binary indexed tree are objects and each keeps a partial total"));
   answers[1] = "{\"approach\": \"\", \"fits_bounds\": true}";
   auto client = planner_for(answers);
 

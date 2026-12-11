@@ -38,9 +38,11 @@ auto brief() -> cms::generate::Brief {
   return value;
 }
 
-auto plan_answer(std::string_view approach) -> std::string {
-  return "{\"approach\": \"" + std::string{approach} +
-         "\", \"intended_complexity\": \"O(n log n)\", \"fits_bounds\": true}";
+auto plan_answer(std::string_view approach, std::string_view concept_text) -> std::string {
+  return "{\"approach\": \"" + std::string{approach} + "\", \"intended_complexity\": \"O(n log n)\", " +
+         "\"fits_bounds\": true, \"technique_concept\": \"" + std::string{concept_text} + "\", " +
+         "\"setting\": \"a night food market\", \"setting_names\": \"stall, price, scale\", " +
+         "\"why_distinct\": \"its objects are the ones no other plan takes\"}";
 }
 
 auto decision_answer() -> std::string {
@@ -53,8 +55,10 @@ auto decision_answer() -> std::string {
 auto plan_and_decide() -> cms::generate::Judgement {
   auto planner = cms::generate::RecordedClient{
       "planner-model", "planner-v1", 42,
-      {plan_answer("prefix sums"), plan_answer("segment tree"), plan_answer("sqrt decomposition"),
-       plan_answer("mo's algorithm")}};
+      {plan_answer("prefix sums", "positions are objects and a running total is computed over them"),
+       plan_answer("segment tree", "nodes of a binary tree are objects and intervals are combined over nodes"),
+       plan_answer("sqrt decomposition", "blocks of positions are objects and each block keeps its own total"),
+       plan_answer("mo's algorithm", "queries are objects and their endpoints move over the sequence")}};
   const auto planned = cms::generate::plan_candidates(planner, brief());
   REQUIRE(planned.has_value());
 

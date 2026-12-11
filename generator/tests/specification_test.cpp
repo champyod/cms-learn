@@ -102,6 +102,10 @@ auto chosen(std::string_view complexity = "O(n log n)") -> cms::generate::Candid
   return cms::generate::CandidatePlan{.approach = "prefix sums",
                                       .intended_complexity = std::string{complexity},
                                       .fits_bounds = true,
+                                      .technique_concept = "positions are objects",
+                                      .setting = "a market stall",
+                                      .setting_names = "stall, price",
+                                      .why_distinct = "positions as objects",
                                       .plan_json = "{\"approach\": \"prefix sums\", \"n_max\": 200000}",
                                       .call = ModelCall{.model_id = "planner", .prompt_version = "v1", .seed = 7,
                                                         .call_index = 0}};
@@ -124,6 +128,29 @@ TEST_CASE("a limit is derived from the complexity at the bound, and says so", "[
   CHECK(limit->derivation.find("O(n log n) at n = 200000") != std::string::npos);
   CHECK(limit->derivation.find("operations per millisecond") != std::string::npos);
   CHECK(limit->derivation.find("inside 100..20000 ms") != std::string::npos);
+}
+
+TEST_CASE("a different judge base scales the computed milliseconds and states it", "[generate]") {
+  // n is capped so the derived memory stays inside the 1024 MB ceiling: at 2e8 this bound needed 3052 MB before the
+  // time was ever computed, which is the refusal that rule exists for. 2e7 at O(n) yields 306 MB used and 612 MB
+  // reserved, so the three bases below differ only by the base.
+  const auto bounds = Bounds{.min_n = 1, .max_n = 20000000, .value_min = -1000, .value_max = 1000};
+  const auto base = cms::generate::derive_limit("O(n)", bounds, 1000);
+  const auto doubled = cms::generate::derive_limit("O(n)", bounds, 2000);
+  const auto halved = cms::generate::derive_limit("O(n)", bounds, 500);
+
+  REQUIRE(base.has_value());
+  REQUIRE(doubled.has_value());
+  REQUIRE(halved.has_value());
+  CHECK(base->time_limit_ms == 200);
+  CHECK(doubled->time_limit_ms == 400);
+  CHECK(halved->time_limit_ms == 100);
+  CHECK(doubled->derivation.find("at a judge base of 2000 ms (scaled by base/1000)") != std::string::npos);
+  CHECK(doubled->derivation.find("inside 100..20000 ms") != std::string::npos);
+
+  const auto refused = cms::generate::derive_limit("O(n)", bounds, 0);
+  REQUIRE(!refused.has_value());
+  CHECK(refused.error().message.find("configured time base is 0") != std::string::npos);
 }
 
 TEST_CASE("a derivation outside the band is refused by name, never clamped", "[generate]") {
