@@ -15,6 +15,8 @@
 
 #include <cms/api/auth.hpp>
 #include <cms/api/authorize.hpp>
+#include <cms/api/difficulty.hpp>
+#include <cms/api/features.hpp>
 #include <cms/api/form_body.hpp>
 #include <cms/api/http.hpp>
 #include <cms/api/route_text.hpp>
@@ -36,13 +38,9 @@ namespace {
 constexpr std::string_view SIGN_IN_PATH = "/signin";
 constexpr std::string_view TOPIC_PARAMETER_PREFIX = "topic:";
 constexpr char BAND_SEPARATOR = '-';
-constexpr std::int32_t BAND_MINIMUM = 800;
-constexpr std::int32_t BAND_MAXIMUM = 3500;
-constexpr std::int32_t BAND_STEP = 100;
-
-/// A difficulty on the one scale the content gate enforces: 800-3500, step 100.
+/// A difficulty on the one scale the content gate enforces; `cms/api/difficulty.hpp` states the edges once.
 auto is_band_edge(std::int32_t value) -> bool {
-  return value >= BAND_MINIMUM && value <= BAND_MAXIMUM && value % BAND_STEP == 0;
+  return is_difficulty_edge(value);
 }
 
 /// One whole number and nothing after it: `from_chars` alone stops at the first character it cannot read,
@@ -458,6 +456,14 @@ auto register_task_list_route(const std::shared_ptr<SettingsStore>& store,
         if (!permitted && permitted.error().code != ErrorCode::permission_denied) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},
                                  drogon::k500InternalServerError));
+          return;
+        }
+
+        const auto settings = store->load();
+        // A feature is a setting: with `features.practice` off, the practice list is not this site's surface at all,
+        // so it answers "not here" rather than an empty page that reads like a bug.
+        if (settings != nullptr && !feature_enabled(*settings, "practice")) {
+          callback(text_response("this site has practice switched off", drogon::k404NotFound));
           return;
         }
 
