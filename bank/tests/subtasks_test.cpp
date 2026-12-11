@@ -208,7 +208,7 @@ TEST_CASE("a task's task.json can name its points and its subtasks", "[subtasks]
     "bounds": {"min_n": 1, "max_n": 200000, "value_min": 1, "value_max": 1000000000},
     "subtasks": [
       {"position": 1, "points": 30, "max_n": 2000},
-      {"position": 2, "points": 70, "max_n": 200000}
+      {"position": 2, "points": 70, "max_n": 100000}
     ],
     "checker": {"kind": "token"}, "origin": {"kind": "original"},
     "verification": {"reference_solution": "solutions/main.cpp"}
@@ -221,7 +221,7 @@ TEST_CASE("a task's task.json can name its points and its subtasks", "[subtasks]
   CHECK(task->subtasks[1].points == 70);
   CHECK(task->bounds->max_n == 200000);
   CHECK(task->subtasks[0].bounds.max_n == 2000);
-  CHECK(task->subtasks[1].bounds.max_n == 200000);
+  CHECK(task->subtasks[1].bounds.max_n == 100000);
 
   write_text(task_dir / "task.json", R"({
     "id": "probe-subtask", "version": 1, "status": "draft",
@@ -231,7 +231,7 @@ TEST_CASE("a task's task.json can name its points and its subtasks", "[subtasks]
     "bounds": {"min_n": 1, "max_n": 200000, "value_min": 1, "value_max": 1000000000},
     "subtasks": [
       {"position": 1, "points": 30, "max_n": 2000},
-      {"position": 1, "points": 70, "max_n": 200000}
+      {"position": 1, "points": 70, "max_n": 100000}
     ],
     "checker": {"kind": "token"}, "origin": {"kind": "original"},
     "verification": {"reference_solution": "solutions/main.cpp"}
