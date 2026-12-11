@@ -1,6 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { endWhen, loopEnd, loopStart, otherwise, slot, when, type Mode } from "../slots.ts";
-import { groupOf, type SettingsFixture, type SettingEntry } from "../catalogue.ts";
+import {
+  groupOf,
+  groupLabel,
+  type SettingsFixture,
+  type SettingEntry,
+  settingLabel,
+} from "../catalogue.ts";
 import { RepeatList } from "../repeat.tsx";
 import { Button } from "../components/Button.tsx";
 import { Layout } from "./layout.tsx";
@@ -86,8 +92,9 @@ export function Settings({ mode, data }: { mode: Mode; data: SettingsFixture }) 
 /// One link per group. The selected group is a query parameter rather than a path segment, so the form's
 /// action and the nav share the same address and no second route has to exist.
 function GroupNav({ mode, groups, active }: { mode: Mode; groups: SettingsGroup[]; active: string }) {
+  const locale = useLocale();
   if (mode === "template") {
-    return <nav className="tabs tabs-box mt-6" dangerouslySetInnerHTML={{ __html: templateNav() }} />;
+    return <nav className="tabs tabs-box mt-6" dangerouslySetInnerHTML={{ __html: templateNav(locale) }} />;
   }
   return (
     <nav className="tabs tabs-box mt-6">
@@ -97,7 +104,7 @@ function GroupNav({ mode, groups, active }: { mode: Mode; groups: SettingsGroup[
           className={group.key === active ? "tab tab-active" : "tab"}
           href={`?group=${group.key}`}
         >
-          {group.key}
+          {groupLabel(group.key, locale)}
         </a>
       ))}
     </nav>
@@ -105,12 +112,13 @@ function GroupNav({ mode, groups, active }: { mode: Mode; groups: SettingsGroup[
 }
 
 /// The nav as Inja: `groups` is the list of first segments, `active_group` the one this request renders.
-function templateNav(): string {
+/// The tab names the group in the reader's language; the query keeps the raw prefix the route resolves.
+function templateNav(locale: "th" | "en"): string {
   const mode: Mode = "template";
   const link = (isActive: boolean): string =>
     renderToStaticMarkup(
       <a className={isActive ? "tab tab-active" : "tab"} href="?group={{ group.key }}">
-        {slot(mode, "group.key", "")}
+        {slot(mode, "group.label", groupLabel("", locale))}
       </a>,
     );
   const branch =
@@ -184,10 +192,13 @@ function Facts({ entry, effect, sealed }: { entry: SettingEntry; effect: string;
 }
 
 function Label({ id, entry }: { id: string; entry: SettingEntry }) {
+  const locale = useLocale();
   return (
     <label className="label" htmlFor={id}>
-      <span className="label-text font-mono text-sm">{entry.key}</span>
-      <span className="label-text-alt opacity-60">{entry.tier}</span>
+      <span className="label-text">{settingLabel(entry.key, locale)}</span>
+      <span className="label-text-alt font-mono opacity-60">
+        {entry.key} · {entry.tier}
+      </span>
     </label>
   );
 }
@@ -225,7 +236,9 @@ function templateRow(): string {
   const label = renderToStaticMarkup(
     <label className="label" htmlFor={slot(mode, "setting.key", "x")}>
       <span className="label-text">{slot(mode, "setting.description", "")}</span>
-      <span className="label-text-alt opacity-60">{slot(mode, "setting.tier", "")}</span>
+      <span className="label-text-alt font-mono opacity-60">
+        {slot(mode, "setting.key", "")} · {slot(mode, "setting.tier", "")}
+      </span>
     </label>,
   );
   const facts = renderToStaticMarkup(

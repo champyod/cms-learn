@@ -60,13 +60,4 @@ inline auto setting_permission(std::string_view tier) -> std::string_view {
   return tier == "secret" ? "settings:secret_write" : "settings:write";
 }
 
-/// @brief What a change costs, in the operator's words, for the reload class the catalogue records.
-///
-/// @param reload `hot` or `restart`, as the catalogue declares it.
-/// @return The sentence the page shows beside the field, before the change is made.
-inline auto setting_effect(std::string_view reload) -> std::string_view {
-  return reload == "hot" ? "takes effect immediately"
-                         : "takes effect after the api service restarts; the running service keeps the old value until then";
-}
-
 }  // namespace cms::api

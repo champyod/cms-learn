@@ -35,6 +35,81 @@ constexpr SettingsWords ENGLISH_SETTINGS{.title = "Settings",
                                          .submit_label = "Save",
                                          .secret_hint = "Stored sealed; leave it empty to keep the current value"};
 
+/// The group tabs name the domain a reader is about to edit, not its catalogue prefix. A group this table
+/// does not know falls back to the prefix itself, so a new catalogue domain is never a blank tab.
+struct GroupWords {
+  std::string_view key;
+  std::string_view english;
+  std::string_view thai;
+};
+
+constexpr GroupWords GROUP_WORDS[]{
+    {"site", "Site", "ไซต์และการลงทะเบียน"},
+    {"identity", "Identity", "ตัวตนและการเข้าสู่ระบบ"},
+    {"mail", "Mail", "ไปรษณีย์"},
+};
+
+/// The field labels name what the value does, in the reader's language; the key stays beside it, because
+/// the key is what the form posts and what the CLI and plan use. These cover the implemented list in
+/// `settings_catalogue.hpp`; a key outside the table labels itself, the way the page labelled all of them
+/// before the words existed.
+struct SettingLabel {
+  std::string_view key;
+  std::string_view english;
+  std::string_view thai;
+};
+
+constexpr SettingLabel SETTING_LABEL_WORDS[]{
+    {"site.name", "Site name", "ชื่อไซต์"},
+    {"site.registration_open", "Registration open", "เปิดรับสมัคร"},
+    {"site.registration_domain_allowlist", "Registration domain allowlist", "โดเมนที่อนุญาตให้สมัคร"},
+    {"site.registration_requires_approval", "Registration requires approval", "การสมัครต้องได้รับอนุมัติ"},
+    {"site.registration_requires_email", "Registration requires e-mail", "การสมัครต้องยืนยันอีเมล"},
+    {"identity.session_absolute_hours", "Absolute session lifetime (hours)", "อายุเซสชันสูงสุด (ชั่วโมง)"},
+    {"identity.password_min_length", "Minimum password length", "ความยาวรหัสผ่านขั้นต่ำ"},
+    {"identity.elevation_minutes", "Elevation window (minutes)", "หน้าต่างการยกระดับสิทธิ์ (นาที)"},
+    {"identity.argon2_memory_kib", "Argon2 memory cost (KiB)", "หน่วยความจำของ Argon2 (KiB)"},
+    {"identity.argon2_iterations", "Argon2 iterations", "รอบการทำซ้ำของ Argon2"},
+    {"mail.enabled", "Mail enabled", "เปิดใช้การส่งอีเมล"},
+    {"mail.host", "SMTP host", "โฮสต์ SMTP"},
+    {"mail.port", "SMTP port", "พอร์ต SMTP"},
+    {"mail.username", "SMTP username", "ชื่อผู้ใช้ SMTP"},
+    {"mail.password", "SMTP password", "รหัสผ่าน SMTP"},
+    {"mail.from_address", "From address", "ที่อยู่ผู้ส่ง"},
+    {"mail.starttls", "Require STARTTLS", "บังคับใช้ STARTTLS"},
+};
+
+auto setting_label(const Locale& locale, std::string_view key) -> std::string {
+  const auto found =
+      std::find_if(std::begin(SETTING_LABEL_WORDS), std::end(SETTING_LABEL_WORDS),
+                   [key](const SettingLabel& entry) { return entry.key == key; });
+  if (found == std::end(SETTING_LABEL_WORDS)) {
+    return std::string{key};
+  }
+  return label(locale, found->english, found->thai);
+}
+
+auto group_label(const Locale& locale, std::string_view group) -> std::string {
+  const auto found = std::find_if(std::begin(GROUP_WORDS), std::end(GROUP_WORDS),
+                                  [group](const GroupWords& entry) { return entry.key == group; });
+  if (found == std::end(GROUP_WORDS)) {
+    return std::string{group};
+  }
+  return label(locale, found->english, found->thai);
+}
+
+/// What a change costs, in the reader's language, matching the words the design preview derives from
+/// `strings.ts`: one source sentence per reload class, spoken in the locale the page renders.
+auto setting_effect_label(const Locale& locale, std::string_view reload) -> std::string {
+  if (reload == "hot") {
+    return label(locale, "takes effect immediately", "มีผลทันที");
+  }
+  return label(locale,
+               "takes effect after the api service restarts; the running service keeps the old value "
+               "until then",
+               "มีผลหลังบริการ api รีสตาร์ท; บริการที่กำลังรันยังใช้ค่าเดิมจนกว่านั้น");
+}
+
 auto group_of(std::string_view key) -> std::string {
   const auto separator = key.find('.');
   return std::string{key.substr(0, separator)};
@@ -80,7 +155,7 @@ auto settings_model(const Locale& locale, std::string_view site_name,
 
   data["groups"] = nlohmann::json::array();
   for (const auto& group : groups) {
-    data["groups"].push_back({{"key", group}});
+    data["groups"].push_back({{"key", group}, {"label", group_label(locale, group)}});
   }
 
   // Only a setting a service reads is offered (ADR 0054 §5): the catalogue lists 109 and the platform reads 17, and a
@@ -113,11 +188,11 @@ auto settings_model(const Locale& locale, std::string_view site_name,
     const auto reload = setting.reload;
     data["settings"].push_back({{"key", setting.key},
                                 {"tier", setting.tier},
-                                {"description", setting.key},
+                                {"description", setting_label(locale, setting.key)},
                                 {"value", shown},
                                 {"scope", setting_scope(setting.key)},
                                 {"permission", setting_permission(setting.tier)},
-                                {"effect", setting_effect(reload)},
+                                {"effect", setting_effect_label(locale, reload)},
                                 {"sealed", is_secret}});
   }
   return data;
