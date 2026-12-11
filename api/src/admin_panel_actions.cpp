@@ -88,7 +88,7 @@ auto perform_panel_action(db::connection& database, const SettingsSnapshot& sett
                                              .task_version = integer_field(body, "task_version"),
                                              .job_id = integer_field(body, "job_id")});
     case PanelAction::save_task_draft: {
-      const auto saved = save_task_draft(database, actor, body);
+      const auto saved = save_task_draft(database, settings, actor, body);
       if (!saved) {
         return std::unexpected(saved.error());
       }

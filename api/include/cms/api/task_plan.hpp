@@ -9,6 +9,7 @@
 #include <cms/api/actor.hpp>
 #include <cms/db/connection.hpp>
 #include <cms/error.hpp>
+#include <cms/settings_snapshot.hpp>
 
 namespace cms::api {
 
@@ -55,7 +56,7 @@ inline constexpr std::string_view DIFFICULTY_KEY = "difficulty";
 /// visibility, a seed or an actor. A value the definition forbids is refused by the field's name, also before
 /// anything is written. The row is created as a draft, never published: publication needs machine evidence
 /// (`check:publish`), and a form that could publish would be the defect that check exists to prevent.
-[[nodiscard]] Result<std::string> save_task_draft(db::connection& database, const Actor& actor,
-                                                  std::string_view body);
+[[nodiscard]] Result<std::string> save_task_draft(db::connection& database, const SettingsSnapshot& settings,
+                                                  const Actor& actor, std::string_view body);
 
 }  // namespace cms::api
