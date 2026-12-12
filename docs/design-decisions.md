@@ -39,7 +39,7 @@ agent's round is recorded as a decision — a decision exists when the operator 
 | 28 | `grid` — Page grid | Single column |
 | 29 | `density` — Density | Dense lists, airy statements |
 | 30 | `nav-ia` — Top-level navigation | Three plain links |
-| 31 | `home` — What the home page leads with | The map |
+| 31 | `home` — What the home page leads with | A landing above the map |
 | 32 | `task-list` — How the task bank is presented | Table |
 | 33 | `spacing` — Spacing scale | 4 px base |
 | 34 | `radius` — Corner radius | 2 px |
