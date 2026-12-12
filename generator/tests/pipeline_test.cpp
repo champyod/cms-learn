@@ -683,8 +683,9 @@ TEST_CASE("a queued job runs every step and ends done on a verified certificate"
   CHECK(report->job_id == job);
   CHECK(report->state == "done");
   CHECK(report->steps.size() == 7);
-  // Four shards, the decision, the specification, the statement, the reference, two partials, three test programs.
-  CHECK(client.prompts().size() == 13);
+  // Four shards, the decision, the specification, the research, the situation, the statement, the reference,
+  // two partials and three test programs: fifteen calls, and the fifteen prompts below are one per scripted answer.
+  CHECK(client.prompts().size() == 15);
 
   const auto [state, holder, attempts] = job_row(database, job);
   CHECK(state == "done");
