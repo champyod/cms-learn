@@ -9,25 +9,26 @@ Every step ships a gate and a falsification case; a step with neither is not don
 
 | Epic | State | What proves it |
 |---|---|---|
-| E1 one schema source, one stack, one upgrade command | **built** | `check:schema` renders, applies and upgrades the plan; `check:deploy` asserts the apply mode (not re-run in this pass) |
-| E2 api skeleton | **built** | `check:live` ran 38 of 38 `[live]` cases across 5 binaries in the bounded build; the whole-tree run is blocked by the generator line below |
-| E3 identity and authority | **built** | the authority cases in `check:deploy` and the live suites; the accounts suite ran 121 assertions across 13 cases in the bounded `check:live` |
-| E4 content and serving | **built** | `validate` scanned 33 topics, 2 tracks, 8 stages, 4 levels and 2 tasks today; `check:visibility` and `check:unseen` are the other gates, not re-run in this pass |
-| E5 judge | **built** | `check:judge` 9 of 9 today; the worker's `[live]` suite ran 122 assertions across 8 cases |
-| E6 web | **built** | `check:templates` matched 13 pages today; `cms_api_auth_pages_tests` ran 50 assertions across 7 cases |
-| E7 generation pipeline | **built in the committed tree; blocked in today's working tree** | a job is driven to `done` through the certificate the certifier wrote; today's uncommitted `generator/src/pipeline.cpp:421` does not compile, so its gate and the whole-tree `check:live`/`check:cpp` cannot run |
-| E8 continuous integration | **partly built** | `.github/workflows/ci.yml` runs both tiers; CI never deploys — a tag marks a version and an operator deploys from their own machine (F-068) |
+| E1 one schema source, one stack, one upgrade command | **built** | `gate:fast` renders the plan, applies it and compares the fresh render with the committed one; `check:deploy` and `check:upgrade` belong to the full tier, and the fast tier's closing line says so |
+| E2 api skeleton | **built** | `gate:fast` passed `cpp build, unit, live and end-to-end cases`: 63 targets built, 265 cases passed, 0 findings |
+| E3 identity and authority | **built** | the same run passed `database` and `live database cases`, which carry the authority and account cases |
+| E4 content and serving | **built** | `content` scanned topics 33, locales 2, tracks 2, stages 8, levels 4, tasks 2; `query plan` and `visibility` passed |
+| E5 judge | **built** | `judge` and `verifier` passed in the same run |
+| E6 web | **built** | `templates` matched 13 pages; `render` passed |
+| E7 generation pipeline | **built** | `generator`, `publish` and `generation barrier` passed: a job is driven to `done` through the certificate the certifier wrote |
+| E8 continuous integration | **partly built** | `.github/workflows/ci.yml` runs both tiers and `check:ci-parity` passed; CI never deploys — a tag marks a version and an operator deploys from their own machine (F-068) |
 
-Today's numbers are the ones these commands printed in this tree, and each command is named beside its
-number so a reader can re-run it rather than trust a copy: `bun run validate` — 33 topics, 2 tracks,
-8 stages, 4 levels, 2 tasks; `bun run check:templates` — 13 pages; `bun run check:settings` — 112
-catalogue settings against 19 the code declares; `bun run check:registry` — 59 shipped, 3 partial,
-5 planned; `bun run check:judge` — 9 of 9 cases. The tree carries 88 `[live]` tags and 393
-`TEST_CASE`s. The whole-tree `check:cpp` and `check:live` runs cannot be measured here: the working
-tree carries uncommitted generator changes that do not compile at `generator/src/pipeline.cpp:421`,
-so no generator binary and no whole-tree build exists. A reader comparing an older number here with
-the gate's line should trust the gate, and `bun run check:doc-counts` refuses this paragraph when the
-registry's counts and the quoted ones disagree.
+The numbers in this table are the fast tier's own lines, printed by `bun run gate:fast` in this tree:
+`28 passed, 1 failed, 0 refused, 0 not run`. The one failure is the security scan, which refuses with
+`docker is required` and asks for nothing else, so the line names the requirement rather than a defect.
+Beside it: the content gate printed topics 33, locales 2, tracks 2, stages 8, levels 4, tasks 2;
+`check:cpp` printed 63 targets built and 265 cases passed with 0 findings; `check:templates` matched 13
+pages; `check:settings` printed 113 settings that fit the catalogue against 111 the code reads, with 2
+catalogued settings unread and each reason named; `check:registry` printed 59 shipped, 3 partial, 5 planned.
+The fast tier's closing line names what it did not run — every falsification, clang-tidy, the deploy
+contract and upgrade, the security scan and sandbox isolation — and `bun run gate:all` is the command that
+runs them. A reader comparing an older number here with the gate's line should trust the gate, and
+`bun run check:doc-counts` refuses this paragraph when the registry's counts and the quoted ones disagree.
 
 ### The proposal's claims, reconciled
 
