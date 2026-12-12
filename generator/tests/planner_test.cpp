@@ -79,7 +79,8 @@ TEST_CASE("each candidate carries the call that produced it", "[generate]") {
 
 TEST_CASE("the plan body is kept as one minified JSON object", "[generate]") {
   auto answers = four_answers();
-  answers[0] = "{\"approach\": \"prefix sums\", \"intended_complexity\": \"O(n + q)\", "
+  // One of the ten forms the limit step derives from: a form outside that list is refused at the parse.
+  answers[0] = "{\"approach\": \"prefix sums\", \"intended_complexity\": \"O(n log n)\", "
                "\"fits_bounds\": true, \"technique_concept\": \"positions are objects and a running total is computed "
                "over them\", "
                "\"setting\": \"a market stall\", \"setting_names\": \"stall, price\", "
@@ -91,7 +92,7 @@ TEST_CASE("the plan body is kept as one minified JSON object", "[generate]") {
   REQUIRE(planned.has_value());
   CHECK((*planned)[0].plan_json.find('\n') == std::string::npos);
   CHECK((*planned)[0].plan_json.find("\"approach\":\"prefix sums\"") != std::string::npos);
-  CHECK((*planned)[0].intended_complexity == "O(n + q)");
+  CHECK((*planned)[0].intended_complexity == "O(n log n)");
 }
 
 TEST_CASE("a row the teacher left blank is marked as unset, not as a template's", "[generate]") {

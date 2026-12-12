@@ -36,6 +36,9 @@ auto read_candidate(const simdjson::dom::object& answer, CandidatePlan& candidat
   const auto setting_names = required_text(answer, "setting_names", wrong);
   const auto distinctive = required_text(answer, "why_distinct", wrong);
   const auto complexity = required_text(answer, "intended_complexity", wrong);
+  if (!complexity.empty() && !detail::known_complexity_form(complexity)) {
+    named(wrong, "intended_complexity (one of the ten forms)");
+  }
   const auto fits = detail::field_bool(answer, "fits_bounds");
   if (!fits) {
     named(wrong, "fits_bounds");
@@ -44,8 +47,8 @@ auto read_candidate(const simdjson::dom::object& answer, CandidatePlan& candidat
     return std::unexpected(Error::make(
         ErrorCode::invalid_argument,
         std::string{what} +
-            " must carry a non-blank approach, technique_concept, setting, setting_names and why_distinct, a "
-            "non-blank intended_complexity and a boolean fits_bounds; this "
+            " must carry a non-blank approach, technique_concept, setting, setting_names and why_distinct, an "
+            "intended_complexity that names one of the ten forms and a boolean fits_bounds; this "
             "one is missing or has wrong: " +
             wrong));
   }

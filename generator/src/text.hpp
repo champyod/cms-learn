@@ -65,6 +65,24 @@ namespace cms::generate::detail {
   return folded;
 }
 
+/// @return Whether @p complexity names one of the ten forms the limit step derives a limit from. A plan whose form
+/// is outside that list is refused here, in the round that produced it, instead of after the judge and the
+/// specification calls: the prompt already asks for one of these strings (planner.cpp:28-30), so this is the parse
+/// enforcing the contract the model was given.
+[[nodiscard]] inline auto known_complexity_form(std::string_view complexity) -> bool {
+  auto form = std::string{trimmed(complexity)};
+  if (form.size() > 2 && form.starts_with("O(") && form.ends_with(')')) {
+    form = form.substr(2, form.size() - 3);
+  }
+  for (const auto& known :
+       {"1", "log n", "n", "n log n", "n log^2 n", "n^2", "n^2 log n", "n^3", "n sqrt n", "2^n"}) {
+    if (form == known) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /// @return The set of noun-like words @p text treats as objects, lowercased and de-duplicated.
 ///
 /// Two concepts are the same plan when they choose the same objects, however differently they are phrased:
