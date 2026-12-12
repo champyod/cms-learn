@@ -129,7 +129,7 @@ auto setting_value(db::connection& database, std::string_view key) -> Result<std
     if (!snapshot) {
       return std::unexpected(snapshot.error());
     }
-    const auto loaded = *snapshot;
+    const auto& loaded = *snapshot;
     return cms::setting_value_text(*loaded, key);
   } catch (const std::exception& failure) {
     return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));

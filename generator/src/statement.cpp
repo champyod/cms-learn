@@ -301,7 +301,7 @@ auto plan_field_sentence(std::string_view plan_json, std::string_view key, std::
   const auto used = detail::with_object(plan_json, "the chosen plan", [&](const object& plan) -> Result<void> {
     const auto read = detail::field_text(plan, key);
     if (!read || trimmed(*read).empty()) {
-      return std::unexpected(refuse(std::string{missing}));
+      return std::unexpected(refuse(missing));
     }
     value = std::string{trimmed(*read)};
     return {};
