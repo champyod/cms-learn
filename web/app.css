@@ -2,7 +2,7 @@
 
 @import "tailwindcss";
 @import "./tokens.css";
-@import "@webtui/css/base.css";
+@import "@webtui/css/full.css";
 
 @plugin "daisyui" {
   themes: false;
@@ -679,4 +679,37 @@ span.pixel-badge[is-="badge"]::after {
   background-color: var(--accent);
   color: var(--accent-ink);
   outline-color: var(--accent);
+}
+
+/* WebTUI's full.css carries the base palette in the base layer; the record's tokens win by layer order
+   because these variables are re-declared after the import, in the same layer. The component palettes
+   then resolve through WebTUI's own custom properties, exactly as the AI-studio source sets them. */
+@layer base {
+  :root {
+    --background0: var(--bg);
+    --background1: var(--surface);
+    --background2: var(--surface-2);
+    --background3: var(--surface-3);
+    --foreground0: var(--text);
+    --foreground1: var(--muted);
+    --foreground2: var(--faint);
+    --box-border-color: var(--hero-border-idle);
+    --separator-color: var(--border-strong);
+    --font-family: var(--font-sans);
+    --font-size: var(--font-size);
+    --line-height: 1.7;
+    --font-weight-bold: 700;
+    --font-weight-normal: 400;
+  }
+
+  html,
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background: var(--bg);
+    color: var(--text);
+    overscroll-behavior-x: contain;
+    font-kerning: none;
+    font-variant-ligatures: none;
+  }
 }
