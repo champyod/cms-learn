@@ -39,6 +39,12 @@
           "path": "public.capability"
         },
         {
+          "sql": "CREATE TYPE classroom_role AS ENUM (\n    'owner',\n    'teacher',\n    'learner'\n);",
+          "type": "type",
+          "operation": "create",
+          "path": "public.classroom_role"
+        },
+        {
           "sql": "CREATE TYPE generation_state AS ENUM (\n    'queued',\n    'running',\n    'failed',\n    'awaiting-evidence',\n    'done'\n);",
           "type": "type",
           "operation": "create",
@@ -135,6 +141,12 @@
           "path": "public.admin_accounts"
         },
         {
+          "sql": "CREATE TABLE IF NOT EXISTS classrooms (\n    id uuid DEFAULT gen_random_uuid(),\n    name text NOT NULL,\n    created_by uuid NOT NULL,\n    created_at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT classrooms_pkey PRIMARY KEY (id),\n    CONSTRAINT classrooms_name_per_creator UNIQUE (created_by, name),\n    CONSTRAINT classrooms_created_by_fkey FOREIGN KEY (created_by) REFERENCES admin_accounts (id) ON DELETE RESTRICT,\n    CONSTRAINT classrooms_name_check CHECK (length(btrim(name)) > 0)\n);",
+          "type": "table",
+          "operation": "create",
+          "path": "public.classrooms"
+        },
+        {
           "sql": "CREATE TABLE IF NOT EXISTS content_seed (\n    singleton boolean DEFAULT true,\n    version bigint DEFAULT 0 NOT NULL,\n    content_hash text DEFAULT '' NOT NULL,\n    seeded_at timestamptz,\n    CONSTRAINT content_seed_pkey PRIMARY KEY (singleton),\n    CONSTRAINT content_seed_single_row CHECK (singleton)\n);",
           "type": "table",
           "operation": "create",
@@ -175,6 +187,30 @@
           "type": "table",
           "operation": "create",
           "path": "public.learner_accounts"
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS classroom_members (\n    classroom_id uuid NOT NULL,\n    learner_id uuid,\n    admin_id uuid,\n    role classroom_role NOT NULL,\n    joined_at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT classroom_members_admin_id_fkey FOREIGN KEY (admin_id) REFERENCES admin_accounts (id) ON DELETE CASCADE,\n    CONSTRAINT classroom_members_classroom_id_fkey FOREIGN KEY (classroom_id) REFERENCES classrooms (id) ON DELETE CASCADE,\n    CONSTRAINT classroom_members_learner_id_fkey FOREIGN KEY (learner_id) REFERENCES learner_accounts (id) ON DELETE CASCADE,\n    CONSTRAINT classroom_members_one_actor CHECK ((learner_id IS NULL) <> (admin_id IS NULL))\n);",
+          "type": "table",
+          "operation": "create",
+          "path": "public.classroom_members"
+        },
+        {
+          "sql": "CREATE UNIQUE INDEX IF NOT EXISTS classroom_members_admin_idx ON classroom_members (classroom_id, admin_id) WHERE (admin_id IS NOT NULL);",
+          "type": "table.index",
+          "operation": "create",
+          "path": "public.classroom_members.classroom_members_admin_idx"
+        },
+        {
+          "sql": "CREATE UNIQUE INDEX IF NOT EXISTS classroom_members_learner_idx ON classroom_members (classroom_id, learner_id) WHERE (learner_id IS NOT NULL);",
+          "type": "table.index",
+          "operation": "create",
+          "path": "public.classroom_members.classroom_members_learner_idx"
+        },
+        {
+          "sql": "CREATE INDEX IF NOT EXISTS classroom_members_learner_lookup ON classroom_members (learner_id) WHERE (learner_id IS NOT NULL);",
+          "type": "table.index",
+          "operation": "create",
+          "path": "public.classroom_members.classroom_members_learner_lookup"
         },
         {
           "sql": "CREATE TABLE IF NOT EXISTS learner_tokens (\n    id uuid DEFAULT gen_random_uuid(),\n    learner_id uuid NOT NULL,\n    purpose token_purpose NOT NULL,\n    token_hash text NOT NULL,\n    created_at timestamptz DEFAULT now() NOT NULL,\n    expires_at timestamptz NOT NULL,\n    used_at timestamptz,\n    CONSTRAINT learner_tokens_pkey PRIMARY KEY (id),\n    CONSTRAINT learner_tokens_learner_id_fkey FOREIGN KEY (learner_id) REFERENCES learner_accounts (id) ON DELETE CASCADE,\n    CONSTRAINT learner_tokens_expiry_after_creation CHECK (expires_at > created_at),\n    CONSTRAINT learner_tokens_hash_shape CHECK (token_hash ~ '^[0-9a-f]{64}$'::text)\n);",
@@ -957,6 +993,18 @@
           "path": "privileges.TABLE.audit_events.cmslearn_app"
         },
         {
+          "sql": "GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE classroom_members TO cmslearn_app;",
+          "type": "privilege",
+          "operation": "create",
+          "path": "privileges.TABLE.classroom_members.cmslearn_app"
+        },
+        {
+          "sql": "GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE classrooms TO cmslearn_app;",
+          "type": "privilege",
+          "operation": "create",
+          "path": "privileges.TABLE.classrooms.cmslearn_app"
+        },
+        {
           "sql": "GRANT INSERT, SELECT, UPDATE ON TABLE content_seed TO cmslearn_app;",
           "type": "privilege",
           "operation": "create",
@@ -1297,6 +1345,12 @@
           "type": "privilege",
           "operation": "create",
           "path": "privileges.TABLE.tracks.cmslearn_app"
+        },
+        {
+          "sql": "GRANT USAGE ON TYPE classroom_role TO cmslearn_app;",
+          "type": "privilege",
+          "operation": "create",
+          "path": "privileges.TYPE.classroom_role.cmslearn_app"
         },
         {
           "sql": "GRANT USAGE ON TYPE task_field_kind TO cmslearn_app;",

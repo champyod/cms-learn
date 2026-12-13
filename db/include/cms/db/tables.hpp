@@ -285,6 +285,67 @@ struct AuditEvents_ {
   using _required_insert_columns = sqlpp::detail::type_set<ActorKind, InvokedBy, Action>;
 };
 
+struct ClassroomMembers_ {
+  struct ClassroomId {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(classroom_id, classroomId);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct LearnerId {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(learner_id, learnerId);
+    using data_type = std::optional<::sqlpp::text>;
+    using has_default = std::true_type;
+  };
+  struct AdminId {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(admin_id, adminId);
+    using data_type = std::optional<::sqlpp::text>;
+    using has_default = std::true_type;
+  };
+  struct Role {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(role, role);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct JoinedAt {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(joined_at, joinedAt);
+    using data_type = ::sqlpp::timestamp;
+    using has_default = std::true_type;
+  };
+  SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(classroom_members, classroomMembers);
+  template <typename T>
+  using _table_columns =
+      sqlpp::table_columns<T, ClassroomId, LearnerId, AdminId, Role, JoinedAt>;
+  using _required_insert_columns = sqlpp::detail::type_set<ClassroomId, Role>;
+};
+
+struct Classrooms_ {
+  struct Id {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(id, id);
+    using data_type = ::sqlpp::text;
+    using has_default = std::true_type;
+  };
+  struct Name {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(name, name);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct CreatedBy {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(created_by, createdBy);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct CreatedAt {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(created_at, createdAt);
+    using data_type = ::sqlpp::timestamp;
+    using has_default = std::true_type;
+  };
+  SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(classrooms, classrooms);
+  template <typename T>
+  using _table_columns =
+      sqlpp::table_columns<T, Id, Name, CreatedBy, CreatedAt>;
+  using _required_insert_columns = sqlpp::detail::type_set<Name, CreatedBy>;
+};
+
 struct ContentSeed_ {
   struct Singleton {
     SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(singleton, singleton);
@@ -1982,6 +2043,8 @@ using Models = ::sqlpp::table_t<Models_>;
 using AdminAccounts = ::sqlpp::table_t<AdminAccounts_>;
 using AdminRoles = ::sqlpp::table_t<AdminRoles_>;
 using AuditEvents = ::sqlpp::table_t<AuditEvents_>;
+using ClassroomMembers = ::sqlpp::table_t<ClassroomMembers_>;
+using Classrooms = ::sqlpp::table_t<Classrooms_>;
 using ContentSeed = ::sqlpp::table_t<ContentSeed_>;
 using Elevations = ::sqlpp::table_t<Elevations_>;
 using GenerationArtefacts = ::sqlpp::table_t<GenerationArtefacts_>;
@@ -2027,6 +2090,8 @@ inline const Models models{};
 inline const AdminAccounts adminAccounts{};
 inline const AdminRoles adminRoles{};
 inline const AuditEvents auditEvents{};
+inline const ClassroomMembers classroomMembers{};
+inline const Classrooms classrooms{};
 inline const ContentSeed contentSeed{};
 inline const Elevations elevations{};
 inline const GenerationArtefacts generationArtefacts{};

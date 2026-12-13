@@ -12,6 +12,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON sign_in_failures TO cmslearn_app;
 GRANT SELECT, INSERT, DELETE ON admin_roles, role_capabilities TO cmslearn_app;
 GRANT SELECT, INSERT, UPDATE ON elevations TO cmslearn_app;
 GRANT SELECT, INSERT, UPDATE ON learner_tokens TO cmslearn_app;
+-- A classroom is the group a comparison runs in, and the app is the only end that writes it (ADR 0068).
+GRANT SELECT, INSERT, UPDATE, DELETE ON classrooms, classroom_members TO cmslearn_app;
+GRANT USAGE ON TYPE classroom_role TO cmslearn_app;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON settings TO cmslearn_app;
 GRANT SELECT ON settings_meta TO cmslearn_app;

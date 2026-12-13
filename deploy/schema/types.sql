@@ -12,6 +12,10 @@ CREATE TYPE account_kind AS ENUM ('learner', 'admin', 'system');
 
 -- An acting account: the kind and the id together, because an id alone cannot say which table it names.
 CREATE TYPE actor_identity AS (kind account_kind, id uuid);
+-- The role a member holds in one classroom. Fixed rather than a roles row: the set is small, and each
+-- entry maps to one capability list a reviewer reads in a single place (ADR 0068).
+CREATE TYPE classroom_role AS ENUM ('owner', 'teacher', 'learner');
+
 
 CREATE TYPE audit_operation AS ENUM ('insert', 'update', 'delete');
 

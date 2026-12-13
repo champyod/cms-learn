@@ -82,8 +82,9 @@ requirement is written.
 
 | File | Holds |
 |---|---|
-| `types.sql` | the closed vocabularies: `setting_kind`, `setting_tier`, `account_kind`, `admin_status`, `principal_status`, `actor_identity`, `capability`, `audit_operation`, `token_purpose`, `task_status`, `task_verification_status`, `task_checker_kind`, `task_origin_kind`, `locale`, `verdict_status` |
+| `types.sql` | the closed vocabularies: `setting_kind`, `setting_tier`, `account_kind`, `admin_status`, `principal_status`, `actor_identity`, `classroom_role`, `capability`, `audit_operation`, `token_purpose`, `task_status`, `task_verification_status`, `task_checker_kind`, `task_origin_kind`, `locale`, `verdict_status` |
 | `authority.sql` | `organisations`, `admin_accounts`, `learner_accounts`, `system_accounts`, `roles`, `role_capabilities`, `admin_roles`, `sessions`, `elevations`, `sign_in_failures`, and their live-row indexes |
+| `classrooms.sql` | `classrooms` — the group a submission comparison runs in, named and owned by the administrator who created it — and `classroom_members`, one row per actor with exactly one role, unique per classroom so an actor cannot hold two |
 | `audit.sql` | `audit_events` with a kind beside each actor id, and the append-only guard |
 | `settings.sql` | `settings`, `settings_meta`, `settings_plans`, `settings_audit` |
 | `settings_functions.sql` | the functions the settings triggers need, including `current_actor()` returning kind and id |

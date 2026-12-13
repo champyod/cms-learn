@@ -36,6 +36,12 @@ CREATE TYPE capability AS ENUM (
     'generation:write'
 );
 
+CREATE TYPE classroom_role AS ENUM (
+    'owner',
+    'teacher',
+    'learner'
+);
+
 CREATE TYPE generation_state AS ENUM (
     'queued',
     'running',
@@ -141,6 +147,17 @@ CREATE TABLE IF NOT EXISTS admin_accounts (
     CONSTRAINT admin_accounts_revocation_shape CHECK ((status = 'revoked'::admin_status) = (revoked_at IS NOT NULL))
 );
 
+CREATE TABLE IF NOT EXISTS classrooms (
+    id uuid DEFAULT gen_random_uuid(),
+    name text NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamptz DEFAULT now() NOT NULL,
+    CONSTRAINT classrooms_pkey PRIMARY KEY (id),
+    CONSTRAINT classrooms_name_per_creator UNIQUE (created_by, name),
+    CONSTRAINT classrooms_created_by_fkey FOREIGN KEY (created_by) REFERENCES admin_accounts (id) ON DELETE RESTRICT,
+    CONSTRAINT classrooms_name_check CHECK (length(btrim(name)) > 0)
+);
+
 CREATE TABLE IF NOT EXISTS content_seed (
     singleton boolean DEFAULT true,
     version bigint DEFAULT 0 NOT NULL,
@@ -222,6 +239,24 @@ CREATE TABLE IF NOT EXISTS learner_accounts (
     CONSTRAINT learner_accounts_organisation_id_fkey FOREIGN KEY (organisation_id) REFERENCES organisations (id) ON DELETE SET NULL,
     CONSTRAINT learner_accounts_handle_shape CHECK (handle ~ '^[a-z0-9][a-z0-9_.-]{2,63}$'::text)
 );
+
+CREATE TABLE IF NOT EXISTS classroom_members (
+    classroom_id uuid NOT NULL,
+    learner_id uuid,
+    admin_id uuid,
+    role classroom_role NOT NULL,
+    joined_at timestamptz DEFAULT now() NOT NULL,
+    CONSTRAINT classroom_members_admin_id_fkey FOREIGN KEY (admin_id) REFERENCES admin_accounts (id) ON DELETE CASCADE,
+    CONSTRAINT classroom_members_classroom_id_fkey FOREIGN KEY (classroom_id) REFERENCES classrooms (id) ON DELETE CASCADE,
+    CONSTRAINT classroom_members_learner_id_fkey FOREIGN KEY (learner_id) REFERENCES learner_accounts (id) ON DELETE CASCADE,
+    CONSTRAINT classroom_members_one_actor CHECK ((learner_id IS NULL) <> (admin_id IS NULL))
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS classroom_members_admin_idx ON classroom_members (classroom_id, admin_id) WHERE (admin_id IS NOT NULL);
+
+CREATE UNIQUE INDEX IF NOT EXISTS classroom_members_learner_idx ON classroom_members (classroom_id, learner_id) WHERE (learner_id IS NOT NULL);
+
+CREATE INDEX IF NOT EXISTS classroom_members_learner_lookup ON classroom_members (learner_id) WHERE (learner_id IS NOT NULL);
 
 CREATE TABLE IF NOT EXISTS learner_tokens (
     id uuid DEFAULT gen_random_uuid(),
@@ -1728,6 +1763,10 @@ GRANT DELETE, INSERT, SELECT ON TABLE admin_roles TO cmslearn_app;
 
 GRANT INSERT, SELECT ON TABLE audit_events TO cmslearn_app;
 
+GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE classroom_members TO cmslearn_app;
+
+GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE classrooms TO cmslearn_app;
+
 GRANT INSERT, SELECT, UPDATE ON TABLE content_seed TO cmslearn_app;
 
 GRANT INSERT, SELECT, UPDATE ON TABLE elevations TO cmslearn_app;
@@ -1841,6 +1880,8 @@ GRANT SELECT ON TABLE topics TO cmslearn_generator;
 GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE track_stages TO cmslearn_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE tracks TO cmslearn_app;
+
+GRANT USAGE ON TYPE classroom_role TO cmslearn_app;
 
 GRANT USAGE ON TYPE task_field_kind TO cmslearn_app;
 
