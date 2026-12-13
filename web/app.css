@@ -203,6 +203,15 @@ details > ul {
 }
 
 .tb-camp {
+  display: inline-flex;
+  align-items: center;
+  gap: 1ch;
+  color: var(--muted);
+  font-size: 1em;
+  line-height: 1lh;
+  height: 1lh;
+  font-weight: 700;
+  white-space: nowrap;
   position: relative;
 }
 
@@ -212,6 +221,8 @@ details > ul {
   gap: 1ch;
   list-style: none;
   cursor: pointer;
+  line-height: 1lh;
+  height: 1lh;
 }
 
 .tb-camp summary::-webkit-details-marker {
@@ -408,6 +419,7 @@ details > ul {
   outline-offset: -1px;
   overflow: hidden;
   white-space: nowrap;
+  flex: 0 0 auto;
 }
 
 .topbar .tb-lang-opt {
@@ -470,6 +482,8 @@ details > ul {
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
+  flex: 0 0 auto;
+  overflow: visible;
 }
 
 .tb-theme-toggle:hover,

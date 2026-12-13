@@ -43,6 +43,7 @@
   const controls = Array.from(document.querySelectorAll(".page-box, .feature-block")).map((boxEl) => ({
     boxEl,
     canvasEl: boxEl.querySelector(".grid-canvas"),
+    ctx: boxEl.querySelector(".grid-canvas").getContext("2d"),
     badgeEl: boxEl.querySelector(".edge-badge"),
     titleEl: boxEl.querySelector(".title-double"),
     proseEl: boxEl.querySelector(".intro-prose"),
