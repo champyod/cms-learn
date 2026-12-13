@@ -67,3 +67,12 @@ TEST_CASE("two programs with nothing in common score zero, and an empty one scor
   REQUIRE(tiny.smaller == 0);
   REQUIRE(tiny.share == 0.0);
 }
+
+TEST_CASE("the window size is what separates a copy from a coincidence", "[token_similarity]") {
+  const auto wide = share_of(ORIGINAL, HONEST_TWIN, 8);
+  const auto narrow = share_of(ORIGINAL, HONEST_TWIN, 3);
+  // A three-token window matches on any shared fragment — `int i = 0` alone — so shrinking the window
+  // raises the honest score. That is why the size is a decision the corpus records rather than a default.
+  REQUIRE(narrow > wide);
+  REQUIRE(share_of(ORIGINAL, RENAMED, 8) > narrow);
+}
