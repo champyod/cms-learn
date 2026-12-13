@@ -31,6 +31,7 @@ constexpr std::string_view STRANGER_ID = "a0000009-1111-4111-8111-000000000009";
 constexpr std::string_view LEARNER_ID = "d0000001-1111-4111-8111-000000000001";
 constexpr std::string_view MENTOR_ID = "a0000004-1111-4111-8111-000000000004";
 constexpr std::string_view MEMBER_ID = "d0000002-1111-4111-8111-000000000002";
+constexpr std::string_view HANDOVER_ID = "a0000006-1111-4111-8111-000000000006";
 constexpr std::string_view INVOKED_BY = "admin_action";
 auto skip_without_database() -> void {
   if (std::getenv("CMSLEAN_TEST_DSN") == nullptr) {
@@ -365,7 +366,7 @@ TEST_CASE("a teacher admits a learner into the classroom it belongs to", "[class
   prepare_writer(database);
   database(sqlpp::insert_into(cms::db::adminAccounts).set(
       cms::db::adminAccounts.id = std::string{MENTOR_ID},
-      cms::db::adminAccounts.handle = std::string{"actions_teacher"},
+      cms::db::adminAccounts.handle = std::string{"actions_mentor"},
       cms::db::adminAccounts.status = std::string{"active"}));
   database(sqlpp::insert_into(cms::db::learnerAccounts).set(
       cms::db::learnerAccounts.id = std::string{MEMBER_ID},
@@ -397,4 +398,44 @@ TEST_CASE("a teacher admits a learner into the classroom it belongs to", "[class
                                  .where(cms::db::classroomMembers.classroomId == created->subject &&
                                         cms::db::classroomMembers.learnerId == std::string{MEMBER_ID} &&
                                         cms::db::classroomMembers.role == std::string{"learner"})) == 1);
+}
+
+TEST_CASE("ownership is handed on, and the last owner cannot leave", "[classroom][live]") {
+  skip_without_database();
+  auto database = cms::test::live_database();
+  prepare_writer(database);
+  database(sqlpp::insert_into(cms::db::adminAccounts).set(
+      cms::db::adminAccounts.id = std::string{HANDOVER_ID},
+      cms::db::adminAccounts.handle = std::string{"actions_handover"},
+      cms::db::adminAccounts.status = std::string{"active"}));
+
+  const auto created = cms::api::create_classroom(
+      database, acting("admin", WRITER_ID), cms::api::CreateClassroomRequest{.name = "actions_handover"});
+  REQUIRE(created.has_value());
+  const auto admitted =
+      cms::api::admit_member(database, acting("admin", WRITER_ID),
+                             cms::api::AdmitMemberRequest{.classroom_id = created->subject,
+                                                          .member_kind = std::string{"admin"},
+                                                          .member_id = std::string{HANDOVER_ID},
+                                                          .role = std::string{"teacher"}});
+  REQUIRE(admitted.has_value());
+
+  const auto handed = cms::api::hand_on_classroom(
+      database, acting("admin", WRITER_ID),
+      cms::api::HandOnClassroomRequest{.classroom_id = created->subject,
+                                       .new_owner_id = std::string{HANDOVER_ID}});
+  REQUIRE(handed.has_value());
+
+  const auto one = sqlpp::value(1);
+  CHECK(count_rows(database, sqlpp::select(sqlpp::count(one).as(row_count))
+                                 .from(cms::db::classroomMembers)
+                                 .where(cms::db::classroomMembers.classroomId == created->subject &&
+                                        cms::db::classroomMembers.adminId == std::string{HANDOVER_ID} &&
+                                        cms::db::classroomMembers.role == std::string{"owner"})) == 1);
+
+  const auto refused = cms::api::leave_classroom(database, acting("admin", HANDOVER_ID), created->subject);
+  CHECK_FALSE(refused.has_value());
+
+  const auto left = cms::api::leave_classroom(database, acting("admin", WRITER_ID), created->subject);
+  REQUIRE(left.has_value());
 }

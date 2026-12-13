@@ -4,10 +4,12 @@
 
 #include "admin_action_state.hpp"
 
+#include <cstdint>
 #include <exception>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <sqlpp23/sqlpp23.h>
 
@@ -19,6 +21,7 @@
 #include <cms/api/settings_defaults.hpp>
 #include <cms/api/uuid.hpp>
 #include <cms/capability.hpp>
+#include <cms/classroom.hpp>
 #include <cms/db/tables.hpp>
 
 namespace cms::api {
@@ -532,5 +535,110 @@ auto admit_member(db::connection& database, const ActingAccount& actor,
   }
   return ActionOutcome{.subject = request.classroom_id,
                        .detail = "admitted " + request.member_id + " as a " + request.role};
+}
+SQLPP_CREATE_NAME_TAG(owner_count);
+using owner_count_row =
+    ::sqlpp::result_row_t<::sqlpp::field_spec_t<owner_count_t::_sqlpp_name_tag, ::sqlpp::integral>>;
+
+constexpr std::string_view COUNT_OWNERS = R"(
+SELECT count(*) AS owner_count FROM classroom_members WHERE classroom_id = $1::uuid AND role = 'owner'
+)";
+
+constexpr std::string_view PROMOTE_MEMBER = R"(
+UPDATE classroom_members SET role = 'owner'
+WHERE classroom_id = $1::uuid AND admin_id = $2::uuid AND role = 'teacher'
+)";
+
+constexpr std::string_view DEMOTE_MEMBER = R"(
+UPDATE classroom_members SET role = 'teacher'
+WHERE classroom_id = $1::uuid AND admin_id = $2::uuid AND role = 'owner'
+)";
+
+constexpr std::string_view DELETE_MEMBER = R"(
+DELETE FROM classroom_members WHERE classroom_id = $1::uuid AND admin_id = $2::uuid
+)";
+
+constexpr std::string_view ACTION_HAND_ON = "classroom.hand_on";
+constexpr std::string_view ACTION_LEAVE = "classroom.leave";
+
+auto owners_in(db::connection& database, std::string_view classroom_id) -> Result<std::int64_t> {
+  try {
+    auto rows = database.query_text(std::string{COUNT_OWNERS}, {std::string{classroom_id}});
+    for (const auto& row : ::sqlpp::result_t<db::result, owner_count_row>{std::move(rows)}) {
+      return row.owner_count;
+    }
+  } catch (const std::exception& error) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));
+  }
+  return std::int64_t{0};
+}
+
+auto hand_on_classroom(db::connection& database, const ActingAccount& actor,
+                       const HandOnClassroomRequest& request) -> Result<ActionOutcome> {
+  if (const auto refused = detail::unknown_actor(actor)) {
+    return std::unexpected(*refused);
+  }
+  const auto allowed =
+      authorize_in_classroom(database, actor, request.classroom_id, Capability::user_write);
+  if (!allowed) {
+    return std::unexpected(allowed.error());
+  }
+  try {
+    const auto demoted =
+        database.execute_text(std::string{DEMOTE_MEMBER}, {request.classroom_id, actor.id});
+    if (demoted == 0) {
+      return std::unexpected(Error::make(ErrorCode::permission_denied,
+                                         "ownership is handed on by its owner, and this account is not one"));
+    }
+    const auto promoted =
+        database.execute_text(std::string{PROMOTE_MEMBER}, {request.classroom_id, request.new_owner_id});
+    if (promoted == 0) {
+      return std::unexpected(Error::make(
+          ErrorCode::invalid_argument,
+          "the successor must already be a teacher in this classroom"));
+    }
+    record_audit(database, actor.kind, actor.id, INVOKED_BY, ACTION_HAND_ON, request.classroom_id);
+  } catch (const std::exception& error) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));
+  }
+  return ActionOutcome{.subject = request.classroom_id,
+                       .detail = "handed ownership to " + request.new_owner_id};
+}
+
+auto leave_classroom(db::connection& database, const ActingAccount& actor,
+                     std::string_view classroom_id) -> Result<ActionOutcome> {
+  if (const auto refused = detail::unknown_actor(actor)) {
+    return std::unexpected(*refused);
+  }
+  const auto role = classroom_role_of(database, actor.kind, actor.id, classroom_id);
+  if (!role) {
+    return std::unexpected(role.error());
+  }
+  if (!role->has_value()) {
+    return std::unexpected(Error::make(ErrorCode::not_found,
+                                       "this account is no member of the classroom " +
+                                           std::string{classroom_id}));
+  }
+  try {
+    if (**role == ClassroomRole::owner) {
+      const auto owners = owners_in(database, classroom_id);
+      if (!owners) {
+        return std::unexpected(owners.error());
+      }
+      if (*owners <= 1) {
+        return std::unexpected(Error::make(ErrorCode::conflict,
+                                           "the last owner cannot leave: hand ownership on first"));
+      }
+    }
+    const auto removed = database.execute_text(std::string{DELETE_MEMBER},
+                                               {std::string{classroom_id}, std::string{actor.id}});
+    if (removed == 0) {
+      return std::unexpected(Error::make(ErrorCode::not_found, "no membership was removed"));
+    }
+    record_audit(database, actor.kind, actor.id, INVOKED_BY, ACTION_LEAVE, std::string{classroom_id});
+  } catch (const std::exception& error) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));
+  }
+  return ActionOutcome{.subject = std::string{classroom_id}, .detail = "left the classroom"};
 }
 }  // namespace cms::api

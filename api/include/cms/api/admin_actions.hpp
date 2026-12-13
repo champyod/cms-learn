@@ -212,4 +212,25 @@ struct AdmitMemberRequest {
 /// @return The membership and one line a caller may show.
 [[nodiscard]] Result<ActionOutcome> admit_member(db::connection& database, const ActingAccount& actor,
                                                  const AdmitMemberRequest& request);
+/// @brief Who a classroom hands ownership to.
+struct HandOnClassroomRequest {
+  std::string classroom_id;
+  std::string new_owner_id;  // an administrator already admitted as a teacher here
+};
+
+/// @brief Hands ownership to a teacher who is already a member (ADR 0068).
+/// @param database The connection; the caller owns the transaction, and a refusal rolls it back.
+/// @param actor The account acting, produced by the surface.
+/// @param request The classroom and the administrator taking it over.
+/// @return One line a caller may show.
+[[nodiscard]] Result<ActionOutcome> hand_on_classroom(db::connection& database, const ActingAccount& actor,
+                                                      const HandOnClassroomRequest& request);
+
+/// @brief Removes the actor's own membership, refusing when it is the classroom's last owner.
+/// @param database The connection; the caller owns the transaction.
+/// @param actor The account acting, produced by the surface.
+/// @param classroom_id The classroom the actor leaves.
+/// @return One line a caller may show.
+[[nodiscard]] Result<ActionOutcome> leave_classroom(db::connection& database, const ActingAccount& actor,
+                                                    std::string_view classroom_id);
 }  // namespace cms::api
