@@ -501,6 +501,24 @@
           "path": "public.submissions.submissions_unjudged_idx"
         },
         {
+          "sql": "CREATE TABLE IF NOT EXISTS submission_comparisons (\n    id uuid DEFAULT gen_random_uuid(),\n    classroom_id uuid NOT NULL,\n    task_id text NOT NULL,\n    task_version integer NOT NULL,\n    left_submission uuid NOT NULL,\n    right_submission uuid NOT NULL,\n    token_window integer NOT NULL,\n    shared integer NOT NULL,\n    smaller integer NOT NULL,\n    computed_at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT submission_comparisons_pkey PRIMARY KEY (id),\n    CONSTRAINT submission_comparisons_classroom_id_fkey FOREIGN KEY (classroom_id) REFERENCES classrooms (id) ON DELETE CASCADE,\n    CONSTRAINT submission_comparisons_left_submission_fkey FOREIGN KEY (left_submission) REFERENCES submissions (id) ON DELETE CASCADE,\n    CONSTRAINT submission_comparisons_right_submission_fkey FOREIGN KEY (right_submission) REFERENCES submissions (id) ON DELETE CASCADE,\n    CONSTRAINT submission_comparisons_task_fkey FOREIGN KEY (task_id, task_version) REFERENCES tasks (id, version) ON DELETE CASCADE,\n    CONSTRAINT submission_comparisons_check CHECK (smaller >= 0 AND shared <= smaller),\n    CONSTRAINT submission_comparisons_shared_check CHECK (shared >= 0),\n    CONSTRAINT submission_comparisons_token_window_check CHECK (token_window > 0),\n    CONSTRAINT submission_comparisons_two_programs CHECK (left_submission <> right_submission)\n);",
+          "type": "table",
+          "operation": "create",
+          "path": "public.submission_comparisons"
+        },
+        {
+          "sql": "CREATE UNIQUE INDEX IF NOT EXISTS submission_comparisons_pair_idx ON submission_comparisons (left_submission, right_submission, token_window);",
+          "type": "table.index",
+          "operation": "create",
+          "path": "public.submission_comparisons.submission_comparisons_pair_idx"
+        },
+        {
+          "sql": "CREATE INDEX IF NOT EXISTS submission_comparisons_review_idx ON submission_comparisons (classroom_id, task_id, task_version);",
+          "type": "table.index",
+          "operation": "create",
+          "path": "public.submission_comparisons.submission_comparisons_review_idx"
+        },
+        {
           "sql": "CREATE TABLE IF NOT EXISTS task_examples (\n    task_id text,\n    task_version integer,\n    ordinal integer,\n    input text NOT NULL,\n    expected_output text NOT NULL,\n    CONSTRAINT task_examples_pkey PRIMARY KEY (task_id, task_version, ordinal),\n    CONSTRAINT task_examples_task_fkey FOREIGN KEY (task_id, task_version) REFERENCES tasks (id, version) ON DELETE CASCADE,\n    CONSTRAINT task_examples_ordinal_check CHECK (ordinal >= 1)\n);",
           "type": "table",
           "operation": "create",
@@ -1207,6 +1225,12 @@
           "type": "privilege",
           "operation": "create",
           "path": "privileges.TABLE.stage_tags.cmslearn_app"
+        },
+        {
+          "sql": "GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE submission_comparisons TO cmslearn_app;",
+          "type": "privilege",
+          "operation": "create",
+          "path": "privileges.TABLE.submission_comparisons.cmslearn_app"
         },
         {
           "sql": "GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE submissions TO cmslearn_app;",

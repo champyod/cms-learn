@@ -46,6 +46,8 @@ GRANT SELECT ON task_types, task_field_defs TO cmslearn_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON task_field_defs TO cmslearn_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON task_types TO cmslearn_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON task_field_values TO cmslearn_app;
+-- The comparison rows are written by the job that measures them and read by the classroom's review route.
+GRANT SELECT, INSERT, UPDATE, DELETE ON submission_comparisons TO cmslearn_app;
 GRANT USAGE ON TYPE task_field_kind TO cmslearn_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON submissions TO cmslearn_app;
 GRANT SELECT, UPDATE ON submissions TO cmslearn_judge;

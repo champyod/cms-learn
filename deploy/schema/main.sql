@@ -17,4 +17,5 @@
 \i curriculum.sql
 \i progress.sql
 \i submissions.sql
+\i comparisons.sql
 \i grants.sql

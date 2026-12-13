@@ -1461,6 +1461,64 @@ struct StageTags_ {
   using _required_insert_columns = sqlpp::detail::type_set<TrackId, StageId, Tag>;
 };
 
+struct SubmissionComparisons_ {
+  struct Id {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(id, id);
+    using data_type = ::sqlpp::text;
+    using has_default = std::true_type;
+  };
+  struct ClassroomId {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(classroom_id, classroomId);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct TaskId {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(task_id, taskId);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct TaskVersion {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(task_version, taskVersion);
+    using data_type = ::sqlpp::integral;
+    using has_default = std::false_type;
+  };
+  struct LeftSubmission {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(left_submission, leftSubmission);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct RightSubmission {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(right_submission, rightSubmission);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct TokenWindow {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(token_window, tokenWindow);
+    using data_type = ::sqlpp::integral;
+    using has_default = std::false_type;
+  };
+  struct Shared {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(shared, shared);
+    using data_type = ::sqlpp::integral;
+    using has_default = std::false_type;
+  };
+  struct Smaller {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(smaller, smaller);
+    using data_type = ::sqlpp::integral;
+    using has_default = std::false_type;
+  };
+  struct ComputedAt {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(computed_at, computedAt);
+    using data_type = ::sqlpp::timestamp;
+    using has_default = std::true_type;
+  };
+  SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(submission_comparisons, submissionComparisons);
+  template <typename T>
+  using _table_columns =
+      sqlpp::table_columns<T, Id, ClassroomId, TaskId, TaskVersion, LeftSubmission, RightSubmission, TokenWindow, Shared, Smaller, ComputedAt>;
+  using _required_insert_columns = sqlpp::detail::type_set<ClassroomId, TaskId, TaskVersion, LeftSubmission, RightSubmission, TokenWindow, Shared, Smaller>;
+};
+
 struct Submissions_ {
   struct Id {
     SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(id, id);
@@ -2070,6 +2128,7 @@ using SettingsMeta = ::sqlpp::table_t<SettingsMeta_>;
 using SettingsPlans = ::sqlpp::table_t<SettingsPlans_>;
 using SignInFailures = ::sqlpp::table_t<SignInFailures_>;
 using StageTags = ::sqlpp::table_t<StageTags_>;
+using SubmissionComparisons = ::sqlpp::table_t<SubmissionComparisons_>;
 using Submissions = ::sqlpp::table_t<Submissions_>;
 using SystemAccounts = ::sqlpp::table_t<SystemAccounts_>;
 using TaskExamples = ::sqlpp::table_t<TaskExamples_>;
@@ -2117,6 +2176,7 @@ inline const SettingsMeta settingsMeta{};
 inline const SettingsPlans settingsPlans{};
 inline const SignInFailures signInFailures{};
 inline const StageTags stageTags{};
+inline const SubmissionComparisons submissionComparisons{};
 inline const Submissions submissions{};
 inline const SystemAccounts systemAccounts{};
 inline const TaskExamples taskExamples{};

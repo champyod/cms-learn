@@ -788,6 +788,32 @@ CREATE INDEX IF NOT EXISTS submissions_account_idx ON submissions (account_id, s
 
 CREATE INDEX IF NOT EXISTS submissions_unjudged_idx ON submissions (submitted_at) WHERE (verdict IS NULL);
 
+CREATE TABLE IF NOT EXISTS submission_comparisons (
+    id uuid DEFAULT gen_random_uuid(),
+    classroom_id uuid NOT NULL,
+    task_id text NOT NULL,
+    task_version integer NOT NULL,
+    left_submission uuid NOT NULL,
+    right_submission uuid NOT NULL,
+    token_window integer NOT NULL,
+    shared integer NOT NULL,
+    smaller integer NOT NULL,
+    computed_at timestamptz DEFAULT now() NOT NULL,
+    CONSTRAINT submission_comparisons_pkey PRIMARY KEY (id),
+    CONSTRAINT submission_comparisons_classroom_id_fkey FOREIGN KEY (classroom_id) REFERENCES classrooms (id) ON DELETE CASCADE,
+    CONSTRAINT submission_comparisons_left_submission_fkey FOREIGN KEY (left_submission) REFERENCES submissions (id) ON DELETE CASCADE,
+    CONSTRAINT submission_comparisons_right_submission_fkey FOREIGN KEY (right_submission) REFERENCES submissions (id) ON DELETE CASCADE,
+    CONSTRAINT submission_comparisons_task_fkey FOREIGN KEY (task_id, task_version) REFERENCES tasks (id, version) ON DELETE CASCADE,
+    CONSTRAINT submission_comparisons_check CHECK (smaller >= 0 AND shared <= smaller),
+    CONSTRAINT submission_comparisons_shared_check CHECK (shared >= 0),
+    CONSTRAINT submission_comparisons_token_window_check CHECK (token_window > 0),
+    CONSTRAINT submission_comparisons_two_programs CHECK (left_submission <> right_submission)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS submission_comparisons_pair_idx ON submission_comparisons (left_submission, right_submission, token_window);
+
+CREATE INDEX IF NOT EXISTS submission_comparisons_review_idx ON submission_comparisons (classroom_id, task_id, task_version);
+
 CREATE TABLE IF NOT EXISTS task_examples (
     task_id text,
     task_version integer,
@@ -1834,6 +1860,8 @@ GRANT INSERT, SELECT, UPDATE ON TABLE settings_plans TO cmslearn_app;
 GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE sign_in_failures TO cmslearn_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE stage_tags TO cmslearn_app;
+
+GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE submission_comparisons TO cmslearn_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE submissions TO cmslearn_app;
 
