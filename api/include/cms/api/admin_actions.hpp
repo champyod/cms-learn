@@ -184,4 +184,32 @@ struct GrantRoleRequest {
                                                   const ActingAccount& actor,
                                                   std::string_view learner_id);
 
+/// @brief The fields the administrator's Create classroom page collects.
+struct CreateClassroomRequest {
+  std::string name;
+};
+
+/// @brief Who a classroom admits, and in which role.
+struct AdmitMemberRequest {
+  std::string classroom_id;
+  std::string member_kind;  // "learner" or "admin"
+  std::string member_id;
+  std::string role;         // "learner" or "teacher"; owner is handed on, never admitted
+};
+
+/// @brief Creates a classroom and makes its creator the owner (ADR 0068).
+/// @param database The connection; the caller owns the transaction.
+/// @param actor The account acting, produced by the surface.
+/// @param request The name the page collected.
+/// @return The new classroom's id and one line a caller may show.
+[[nodiscard]] Result<ActionOutcome> create_classroom(db::connection& database, const ActingAccount& actor,
+                                                     const CreateClassroomRequest& request);
+
+/// @brief Adds one account to a classroom in the role the request names.
+/// @param database The connection; the caller owns the transaction.
+/// @param actor The account acting, produced by the surface.
+/// @param request The classroom, the account and the role.
+/// @return The membership and one line a caller may show.
+[[nodiscard]] Result<ActionOutcome> admit_member(db::connection& database, const ActingAccount& actor,
+                                                 const AdmitMemberRequest& request);
 }  // namespace cms::api

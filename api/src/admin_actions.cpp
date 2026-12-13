@@ -15,6 +15,7 @@
 #include <cms/api/audit.hpp>
 #include <cms/api/auth.hpp>
 #include <cms/api/authorize.hpp>
+#include <cms/api/classroom.hpp>
 #include <cms/api/settings_defaults.hpp>
 #include <cms/api/uuid.hpp>
 #include <cms/capability.hpp>
@@ -55,6 +56,25 @@ constexpr std::string_view ACTION_GRANT_ROLE = "account.grant_role";
 constexpr std::string_view ACTION_CLOSE_ACCOUNT = "account.close";
 constexpr std::string_view ACTION_CREATE_GENERATION_JOB = "generation.create_job";
 constexpr std::string_view ACTION_PUBLISH_TASK = "generation.publish";
+/// A classroom's name is unique per creator; a zero row count is that refusal, not a failed write.
+constexpr std::string_view INSERT_CLASSROOM = R"(
+INSERT INTO classrooms (id, name, created_by) VALUES ($1::uuid, $2, $3::uuid)
+ON CONFLICT (created_by, name) DO NOTHING
+)";
+
+/// One actor per row: the CASE sets the column the kind names and leaves the other empty.
+constexpr std::string_view INSERT_CLASSROOM_MEMBER = R"(
+INSERT INTO classroom_members (classroom_id, learner_id, admin_id, role)
+VALUES ($1::uuid,
+        CASE WHEN $2 = 'learner' THEN $3::uuid END,
+        CASE WHEN $2 = 'admin' THEN $3::uuid END,
+        $4::classroom_role)
+ON CONFLICT DO NOTHING
+)";
+
+constexpr std::string_view ACTION_CREATE_CLASSROOM = "classroom.create";
+constexpr std::string_view ACTION_ADMIT_MEMBER = "classroom.admit";
+
 
 auto insert_learner(db::connection& database, const std::string& learner_id,
                     const CreateLearnerRequest& request) -> void {
@@ -443,4 +463,74 @@ UPDATE learner_accounts
                        .detail = "closed the learner account and removed what identifies it"};
 }
 
+auto create_classroom(db::connection& database, const ActingAccount& actor,
+                      const CreateClassroomRequest& request) -> Result<ActionOutcome> {
+  if (const auto refused = detail::unknown_actor(actor)) {
+    return std::unexpected(*refused);
+  }
+  const auto allowed = authorize(database, actor.kind, actor.id, Capability::user_write);
+  if (!allowed) {
+    return std::unexpected(allowed.error());
+  }
+  if (request.name.find_first_not_of(" \t") == std::string::npos) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument, "a classroom needs a name"));
+  }
+
+  const auto classroom_id = uuid_v4();
+  try {
+    const auto written = database.execute_text(std::string{INSERT_CLASSROOM},
+                                               {classroom_id, request.name, std::string{actor.id}});
+    if (written == 0) {
+      return std::unexpected(Error::make(
+          ErrorCode::conflict,
+          "this administrator already owns a classroom named \"" + request.name + "\""));
+    }
+    const auto joined = database.execute_text(
+        std::string{INSERT_CLASSROOM_MEMBER},
+        {classroom_id, std::string{"admin"}, std::string{actor.id}, std::string{"owner"}});
+    if (joined == 0) {
+      return std::unexpected(Error::make(ErrorCode::conflict,
+                                         "the creator could not be made the classroom's owner"));
+    }
+    record_audit(database, actor.kind, actor.id, INVOKED_BY, ACTION_CREATE_CLASSROOM, classroom_id);
+  } catch (const std::exception& error) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));
+  }
+  return ActionOutcome{.subject = classroom_id, .detail = "created the classroom " + request.name};
+}
+
+auto admit_member(db::connection& database, const ActingAccount& actor,
+                  const AdmitMemberRequest& request) -> Result<ActionOutcome> {
+  if (const auto refused = detail::unknown_actor(actor)) {
+    return std::unexpected(*refused);
+  }
+  const auto allowed =
+      authorize_in_classroom(database, actor, request.classroom_id, Capability::user_approve);
+  if (!allowed) {
+    return std::unexpected(allowed.error());
+  }
+  if (request.member_kind != "learner" && request.member_kind != "admin") {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                       "a classroom member is a learner or an administrator"));
+  }
+  if (request.role != "learner" && request.role != "teacher") {
+    return std::unexpected(Error::make(
+        ErrorCode::invalid_argument, "a member is admitted as a learner or a teacher; ownership is handed on"));
+  }
+
+  try {
+    const auto written = database.execute_text(
+        std::string{INSERT_CLASSROOM_MEMBER},
+        {request.classroom_id, request.member_kind, request.member_id, request.role});
+    if (written == 0) {
+      return std::unexpected(Error::make(ErrorCode::conflict,
+                                         "that account is already a member of this classroom"));
+    }
+    record_audit(database, actor.kind, actor.id, INVOKED_BY, ACTION_ADMIT_MEMBER, request.classroom_id);
+  } catch (const std::exception& error) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));
+  }
+  return ActionOutcome{.subject = request.classroom_id,
+                       .detail = "admitted " + request.member_id + " as a " + request.role};
+}
 }  // namespace cms::api
