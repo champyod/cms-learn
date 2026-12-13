@@ -47,7 +47,7 @@
     titleEl: boxEl.querySelector(".title-double"),
     proseEl: boxEl.querySelector(".intro-prose"),
     btnEls: Array.from(boxEl.querySelectorAll(".block-btn")),
-    colorIndex: boxEl.classList.contains("page-box") ? null : Number(boxEl.dataset.block),
+    colorIndex: boxEl.classList.contains("page-box") ? null : Number(boxEl.dataset.block ?? boxEl.dataset.featureIndex),
     charItems: [],
     activeLevel: 0,
     w: 0,

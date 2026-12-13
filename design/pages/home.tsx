@@ -103,8 +103,8 @@ function FeatureBlock({ mode, feature }: { mode: Mode; feature: LandingFeature }
       box-="square"
       shear-="top"
       className="feature-block"
-      data-feature-index={slot(mode, "feature.index", feature.id)}
-      data-block={slot(mode, "feature.index", feature.id)}
+      data-feature-index={slot(mode, "feature.block", feature.id)}
+      data-block={slot(mode, "feature.block", feature.id)}
     >
       <canvas className="grid-canvas" aria-hidden="true" />
 

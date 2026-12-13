@@ -425,14 +425,11 @@ auto landing_model(const Locale& locale, std::string_view site_name, const Level
   data["judge_feature"] = 3;
 
   data["prose_readouts"] = nlohmann::json::array();
-  auto first = true;
   for (const auto& readout : landing_readouts(locale)) {
     data["prose_readouts"].push_back({{"id", "r" + std::to_string(readout.feature)},
                                       {"before", std::string{readout.before}},
                                       {"label", std::string{readout.label}},
-                                      {"feature", readout.feature},
-                                      {"is_first", first}});
-    first = false;
+                                      {"feature", readout.feature}});
   }
 
   data["landing_features"] = nlohmann::json::array();
@@ -442,6 +439,7 @@ auto landing_model(const Locale& locale, std::string_view site_name, const Level
       buttons.push_back({{"label", std::string{label_text}}, {"href", std::string{href}}});
     }
     data["landing_features"].push_back({{"id", std::string{feature.id}},
+                                        {"block", std::string{feature.id}},
                                         {"badge", std::string{feature.badge}},
                                         {"title", std::string{feature.title}},
                                         {"desc", std::string{feature.desc}},

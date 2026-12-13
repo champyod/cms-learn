@@ -31,10 +31,10 @@
     document.documentElement.setAttribute("data-face", stored);
   }
 
-  const toggle = document.querySelector(".tb-theme-toggle");
-  if (toggle !== null) {
-    toggle.addEventListener("click", () => {
+  document.addEventListener("click", (event) => {
+    const target = event.target instanceof HTMLElement ? event.target.closest(".tb-theme-toggle") : null;
+    if (target !== null) {
       apply(currentFace() === "light" ? "dark" : "light");
-    });
-  }
+    }
+  });
 })();
