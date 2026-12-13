@@ -27,7 +27,8 @@ function Index() {
 }
 
 const routes = [
-  { path: "/", element: <Index /> },
+  { path: "/", element: <PreviewRoute name="home" /> },
+  { path: "/_index", element: <Index /> },
   ...Object.entries(pages).map(([name, Page]: [string, PageComponent]) => ({
     path: `/${name}`,
     element: (
@@ -38,6 +39,16 @@ const routes = [
     ),
   })),
 ];
+
+function PreviewRoute({ name }: { name: string }) {
+  const Page = pages[name];
+  return (
+    <LocaleProvider>
+      <RecordTheme />
+      <LocalePage name={name} Page={Page} />
+    </LocaleProvider>
+  );
+}
 
 // The registry hands the page the locale the provider holds, so a ?lang= switch rebuilds the page
 // from the fixture of that locale — i18n through the data supply, not a translation pass over markup.

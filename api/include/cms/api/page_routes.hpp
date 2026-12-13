@@ -126,7 +126,45 @@ struct PathWords {
   return model;
 }
 
-/// @brief Registers `GET /`, the curriculum page.
+/// @brief Registers `GET /`, the landing page.
+///
+/// @param store The settings the page shell reads its site name from.
+/// @param database_config The pool the level vocabulary is read through.
+/// @param template_root The directory the template is rendered from.
+///
+/// The landing reads no curriculum: the map moved to `/curriculum` (ADR 0069 as amended), and the root
+/// carries the pitch and the feature marquee from one model that needs no content read at all.
+auto register_home_route(const std::shared_ptr<SettingsStore>& store,
+                         const std::shared_ptr<const db::connection_config>& database_config,
+                         std::string_view template_root) -> void {
+  drogon::app().registerHandler(
+      "/",
+      [store, database_config, template_root = std::string{template_root}](
+          const drogon::HttpRequestPtr& request,
+          std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+        auto database = db::connection{database_config};
+        const auto levels = level_view(database, request->getCookie("cms_session"));
+        if (!levels) {
+          callback(text_response(std::string{INTERNAL_ERROR_BODY},
+                                 drogon::k500InternalServerError));
+          return;
+        }
+        const auto locale = choose_locale(request->getParameter("lang"),
+                                          request->getHeader("accept-language"));
+        const auto page = render_page(template_root, "home.html",
+                                      landing_model(locale, site_name_of(*store), *levels));
+        if (!page) {
+          callback(text_response(std::string{INTERNAL_ERROR_BODY},
+                                 drogon::k500InternalServerError));
+          return;
+        }
+
+        callback(html_response(*page));
+      },
+      {drogon::Get});
+}
+
+/// @brief Registers `GET /curriculum`, the curriculum map.
 ///
 /// @param store The settings the page shell reads its site name from.
 /// @param database_config The pool the curriculum is read through.
@@ -134,9 +172,9 @@ struct PathWords {
 ///
 /// The curriculum is read per request, so a route imported into the database appears without a restart and
 /// an unreachable database is reported rather than served as a stale page.
-auto register_home_route(const std::shared_ptr<SettingsStore>& store,
-                         const std::shared_ptr<const db::connection_config>& database_config,
-                         std::string_view template_root) -> void;
+auto register_curriculum_route(const std::shared_ptr<SettingsStore>& store,
+                               const std::shared_ptr<const db::connection_config>& database_config,
+                               std::string_view template_root) -> void;
 
 /// @brief Registers `GET /tasks/{id}`, the task page.
 ///

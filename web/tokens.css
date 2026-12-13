@@ -89,6 +89,11 @@
   --accent-ink: #04120c;
   --accent-soft: #10b9811f;
 
+  /* The landing's two idle border registers (the AI-studio source): the hero keeps the quiet hairline,
+     the feature blocks sit a step greener, both waking to the accent when a box is clicked active. */
+  --hero-border-idle: #322c25;
+  --block-idle-border: #1a3b2e;
+
   /* status — judgement states only, never decoration */
   --ok: #34d399;
   --warn: #fbbf24;
@@ -153,11 +158,50 @@ body {
     --accent-ink: #ffffff;
     --accent-soft: #08604314;
 
+    --hero-border-idle: #dcded2;
+    --block-idle-border: #b8cdc4;
+
     --ok: #04664a;
     --warn: #7a4a02;
     --bad: #a01b1b;
     --info: #1e3a8a;
   }
+}
+
+/* The manual face override the header's ◑ toggle sets. The attribute outranks the OS media query by
+   order: once a reader has chosen, their choice sticks until they toggle again. */
+[data-face="dark"] {
+  --bg: #141210;
+  --surface: #1a1714;
+  --surface-2: #201c18;
+  --surface-3: #262119;
+  --border: #322c25;
+  --border-strong: #463f36;
+  --text: #ece5da;
+  --muted: #ada395;
+  --faint: #8b8071;
+  --accent: #10b981;
+  --accent-ink: #04120c;
+  --accent-soft: #10b9811f;
+  --hero-border-idle: #322c25;
+  --block-idle-border: #1a3b2e;
+}
+
+[data-face="light"] {
+  --bg: #f7f8f3;
+  --surface: #f2f3ed;
+  --surface-2: #eceee6;
+  --surface-3: #e5e7dd;
+  --border: #dcded2;
+  --border-strong: #b9bead;
+  --text: #161a12;
+  --muted: #4f4639;
+  --faint: #6a6051;
+  --accent: #086043;
+  --accent-ink: #ffffff;
+  --accent-soft: #08604314;
+  --hero-border-idle: #dcded2;
+  --block-idle-border: #b8cdc4;
 }
 
 h1,

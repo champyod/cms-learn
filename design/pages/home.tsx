@@ -1,195 +1,170 @@
 import { endWhen, slot, when, type Mode } from "../slots.ts";
 import { RepeatList } from "../repeat.tsx";
-import type { PageFixture, StageFixture, TrackFixture } from "../fixtures.ts";
-import { useLocale } from "../locale.tsx";
-import { Button } from "../components/Button.tsx";
+import type { LandingFixture, LandingFeature } from "../fixtures.ts";
 import { Layout } from "./layout.tsx";
 
-// The curriculum page. Written once: every value goes through a slot, so the design gallery shows the
-// fixture's words and the port emits the Inja expression for the same place. There is no second copy of
-// this markup to keep in step.
-
-const placeholderStage: StageFixture = {
-  id: "s",
-  title_en: "",
-  title_th: "",
-  difficulty_min: 0,
-  difficulty_max: 0,
-  tags: ["tag"],
-  done: 0,
-  total: 0,
-  has_next: false,
-  next_id: "",
-  next_title: "",
-  is_finished: false,
-  is_empty: false,
-};
-
-const placeholderTrack: TrackFixture = {
-  id: "t",
-  title_en: "",
-  title_th: "",
-  description_en: "",
-  description_th: "",
-  stages: [],
-};
-
-export function Home({ mode, data }: { mode: Mode; data: PageFixture }) {
+export function Home({ mode, data }: { mode: Mode; data: LandingFixture }) {
   return (
-    <Layout
-      mode={mode}
-      site_name={data.site_name}
-      heading={data.heading}
-      body={<Body mode={mode} data={data} />}
-    />
+    <Layout mode={mode} site_name={data.site_name} heading={data.hero_title} body={<Body mode={mode} data={data} />} />
   );
 }
 
-function Body({ mode, data }: { mode: Mode; data: PageFixture }) {
-  const locale = useLocale();
-  const trackTitle = (track: TrackFixture): string =>
-    locale === "en" && track.title_en ? track.title_en : track.title_th;
-  const trackDescription = (track: TrackFixture): string =>
-    locale === "en" && track.description_en ? track.description_en : track.description_th;
+function Body({ mode, data }: { mode: Mode; data: LandingFixture }) {
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight">{slot(mode, "heading", data.heading)}</h1>
-      <p className="mt-1 opacity-70">{slot(mode, "lede", data.lede)}</p>
-
-      <RepeatList
-        mode={mode}
-        tag="ul"
-        className="contents"
-        alias="track"
-        collection="tracks"
-        items={data.tracks}
-        placeholder={placeholderTrack}
-      >
-        {(track) => (
-          <section className="mt-10" id={slot(mode, "track.id", track.id)}>
-            <h2 className="text-xl font-semibold">{slot(mode, "track.title", trackTitle(track))}</h2>
-            <p className="mt-1 opacity-70">
-              {slot(mode, "track.description", trackDescription(track))}
-            </p>
-            <StageList mode={mode} data={data} stages={track.stages} locale={locale} />
-          </section>
-        )}
-      </RepeatList>
+      <HeroBox mode={mode} data={data} />
+      <FeatureMarquee mode={mode} data={data} />
     </>
   );
 }
 
-function StageList({
-  mode,
-  data,
-  stages,
-  locale,
-}: {
-  mode: Mode;
-  data: PageFixture;
-  stages: StageFixture[];
-  locale: "th" | "en";
-}) {
+function HeroBox({ mode, data }: { mode: Mode; data: LandingFixture }) {
   return (
-    <RepeatList
-      mode={mode}
-      tag="ol"
-      className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-      alias="stage"
-      collection="track.stages"
-      items={stages}
-      placeholder={placeholderStage}
-    >
-      {(stage) => (
-        <li className="card border border-base-300 bg-base-200">
-          <div className="card-body gap-2 p-4">
-            <h3 className="card-title text-base">
-              {slot(mode, "stage.title", locale === "en" && stage.title_en ? stage.title_en : stage.title_th)}
-            </h3>
-            <p className="text-sm opacity-70">
-              {slot(mode, "band_label", data.band_label)}{" "}
-              {slot(mode, "stage.difficulty_min", String(stage.difficulty_min))}&ndash;
-              {slot(mode, "stage.difficulty_max", String(stage.difficulty_max))}
-            </p>
-            <RepeatList
-              mode={mode}
-              tag="ul"
-              className="flex flex-wrap gap-1"
-              alias="tag"
-              collection="stage.tags"
-              items={stage.tags}
-              placeholder="tag"
-            >
-              {(tag) => (
-                <li className="badge badge-sm badge-outline">{slot(mode, "tag", tag)}</li>
-              )}
-            </RepeatList>
-            {mode === "template" ? (
+    <div box-="square" shear-="top" className="page-box">
+      <canvas className="grid-canvas" aria-hidden="true" />
+
+      <div className="landing-header">
+        <span is-="badge" variant-="foreground0" className="edge-badge">
+          {slot(mode, "hero_badge", data.hero_badge)}
+        </span>
+      </div>
+
+      <main className="landing-content" is-="typography-block">
+        <h1 className="title-double">{slot(mode, "hero_title", data.hero_title)}</h1>
+
+        <div is-="separator" className="accent-separator" />
+
+        <p className="intro-prose">
+          {slot(mode, "prose_lead", data.prose_lead)}{" "}
+          <mark className="accent-mark">{slot(mode, "prose_languages", data.prose_languages)}</mark>{" "}
+          {slot(mode, "prose_after_languages", data.prose_after_languages)}{" "}
+          <RepeatList
+            mode={mode}
+            tag="span"
+            className="contents"
+            alias="readout"
+            collection="prose_readouts"
+            items={data.prose_readouts}
+            placeholder={placeholderReadout}
+          >
+            {(readout) => (
               <>
-                {when(mode, "has_learner")}
-                <p className="text-sm opacity-70">
-                  {slot(mode, "done_label", data.done_label)}{" "}
-                  {slot(mode, "stage.done", String(stage.done))}/
-                  {slot(mode, "stage.total", String(stage.total))}
-                </p>
-                {when(mode, "stage.has_next")}
-                <p className="text-sm">
-                  {slot(mode, "next_label", data.next_label)}:{" "}
-                  <a className="link link-hover" href={"/tasks/" + slot(mode, "stage.next_id", stage.next_id)}>
-                    {slot(mode, "stage.next_title", stage.next_title)}
-                  </a>
-                </p>
-                {endWhen(mode)}
-                {when(mode, "not stage.has_next")}
-                {when(mode, "stage.is_empty")}
-                <p className="text-sm opacity-70">{slot(mode, "empty_stage_label", data.empty_stage_label)}</p>
-                {endWhen(mode)}
-                {when(mode, "stage.is_finished")}
-                <p className="text-sm opacity-70">
-                  {slot(mode, "finished_label", data.finished_label)}
-                </p>
-                {endWhen(mode)}
-                {when(mode, "not stage.is_finished")}
-                {when(mode, "not stage.is_empty")}
-                <p className="text-sm opacity-70">{slot(mode, "no_next_label", data.no_next_label)}</p>
-                {endWhen(mode)}
-                {endWhen(mode)}
-                {endWhen(mode)}
-                {endWhen(mode)}
+                {slot(mode, "readout.before", readout.before)}
+                <span
+                  is-="badge"
+                  className="pixel-badge"
+                  data-feature={slot(mode, "readout.feature", readout.feature)}
+                  role="button"
+                  tabIndex={0}
+                >
+                  {slot(mode, "readout.label", readout.label)}
+                </span>
               </>
-            ) : data.has_learner ? (
-              <>
-                <p className="text-sm opacity-70">
-                  {slot(mode, "done_label", data.done_label)}{" "}
-                  {slot(mode, "stage.done", String(stage.done))}/
-                  {slot(mode, "stage.total", String(stage.total))}
-                </p>
-                {stage.has_next ? (
-                  <p className="text-sm">
-                    {slot(mode, "next_label", data.next_label)}:{" "}
-                    <a className="link link-hover" href={"/tasks/" + stage.next_id}>
-                      {stage.next_title}
-                    </a>
-                  </p>
-                ) : stage.is_empty ? (
-                  <p className="text-sm opacity-70">{data.empty_stage_label}</p>
-                ) : stage.is_finished ? (
-                  <p className="text-sm opacity-70">{data.finished_label}</p>
-                ) : (
-                  <p className="text-sm opacity-70">{data.no_next_label}</p>
-                )}
-              </>
-            ) : null}
-            <Button
-              className="mt-2"
-              size="sm"
-              href={"/tasks?track=" + slot(mode, "track.id", "t") + "&stage=" + slot(mode, "stage.id", "s")}
-            >
-              {slot(mode, "start_label", data.start_label)}
-            </Button>
-          </div>
-        </li>
-      )}
-    </RepeatList>
+            )}
+          </RepeatList>{" "}
+          <mark
+            className="accent-mark"
+            data-feature={slot(mode, "judge_feature", String(data.judge_feature))}
+            role="button"
+            tabIndex={0}
+          >
+            {slot(mode, "prose_judge", data.prose_judge)}
+          </mark>
+          {slot(mode, "prose_tail", data.prose_tail)}
+        </p>
+      </main>
+    </div>
   );
 }
+
+function FeatureMarquee({ mode, data }: { mode: Mode; data: LandingFixture }) {
+  return (
+    <section className="marquee-viewport" aria-label={slot(mode, "marquee_label", data.marquee_label)}>
+      <div className="marquee-track">
+        <RepeatList
+          mode={mode}
+          tag="div"
+          className="contents"
+          alias="feature"
+          collection="landing_features"
+          items={data.landing_features.concat(data.landing_features)}
+          placeholder={placeholderFeature}
+        >
+          {(feature) => <FeatureBlock mode={mode} feature={feature} />}
+        </RepeatList>
+      </div>
+    </section>
+  );
+}
+
+function FeatureBlock({ mode, feature }: { mode: Mode; feature: LandingFeature }) {
+  return (
+    <article
+      box-="square"
+      shear-="top"
+      className="feature-block"
+      data-feature-index={slot(mode, "feature.index", feature.id)}
+      data-block={slot(mode, "feature.index", feature.id)}
+    >
+      <canvas className="grid-canvas" aria-hidden="true" />
+
+      <div className="landing-header">
+        <span is-="badge" variant-="foreground0" className="edge-badge">
+          {slot(mode, "feature.badge", feature.badge)}
+        </span>
+      </div>
+
+      <div className="landing-content" is-="typography-block">
+        <h2 className="title-double">{slot(mode, "feature.title", feature.title)}</h2>
+
+        <div is-="separator" className="accent-separator" />
+
+        <p className="intro-prose">{slot(mode, "feature.desc", feature.desc)}</p>
+
+        {mode === "template" ? (
+          <>
+            {when(mode, "feature.has_buttons")}
+            <div className="block-actions">
+              <RepeatList
+                mode={mode}
+                tag="span"
+                className="contents"
+                alias="btn"
+                collection="feature.buttons"
+                items={feature.buttons}
+                placeholder={placeholderButton}
+              >
+                {(button) => (
+                  <a className="block-btn" href={slot(mode, "btn.href", button.href)}>
+                    {slot(mode, "btn.label", button.label)}
+                  </a>
+                )}
+              </RepeatList>
+            </div>
+            {endWhen(mode)}
+          </>
+        ) : feature.buttons.length > 0 ? (
+          <div className="block-actions">
+            {feature.buttons.map((button) => (
+              <a key={button.href} className="block-btn" href={button.href}>
+                {button.label}
+              </a>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
+const placeholderReadout = { before: "", label: "", feature: "0", is_first: false };
+
+const placeholderFeature: LandingFeature = {
+  id: "0",
+  badge: "",
+  title: "",
+  desc: "",
+  buttons: [{ label: "", href: "" }],
+};
+
+const placeholderButton = { label: "", href: "" };

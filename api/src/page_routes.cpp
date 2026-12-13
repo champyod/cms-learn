@@ -255,6 +255,36 @@ auto register_home_route(const std::shared_ptr<SettingsStore>& store,
           const drogon::HttpRequestPtr& request,
           std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         auto database = db::connection{database_config};
+        const auto levels = level_view(database, request->getCookie("cms_session"));
+        if (!levels) {
+          callback(text_response(std::string{INTERNAL_ERROR_BODY},
+                                 drogon::k500InternalServerError));
+          return;
+        }
+        const auto locale = choose_locale(request->getParameter("lang"),
+                                          request->getHeader("accept-language"));
+        const auto page = render_page(template_root, "home.html",
+                                      landing_model(locale, site_name_of(*store), *levels));
+        if (!page) {
+          callback(text_response(std::string{INTERNAL_ERROR_BODY},
+                                 drogon::k500InternalServerError));
+          return;
+        }
+
+        callback(html_response(*page));
+      },
+      {drogon::Get});
+}
+
+auto register_curriculum_route(const std::shared_ptr<SettingsStore>& store,
+                               const std::shared_ptr<const db::connection_config>& database_config,
+                               std::string_view template_root) -> void {
+  drogon::app().registerHandler(
+      "/curriculum",
+      [store, database_config, template_root = std::string{template_root}](
+          const drogon::HttpRequestPtr& request,
+          std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+        auto database = db::connection{database_config};
         const auto curriculum = bank::read_curriculum(database);
         if (!curriculum) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},
@@ -278,7 +308,7 @@ auto register_home_route(const std::shared_ptr<SettingsStore>& store,
           return;
         }
         const auto page = render_page(
-            template_root, "home.html",
+            template_root, "curriculum.html",
             home_page_model(locale, *curriculum, path_state->paths, site_name_of(*store), *levels,
                             path_state->is_learner));
         if (!page) {

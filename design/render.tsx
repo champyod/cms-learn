@@ -1,13 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { settingsFixture } from "./catalogue.ts";
 import { taskFormFixture } from "./pages/admin_task_form.tsx";
-import { adminFixture, generateFixture, homeFixture, modelsFixture, signinFixture, signupFixture, taskFixture, taskListFixture } from "./fixtures.ts";
+import { adminFixture, generateFixture, homeFixture, landingFixture, modelsFixture, signinFixture, signupFixture, taskFixture, taskListFixture } from "./fixtures.ts";
 import { progressFixture } from "./pages/progress.tsx";
 import { AdminHome } from "./pages/admin_home.tsx";
 import { AdminGenerate } from "./pages/admin_generate.tsx";
 import { AdminModels } from "./pages/admin_models.tsx";
 import { AdminTaskForm } from "./pages/admin_task_form.tsx";
 import { Home } from "./pages/home.tsx";
+import { Curriculum } from "./pages/curriculum.tsx";
 import { Progress } from "./pages/progress.tsx";
 import { Settings } from "./pages/settings.tsx";
 import { Signin } from "./pages/signin.tsx";
@@ -30,6 +31,7 @@ const dataOf = (locale: Locale) => ({
   models: modelsFixture[locale],
   taskForm: taskFormFixture,
   home: homeFixture[locale],
+  landing: landingFixture[locale],
   progress: progressFixture[locale],
   settings: settingsFixture,
   signin: signinFixture[locale],
@@ -50,7 +52,9 @@ export const renderPage = (name: string, mode: Mode, locale: Locale): React.Reac
     case "admin_task_form":
       return <AdminTaskForm mode={mode} data={data.taskForm} />;
     case "home":
-      return <Home mode={mode} data={data.home} />;
+      return <Home mode={mode} data={data.landing} />;
+    case "curriculum":
+      return <Curriculum mode={mode} data={data.home} />;
     case "progress":
       return <Progress mode={mode} data={data.progress} />;
     case "settings":
@@ -74,6 +78,7 @@ export const pages: Record<string, PageComponent> = {
   admin_models: (mode, locale) => renderPage("admin_models", mode, locale),
   admin_task_form: (mode, locale) => renderPage("admin_task_form", mode, locale),
   home: (mode, locale) => renderPage("home", mode, locale),
+  curriculum: (mode, locale) => renderPage("curriculum", mode, locale),
   progress: (mode, locale) => renderPage("progress", mode, locale),
   settings: (mode, locale) => renderPage("settings", mode, locale),
   signin: (mode, locale) => renderPage("signin", mode, locale),

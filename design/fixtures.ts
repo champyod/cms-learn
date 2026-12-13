@@ -250,6 +250,152 @@ export interface DifficultySquare {
   is_filled: boolean;
 }
 
+/// One highlighted readout in the landing's prose: the words before it, the words in it, and the
+/// feature block the engine seeks when it is clicked.
+export interface ProseReadout {
+  before: string;
+  label: string;
+  feature: string;
+  is_first: boolean;
+}
+
+/// One button inside a landing feature block: where it leads, in the reader's language.
+export interface FeatureButton {
+  label: string;
+  href: string;
+}
+
+/// One feature block of the landing marquee, as the AI-studio source declares it.
+export interface LandingFeature {
+  id: string;
+  badge: string;
+  title: string;
+  desc: string;
+  buttons: FeatureButton[];
+}
+
+/// The landing page: the hero's words, the prose that carries the readouts, and the marquee's blocks.
+export interface LandingFixture {
+  site_name: string;
+  hero_badge: string;
+  hero_title: string;
+  marquee_label: string;
+  prose_lead: string;
+  prose_languages: string;
+  prose_after_languages: string;
+  prose_judge: string;
+  prose_tail: string;
+  judge_feature: number;
+  prose_readouts: ProseReadout[];
+  landing_features: LandingFeature[];
+}
+
+export const landingFixture: Record<Locale, LandingFixture> = {
+  th: {
+    site_name: "CMS Learn",
+    hero_badge: "CMS-Learn",
+    hero_title: "CMS Learn",
+    marquee_label: "คุณสมบัติหลัก",
+    prose_lead: "CMS Learn คือแพลตฟอร์มฝึกเขียนโปรแกรมแข่งขันใน",
+    prose_languages: "ภาษาไทยและอังกฤษ",
+    prose_after_languages: "สำหรับเดสก์ท็อปและมือถือ ปรับจังหวะการเรียนรู้ได้เองทั้ง",
+    prose_judge: "ผลตรวจทันใจ",
+    prose_tail: "",
+    judge_feature: 3,
+    prose_readouts: [
+      { before: "", label: "สาย USACO", feature: "0", is_first: true },
+      { before: "และ", label: "สาย IOI", feature: "0", is_first: false },
+      { before: "ค้นหาจาก", label: "คลังโจทย์", feature: "1", is_first: false },
+      { before: "และสร้างโจทย์ใหม่", label: "ได้ทันที", feature: "2", is_first: false },
+    ],
+    landing_features: [
+      {
+        id: "0",
+        badge: "สายฝึก",
+        title: "สองสายฝึก",
+        desc: "ปรับจังหวะการเรียนรู้ได้เองทั้งสาย USACO และสาย IOI ก้าวหน้าตามจังหวะที่เหมาะกับคุณ",
+        buttons: [
+          { label: "USACO", href: "/curriculum#t-usaco" },
+          { label: "IOI", href: "/curriculum#t-ioi" },
+        ],
+      },
+      {
+        id: "1",
+        badge: "คลังโจทย์",
+        title: "คลังโจทย์",
+        desc: "เลือกฝึกจากคลังโจทย์ร่วมกันครบทุกหัวข้อและระดับความยาก ทั้งภาษาไทยและอังกฤษ",
+        buttons: [{ label: "เลือกดูโจทย์", href: "/tasks" }],
+      },
+      {
+        id: "2",
+        badge: "สร้างทันที",
+        title: "สร้างทันที",
+        desc: "สร้างโจทย์ฝึกซ้อมใหม่ได้ตลอดเวลาเมื่อต้องการโจทย์เพิ่ม พร้อมตรวจสอบก่อนเผยแพร่",
+        buttons: [{ label: "สร้างโจทย์", href: "/tasks" }],
+      },
+      {
+        id: "3",
+        badge: "ตรวจผล",
+        title: "ตรวจผลไว",
+        desc: "ส่งโค้ดได้ทุกเวลาทั้งเดสก์ท็อปและมือถือ พร้อมผลการตรวจที่เที่ยงตรงในทุกครั้ง",
+        buttons: [],
+      },
+    ],
+  },
+  en: {
+    site_name: "CMS Learn",
+    hero_badge: "CMS-Learn",
+    hero_title: "CMS Learn",
+    marquee_label: "Core Features",
+    prose_lead: "CMS Learn is a competitive programming learning platform in",
+    prose_languages: "Thai and English",
+    prose_after_languages: "for desktop and mobile. Tailor your own learning pace across the",
+    prose_judge: "instant judging",
+    prose_tail: ".",
+    judge_feature: 3,
+    prose_readouts: [
+      { before: "", label: "USACO ladder", feature: "0", is_first: true },
+      { before: "and the", label: "IOI path", feature: "0", is_first: false },
+      { before: ", browse the", label: "problem library", feature: "1", is_first: false },
+      { before: ", and generate fresh problems", label: "on-the-fly", feature: "2", is_first: false },
+    ],
+    landing_features: [
+      {
+        id: "0",
+        badge: "TRACKS",
+        title: "Two Tracks",
+        desc: "Tailor your own learning pace across the USACO ladder and the IOI path as you progress.",
+        buttons: [
+          { label: "USACO", href: "/curriculum#t-usaco" },
+          { label: "IOI", href: "/curriculum#t-ioi" },
+        ],
+      },
+      {
+        id: "1",
+        badge: "LIBRARY",
+        title: "Task Bank",
+        desc: "Browse one shared problem library across topics and difficulty levels in Thai and English.",
+        buttons: [{ label: "Browse Tasks", href: "/tasks" }],
+      },
+      {
+        id: "2",
+        badge: "ON-THE-FLY",
+        title: "On-the-Fly",
+        desc: "Generate fresh practice problems whenever you want more drills, verified before release.",
+        buttons: [{ label: "Generate Tasks", href: "/tasks" }],
+      },
+      {
+        id: "3",
+        badge: "JUDGE",
+        title: "Fast Judge",
+        desc: "Run solutions anytime on desktop or mobile with reliable judging for every submission.",
+        buttons: [],
+      },
+    ],
+  },
+};
+
+
 export interface TopicTag {
   id: string;
   label: string;

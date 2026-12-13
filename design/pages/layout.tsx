@@ -29,10 +29,14 @@ export function Layout({ mode, site_name, heading, body }: LayoutProps) {
         {/* Pinned: htmx 4.0.0, vendored under web/public so production fetches nothing at runtime. The
             page works without it; what it adds is partial refresh, not the submission itself. */}
         {mode === "template" && <script src="/static/htmx.min.js" defer />}
+        {/* The face toggle is on every page; the watercolor engine is the landing's. Both scripts are
+            progressive: without them the pages render, read and post exactly the same. */}
+        {mode === "template" && <script src="/static/theme.js" defer />}
+        {mode === "template" && <script src="/static/landing.js" defer />}
       </head>
-      <body className="min-h-dvh bg-base-100 text-base-content">
+      <body className="min-h-dvh bg-bg text-ink">
         <TopBar mode={mode} site_name={site_name} />
-        <main className="mx-auto max-w-5xl px-4 py-8">{body}</main>
+        <main className="landing-main">{body}</main>
       </body>
     </html>
   );

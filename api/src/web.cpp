@@ -88,6 +88,16 @@ struct Words {
   std::string_view no_threshold;
   std::string_view nothing_yet;
   std::string_view latest;
+  std::string_view hero_badge;
+  std::string_view hero_title;
+  std::string_view marquee_label;
+  std::string_view prose_lead;
+  std::string_view prose_languages;
+  std::string_view prose_after_languages;
+  std::string_view prose_judge;
+  std::string_view prose_tail;
+  std::string_view nav_search;
+  std::string_view nav_search_label;
 };
 
 constexpr Words THAI_WORDS{.curriculum = "หลักสูตร",
@@ -141,7 +151,18 @@ constexpr Words THAI_WORDS{.curriculum = "หลักสูตร",
                                "หัวข้อที่ยังไม่เคยลองไม่ใช่หัวข้อที่อ่อนแอ เพราะยังไม่มีเกณฑ์ใดในระบบ"
                                "ที่ตัดสินว่าอ่อนหรือแข็ง",
                            .nothing_yet = "ยังไม่มีการส่งใด ๆ",
-                           .latest = "ล่าสุด"};
+                           .latest = "ล่าสุด",
+                           .hero_badge = "CMS-Learn",
+                           .hero_title = "CMS Learn",
+                           .marquee_label = "คุณสมบัติหลัก",
+                           .prose_lead = "CMS Learn คือแพลตฟอร์มฝึกเขียนโปรแกรมแข่งขันใน",
+                           .prose_languages = "ภาษาไทยและอังกฤษ",
+                           .prose_after_languages =
+                               "สำหรับเดสก์ท็อปและมือถือ ปรับจังหวะการเรียนรู้ได้เองทั้ง",
+                           .prose_judge = "ผลตรวจทันใจ",
+                           .prose_tail = "",
+                           .nav_search = "ค้นหาโจทย์",
+                           .nav_search_label = "ค้นหาโจทย์"};
 
 constexpr Words ENGLISH_WORDS{.curriculum = "Curriculum",
                               .tasks = "All tasks",
@@ -194,7 +215,18 @@ constexpr Words ENGLISH_WORDS{.curriculum = "Curriculum",
                                   "A topic never attempted is not a weak topic: nothing in this system "
                                   "sets a threshold that would make it one",
                               .nothing_yet = "No submissions yet",
-                              .latest = "Latest"};
+                              .latest = "Latest",
+                              .hero_badge = "CMS-Learn",
+                              .hero_title = "CMS Learn",
+                              .marquee_label = "Core Features",
+                              .prose_lead = "CMS Learn is a competitive programming learning platform in",
+                              .prose_languages = "Thai and English",
+                              .prose_after_languages =
+                                  "for desktop and mobile. Tailor your own learning pace across the",
+                              .prose_judge = "instant judging",
+                              .prose_tail = ".",
+                              .nav_search = "Search tasks",
+                              .nav_search_label = "Search tasks"};
 
 auto lower(std::string_view text) -> std::string {
   auto result = std::string{};
@@ -270,6 +302,8 @@ auto shell_model(const Locale& locale, std::string_view site_name, const LevelVi
                  {"tasks", std::string{words.tasks}},
                  {"settings", std::string{words.settings}},
                  {"level", std::string{words.level}},
+                 {"search", std::string{words.nav_search}},
+                 {"search_label", std::string{words.nav_search_label}},
                  {"sign_in", std::string{words.sign_in}}};
   data["footer"] = {{"notice", std::string{words.notice}}};
 
@@ -298,6 +332,124 @@ auto shell_model(const Locale& locale, std::string_view site_name, const LevelVi
   return data;
 }
 
+
+/// The landing's prose readouts: the words before each, the words in each, and the feature block the
+/// engine seeks. The featured words are buttons in the shipped page and plain text in a page whose
+/// script never loads, which is why the same model serves both shapes.
+struct LandingReadout {
+  std::string_view before;
+  std::string_view label;
+  int feature;
+};
+
+/// The feature blocks the marquee carries: badge, title, sentence, and where its buttons lead. The
+/// last block carries no button, exactly as the AI-studio source declares it.
+struct LandingFeature {
+  std::string_view id;
+  std::string_view badge;
+  std::string_view title;
+  std::string_view desc;
+  std::vector<std::pair<std::string_view, std::string_view>> buttons;
+};
+
+auto landing_readouts(const Locale& locale) -> std::vector<LandingReadout> {
+  if (locale.code == THAI) {
+    return std::vector<LandingReadout>{
+        {"", "สาย USACO", 0},
+        {"และ", "สาย IOI", 0},
+        {"ค้นหาจาก", "คลังโจทย์", 1},
+        {"และสร้างโจทย์ใหม่", "ได้ทันที", 2},
+    };
+  }
+  return std::vector<LandingReadout>{
+      {"", "USACO ladder", 0},
+      {"and the", "IOI path", 0},
+      {", browse the", "problem library", 1},
+      {", and generate fresh problems", "on-the-fly", 2},
+  };
+}
+
+auto landing_features(const Locale& locale) -> std::vector<LandingFeature> {
+  if (locale.code == THAI) {
+    return std::vector<LandingFeature>{
+        {"0", "สายฝึก", "สองสายฝึก",
+         "ปรับจังหวะการเรียนรู้ได้เองทั้งสาย USACO และสาย IOI ก้าวหน้าตามจังหวะที่เหมาะกับคุณ",
+         {{"USACO", "/curriculum#t-usaco"}, {"IOI", "/curriculum#t-ioi"}}},
+        {"1", "คลังโจทย์", "คลังโจทย์",
+         "เลือกฝึกจากคลังโจทย์ร่วมกันครบทุกหัวข้อและระดับความยาก ทั้งภาษาไทยและอังกฤษ",
+         {{"เลือกดูโจทย์", "/tasks"}}},
+        {"2", "สร้างทันที", "สร้างทันที",
+         "สร้างโจทย์ฝึกซ้อมใหม่ได้ตลอดเวลาเมื่อต้องการโจทย์เพิ่ม พร้อมตรวจสอบก่อนเผยแพร่",
+         {{"สร้างโจทย์", "/tasks"}}},
+        {"3", "ตรวจผล", "ตรวจผลไว",
+         "ส่งโค้ดได้ทุกเวลาทั้งเดสก์ท็อปและมือถือ พร้อมผลการตรวจที่เที่ยงตรงในทุกครั้ง", {}},
+    };
+  }
+  return std::vector<LandingFeature>{
+      {"0", "TRACKS", "Two Tracks",
+       "Tailor your own learning pace across the USACO ladder and the IOI path as you progress.",
+       {{"USACO", "/curriculum#t-usaco"}, {"IOI", "/curriculum#t-ioi"}}},
+      {"1", "LIBRARY", "Task Bank",
+       "Browse one shared problem library across topics and difficulty levels in Thai and English.",
+       {{"Browse Tasks", "/tasks"}}},
+      {"2", "ON-THE-FLY", "On-the-Fly",
+       "Generate fresh practice problems whenever you want more drills, verified before release.",
+       {{"Generate Tasks", "/tasks"}}},
+      {"3", "JUDGE", "Fast Judge",
+       "Run solutions anytime on desktop or mobile with reliable judging for every submission.", {}},
+  };
+}
+
+/// The curriculum map the root used to lead with; it moved to `/curriculum` (ADR 0069 as amended) and
+/// renders from the same model the root always built, plus the address the header's link carries.
+auto curriculum_model(const Locale& locale, const std::vector<bank::Track>& tracks,
+                      std::string_view site_name, const LevelView& levels) -> nlohmann::json {
+  auto data = home_model(locale, tracks, site_name, levels);
+  data["curriculum_href"] = "/curriculum";
+  return data;
+}
+
+/// Builds the model `home.html` renders: the landing at the root, per the AI-studio source.
+auto landing_model(const Locale& locale, std::string_view site_name, const LevelView& levels)
+    -> nlohmann::json {
+  const auto& words = words_for(locale);
+  auto data = shell_model(locale, site_name, levels);
+  data["hero_badge"] = std::string{words.hero_badge};
+  data["hero_title"] = std::string{words.hero_title};
+  data["marquee_label"] = std::string{words.marquee_label};
+  data["prose_lead"] = std::string{words.prose_lead};
+  data["prose_languages"] = std::string{words.prose_languages};
+  data["prose_after_languages"] = std::string{words.prose_after_languages};
+  data["prose_judge"] = std::string{words.prose_judge};
+  data["prose_tail"] = std::string{words.prose_tail};
+  data["judge_feature"] = 3;
+
+  data["prose_readouts"] = nlohmann::json::array();
+  auto first = true;
+  for (const auto& readout : landing_readouts(locale)) {
+    data["prose_readouts"].push_back({{"id", "r" + std::to_string(readout.feature)},
+                                      {"before", std::string{readout.before}},
+                                      {"label", std::string{readout.label}},
+                                      {"feature", readout.feature},
+                                      {"is_first", first}});
+    first = false;
+  }
+
+  data["landing_features"] = nlohmann::json::array();
+  for (const auto& feature : landing_features(locale)) {
+    auto buttons = nlohmann::json::array();
+    for (const auto& [label_text, href] : feature.buttons) {
+      buttons.push_back({{"label", std::string{label_text}}, {"href", std::string{href}}});
+    }
+    data["landing_features"].push_back({{"id", std::string{feature.id}},
+                                        {"badge", std::string{feature.badge}},
+                                        {"title", std::string{feature.title}},
+                                        {"desc", std::string{feature.desc}},
+                                        {"buttons", std::move(buttons)},
+                                        {"has_buttons", !feature.buttons.empty()}});
+  }
+  return data;
+}
 
 auto home_model(const Locale& locale, const std::vector<bank::Track>& tracks,
                 std::string_view site_name, const LevelView& levels) -> nlohmann::json {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Serves the front page and one asset through the real binary, from a scratch cluster holding the shipped
-# bank, and then removes `home.html` from the template tree and requires `/` to fail.
+# bank, and then removes `curriculum.html` from the template tree and requires `/curriculum` to fail.
 #
 # The last assertion is the point of the script: a renderer that answered with an empty document, or with a
 # cached page, would pass every check above and still show a learner nothing.
@@ -102,9 +102,17 @@ fi
 status="$(curl -s -o "$work/home.out" -w '%{http_code}' --max-time 5 "http://127.0.0.1:$listen_port/")"
 [ "$status" = "200" ] && ok "/ is 200" || bad "/ is 200" "HTTP $status: $(head -c 200 "$work/home.out")"
 
-grep -qF -- "$stage_title" "$work/home.out" \
-  && ok "/ shows the seeded stage named $stage_title" \
-  || bad "/ shows the seeded stage" "$stage_title is not in the page"
+grep -qF -- "CMS Learn" "$work/home.out" \
+  && ok "/ names the site" \
+  || bad "/ names the site" "the hero carries no site name"
+
+status="$(curl -s -o "$work/curriculum.out" -w '%{http_code}' --max-time 5 \
+  "http://127.0.0.1:$listen_port/curriculum")"
+[ "$status" = "200" ] && ok "/curriculum is 200" || bad "/curriculum is 200" "HTTP $status"
+
+grep -qF -- "$stage_title" "$work/curriculum.out" \
+  && ok "/curriculum shows the seeded stage named $stage_title" \
+  || bad "/curriculum shows the seeded stage" "$stage_title is not in the page"
 
 status="$(curl -s -o "$work/app.out" -D "$work/app.headers" -w '%{http_code}' --max-time 5 \
   "http://127.0.0.1:$listen_port/static/app.css")"
@@ -132,20 +140,20 @@ wait "$api_pid" 2>/dev/null
 api_pid=""
 
 # The falsification: the same tree, the same cluster, one page removed.
-rm -f "$work/templates/home.html"
+rm -f "$work/templates/curriculum.html"
 write_host_file "$work/host-broken.env" "$broken_port" "$work/admin-broken.sock"
 CMSLEARN_HOST_FILE="$work/host-broken.env" "$binary" >"$work/api-broken.log" 2>&1 &
 broken_pid=$!
 sleep 2
 
 if ! kill -0 "$broken_pid" 2>/dev/null; then
-  bad "the api started without home.html" "$(tail -3 "$work/api-broken.log")"
+  bad "the api started without curriculum.html" "$(tail -3 "$work/api-broken.log")"
 else
   status="$(curl -s -o "$work/broken.out" -w '%{http_code}' --max-time 5 \
-    "http://127.0.0.1:$broken_port/")"
+    "http://127.0.0.1:$broken_port/curriculum")"
   case "$status" in
-    5*) ok "/ is a server error when home.html is gone (HTTP $status)" ;;
-    *) bad "/ is a server error when home.html is gone" "HTTP $status" ;;
+    5*) ok "/curriculum is a server error when curriculum.html is gone (HTTP $status)" ;;
+    *) bad "/curriculum is a server error when curriculum.html is gone" "HTTP $status" ;;
   esac
 fi
 

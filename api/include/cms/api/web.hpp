@@ -76,15 +76,33 @@ struct LevelView {
 [[nodiscard]] nlohmann::json shell_model(const Locale& locale, std::string_view site_name,
                                          const LevelView& levels);
 
-/// @brief Builds the model `home.html` renders from.
+/// @brief Builds the model `curriculum.html` renders: the curriculum map that moved here from the root
+/// when the root became the landing (ADR 0069 as amended).
 ///
 /// @param locale The locale to render in.
 /// @param tracks The curriculum to list.
 /// @param site_name The installation's own name.
 /// @return The model, with every word the locale cannot supply replaced by the other locale's.
+[[nodiscard]] nlohmann::json curriculum_model(const Locale& locale,
+                                              const std::vector<bank::Track>& tracks,
+                                              std::string_view site_name, const LevelView& levels);
+
+/// @brief Builds the model `home.html` renders: the landing page at the root, per the AI-studio source.
 [[nodiscard]] nlohmann::json home_model(const Locale& locale,
                                         const std::vector<bank::Track>& tracks,
                                         std::string_view site_name, const LevelView& levels);
+
+/// @brief Builds the model `home.html` (the landing) renders from.
+///
+/// @param locale The locale to render in.
+/// @param site_name The installation's own name.
+/// @param levels The rung vocabulary the shell's meter draws.
+/// @return The model, with every word the locale cannot supply replaced by the other locale's.
+///
+/// The landing's prose carries featured readouts; they are buttons in the shipped page and plain text
+/// when its script never loads, and one model serves both shapes.
+[[nodiscard]] nlohmann::json landing_model(const Locale& locale, std::string_view site_name,
+                                           const LevelView& levels);
 
 /// @brief One task as its page reads it: metadata, both statement locales and the first example.
 ///

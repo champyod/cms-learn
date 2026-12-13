@@ -10,6 +10,9 @@ export interface RepeatListProps<T> {
   mode: Mode;
   tag: "ol" | "ul" | "tbody" | "span" | "div";
   className?: string;
+  /// Extra attributes the list element carries, such as WebTUI's `marker-`. Names end with a dash the
+  /// way WebTUI spells them, so a framework cannot mistake them for its own props.
+  attributes?: Record<string, string | undefined>;
   alias: string;
   collection: string;
   items: T[];
@@ -21,6 +24,7 @@ export function RepeatList<T>({
   mode,
   tag,
   className,
+  attributes,
   alias,
   collection,
   items,
@@ -32,11 +36,11 @@ export function RepeatList<T>({
   if (mode === "template") {
     const row = renderToStaticMarkup(<>{children(placeholder)}</>);
     const inner = loopStart(mode, alias, collection) + row + loopEnd(mode);
-    return <Element className={className} dangerouslySetInnerHTML={{ __html: inner }} />;
+    return <Element className={className} {...attributes} dangerouslySetInnerHTML={{ __html: inner }} />;
   }
 
   return (
-    <Element className={className}>
+    <Element className={className} {...attributes}>
       {items.map((item, index) => (
         <Child key={index}>{children(item)}</Child>
       ))}
