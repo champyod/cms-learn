@@ -4,7 +4,8 @@ if(NOT Catch2_FOUND)
   return()
 endif()
 
-add_executable(cms_core_tests code_tokens_test.cpp core_test.cpp classroom_test.cpp seal_test.cpp)
+add_executable(cms_core_tests code_tokens_test.cpp core_test.cpp classroom_test.cpp seal_test.cpp
+                             token_similarity_test.cpp)
 target_link_libraries(cms_core_tests PRIVATE cms::core cms::code cms::seal Catch2::Catch2WithMain)
 cms_apply_warnings(cms_core_tests PRIVATE)
 cms_apply_hardening(cms_core_tests)
