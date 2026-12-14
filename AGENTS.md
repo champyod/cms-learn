@@ -57,14 +57,15 @@ Neither replaces the other, and a task with a reference but no examples fails bo
 
 ## Lanes in this repo
 
-Work lands on `main`, one commit per step. That is what the history shows and it is the default here:
-as of 2026-11-01 there is no other branch, local or remote, and never has been.
+Work lands on `main`, one commit per step, and lanes exist beside it: the branch list measured on
+2026-12-14 is in "Git truth" below, and it is the list to trust over any older sentence in this file.
 
 A lane is for when two agents must change the same component at once and a shared working tree would
 make them overwrite each other. Then:
 
 - A lane branch is `learn/<area>/<topic>` — `learn/judge/grading`, `learn/content/pipeline` — and its
-  worktree lives at `<hub>/.worktrees/learn-<area>-<topic>`.
+  worktree lives at `<hub>/.worktrees/learn-<area>-<topic>`: `learn/frontend/design` sits in
+  `<hub>/.worktrees/learn-frontend-design`.
 - Never use a bare `feat/` or `docs/` prefix here. This hub holds another project whose lanes are named
   that way, and a branch called `feat/task-view` in a shared listing says nothing about which project it
   belongs to.
@@ -80,12 +81,17 @@ Canonical user-global rules: `~/.agents/AGENTS.md`; skills `crew-workflow`,
 the builder is the only writer; the checker verifies on command output, not self-reports. Claims
 live in `~/.agents/agent-hub/<slug>/CLAIMS.md` and apply here like anywhere else.
 
-## Git truth (verified 2026-11-04)
+## Git truth (verified 2026-12-14)
 
-- `main` is the only branch, local and remote; work lands there, one commit per step.
+- Work lands on `main`, one commit per step. Beside it on that date: local `learn/frontend/design`
+  (checked out in `<hub>/.worktrees/learn-frontend-design`), `learn/frontend/design-local-block` and
+  `learn/generator/specification`; remote `learn/ci/manifest-proof`, `learn/frontend/design`,
+  `learn/frontend/design-dev-server`, `learn/web/island-rebuild`, and one branch carrying the bare
+  `feat/` prefix the rule above forbids (`feat/task-view`) — it predates the rule, is not a pattern to
+  copy, and is named here so a reader does not treat it as permission.
 - A lane exists only when two agents must change one component at once: branch
   `learn/<area>/<topic>`, worktree `<workspace>/.worktrees/learn-<area>-<topic>`, cut from `main`,
-  base stated in the lane's first commit. No lane exists as of this date.
+  base stated in the lane's first commit.
 - Commit subject: sentence-case imperative, no `type(scope)` prefix (matches `git log`). The body
   carries the why and, on a lane's first commit, the base it was cut from.
 - One intent per commit; no trailers; no secrets; run the gates above before a content commit.
