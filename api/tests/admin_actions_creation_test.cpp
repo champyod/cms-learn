@@ -9,6 +9,7 @@
 #include <sqlpp23/sqlpp23.h>
 
 #include <cms/api/admin_actions.hpp>
+#include <cms/api/classroom_comparison.hpp>
 #include <cms/api/authorize.hpp>
 #include <cms/capability.hpp>
 #include <cms/db/tables.hpp>
@@ -32,6 +33,7 @@ constexpr std::string_view LEARNER_ID = "d0000001-1111-4111-8111-000000000001";
 constexpr std::string_view MENTOR_ID = "a0000004-1111-4111-8111-000000000004";
 constexpr std::string_view MEMBER_ID = "d0000002-1111-4111-8111-000000000002";
 constexpr std::string_view HANDOVER_ID = "a0000006-1111-4111-8111-000000000006";
+constexpr std::string_view COMPARE_STRANGER_ID = "a0000007-1111-4111-8111-000000000007";
 constexpr std::string_view INVOKED_BY = "admin_action";
 auto skip_without_database() -> void {
   if (std::getenv("CMSLEAN_TEST_DSN") == nullptr) {
@@ -438,4 +440,28 @@ TEST_CASE("ownership is handed on, and the last owner cannot leave", "[classroom
 
   const auto left = cms::api::leave_classroom(database, acting("admin", WRITER_ID), created->subject);
   REQUIRE(left.has_value());
+}
+
+TEST_CASE("a stranger cannot read a classroom's comparisons, and its owner reads none yet",
+          "[classroom][live]") {
+  skip_without_database();
+  auto database = cms::test::live_database();
+  prepare_writer(database);
+  database(sqlpp::insert_into(cms::db::adminAccounts).set(
+      cms::db::adminAccounts.id = std::string{COMPARE_STRANGER_ID},
+      cms::db::adminAccounts.handle = std::string{"actions_compare_stranger"},
+      cms::db::adminAccounts.status = std::string{"active"}));
+
+  const auto created = cms::api::create_classroom(
+      database, acting("admin", WRITER_ID), cms::api::CreateClassroomRequest{.name = "actions_compare"});
+  REQUIRE(created.has_value());
+
+  const auto stranger = cms::api::comparisons_in(database, acting("admin", COMPARE_STRANGER_ID), created->subject,
+                                                 "actions_task", 1);
+  CHECK_FALSE(stranger.has_value());
+
+  const auto owner = cms::api::comparisons_in(database, acting("admin", WRITER_ID), created->subject,
+                                              "actions_task", 1);
+  REQUIRE(owner.has_value());
+  CHECK(owner->empty());
 }
