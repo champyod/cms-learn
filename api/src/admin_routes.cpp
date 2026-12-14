@@ -12,6 +12,7 @@
 
 #include <cms/api/actor.hpp>
 #include <cms/api/authorize.hpp>
+#include <cms/api/classroom_comparison.hpp>
 #include <cms/api/csrf.hpp>
 #include <cms/api/form_body.hpp>
 #include <cms/api/http.hpp>
@@ -775,6 +776,49 @@ auto handle_organisations_post(const std::shared_ptr<Panel>& panel,
   }
   callback(redirect(ORGANISATIONS_PATH));
 }
+auto handle_comparisons(const std::shared_ptr<Panel>& panel, const drogon::HttpRequestPtr& request,
+                        Callback&& callback) -> void {
+  if (!is_panel_listener(request, panel->panel_port)) {
+    callback(text_response(std::string{NO_PAGE_BODY}, drogon::k404NotFound));
+    return;
+  }
+  auto database = db::connection{panel->database_config};
+  const auto account = account_of_session(database, request->getCookie(std::string{SESSION_COOKIE}));
+  if (!account) {
+    callback(text_response(account.error().message, drogon::k500InternalServerError));
+    return;
+  }
+  if (account->empty()) {
+    callback(text_response(std::string{"no session"}, drogon::k401Unauthorized));
+    return;
+  }
+  auto version = 0LL;
+  try {
+    version = std::stoll(request->getParameter("version"));
+  } catch (...) {
+    callback(text_response(std::string{"version is not a number"}, drogon::k400BadRequest));
+    return;
+  }
+  const auto actor = Actor{.kind = account->kind, .id = account->id};
+  const auto rows = comparisons_in(database, actor, request->getParameter("classroom"),
+                                   request->getParameter("task"), version);
+  if (!rows) {
+    callback(text_response(rows.error().message, drogon::k403Forbidden));
+    return;
+  }
+  auto body = std::string{"["};
+  for (const auto& row : *rows) {
+    if (body.size() > 1) {
+      body += ',';
+    }
+    body += "{\"left\":\"" + row.left_submission + "\",\"right\":\"" + row.right_submission +
+            "\",\"window\":" + std::to_string(row.token_window) + ",\"shared\":" +
+            std::to_string(row.shared) + ",\"smaller\":" + std::to_string(row.smaller) + "}";
+  }
+  body += "]";
+  callback(json_response(std::move(body)));
+}
+
 
 auto register_admin_routes(const std::shared_ptr<const db::connection_config>& database_config,
                            const std::shared_ptr<SettingsStore>& store,
@@ -791,6 +835,12 @@ auto register_admin_routes(const std::shared_ptr<const db::connection_config>& d
       std::string{HOME_PATH},
       [panel](const drogon::HttpRequestPtr& request, Callback&& callback) {
         handle_home(panel, request, std::move(callback));
+      },
+      {drogon::Get});
+  app.registerHandler(
+      "/admin/comparisons",
+      [panel](const drogon::HttpRequestPtr& request, Callback&& callback) {
+        handle_comparisons(panel, request, std::move(callback));
       },
       {drogon::Get});
   app.registerHandler(
