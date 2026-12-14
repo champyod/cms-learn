@@ -282,7 +282,7 @@ docker build -q -t "$proxy_image" "$deploy/proxy" >/dev/null || fail "proxy imag
 
 # The build section is only worth asserting if compose acts on it: the schema image is built through the
 # rendered stack, and the tag the release names must exist afterwards.
-schema_ref="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["images"]["schema"]["ref"])' "$repo/release.toml")"
+schema_ref="$(bun -e 'const t = Bun.TOML.parse(await Bun.file(process.argv.at(-1)).text()); console.log(t.images.schema.ref)' "$repo/release.toml")"
 compose build schema >/dev/null || fail "compose build schema failed"
 docker image inspect "${schema_ref}:test" >/dev/null 2>&1 \
   || fail "compose build schema produced no image at ${schema_ref}:test"
