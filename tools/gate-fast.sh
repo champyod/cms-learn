@@ -3,9 +3,15 @@
 #
 # The project has two tiers. A change runs this one: the schema, the content, the build, the unit,
 # live and end-to-end cases, and the fast gates over what they produced. The full proof — every
-# falsification, the clang-tidy analysis, the deploy contract, the security scan, sandbox isolation —
-# is `bun run gate:all`, which still contains all of it and runs nightly. This script never deletes a
-# gate; it runs the fast subset and says on its last line what it left for the full tier.
+# falsification, the clang-tidy analysis, the deploy contract, the security scan, sandbox isolation,
+# the control client — is `bun run gate:all`, which still contains all of it and runs nightly. This
+# script never deletes a gate; it runs the fast subset and says on its last line what it left for the
+# full tier.
+#
+# Every step here has to pass wherever this tier runs, which includes a gcc container with no package
+# manager of its own and no docker socket. A gate whose prerequisite is one of those is not a fast-tier
+# gate: `check:security` needs the daemon and runs in CI's security job, `check:cli` needs Rust and runs
+# in its gate matrix — the reach gate would fail if either were in no tier at all.
 #
 # The reporting is not this file's: tools/gate-stages.sh owns it for both tiers. Here each step is
 # "key|label|prerequisites|command", so a step that needs the C++ build is not attempted (and not
@@ -15,10 +21,10 @@ set -uo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo" || exit 1
 
-export STAGES_FOOTER=$'gate:fast did not run: every falsification, clang-tidy static analysis, the deploy contract and upgrade, the security scan, sandbox isolation — the full proof is `bun run gate:all`.'
+export STAGES_FOOTER=$'gate:fast did not run: every falsification, clang-tidy static analysis, the deploy contract and upgrade, the security scan, sandbox isolation, the control client — the full proof is `bun run gate:all`.'
 
 # The steps, in the order the fast tier runs them, with the C++ build as the only prerequisite any of them
-# declare: everything that reads build/safety waits for it, the tree readers and the security scan do not.
+# declare: everything that reads build/safety waits for it, the tree readers do not.
 STEPS=(
   "schema|schema||bun run check:schema"
   "content|content||bun run validate"
@@ -45,10 +51,8 @@ STEPS=(
   "publish|publish|cpp|bun run check:publish"
   "pipeline|generation barrier|cpp|bun run check:pipeline"
   "scaffold|workspace scaffold||bun run check:scaffold"
-  "cli|control client||bun run check:cli"
   "pm|package manager||bun run check:pm"
   "stack|stack template||bun run check:stack"
-  "security|security scan||bun run check:security"
 )
 
 bash "$repo/tools/gate-stages.sh" gate:fast "${STEPS[@]}"

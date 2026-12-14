@@ -29,6 +29,8 @@ const LANES: readonly { command: string; reason: string }[] = [
   { command: "falsify:settings", reason: "the settings gate's falsifier: the nightly jobs run it" },
   { command: "check:stack:falsify", reason: "the stack gate's falsifier: the nightly jobs run it" },
   { command: "check:security:falsify", reason: "the security gate's falsifier: the nightly jobs run it" },
+  { command: "check:security", reason: "the security scan: it needs the docker daemon, so the security job runs it and the gate container never can" },
+  { command: "check:cli", reason: "the control client: it needs cargo, so the gate matrix job runs it and the gate container never can" },
   { command: "check:visibility:falsify", reason: "the visibility gate's falsifier: the full lane runs it" },
   { command: "check:judge:falsify", reason: "the judge gate's falsifier: the full lane runs it" },
   { command: "check:pipeline:falsify", reason: "the pipeline gate's falsifier: the full lane runs it" },

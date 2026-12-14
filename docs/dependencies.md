@@ -223,9 +223,11 @@ result and the tool that produced it are always reported together.
 
 ### The security gate's tier, and the runner's user
 
-`check:security` — secrets, fixable CVEs, deployment hardening — is part of the fast tier (`bun run gate:fast`)
-as well as the full tier, so a Dockerfile that declares no non-root user fails on the change that adds it rather
-than at the nightly proof.
+`check:security` — secrets, fixable CVEs, deployment hardening — scans with Trivy in a container, so it needs the
+docker daemon. The fast tier runs inside a container that is deliberately given no socket, so the scan cannot
+pass there and is not one of its steps; it belongs to the full tier (`bun run gate:all`) and to CI's `security`
+job, which runs nightly and on demand. The cost, stated rather than hidden: a Dockerfile that declares no
+non-root user is reported by the nightly proof, not by the push that adds it.
 
 The runner image `check:cpp` uses declares `USER runner` (uid/gid 1000). Every path its gate legitimately writes
 is named in the image — `/home/runner` and the caches below it — plus the build tree inside the mounted checkout;

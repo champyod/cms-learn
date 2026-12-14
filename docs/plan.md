@@ -153,7 +153,7 @@ split does not reduce the full set.
 
 | Step | Work | Gate | Falsification |
 |---|---|---|---|
-| E8.1 | two named commands: `bun run gate:fast` (schema, content, build, unit, live and end-to-end cases, and the fast gates) and `bun run gate:all` (the same plus every falsification, the clang-tidy analysis, the deployment gate, the security scan and isolation). The fast tier ends with one line naming what it did not run; on this machine it took 493 s (8.2 min, build tree warm) | both exit zero; the fast tier's line names the proof it skipped | remove a gate from `gate:all` and the full tier stops running it — no gate detects that yet |
+| E8.1 | two named commands: `bun run gate:fast` (schema, content, build, unit, live and end-to-end cases, and the fast gates) and `bun run gate:all` (the same plus every falsification, the clang-tidy analysis, the deployment gate, the security scan, the control client and isolation). The fast tier ends with one line naming what it did not run; on this machine it took 493 s (8.2 min, build tree warm) | both exit zero; the fast tier's line names the proof it skipped | remove a gate from `gate:all` and the full tier stops running it — no gate detects that yet |
 | E8.2 | `.github/workflows/ci.yml`: `content`, `references`, `deployment-files`, `security`, `gates`, `cpp-fast` and `cpp-full` jobs. Every push runs the fast tier; the full tier runs nightly (daily 02:17 UTC, `schedule`) and on demand (`workflow_dispatch`) | `yq` parses the file and every `bun run` it names resolves to a `package.json` script | — no falsifier: a gate removed from the full tier is not detected by any gate today |
 
 ## Decisions that shaped this plan
