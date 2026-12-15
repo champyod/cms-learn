@@ -18,10 +18,10 @@ export const DOC_COUNTS_GATE: Gate = {
       name: "a count the registry no longer prints",
       plant: [
         {
-          kind: "patch",
+          kind: "patchRegex",
           path: "docs/plan.md",
-          find: "59 shipped, 3 partial,",
-          replace: "54 shipped, 6 partial,",
+          find: "[0-9]+ shipped, [0-9]+ partial, [0-9]+ planned",
+          replace: "54 shipped, 6 partial, 4 planned",
         },
       ],
       expect: { status: "non-zero", message: "check:registry" },

@@ -7,14 +7,16 @@ export const OBJECTS_GATE: Gate = {
   needs: ["build/safety/core/cms_object_get", "build/safety/core/cms_object_put", "build/safety/api/cms_api"],
   stage: [
     "api/tests/object_readers_e2e.sh",
+    "api/templates",
+    "content",
     "core/include/cms/object_store.hpp",
     "core/src/object_store.cpp",
     "core/src/object_get.cpp",
     "core/CMakeLists.txt",
-    "deploy/host.env.example",
-    "deploy/.env.example",
-    "deploy/docker-compose.yml",
-    "tools/check-objects.sh",
+    "deploy",
+    "docs/dependencies.md",
+    "tools",
+    "web/public",
   ],
   // The staged tree is a copy without build products, so the reader comes from the real checkout: the
   // cases are about the gate's assertions, not about compiling the client again.
@@ -23,8 +25,8 @@ export const OBJECTS_GATE: Gate = {
     args: ["tools/check-objects.sh"],
     env: {
       CMS_OBJECT_GET: "{repo}/build/safety/core/cms_object_get",
+      CMS_OBJECT_PUT: "{repo}/build/safety/core/cms_object_put",
       CMS_API_BINARY: "{repo}/build/safety/api/cms_api",
-      CMS_PROBE_REPO: "{repo}",
     },
   },
   cases: [
