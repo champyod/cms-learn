@@ -121,6 +121,20 @@ else
   bad "the admin socket is bound" "no socket at $work/admin.sock"
 fi
 
+requests_total="$(sed -n 's/^cms_learn_http_requests_total //p' <<<"$metrics")"
+if [[ "$requests_total" =~ ^[0-9]+$ ]] && [ "$requests_total" -ge 1 ]; then
+  ok "/metrics counts the requests this process answered (${requests_total})"
+else
+  bad "/metrics counts the requests this process answered" "got: ${requests_total:-missing}"
+fi
+
+duration_count="$(sed -n 's/^cms_learn_http_request_duration_seconds_count //p' <<<"$metrics")"
+if [ "$duration_count" = "$requests_total" ]; then
+  ok "/metrics times every request it counted"
+else
+  bad "/metrics times every request it counted" "counted ${requests_total:-missing}, timed ${duration_count:-missing}"
+fi
+
 socket_mode="$(stat -c '%a' "$work/admin.sock" 2>/dev/null)"
 if [ "$socket_mode" = "600" ]; then
   ok "the admin socket is 0600"

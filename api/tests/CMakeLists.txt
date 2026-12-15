@@ -112,6 +112,13 @@ if(Catch2_FOUND)
   cms_apply_sanitizers(cms_api_settings_region_tests)
   catch_discover_tests(cms_api_settings_region_tests)
 
+  add_executable(cms_api_request_metrics_tests request_metrics_test.cpp)
+  target_link_libraries(cms_api_request_metrics_tests PRIVATE cms::api_web Catch2::Catch2WithMain)
+  cms_apply_warnings(cms_api_request_metrics_tests PRIVATE)
+  cms_apply_hardening(cms_api_request_metrics_tests)
+  cms_apply_sanitizers(cms_api_request_metrics_tests)
+  catch_discover_tests(cms_api_request_metrics_tests)
+
   add_executable(cms_api_mail_tests mailer_test.cpp)
   target_link_libraries(cms_api_mail_tests PRIVATE cms::api_mail Catch2::Catch2WithMain)
   cms_apply_warnings(cms_api_mail_tests PRIVATE)

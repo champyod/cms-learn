@@ -45,8 +45,8 @@ cms_apply_sanitizers(cms_api_config)
 
 # The web layer is its own library so a page can be rendered and an asset path resolved without a
 # server, a database or a listening socket.
-add_library(cms_api_web STATIC src/auth_view.cpp src/settings_page.cpp src/settings_region.cpp
-                             src/verdict_view.cpp src/web.cpp)
+add_library(cms_api_web STATIC src/auth_view.cpp src/request_metrics.cpp src/settings_page.cpp
+                             src/settings_region.cpp src/verdict_view.cpp src/web.cpp)
 add_library(cms::api_web ALIAS cms_api_web)
 
 target_include_directories(cms_api_web PUBLIC

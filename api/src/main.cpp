@@ -1,4 +1,5 @@
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -23,6 +24,7 @@
 #include <cms/api/http.hpp>
 #include <cms/api/page_routes.hpp>
 #include <cms/api/progress_routes.hpp>
+#include <cms/api/request_metrics.hpp>
 #include <cms/api/route_text.hpp>
 #include <cms/api/settings_region.hpp>
 #include <cms/api/settings_region_route.hpp>
@@ -43,6 +45,8 @@ namespace {
 constexpr std::size_t DATABASE_CONNECTIONS = 4;
 /// The backstop for a notification that never arrived. A policy value, named rather than inlined.
 constexpr unsigned SETTINGS_POLL_SECONDS = 30;
+// The request attribute the two advices pass the arrival moment through.
+constexpr std::string_view REQUEST_START_ATTRIBUTE = "cms_request_start";
 
 auto fail(std::string_view message) -> int {
   try {
@@ -73,7 +77,8 @@ using cms::api::text_response;
 auto register_routes(const std::shared_ptr<cms::SettingsStore>& store,
                      const std::shared_ptr<const cms::db::connection_config>& database_config,
                      const std::vector<cms::api::CatalogueEntry>& catalogue,
-                     const std::shared_ptr<const cms::api::SettingsView>& view) -> void {
+                     const std::shared_ptr<const cms::api::SettingsView>& view,
+                     const std::shared_ptr<cms::api::RequestMetrics>& metrics) -> void {
   auto& app = drogon::app();
 
   app.registerHandler(
@@ -102,7 +107,7 @@ auto register_routes(const std::shared_ptr<cms::SettingsStore>& store,
 
   app.registerHandler(
       "/metrics",
-      [store, database_config](const drogon::HttpRequestPtr&,
+      [store, database_config, metrics](const drogon::HttpRequestPtr&,
               std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         auto body = std::string{};
         body += "# HELP cms_learn_settings_version The settings row version this process holds.\n";
@@ -122,6 +127,7 @@ auto register_routes(const std::shared_ptr<cms::SettingsStore>& store,
         body += "# HELP cms_learn_csp_reports_total Reports the browser sent for a page that broke the policy.\n";
         body += "# TYPE cms_learn_csp_reports_total counter\n";
         body += "cms_learn_csp_reports_total " + std::to_string(csp_reports.load()) + "\n";
+        body += metrics->render();
         callback(text_response(std::move(body)));
       },
       {drogon::Get});
@@ -285,7 +291,8 @@ auto run() -> int {
 
   auto store = std::make_shared<cms::SettingsStore>(*snapshot);
   auto settings_view = std::make_shared<cms::api::SettingsView>(*catalogue);
-  register_routes(store, database_config, *catalogue, settings_view);
+  auto metrics = std::make_shared<cms::api::RequestMetrics>();
+  register_routes(store, database_config, *catalogue, settings_view, metrics);
   cms::api::register_home_route(store, database_config, config->template_root);
   cms::api::register_policy_route(store, config->template_root);
   cms::api::register_task_route(store, database_config, config->template_root);
@@ -323,6 +330,21 @@ auto run() -> int {
   admin.start();
 
   auto& app = drogon::app();
+  // The duration is measured where every request passes, so a route cannot forget to record itself.
+  app.registerPreRoutingAdvice([metrics](const drogon::HttpRequestPtr& request) {
+    request->getAttributes()->insert(std::string{REQUEST_START_ATTRIBUTE},
+                                     std::chrono::steady_clock::now());
+  });
+  app.registerPostHandlingAdvice(
+      [metrics](const drogon::HttpRequestPtr& request, const drogon::HttpResponsePtr& response) {
+        const auto start = request->getAttributes()->get<std::chrono::steady_clock::time_point>(
+            std::string{REQUEST_START_ATTRIBUTE});
+        const auto seconds =
+            start == std::chrono::steady_clock::time_point{}
+                ? 0.0
+                : std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        metrics->observe(seconds, static_cast<int>(response->statusCode()));
+      });
   app.addListener(config->listen_address,
                   static_cast<std::uint16_t>(std::stoi(config->listen_port)));
   if (panel_port != 0) {
