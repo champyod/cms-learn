@@ -815,13 +815,15 @@ TEST_CASE("a step's refusal ends the job failed and is recorded on the job", "[g
   auto certifier = cms::generate::SqlCertifier{*cms::generate::test::live_client(), store, COMMIT};
   auto wired = Wired{certifier, store};
   // The first shard answers with a plan that names no approach, which step 1 refuses by name.
-  // Two answers, because a refused answer is asked again: the step spends both on the same defect, and the
-  // refusal it records is the planner's own sentence rather than the recording running out of answers.
+  // The four shards are asked at once and each refused answer is asked again, so every one of the eight calls
+  // carries the same defect: the refusal the job records is the planner's own sentence rather than the recording
+  // running out of answers.
   const auto malformed = std::string{"{\"approach\": \"\", \"intended_complexity\": \"O(n log n)\", "
                                      "\"fits_bounds\": true, \"technique_concept\": \"positions are objects\", "
                                      "\"setting\": \"a market stall\", \"setting_names\": \"stall, price\", "
                                      "\"why_distinct\": \"objects\", \"trap\": \"a scan is fast enough\"}"};
-  auto client = cms::generate::RecordedClient{"deployer-model", "prompt-v1", 7, {malformed, malformed}};
+  auto client = cms::generate::RecordedClient{"deployer-model", "prompt-v1", 7,
+                                              std::vector<std::string>(8, malformed)};
 
   const auto report = cms::generate::run_pipeline(client, database, WORKER, wired.ports, facts());
 

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <exception>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -69,7 +70,12 @@ RecordBackedClient::RecordBackedClient(std::shared_ptr<const cms::db::connection
                                        std::string prompt_version, std::int64_t seed)
     : config_(std::move(config)), prompt_version_(std::move(prompt_version)), seed_(seed) {}
 
-auto RecordBackedClient::complete(std::string_view prompt) -> Result<Completion> {
+auto RecordBackedClient::reserve_call_index() -> Result<std::int32_t> {
+  return next_call_index_.fetch_add(1);
+}
+
+auto RecordBackedClient::adapter() -> Result<ModelClient*> {
+  const auto lock = std::scoped_lock{lock_};
   if (adapter_ == nullptr) {
     auto database = cms::db::connection{*config_};
     const auto record = read_effective_model(database);
@@ -82,7 +88,15 @@ auto RecordBackedClient::complete(std::string_view prompt) -> Result<Completion>
     }
     adapter_ = std::move(*built);
   }
-  return adapter_->complete(prompt);
+  return adapter_.get();
+}
+
+auto RecordBackedClient::complete(std::string_view prompt, std::int32_t call_index) -> Result<Completion> {
+  const auto built = adapter();
+  if (!built) {
+    return std::unexpected(built.error());
+  }
+  return (*built)->complete(prompt, call_index);
 }
 
 namespace {
@@ -116,9 +130,17 @@ auto RecordBackedClient::with_model(const std::shared_ptr<const cms::db::connect
 }
 
 auto ask_again(ModelClient& client, std::string_view prompt) -> Result<Completion> {
-  auto last = client.complete(prompt);
+  const auto index = client.reserve_call_index();
+  if (!index) {
+    return std::unexpected(index.error());
+  }
+  return ask_again(client, prompt, *index);
+}
+
+auto ask_again(ModelClient& client, std::string_view prompt, std::int32_t call_index) -> Result<Completion> {
+  auto last = client.complete(prompt, call_index);
   for (std::size_t attempt = 1; !last && attempt < MAX_CALL_ATTEMPTS; ++attempt) {
-    last = client.complete(prompt);
+    last = client.complete(prompt, call_index);
   }
   return last;
 }

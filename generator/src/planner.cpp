@@ -2,6 +2,8 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <future>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -110,6 +112,28 @@ auto repeated_concept(const std::vector<CandidatePlan>& candidates) -> std::opti
   return std::nullopt;
 }
 
+/// @brief Asks one shard as call @p call_index, and asks again with the refusal when the answer cannot be read.
+auto ask_shard(ModelClient& client, std::string_view prompt, std::int32_t call_index) -> Result<CandidatePlan> {
+  // A malformed answer or a call that failed on the way is a fault of that attempt, not of the plan: the same
+  // question is asked again, up to a bounded count, and the refusal is only reported once every ask failed.
+  // Nothing is repaired or guessed here, so a plan this returns is always one the model actually answered.
+  auto candidate = Result<CandidatePlan>{std::unexpected(Error::make(ErrorCode::unavailable, "no answer yet"))};
+  auto asked = std::string{prompt};
+  for (std::size_t attempt = 1; attempt <= MAX_ANSWERS_PER_CANDIDATE; ++attempt) {
+    const auto completion = attempt == 1 ? ask_again(client, prompt, call_index) : ask_again(client, asked);
+    if (!completion) {
+      candidate = std::unexpected(completion.error());
+      continue;
+    }
+    candidate = parse_candidate(*completion);
+    if (candidate) {
+      break;
+    }
+    asked = detail::with_refusal(prompt, candidate.error().message);
+  }
+  return candidate;
+}
+
 }  // namespace
 
 auto planner_prompt(const Brief& brief, std::size_t shard, std::size_t count) -> Result<std::string> {
@@ -143,30 +167,37 @@ auto plan_candidates(ModelClient& client, const Brief& brief, std::size_t count)
     return std::unexpected(complete.error());
   }
 
-  auto candidates = std::vector<CandidatePlan>{};
-  candidates.reserve(count);
+  auto prompts = std::vector<std::string>{};
+  prompts.reserve(count);
   for (std::size_t shard = 1; shard <= count; ++shard) {
     const auto prompt = planner_prompt(brief, shard, count);
     if (!prompt) {
       return std::unexpected(prompt.error());
     }
-    // A malformed answer or a call that failed on the way is a fault of that attempt, not of the plan: the same
-    // question is asked again, up to a bounded count, and the refusal is only reported once every ask failed.
-    // Nothing is repaired or guessed here, so a plan this returns is always one the model actually answered.
-    auto candidate = Result<CandidatePlan>{std::unexpected(Error::make(ErrorCode::unavailable, "no answer yet"))};
-    auto asked = std::string{*prompt};
-    for (std::size_t attempt = 1; attempt <= MAX_ANSWERS_PER_CANDIDATE; ++attempt) {
-      const auto completion = ask_again(client, asked);
-      if (!completion) {
-        candidate = std::unexpected(completion.error());
-        continue;
-      }
-      candidate = parse_candidate(*completion);
-      if (candidate) {
-        break;
-      }
-      asked = cms::generate::detail::with_refusal(*prompt, candidate.error().message);
+    prompts.push_back(*prompt);
+  }
+  // Every index is reserved before any thread runs, so a retry from one shard can never take the index another
+  // shard's first call was meant to carry.
+  auto indices = std::vector<std::int32_t>{};
+  indices.reserve(count);
+  for (std::size_t shard = 0; shard < count; ++shard) {
+    const auto index = client.reserve_call_index();
+    if (!index) {
+      return std::unexpected(index.error());
     }
+    indices.push_back(*index);
+  }
+  auto answers = std::vector<std::future<Result<CandidatePlan>>>{};
+  answers.reserve(count);
+  for (std::size_t shard = 0; shard < count; ++shard) {
+    answers.push_back(std::async(std::launch::async, [&client, asked = prompts[shard], index = indices[shard]] {
+      return ask_shard(client, asked, index);
+    }));
+  }
+  auto candidates = std::vector<CandidatePlan>{};
+  candidates.reserve(count);
+  for (auto& answer : answers) {
+    auto candidate = answer.get();
     if (!candidate) {
       return std::unexpected(candidate.error());
     }

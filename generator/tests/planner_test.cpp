@@ -185,22 +185,21 @@ TEST_CASE("the retry carries the reason the previous answer was refused", "[gene
   REQUIRE(planned.has_value());
   REQUIRE(client.prompts().size() == 5);
   // The second ask for shard 2 restates the contract plus what broke. Re-sending the identical prompt would be a
-  // second guess that cannot know what the first one got wrong.
+  // second guess that cannot know what the first one got wrong. The four shards reserve calls 0 to 3 before any
+  // of them runs, so the retry carries the next call, 4.
   CHECK(client.prompts()[0].find("Your previous answer was refused") == std::string::npos);
-  CHECK(client.prompts()[2].find("Your previous answer was refused") != std::string::npos);
-  CHECK(client.prompts()[2].find("missing or has wrong") != std::string::npos);
+  CHECK(client.prompts()[4].find("Your previous answer was refused") != std::string::npos);
+  CHECK(client.prompts()[4].find("missing or has wrong") != std::string::npos);
 }
 
 TEST_CASE("an answer that stays prose names the call it arrived in", "[generate]") {
-  auto answers = four_answers();
-  answers[0] = "Here is a plan: use a segment tree.";
-  answers[1] = "Here is a plan: use a segment tree.";
-  answers[2] = "Here is a plan: use a segment tree.";
+  auto answers = std::vector<std::string>(8, "Here is a plan: use a segment tree.");
   auto client = planner_for(answers);
 
   const auto planned = cms::generate::plan_candidates(client, brief());
 
   REQUIRE(!planned.has_value());
+  CHECK(planned.error().message.find("the planner's answer for call ") != std::string::npos);
   CHECK(planned.error().message.find("not valid JSON") != std::string::npos);
 }
 
