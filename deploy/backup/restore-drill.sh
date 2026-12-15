@@ -71,7 +71,7 @@ ensure_roles() {
 # reads the table the health endpoint reads. A missing grant fails here rather than in the api's log.
 verify_app_role() {
   local target="$1" count
-  count="$(psql -X -A -t -v ON_ERROR_STOP=1 "$target" -c \
+  count="$(psql -X -q -A -t -v ON_ERROR_STOP=1 "$target" -c \
     "SET ROLE cmslearn_api_user; SELECT count(*) FROM settings;")"
   log "app role reads settings: ${count} row(s)"
 }

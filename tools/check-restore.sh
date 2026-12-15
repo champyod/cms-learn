@@ -83,8 +83,8 @@ drill_status="${PIPESTATUS[0]}"
 [ "$drill_status" -eq 0 ] || fail "the drill exited ${drill_status}: $(tail -n 3 "$log_file" | tr '\n' ' ')"
 
 grep -q 'restore drill PASSED' "$log_file" || fail "the drill did not reach its PASSED line"
-tables="$(sed -n 's/.*restored tables: ([0-9][0-9]*)/\1/p' "$log_file" | tail -1)"
-rows="$(sed -n 's/.*app role reads settings: ([0-9][0-9]*) row(s)/\1/p' "$log_file" | tail -1)"
+tables="$(sed -n 's/.*restored tables: \([0-9][0-9]*\)/\1/p' "$log_file" | tail -1)"
+rows="$(sed -n 's/.*app role reads settings: \([0-9][0-9]*\) row(s)/\1/p' "$log_file" | tail -1)"
 [ -n "$tables" ] && [ "$tables" -gt 0 ] || fail "the drill restored no table (restored tables: ${tables:-none})"
 [ -n "$rows" ] && [ "$rows" -gt 0 ] || fail "the api role read no settings row after the restore (${rows:-none})"
 
