@@ -815,7 +815,7 @@ auto handle_comparisons(const std::shared_ptr<Panel>& panel, const drogon::HttpR
             "\",\"window\":" + std::to_string(row.token_window) + ",\"shared\":" +
             std::to_string(row.shared) + ",\"smaller\":" + std::to_string(row.smaller) + "}";
   }
-  body += "]";
+  body += ']';
   callback(json_response(std::move(body)));
 }
 

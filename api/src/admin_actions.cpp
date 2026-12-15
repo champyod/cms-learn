@@ -635,7 +635,7 @@ auto leave_classroom(db::connection& database, const ActingAccount& actor,
     if (removed == 0) {
       return std::unexpected(Error::make(ErrorCode::not_found, "no membership was removed"));
     }
-    record_audit(database, actor.kind, actor.id, INVOKED_BY, ACTION_LEAVE, std::string{classroom_id});
+    record_audit(database, actor.kind, actor.id, INVOKED_BY, ACTION_LEAVE, classroom_id);
   } catch (const std::exception& error) {
     return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));
   }
