@@ -107,24 +107,25 @@ auto write_solutions(ModelClient& client, const Specification& specification, st
   if (!reference_request) {
     return std::unexpected(reference_request.error());
   }
-  const auto reference = ask_again(client, *reference_request);
-  if (!reference) {
-    return std::unexpected(reference.error());
-  }
-  auto answer = parse_reference_answer(reference->text, reference->call);
-  if (!answer) {
-    return std::unexpected(answer.error());
-  }
+  auto prompts = std::vector<std::string>{*reference_request};
   for (const auto& subtask : specification.subtasks) {
     const auto request = partial_prompt(specification, subtask, oracle_source);
     if (!request) {
       return std::unexpected(request.error());
     }
-    const auto completion = ask_again(client, *request);
-    if (!completion) {
-      return std::unexpected(completion.error());
-    }
-    const auto added = parse_partial_answer(completion->text, subtask.position, completion->call, *answer);
+    prompts.push_back(*request);
+  }
+  const auto answers = ask_all(client, prompts);
+  if (!answers) {
+    return std::unexpected(answers.error());
+  }
+  auto answer = parse_reference_answer((*answers)[0].text, (*answers)[0].call);
+  if (!answer) {
+    return std::unexpected(answer.error());
+  }
+  for (std::size_t index = 1; index < answers->size(); ++index) {
+    const auto added = parse_partial_answer((*answers)[index].text, specification.subtasks[index - 1].position,
+                                            (*answers)[index].call, *answer);
     if (!added) {
       return std::unexpected(added.error());
     }

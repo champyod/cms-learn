@@ -87,6 +87,17 @@ inline constexpr std::size_t MAX_CALL_ATTEMPTS = 3;
 [[nodiscard]] auto ask_again(ModelClient& client, std::string_view prompt, std::int32_t call_index)
     -> Result<Completion>;
 
+/// @brief Asks every prompt at once, each on its own reserved call index.
+///
+/// The indices are reserved in prompt order before any call starts, so each answer stays keyed to the prompt that
+/// earned it; the completions come back in prompt order and the first refusal is reported in that order.
+///
+/// @param client The client the step was handed.
+/// @param prompts The prompts this step sends, in the order whose answers it wants back.
+/// @return One completion per prompt in prompt order, or the first refusal in prompt order.
+[[nodiscard]] auto ask_all(ModelClient& client, const std::vector<std::string>& prompts)
+    -> Result<std::vector<Completion>>;
+
 /// @brief The model record an operator added and picked (ADR 0055): the endpoint, the protocol shape, the model id and the
 /// sealed key, read from the database rather than from the process environment.
 struct ModelRecord {

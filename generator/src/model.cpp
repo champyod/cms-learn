@@ -2,11 +2,14 @@
 
 #include <cstddef>
 #include <exception>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include <sqlpp23/sqlpp23.h>
 
@@ -143,6 +146,35 @@ auto ask_again(ModelClient& client, std::string_view prompt, std::int32_t call_i
     last = client.complete(prompt, call_index);
   }
   return last;
+}
+
+auto ask_all(ModelClient& client, const std::vector<std::string>& prompts) -> Result<std::vector<Completion>> {
+  auto indices = std::vector<std::int32_t>{};
+  indices.reserve(prompts.size());
+  for (std::size_t at = 0; at < prompts.size(); ++at) {
+    const auto index = client.reserve_call_index();
+    if (!index) {
+      return std::unexpected(index.error());
+    }
+    indices.push_back(*index);
+  }
+  auto answers = std::vector<std::future<Result<Completion>>>{};
+  answers.reserve(prompts.size());
+  for (std::size_t at = 0; at < prompts.size(); ++at) {
+    answers.push_back(std::async(std::launch::async, [&client, prompt = prompts[at], index = indices[at]] {
+      return ask_again(client, prompt, index);
+    }));
+  }
+  auto completions = std::vector<Completion>{};
+  completions.reserve(prompts.size());
+  for (auto& answer : answers) {
+    auto completion = answer.get();
+    if (!completion) {
+      return std::unexpected(completion.error());
+    }
+    completions.push_back(std::move(*completion));
+  }
+  return completions;
 }
 
 }  // namespace cms::generate

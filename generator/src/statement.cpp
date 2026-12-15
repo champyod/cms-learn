@@ -615,49 +615,50 @@ auto write_statement(ModelClient& client, const StatementInput& input, const Ora
   if (!research_asked) {
     return std::unexpected(research_asked.error());
   }
-  const auto researched = ask_again(client, *research_asked);
-  if (!researched) {
-    return std::unexpected(researched.error());
-  }
-  const auto facts = parse_research_answer(researched->text);
-  if (!facts) {
-    return std::unexpected(facts.error());
-  }
   const auto asked = situation_prompt(input.specification, input.trap, input.setting);
   if (!asked) {
     return std::unexpected(asked.error());
   }
-  const auto chosen = ask_again(client, *asked);
-  if (!chosen) {
-    return std::unexpected(chosen.error());
+  const auto first = ask_all(client, {*research_asked, *asked});
+  if (!first) {
+    return std::unexpected(first.error());
   }
-  auto situation = parse_situation_answer(chosen->text);
+  const auto facts = parse_research_answer((*first)[0].text);
+  if (!facts) {
+    return std::unexpected(facts.error());
+  }
+  auto situation = parse_situation_answer((*first)[1].text);
   if (!situation) {
     return std::unexpected(situation.error());
   }
   situation->researched_facts = *facts;
-  auto answer = Step4Answer{.statements = {},
-                            .example = ExamplePair{.input = oracle_check.smallest_input, .answer = oracle_check.answer},
-                            .answer_json = {},
-                            .calls = {},
-                            .research_answer = researched->text,
-                            .research_call = researched->call};
+  auto prompts = std::vector<std::string>{};
+  prompts.reserve(input.locales.size());
   for (const auto& declaration : input.locales) {
     const auto prompt = statement_prompt(input.specification, input.trap, declaration, *situation);
     if (!prompt) {
       return std::unexpected(prompt.error());
     }
-    const auto completion = ask_again(client, *prompt);
-    if (!completion) {
-      return std::unexpected(completion.error());
-    }
-    auto statement = parse_statement_answer(completion->text, declaration.tag, completion->call);
+    prompts.push_back(*prompt);
+  }
+  const auto written = ask_all(client, prompts);
+  if (!written) {
+    return std::unexpected(written.error());
+  }
+  auto answer = Step4Answer{.statements = {},
+                            .example = ExamplePair{.input = oracle_check.smallest_input, .answer = oracle_check.answer},
+                            .answer_json = {},
+                            .calls = {},
+                            .research_answer = (*first)[0].text,
+                            .research_call = (*first)[0].call};
+  for (std::size_t index = 0; index < written->size(); ++index) {
+    auto statement = parse_statement_answer((*written)[index].text, input.locales[index].tag, (*written)[index].call);
     if (!statement) {
       return std::unexpected(statement.error());
     }
     answer.statements.push_back(std::move(*statement));
-    answer.answer_json.push_back(completion->text);
-    answer.calls.push_back(completion->call);
+    answer.answer_json.push_back((*written)[index].text);
+    answer.calls.push_back((*written)[index].call);
   }
   return answer;
 }
