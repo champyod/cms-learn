@@ -287,7 +287,16 @@ auto whole_job_recording(std::string_view reference = SUM_REFERENCE) -> cms::gen
 /// and parses the answer the same way. Only the vendor is absent, which is the one thing a test cannot stand in for.
 class LocalModelServer {
  public:
-  explicit LocalModelServer(std::vector<std::string> answers) : answers_(std::move(answers)) {
+  /// A scripted answer and the text its prompt carries, so a concurrent call gets its own answer whatever order the
+  /// requests arrive in: the pipeline asks several prompts at once (solution.cpp: reference and each subtask), and an
+  /// answer chosen by arrival order went to the wrong step.
+  struct Scripted {
+    std::string marker;
+    std::string answer;
+  };
+
+  explicit LocalModelServer(std::vector<Scripted> answers)
+      : answers_(std::move(answers)), taken_(answers_.size(), 0) {
     listener_ = ::socket(AF_INET, SOCK_STREAM, 0);
     REQUIRE(listener_ >= 0);
     auto address = ::sockaddr_in{};
@@ -351,8 +360,30 @@ class LocalModelServer {
         }
         request.append(buffer.data(), static_cast<std::size_t>(read));
       }
-      const auto answer = answers_.at(answered_ < answers_.size() ? answered_ : answers_.size() - 1);
+      // Match the request's prompt to the scripted answer that owns that prompt. A prompt carrying no marker
+      // (a retry or a refusal follow-up) takes the next answer not yet given out, in scripted order.
+      const auto request_body = request.substr(header_end == std::string::npos ? 0 : header_end);
+      auto at = answers_.size();
+      for (std::size_t index = 0; index < answers_.size(); ++index) {
+        if (!answers_[index].marker.empty() && request_body.find(answers_[index].marker) != std::string::npos) {
+          at = index;
+          break;
+        }
+      }
+      if (at == answers_.size()) {
+        for (std::size_t index = 0; index < answers_.size(); ++index) {
+          if (taken_[index] == 0) {
+            at = index;
+            break;
+          }
+        }
+      }
+      if (at == answers_.size()) {
+        at = answers_.size() - 1;
+      }
+      ++taken_[at];
       ++answered_;
+      const auto& answer = answers_.at(at).answer;
       // A JSON string may not hold a raw control character, and the answers carry newlines and tabs.
       auto escaped = std::string{};
       for (const auto character : answer) {
@@ -379,11 +410,34 @@ class LocalModelServer {
 
   int listener_{-1};
   std::uint16_t port_{0};
-  std::vector<std::string> answers_;
+  std::vector<Scripted> answers_;
+  std::vector<std::size_t> taken_;
   std::size_t answered_{0};
   std::atomic<bool> stopping_{false};
   std::thread thread_;
 };
+
+/// The same answers as whole_job_answers, each tagged with the prompt text that asks for it, so a concurrent step gets
+/// its own answer no matter which request arrives first (the model endpoint serves prompts, not queue positions).
+auto whole_job_scripted(std::string_view reference = SUM_REFERENCE) -> std::vector<LocalModelServer::Scripted> {
+  return {
+      {.marker = "This is candidate 1 of", .answer = planner_answer("prefix sums", "positions are objects and a running total is computed over them")},
+      {.marker = "This is candidate 2 of", .answer = planner_answer("segment tree", "nodes of a binary tree are objects and intervals are combined over nodes")},
+      {.marker = "This is candidate 3 of", .answer = planner_answer("sqrt decomposition", "blocks of positions are objects and each block keeps its own total")},
+      {.marker = "This is candidate 4 of", .answer = planner_answer("sparse table", "precomputed interval tables are objects and queries read two tables")},
+      {.marker = "You choose which of the candidate plans", .answer = judge_answer()},
+      {.marker = "You are step 3 of a task-generation pipeline", .answer = specification_answer()},
+      {.marker = "the chosen setting", .answer = research_answer()},
+      {.marker = "this call chooses the situation", .answer = situation_answer()},
+      {.marker = "You write the statement of one", .answer = statement_answer("en")},
+      {.marker = "Write the reference solution", .answer = std::string{reference}},
+      {.marker = "earn subtask 1", .answer = std::string{FIRST_PARTIAL}},
+      {.marker = "earn subtask 2", .answer = std::string{SECOND_PARTIAL}},
+      {.marker = "Write the test-case generator", .answer = std::string{GENERATOR}},
+      {.marker = "Write the checker", .answer = std::string{CHECKER}},
+      {.marker = "Write the validator", .answer = std::string{VALIDATOR}},
+  };
+}
 
 /// The deployment's seal key in this binary, and the helper the model fixtures seal with.
 constexpr std::string_view TEST_SEAL_KEY = "0123456789abcdef0123456789abcdef";
@@ -900,7 +954,7 @@ TEST_CASE("the binary's path drives a queued job to done through a real certific
   auto store = cms::generate::test::MemoryStore{};
   auto certifier = cms::generate::SqlCertifier{*cms::generate::test::live_client(), store, COMMIT};
   auto wired = Wired{certifier, store};
-  auto server = LocalModelServer{whole_job_answers()};
+  auto server = LocalModelServer{whole_job_scripted()};
 
   // The record an operator adds: sealed key, the protocol the adapter speaks, the endpoint the server answers on.
   write_model_record(database, "probe-model", server.base_url(), "probe-model-1", sealed("probe-key"));
