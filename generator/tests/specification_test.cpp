@@ -274,6 +274,23 @@ TEST_CASE("one model call produces the specification, the derived limit and the 
   CHECK(client.prompts()[0].find("the chosen plan") != std::string::npos);
 }
 
+TEST_CASE("an answer that restates the task's bounds is asked again with the refusal", "[generate]") {
+  auto repeated = answer_json();
+  const auto spot = repeated.find("\"max_n\": 100");
+  REQUIRE(spot != std::string::npos);
+  repeated.replace(spot, std::string{"\"max_n\": 100"}.size(), "\"max_n\": 200000");
+  auto client = cms::generate::RecordedClient{"proof", "spec-v1", 11, {repeated, answer_json()}};
+
+  const auto answer = cms::generate::specify_step3(client, chosen());
+
+  REQUIRE(answer.has_value());
+  REQUIRE(client.prompts().size() == 2);
+  CHECK(client.prompts()[0].find("Your previous answer was refused") == std::string::npos);
+  CHECK(client.prompts()[1].find("Your previous answer was refused") != std::string::npos);
+  CHECK(client.prompts()[1].find("no bound narrows the task") != std::string::npos);
+  CHECK(answer->call.call_index == 1);
+}
+
 TEST_CASE("an answer with no oracle, or an input shape this step cannot sample, is refused by name", "[generate]") {
   auto no_oracle = cms::generate::parse_specification_answer(
       "{\"input\": \"n\", \"output\": \"n\", \"input_shape\": \"n_then_values\", "

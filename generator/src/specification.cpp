@@ -38,6 +38,8 @@ constexpr std::string_view ORACLE_KIND = "oracle";
 constexpr std::int16_t PROOF_STEP = 3;
 constexpr std::int64_t BYTES_PER_VALUE = 8;
 constexpr std::int64_t BYTES_PER_MB = 1024 * 1024;
+/// One malformed answer is asked again with the refusal it earned; a second refusal is reported as it stands.
+constexpr std::size_t MAX_ANSWERS_PER_SPECIFICATION = 2;
 
 /// The one score mode that lets a task carry groups, as the field's own choices name it.
 constexpr std::string_view SUBTASK_SCORE_MODE = "subtasks";
@@ -263,11 +265,19 @@ auto specify_step3(ModelClient& client, const CandidatePlan& chosen, std::string
   if (!prompt) {
     return std::unexpected(prompt.error());
   }
-  const auto completion = ask_again(client, *prompt);
-  if (!completion) {
-    return std::unexpected(completion.error());
+  auto answer = Result<Step3Answer>{std::unexpected(Error::make(ErrorCode::unavailable, "no answer yet"))};
+  auto asked = std::string{*prompt};
+  for (std::size_t attempt = 1; attempt <= MAX_ANSWERS_PER_SPECIFICATION; ++attempt) {
+    const auto completion = ask_again(client, asked);
+    if (!completion) {
+      return std::unexpected(completion.error());
+    }
+    answer = parse_specification_answer(completion->text, completion->call, score_mode);
+    if (answer) {
+      break;
+    }
+    asked = detail::with_refusal(*prompt, answer.error().message);
   }
-  auto answer = parse_specification_answer(completion->text, completion->call, score_mode);
   if (!answer) {
     return std::unexpected(answer.error());
   }
