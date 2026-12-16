@@ -120,6 +120,13 @@ fi
 tables="$(psql -X -A -t "$target_url" -c \
   "SELECT count(*) FROM information_schema.tables WHERE table_schema='public';")"
 log "restored tables: ${tables}"
+closed_with_email="$(psql -X -q -A -t -v ON_ERROR_STOP=1 "$target_url" -c \
+  "SELECT count(*) FROM learner_accounts WHERE status = 'closed' AND email IS NOT NULL;")"
+log "closed accounts with an email: ${closed_with_email}"
+if [ "$closed_with_email" != "0" ]; then
+  log "FAILED: ${closed_with_email} closed account(s) still hold an email in the restored database"
+  exit 1
+fi
 verify_app_role "$target_url" || { log "FAILED: the restored database is not readable by the api role"; exit 1; }
 
 if [ "${RESTORE_ASSERT_TABLES:-}" != "" ]; then

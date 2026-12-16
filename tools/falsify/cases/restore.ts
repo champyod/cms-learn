@@ -42,5 +42,20 @@ export const RESTORE_GATE: Gate = {
       },
       expect: { status: "non-zero", message: "equals the live database name" },
     },
+    {
+      // A closed learner's email survived in the archive: the promise to guardians is that it does not, so
+      // the drill must refuse the archive instead of passing it. The plant makes the restored-database count
+      // report one surviving address, and the gate's own assertion is then what has to catch it.
+      name: "a closed account still holds an email in the archive",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/backup/restore-drill.sh",
+          find: 'log "closed accounts with an email: ${closed_with_email}"\n',
+          replace: 'log "closed accounts with an email: 1"\n',
+        },
+      ],
+      expect: { status: "non-zero", message: "closed account(s) still hold an email" },
+    },
   ],
 };

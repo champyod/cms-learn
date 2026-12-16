@@ -193,15 +193,22 @@ go on saying what it says.
 
 The backup sidecar (`deploy/backup/run.sh`) dumps the database nightly with `pg_dump -Fc`, encrypts it
 with `age`, prunes local dumps older than `BACKUP_RETAIN_DAYS` (default 7, `deploy/.env.example`), and
-copies each dump offsite with `rclone copy`, which never deletes a remote file. Nothing rewrites a dump
-when an account is closed: a dump taken before the close contains the pre-close handle and address, and
-the learner's submitted code remains in every dump after it.
+copies each dump offsite with `rclone copy`, which never deletes a remote file. A dump taken before a
+close contains the pre-close handle and address until the redaction step rewrites it:
+`deploy/backup/redact-archives.sh` decrypts each archive in `BACKUP_DIR` into a scratch database (whose
+name must differ from the live database's), blanks `email` and `email_verified_at` on every closed
+learner row, dumps the scratch database again with the same `pg_dump` options and age encryption `run.sh`
+uses, and replaces the archive. It is idempotent, and `deploy/backup/restore-drill.sh` proves the result:
+a restored closed account that still holds an email fails the drill, and `tools/check-restore.sh` reads
+the drill's `closed accounts with an email: N` line and fails the gate when N is not 0.
 
-What that means for the promise: the identifying fields are erased from the live database by the close,
-the submitted code is kept, and copies taken before the close persist for the local retention window
-and for as long as the offsite copies are kept. A school whose notice must promise more than that
-should either say so in `site.retention_notice` or ask for a deletion path that reaches submissions,
-dumps and the store — that work does not exist in this release.
+What that means for the promise: the identifying fields are erased from the live database by the close
+and blanked in archived dumps by `deploy/backup/redact-archives.sh`, and the restored-archive assertion
+in `deploy/backup/restore-drill.sh` (read by `tools/check-restore.sh`) fails when a closed account's
+address survives in an archive. The learner's submitted code stays in the database and in the dumps, and
+an offsite copy taken before the redaction pass is rewritten only when the archive directory is redacted
+again and the rewritten archive copied back. A school whose notice must promise more than that should
+say so in `site.retention_notice`.
 
 ## The judge host
 
