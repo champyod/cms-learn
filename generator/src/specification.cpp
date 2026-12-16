@@ -249,6 +249,11 @@ auto specification_prompt(const CandidatePlan& chosen, std::string_view score_mo
          "no narrowing. No field may leave the task's bound.\n"
          "Leave out a bound the group does not narrow, instead of writing null or a string in its place: a null is\n"
          "refused, because a reader cannot tell it from a bound the group never had.\n"
+         "With a task admitting 1 <= n <= 200000 and values -1000000000..1000000000, the group\n"
+         "{\"position\": 1, \"method_class\": \"O(n^2)\", \"max_n\": 1000} stands: 1000 is strictly below 200000.\n"
+         "A group that restates the task's own max_n 200000 is refused: it names no narrowing at all.\n"
+         "So give every group its own max_n below the task's max_n (for example 100, 1000 or 100000),\n"
+         "not the task's max_n: the group is the weaker plan, and its cost class is that plan's.\n"
          "Every subtask names the cost class of the method that earns it, written exactly as one of O(1), O(log n),\n"
          "O(n), O(n log n), O(n log^2 n), O(n^2), O(n^2 log n), O(n^3), O(n sqrt n) or O(2^n). Do not state points:\n"
          "what a group is worth is derived from that class and the weights in content, not chosen by you.\n" +

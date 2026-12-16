@@ -274,6 +274,15 @@ TEST_CASE("one model call produces the specification, the derived limit and the 
   CHECK(client.prompts()[0].find("the chosen plan") != std::string::npos);
 }
 
+TEST_CASE("the step-3 prompt works one narrowing pair and names the restated bound as refused", "[generate]") {
+  const auto prompt = cms::generate::specification_prompt(chosen());
+
+  REQUIRE(prompt.has_value());
+  CHECK(prompt->find("\"max_n\": 1000} stands") != std::string::npos);
+  CHECK(prompt->find("restates the task's own max_n 200000 is refused") != std::string::npos);
+  CHECK(prompt->find("give every group its own max_n below the task's max_n") != std::string::npos);
+}
+
 TEST_CASE("an answer that restates the task's bounds is asked again with the refusal", "[generate]") {
   auto repeated = answer_json();
   const auto spot = repeated.find("\"max_n\": 100");
