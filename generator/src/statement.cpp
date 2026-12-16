@@ -21,6 +21,7 @@
 #include <simdjson.h>
 
 #include "json.hpp"
+#include "text.hpp"
 
 #include <cms/db/connection.hpp>
 #include <cms/db/tables.hpp>
@@ -566,6 +567,19 @@ auto parse_statement_answer(std::string_view answer, std::string_view locale, co
   return parsed;
 }
 
+/// @brief Asks @p prompt once more with the refusal sentence, for a call whose first answer did not parse.
+/// @param refusal The sentence the first parse gave, which the second ask carries.
+/// @return The parsed answer of the second ask, or its refusal or transport failure.
+template <typename Parse>
+auto ask_parsed(ModelClient& client, std::string_view prompt, std::string_view refusal, Parse parse)
+    -> decltype(parse({})) {
+  const auto completion = ask_again(client, detail::with_refusal(prompt, refusal));
+  if (!completion) {
+    return std::unexpected(completion.error());
+  }
+  return parse(completion->text);
+}
+
 auto write_statement(ModelClient& client, const StatementInput& input, const OracleCheck& oracle_check)
     -> Result<Step4Answer> {
   if (input.locales.empty()) {
@@ -623,13 +637,19 @@ auto write_statement(ModelClient& client, const StatementInput& input, const Ora
   if (!first) {
     return std::unexpected(first.error());
   }
-  const auto facts = parse_research_answer((*first)[0].text);
+  auto facts = parse_research_answer((*first)[0].text);
   if (!facts) {
-    return std::unexpected(facts.error());
+    facts = ask_parsed(client, *research_asked, facts.error().message, parse_research_answer);
+    if (!facts) {
+      return std::unexpected(facts.error());
+    }
   }
   auto situation = parse_situation_answer((*first)[1].text);
   if (!situation) {
-    return std::unexpected(situation.error());
+    situation = ask_parsed(client, *asked, situation.error().message, parse_situation_answer);
+    if (!situation) {
+      return std::unexpected(situation.error());
+    }
   }
   situation->researched_facts = *facts;
   auto prompts = std::vector<std::string>{};

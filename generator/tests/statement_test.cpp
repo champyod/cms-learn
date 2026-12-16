@@ -825,6 +825,22 @@ TEST_CASE("two runs over the same recorded answers produce identical bytes", "[g
   }
 }
 
+TEST_CASE("a situation answer that does not parse is asked again with the refusal", "[generate]") {
+  auto answers = std::vector<std::string>{research_answer(), std::string{"{\"situation\": \"x\"}}"}};
+  answers.push_back(situation_answer());
+  answers.push_back(answer_json("en"));
+  answers.push_back(answer_json("th"));
+  auto client = recorded(std::move(answers));
+
+  const auto written = cms::generate::write_statement(client, statement_input(), oracle_check());
+
+  REQUIRE(written.has_value());
+  REQUIRE(client.prompts().size() == 5);
+  CHECK(client.prompts()[1].find("Your previous answer was refused") == std::string::npos);
+  CHECK(client.prompts()[2].find("the situation answer is not valid JSON") != std::string::npos);
+  CHECK(written->statements.size() == 2);
+}
+
 TEST_CASE("the check's temporary copy is removed, and the request never reaches a row or a refusal",
           "[generate]") {
   auto workspace = LeakWorkspace::create();
