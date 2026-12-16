@@ -24,7 +24,7 @@ The numbers in this table are the fast tier's own lines, printed by `bun run gat
 Beside it: the content gate printed topics 33, locales 2, tracks 2, stages 8, levels 4, tasks 2;
 `check:cpp` printed 63 targets built and 265 cases passed with 0 findings; `check:templates` matched 13
 pages; `check:settings` printed 113 settings that fit the catalogue against 111 the code reads, with 2
-catalogued settings unread and each reason named; `check:registry` printed 61 shipped, 3 partial, 4 planned.
+catalogued settings unread and each reason named; `check:registry` printed 62 shipped, 2 partial, 4 planned.
 The fast tier's closing line names what it did not run — every falsification, clang-tidy, the deploy
 contract and upgrade, the security scan and sandbox isolation — and `bun run gate:all` is the command that
 runs them. A reader comparing an older number here with the gate's line should trust the gate, and

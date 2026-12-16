@@ -140,17 +140,18 @@ function Body({ mode, data }: { mode: Mode; data: GenerateFixture }) {
             <article className="card border border-base-300 bg-base-200">
               <div className="card-body gap-2">
                 <header className="flex items-center justify-between gap-3">
-                  <span className="font-mono text-sm">{job.task_id}</span>
-                  <span className="badge badge-outline">{job.state}</span>
+                  <span className="font-mono text-sm">{slot(mode, "job.task_id", job.task_id)}</span>
+                  <span className="badge badge-outline">{slot(mode, "job.state", job.state)}</span>
                 </header>
                 <p className="text-sm opacity-70">
-                  {job.steps_done} · <span className="font-mono">{job.steps_line}</span>
+                  {slot(mode, "job.steps_done", job.steps_done)} ·{" "}
+                  <span className="font-mono">{slot(mode, "job.steps_line", job.steps_line)}</span>
                 </p>
-                {job.has_refusal ? (
-                  <p className="text-sm text-error">
-                    {data.refusal_label}: {job.refusal}
-                  </p>
-                ) : null}
+                {when(mode, "job.has_refusal")}
+                <p className="text-sm text-error">
+                  {slot(mode, "refusal_label", data.refusal_label)}: {slot(mode, "job.refusal", job.refusal)}
+                </p>
+                {endWhen(mode)}
               </div>
             </article>
           )}
