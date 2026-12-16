@@ -110,7 +110,7 @@ agents may work at once, but only across a boundary that was fixed before any of
 
 ### The board
 
-`~/.agents/agent-hub/-mnt-D-Datas-Disk-Champ-Coding-Github-cms-learn/` is the ownership board.
+`~/.agents/agent-hub/-mnt-dev-Coding-Github-Contest-Management-System-cms-learn/` is the ownership board.
 `CLAIMS.md` is the part that matters: before editing, claim the exact paths the step will touch, and
 release them when it lands. A path held `active` by a different `Run` is live work — report the
 conflict, never resolve it by editing first. `DECISIONS.md` holds the patterns every parallel agent
