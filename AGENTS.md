@@ -94,6 +94,9 @@ live in `~/.agents/agent-hub/<slug>/CLAIMS.md` and apply here like anywhere else
   base stated in the lane's first commit.
 - Commit subject: sentence-case imperative, no `type(scope)` prefix (matches `git log`). The body
   carries the why and, on a lane's first commit, the base it was cut from.
+- Review before push: a push happens only after the diff has been read locally end to end and the
+  gate is green. No `WIP:` prefix — a step that is not finished stays uncommitted. One push per
+  finished topic, not one per commit.
 - One intent per commit; no trailers; no secrets; run the gates above before a content commit.
 - Re-verify with `git -C cms-learn branch -a` and `git -C cms-learn worktree list` before trusting
   this section.
@@ -246,6 +249,8 @@ Rust — for the same reason: it buys language purity, not a better gate.
   package is a deployment decision to raise rather than an implementation detail to add.
 - Commit a font, model or other vendored binary without its licence text beside it.
 - Delete or weaken a falsification case to reach green.
+- Force-push a rewritten branch. History is not rewritten; a finished subject is finished in a later
+  normal commit that says so.
 
 ## Where knowledge lives
 
