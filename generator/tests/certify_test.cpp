@@ -143,6 +143,16 @@ int main() {
 }
 )";
 
+/// A program that reads its input, answers correctly, and then never returns: the wall limit must end it.
+constexpr std::string_view HANG_REFERENCE = R"(#include <cstdio>
+int main() {
+  int count = 0;
+  if (std::scanf("%d", &count) != 1) return 1;
+  for (;;) {
+  }
+}
+)";
+
 /// A correct reference that stays small, so its own footprint can be measured from a bloated process.
 constexpr std::string_view SMALL_REFERENCE = R"(#include <cstdio>
 #include <filesystem>
@@ -921,6 +931,13 @@ TEST_CASE("a checker that accepts a planted wrong answer is failed by name", "[c
   CHECK(mentions(certificate->checks, "the reference inside half the declared limits"));
   holder->commit();
   CHECK(verification_of(database, "certify-checker") == "failed");
+}
+
+TEST_CASE("a program that never returns is still ended by the wall limit", "[certify]") {
+  const auto measured = cms::generate::measure_program(HANG_REFERENCE, "3\n1 2 3\n", 1000);
+
+  REQUIRE(!measured.has_value());
+  CHECK(measured.error().message.find("did not finish the case within 30 s") != std::string::npos);
 }
 
 TEST_CASE("the measured peak is the program's own, even when its parent holds a hundred megabytes", "[certify][live]") {

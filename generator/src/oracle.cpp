@@ -1,6 +1,7 @@
 #include <cms/generate/specification.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstdint>
@@ -11,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 #include <fcntl.h>
@@ -29,7 +31,7 @@ constexpr std::string_view CASE_IN = "case.in";
 constexpr std::string_view CASE_OUT = "case.out";
 constexpr std::string_view COMPILE_ERROR = "compile.err";
 constexpr int COMPILE_WALL_SECONDS = 120;
-constexpr std::int64_t FLOOR_WALL_SECONDS = 10;
+constexpr std::int64_t FLOOR_WALL_SECONDS = 30;
 constexpr std::int64_t GRACE_SECONDS = 2;
 constexpr std::int64_t MILLISECONDS_PER_SECOND = 1000;
 /// How often the parent samples the child's own high-water mark while it runs. Small enough that a program of a few
@@ -142,30 +144,32 @@ auto run_child(const std::vector<std::string>& arguments, const std::filesystem:
       }
     }
   } else {
-    const auto interval = timespec{.tv_sec = 0, .tv_nsec = POLL_NANOSECONDS};
-    while (true) {
-      const auto waited = waitpid(child, &status, WNOHANG);
-      if (waited == child) {
-        break;
-      }
-      if (waited < 0) {
-        if (errno == EINTR) {
-          continue;
+    auto running = std::atomic<bool>{true};
+    auto sampler = std::thread([&]() {
+      const auto interval = timespec{.tv_sec = 0, .tv_nsec = POLL_NANOSECONDS};
+      while (running.load()) {
+        if (is_running(child, program)) {
+          const auto peak = peak_resident_kb(child);
+          if (peak > measurement->peak_memory_kb) {
+            measurement->peak_memory_kb = peak;
+          }
+          const auto reserved = peak_reserved_kb(child);
+          if (reserved > measurement->peak_reserved_kb) {
+            measurement->peak_reserved_kb = reserved;
+          }
         }
+        nanosleep(&interval, nullptr);
+      }
+    });
+    while (waitpid(child, &status, 0) < 0) {
+      if (errno != EINTR) {
+        running.store(false);
+        sampler.join();
         return -1;
       }
-      if (is_running(child, program)) {
-        const auto peak = peak_resident_kb(child);
-        if (peak > measurement->peak_memory_kb) {
-          measurement->peak_memory_kb = peak;
-        }
-        const auto reserved = peak_reserved_kb(child);
-        if (reserved > measurement->peak_reserved_kb) {
-          measurement->peak_reserved_kb = reserved;
-        }
-      }
-      nanosleep(&interval, nullptr);
     }
+    running.store(false);
+    sampler.join();
   }
   if (WIFEXITED(status)) {
     return WEXITSTATUS(status);
