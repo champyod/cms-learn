@@ -54,7 +54,7 @@ export const SCHEMA_GATE: Gate = {
         {
           kind: "run",
           script:
-            "python3 -c \"import pathlib; p = pathlib.Path('deploy/plan/0001_init.json'); t = p.read_text(); p.write_text(t.replace('\\\"operation\\\": \\\"create\\\"', '\\\"operation\\\": \\\"update\\\"', 1))\"",
+            "bun -e \"const p = 'deploy/plan/0001_init.json'; const fs = require('node:fs'); const t = fs.readFileSync(p, 'utf8'); fs.writeFileSync(p, t.replace('\\\"operation\\\": \\\"create\\\"', '\\\"operation\\\": \\\"update\\\"', 1))\"",
           verify: "! sha256sum --quiet --check deploy/plan/CHECKSUMS",
         },
       ],

@@ -74,8 +74,7 @@ if ! PGHOST="$work" PGPORT="$port" PGDATABASE="$database" PGUSER=postgres \
 export CMSLEARN_DATABASE_URL="host=$work port=$port dbname=$database user=postgres"
 
 expected_tasks=$(find "$repo/content/tasks" -mindepth 2 -maxdepth 2 -name task.json | wc -l)
-expected_topics=$(python3 -c "import json,sys;print(len(json.load(open(sys.argv[1]))['topics']))" \
-  "$repo/content/topics.json" 2>/dev/null)
+expected_topics=$(bun -e 'console.log(JSON.parse(await Bun.file(process.argv.at(-1)).text()).topics.length)' "$repo/content/topics.json" 2>/dev/null)
 expected_examples=$(find "$repo/content/tasks" -name '*.in' | wc -l)
 
 first="$(env -u CMSLEARN_S3_ENDPOINT -u CMSLEARN_S3_REGION -u CMSLEARN_S3_BUCKET -u CMSLEARN_S3_ACCESS_KEY_ID -u CMSLEARN_S3_SECRET_ACCESS_KEY "$seeder" --content "$repo/content" 2>&1)"
@@ -116,12 +115,8 @@ third="$(env -u CMSLEARN_S3_ENDPOINT -u CMSLEARN_S3_REGION -u CMSLEARN_S3_BUCKET
 [ "$(psql_db 'SELECT version FROM content_seed')" = "$version_after_first" ] \
   && ok "a third import still reports version $version_after_first" || bad "a third import is still a no-op" "$third"
 
-expected_tracks=$(python3 -c "import json,sys;print(len(json.load(open(sys.argv[1]))['tracks']))" \
-  "$repo/content/tracks.json" 2>/dev/null)
-expected_stages=$(python3 -c "
-import json,sys
-print(sum(len(t['stages']) for t in json.load(open(sys.argv[1]))['tracks']))" \
-  "$repo/content/tracks.json" 2>/dev/null)
+expected_tracks=$(bun -e 'console.log(JSON.parse(await Bun.file(process.argv.at(-1)).text()).tracks.length)' "$repo/content/tracks.json" 2>/dev/null)
+expected_stages=$(bun -e 'console.log(JSON.parse(await Bun.file(process.argv.at(-1)).text()).tracks.reduce((sum, t) => sum + t.stages.length, 0))' "$repo/content/tracks.json" 2>/dev/null)
 
 tracks="$(psql_db 'SELECT count(*) FROM tracks')"
 stages="$(psql_db 'SELECT count(*) FROM track_stages')"
@@ -138,25 +133,23 @@ tags="$(psql_db 'SELECT count(*) FROM stage_tags')"
 # imported without touching a line of code. Re-importing the original must remove it again, because the
 # seeder owns it.
 cp -R "$repo/content" "$work/content"
-python3 - "$work/content/tracks.json" <<'PY_ADD'
-import json, sys
-path = sys.argv[1]
-with open(path) as handle:
-    data = json.load(handle)
-data["tracks"].append({
-    "id": "t-third",
-    "title": {"en": "Third route", "th": "เส้นทางที่สาม"},
-    "description": {"en": "A route the gate added.", "th": "เส้นทางที่เกตเพิ่มเข้ามา"},
-    "stages": [{
-        "id": "st-third-start",
-        "title": {"en": "Start", "th": "เริ่ม"},
-        "difficulty": {"min": 800, "max": 1200},
-        "tags": ["io", "sorting"],
-    }],
-})
-with open(path, "w") as handle:
-    json.dump(data, handle, ensure_ascii=False, indent=2)
-PY_ADD
+bun run - "$work/content/tracks.json" <<'JS_ADD'
+import { readFileSync, writeFileSync } from "node:fs";
+const path = process.argv[2];
+const data = JSON.parse(readFileSync(path, "utf8"));
+data.tracks.push({
+  id: "t-third",
+  title: { en: "Third route", th: "เส้นทางที่สาม" },
+  description: { en: "A route the gate added.", th: "เส้นทางที่เกตเพิ่มเข้ามา" },
+  stages: [{
+    id: "st-third-start",
+    title: { en: "Start", th: "เริ่ม" },
+    difficulty: { min: 800, max: 1200 },
+    tags: ["io", "sorting"],
+  }],
+});
+writeFileSync(path, JSON.stringify(data, null, 2));
+JS_ADD
 
 third_route="$(env -u CMSLEARN_S3_ENDPOINT -u CMSLEARN_S3_REGION -u CMSLEARN_S3_BUCKET -u CMSLEARN_S3_ACCESS_KEY_ID -u CMSLEARN_S3_SECRET_ACCESS_KEY "$seeder" --content "$work/content" 2>&1)"
 if [ $? -eq 0 ]; then
