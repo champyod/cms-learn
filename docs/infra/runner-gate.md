@@ -16,7 +16,7 @@ the wall time is the half nobody saw.
 
 | The gate needs | Where it comes from |
 |---|---|
-| g++ 16.2.0, clang 23.1.6, clang-tidy 23.1.6, cmake, ninja, bun 1.3.14 | the image |
+| g++ 16.2.0, clang 23.1.8, clang-tidy 23.1.8, cmake, ninja, bun 1.3.14 | the image |
 | `pgschema` 1.13.4 — every `api_*_e2e` case applies `deploy/plan` through `tools/apply-plan.sh`, which refuses any other version | this recipe: the pinned release binary, digest checked, on `PATH` |
 | `initdb`, `pg_ctl`, `psql` for those same cases | this recipe: `apt-get install postgresql postgresql-client` in a root phase |
 | a reachable object store for the store proof (`api_object_readers_e2e`) | this recipe: the store runs on the **host** (`docker run -d -p 8333:8333 chrislusf/seaweedfs:4.51 server -s3 -dir=/data`), and the gate reaches it by address through `CMSLEARN_S3_ENDPOINT=http://host.docker.internal:8333`. The gate container gets no docker CLI and no socket |

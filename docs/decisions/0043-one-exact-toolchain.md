@@ -92,3 +92,12 @@ and `g++ --version` in the same build layer.
 What cannot live in the image is named in `deploy/runner/README.md` rather than quietly mounted: the docker CLI and
 PostgreSQL's server binaries, which the store and visibility proofs use to start their own clusters — tools of the proof,
 not of the analyser, and a build image that can start containers holds privilege it has no use for.
+
+## 9. Amendment, 2026-12-17 — the apt snapshot rotated; the pin follows it
+
+The pinned package `1:23.1.6~++20261116014037+5b10d2d74929-1~exp1~20261116134151.96` is no longer served by
+`apt.llvm.org`'s trixie-23 suite (its old `.deb` answers 404; the suite now carries
+`1:23.1.8~++20261215074154+8bd1f7f0e771-1~exp1~20261215074216.107`). The rule in §2 is unchanged: the
+analyser stays one recorded version. The Dockerfile, `deploy/runner/README.md` and `docs/dependencies.md`
+now record that exact 23.1.8 package; the image must be rebuilt and its printed version checked before a gate
+result from it is evidence.
