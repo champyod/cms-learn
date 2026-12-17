@@ -26,7 +26,7 @@ constexpr std::string_view ANSWER_SHAPE =
     "unquoted). A value that is not valid JSON fails the whole plan.\n"
     "The object carries:\n"
     "  \"approach\": the specific idea this plan uses, named by what it maintains or how it moves (for example a "
-    "running prefix total, or halving the interval), never the family name you were told to build on;\n"
+    "running prefix total, or halving the interval), never a bare topic label;\n"
     "  \"intended_complexity\": exactly one of O(1), O(log n), O(n), O(n log n), O(n log^2 n), O(n^2), "
     "O(n^2 log n), O(n^3), O(n sqrt n) or O(2^n), written exactly as listed and with nothing else in the field, "
     "because the limit this task gets is derived from that one form;\n"
@@ -65,16 +65,6 @@ constexpr std::string_view ANSWER_SHAPE =
 constexpr std::string_view ROLE =
     "You plan one competitive-programming task for a school judge. You do not write it.";
 
-/// The four paradigm families a candidate is drawn from, by shard. A model cannot see the other candidates, so
-/// "write something different" converges: naming the family each candidate must use is what makes four answers
-/// four plans, and these four cover the shapes a school task is solved with rather than any one task's idea.
-constexpr std::array PARADIGM_BY_SHARD = {
-    std::string_view{"the most direct approach: try every candidate answer and pick the best one"},
-    std::string_view{"a cumulative or prefix technique: keep a running total, minimum or count as you scan once"},
-    std::string_view{"divide and conquer: split the input, solve each half, and combine the two answers"},
-    std::string_view{"dynamic programming over a position: at each index keep the best value that ends there"},
-};
-
 /// The theme each candidate places its task in, by shard. Naming the theme keeps the four settings different
 /// worlds rather than one world written four ways; the candidate still chooses the concrete setting inside it.
 constexpr std::array SETTING_THEME_BY_SHARD = {
@@ -87,6 +77,18 @@ constexpr std::array SETTING_THEME_BY_SHARD = {
 /// A model occasionally answers a well-formed request with text that is not the JSON object it was asked for.
 /// Asking the identical question again is the recovery; repairing the text would be a guess about what it meant.
 constexpr std::size_t MAX_ANSWERS_PER_CANDIDATE = 2;
+
+/// @brief The brief's topics as one list, e.g. "prefix-sums, range-query".
+auto topic_list(const std::vector<std::string>& topics) -> std::string {
+  auto joined = std::string{};
+  for (const auto& topic : topics) {
+    if (!joined.empty()) {
+      joined += ", ";
+    }
+    joined += topic;
+  }
+  return joined;
+}
 
 /// @brief The objects a candidate's concept takes: its stated concept, falling back to its approach.
 auto concept_objects(const CandidatePlan& candidate) -> std::vector<std::string> {
@@ -141,15 +143,22 @@ auto planner_prompt(const Brief& brief, std::size_t shard, std::size_t count) ->
   if (!data) {
     return std::unexpected(data.error());
   }
-  const auto index = (shard - 1) % PARADIGM_BY_SHARD.size();
+  const auto index = (shard - 1) % SETTING_THEME_BY_SHARD.size();
   auto prompt = std::string{ROLE};
   prompt += "\n\n";
   prompt += *data;
-  prompt += "\nThis is candidate " + std::to_string(shard) + " of " + std::to_string(count) +
-            ". Build this plan on " + std::string{PARADIGM_BY_SHARD[index]} +
-            ". The candidates must be four different families, so do not reach for another candidate's family "
-            "even when it is the better one for this task. Place the task in the theme \"" +
-            std::string{SETTING_THEME_BY_SHARD[index]} + "\".\n\n";
+  prompt += "\nThis is candidate " + std::to_string(shard) + " of " + std::to_string(count) + ". ";
+  if (brief.topics.size() >= 2) {
+    prompt += "The task teaches these topics: " + topic_list(brief.topics) +
+              ". Build a plan that uses these topics together in one task — say how each topic is used and how "
+              "they mix; do not replace them with a different technique. The candidates must be four different "
+              "plans: differ in how they combine the topics. ";
+  } else {
+    prompt += "The task teaches this topic: " + topic_list(brief.topics) +
+              ". Build a plan that uses this topic — say what it is used for; do not replace it with a different "
+              "technique. The candidates must be four different plans: differ in how they use the topic. ";
+  }
+  prompt += "Place the task in the theme \"" + std::string{SETTING_THEME_BY_SHARD[index]} + "\".\n\n";
   prompt += ANSWER_SHAPE;
   return prompt;
 }

@@ -122,6 +122,25 @@ TEST_CASE("each shard is told which candidate it is and what the teacher set", "
   CHECK(prompt->find("fits_bounds") != std::string::npos);
 }
 
+TEST_CASE("each shard is told which topics to mix and that the four candidates differ in the mix",
+          "[generate]") {
+  const auto two = cms::generate::planner_prompt(brief(), 1, 4);
+
+  REQUIRE(two.has_value());
+  CHECK(two->find("these topics: prefix-sums, range-query") != std::string::npos);
+  CHECK(two->find("uses these topics together in one task") != std::string::npos);
+  CHECK(two->find("how they mix") != std::string::npos);
+  CHECK(two->find("four different families") == std::string::npos);
+
+  auto single = brief();
+  single.topics = {"prefix-sums"};
+  const auto one = cms::generate::planner_prompt(single, 1, 4);
+
+  REQUIRE(one.has_value());
+  CHECK(one->find("this topic: prefix-sums") != std::string::npos);
+  CHECK(one->find("this topic") != std::string::npos);
+}
+
 TEST_CASE("a run below the floor of four is refused before a call", "[generate]") {
   auto client = planner_for(four_answers());
 
