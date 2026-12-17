@@ -46,10 +46,12 @@ docker run --rm --network host -v cms-runner-tools:/out alpine sh -c '
 docker run --rm -v cms-runner-tools:/out alpine chown 1000:1000 /out/pgschema
 ```
 
-Then one container: a root phase that installs the rest, and the gate as `runner`:
+Then one container: a root phase that installs the rest, and the gate as the host uid (`runner` when
+that is 1000, the uid the image names):
 
 ```sh
-docker run --rm --name cms-gate --network host --group-add 0 --user 0 \
+docker run --rm -i --name cms-gate --network host --group-add 0 --user 0 \
+  -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
   -v <tree>:/src \
   -v <vcpkg-installed>:/src/build/vcpkg_installed \
   -v <vcpkg-checkout>:/home/runner/.vcpkg \
@@ -60,9 +62,11 @@ docker run --rm --name cms-gate --network host --group-add 0 --user 0 \
   -w /src cms-runner:gcc16 bash -s <<'IN'
 apt-get update -qq && apt-get install -y -qq postgresql postgresql-client curl
 ln -sf /opt/bun-linux-x64/bun /usr/local/bin/bunx
+getent group "$HOST_GID" >/dev/null || groupadd -g "$HOST_GID" cms
+getent passwd "$HOST_UID" >/dev/null || useradd -u "$HOST_UID" -g "$HOST_GID" -M -d /home/runner -s /bin/bash cms
 mkdir -p /home/runner/.cache/{tmp,ccache,bun}
-chown -R 1000:1000 /src /home/runner/.cache /home/runner/.vcpkg
-exec setpriv --reuid=1000 --regid=1000 --groups=0 --inh-caps=-all --bounding-set=-all \
+chown -R "$HOST_UID:$HOST_GID" /src /home/runner/.cache /home/runner/.vcpkg
+exec setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --groups=0 --inh-caps=-all --bounding-set=-all \
   env HOME=/home/runner XDG_CACHE_HOME=/home/runner/.cache \
       CCACHE_DIR=/home/runner/.cache/ccache BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun \
       TMPDIR=/home/runner/.cache/tmp VCPKG_ROOT=/home/runner/.vcpkg \
@@ -74,9 +78,13 @@ IN
 ```
 
 `<tree>`, `<cache>`, `<vcpkg-checkout>` and `<vcpkg-installed>` are volumes or directories owned by
-uid/gid 1000. A fresh vcpkg cache builds the whole package tree inside the container on the first
-run; later runs reuse it. The store is started before the gate and reached at
-`host.docker.internal`, so the container needs no daemon access of any kind.
+the host's uid/gid. The recipe carries the host `HOST_UID`/`HOST_GID` into the container and the
+root phase creates that passwd entry when the image has no user with that id (`runner` is 1000): the
+scratch PostgreSQL cluster's owner is resolved with `id -un`, so a uid with no entry fails
+`initdb` with `id: cannot find name for user ID <uid>` and `[!!] initdb failed`. A fresh vcpkg
+cache builds the whole package tree inside the container on the first run; later runs reuse it. The
+store is started before the gate and reached at `host.docker.internal`, so the container needs no
+daemon access of any kind.
 
 Prove which tree the gate is about to judge. `<tree>` may be a volume with no `.git`, so compare
 hashes rather than trust the copy date: make a manifest from the commit on the side that has git, and
@@ -105,10 +113,13 @@ a tree nobody can name is a verdict about nothing.
   version renders a different plan`, and that message points at `docs/dependencies.md`. The digest to
   check against is the one `deploy/schema/Dockerfile` builds the deploy image from.
 - **Both phases name their user; the image's default is not a decision.** The container starts with
-  `--user 0`, the root phase proves `id -u` is 0 before it touches dpkg and creates uid 1000 when the
-  image has no such user, and the gate runs as 1000 (`docker exec -u 1000`, or the `setpriv` drop
+  `--user 0`, the root phase proves `id -u` is 0 before it touches dpkg and creates the host uid's
+  passwd entry when the image has no user with that id, and the gate runs as that uid (`setpriv` drop
   below). An image tag that changes its default user then moves nothing: a phase that is root by
   coincidence is the same defect class as a result decided by machine speed.
+- **The gate container reads its script from stdin, so it needs `-i`.** Without `-i` `bash -s`
+  receives an empty script, exits 0, and the recipe looks like a passing run that ran no case; the
+  manifest check below carries the same flag for the same reason.
 - **`/src` must belong to 1000.** The root phase runs `apt-get` as root; anything it creates under the
   tree (a log directory, for instance) would be refused to the gate afterwards. Chown the tree after
   the install, in the same container.
