@@ -30,6 +30,8 @@ constexpr std::string_view PROGRAM = "oracle";
 constexpr std::string_view CASE_IN = "case.in";
 constexpr std::string_view CASE_OUT = "case.out";
 constexpr std::string_view COMPILE_ERROR = "compile.err";
+constexpr std::string_view MEASURE_GUARD = "measure_guard.cpp";
+constexpr std::string_view PEAK_FILE = "peak.txt";
 constexpr int COMPILE_WALL_SECONDS = 120;
 constexpr std::int64_t FLOOR_WALL_SECONDS = 30;
 constexpr std::int64_t GRACE_SECONDS = 2;
@@ -37,6 +39,39 @@ constexpr std::int64_t MILLISECONDS_PER_SECOND = 1000;
 /// How often the parent samples the child's own high-water mark while it runs. Small enough that a program of a few
 /// milliseconds is sampled many times, large enough that a ten-second one does not spend the parent's time on it.
 constexpr long POLL_NANOSECONDS = 100'000;
+
+/// Linked into the measured program so the process reports its own high-water marks at exit: a run shorter than the
+/// sampler's first turn finishes before the status file is read, and both marks vanish with the process, so the
+/// parent's sampler alone could report a fast program's footprint as unreadable. The sampler stays as the fallback
+/// for a program that leaves through _exit or a signal and never runs the destructor.
+constexpr std::string_view MEASURE_GUARD_SOURCE = R"(#include <cstdio>
+namespace {
+__attribute__((destructor)) void cms_report_peaks() {
+  auto status = std::fopen("/proc/self/status", "r");
+  if (status == nullptr) {
+    return;
+  }
+  long long hwm = 0;
+  long long peak = 0;
+  char line[256];
+  while (std::fgets(line, sizeof line, status) != nullptr) {
+    if (std::sscanf(line, "VmHWM: %lld", &hwm) != 1) {
+      std::sscanf(line, "VmPeak: %lld", &peak);
+    }
+  }
+  std::fclose(status);
+  if (hwm <= 0 || peak <= 0) {
+    return;
+  }
+  auto out = std::fopen("peak.txt", "w");
+  if (out == nullptr) {
+    return;
+  }
+  std::fprintf(out, "%lld %lld\n", hwm, peak);
+  std::fclose(out);
+}
+}
+)";
 
 auto read_text(const std::filesystem::path& path) -> std::string {
   auto stream = std::ifstream{path, std::ios::binary};
@@ -207,9 +242,16 @@ auto run_program_measured(std::string_view source, std::string_view input, std::
   if (!write_text(directory / SOURCE, source) || !write_text(directory / CASE_IN, input)) {
     return std::unexpected(Error::make(ErrorCode::unavailable, "the program's scratch files could not be written"));
   }
-  const auto compile = run_child({std::string{COMPILER}, "-std=c++17", "-O2", "-pipe", "-o",
-                                  std::string{PROGRAM}, std::string{SOURCE}},
-                                 directory, "/dev/null", directory / COMPILE_ERROR, COMPILE_WALL_SECONDS, nullptr);
+  if (measurement != nullptr && !write_text(directory / MEASURE_GUARD, MEASURE_GUARD_SOURCE)) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, "the measurement guard could not be written"));
+  }
+  auto compile_arguments = std::vector<std::string>{std::string{COMPILER}, "-std=c++17", "-O2", "-pipe", "-o",
+                                                    std::string{PROGRAM}, std::string{SOURCE}};
+  if (measurement != nullptr) {
+    compile_arguments.push_back(std::string{MEASURE_GUARD});
+  }
+  const auto compile = run_child(compile_arguments, directory, "/dev/null", directory / COMPILE_ERROR,
+                                 COMPILE_WALL_SECONDS, nullptr);
   if (compile != 0) {
     return std::unexpected(Error::make(
         ErrorCode::invalid_argument,
@@ -231,14 +273,25 @@ auto run_program_measured(std::string_view source, std::string_view input, std::
   if (measurement != nullptr) {
     measurement->time_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(finished - started).count();
-    if (measurement_value.peak_memory_kb == 0 || measurement_value.peak_reserved_kb == 0) {
+    auto peak_memory_kb = measurement_value.peak_memory_kb;
+    auto peak_reserved_kb = measurement_value.peak_reserved_kb;
+    const auto reported = read_text(directory / PEAK_FILE);
+    auto stream = std::istringstream{reported};
+    auto reported_memory_kb = std::int64_t{0};
+    auto reported_reserved_kb = std::int64_t{0};
+    if (stream >> reported_memory_kb >> reported_reserved_kb && reported_memory_kb > 0 &&
+        reported_reserved_kb > 0) {
+      peak_memory_kb = reported_memory_kb;
+      peak_reserved_kb = reported_reserved_kb;
+    }
+    if (peak_memory_kb == 0 || peak_reserved_kb == 0) {
       return std::unexpected(Error::make(
           ErrorCode::unavailable,
           "answered the case but its peak used and reserved memory could not both be read from /proc/<pid>/status, "
           "so the limits it has to fit cannot be measured"));
     }
-    measurement->peak_memory_kb = measurement_value.peak_memory_kb;
-    measurement->peak_reserved_kb = measurement_value.peak_reserved_kb;
+    measurement->peak_memory_kb = peak_memory_kb;
+    measurement->peak_reserved_kb = peak_reserved_kb;
   }
   auto answer = read_text(directory / CASE_OUT);
   if (answer.find_first_not_of(" \t\r\n") == std::string::npos) {
