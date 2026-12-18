@@ -35,6 +35,10 @@ auto plan_setting(db::connection& database, const std::vector<CatalogueEntry>& c
     return std::unexpected(
         Error::make(ErrorCode::invalid_argument, std::string{key} + " expects a " + entry->kind));
   }
+  const auto refusal = key_refusal(entry->key, value);
+  if (!refusal.empty()) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument, refusal));
+  }
   if (!is_actor_kind(author.kind)) {
     return std::unexpected(Error::make(
         ErrorCode::invalid_argument,

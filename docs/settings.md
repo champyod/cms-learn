@@ -84,6 +84,9 @@ The retention notice is the public sentence a guardian reads on the signup page 
 ADR 0064 decides the rule — data lives as long as the account does — and a school replaces this sentence
 in its own voice; both pages read the same setting, so they cannot say different things.
 
+`site.name` is rendered, autoescaped, in every page's title and header, and is capped at 120 code points
+with control characters refused at write (ADR 0072).
+
 ### Brand and navigation
 
 | Key | Kind | Tier | Default | Reload |

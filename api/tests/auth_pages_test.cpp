@@ -80,6 +80,25 @@ TEST_CASE("the sign-in form carries neither a password nor an email value", "[we
   CHECK_FALSE(contains(email, "value="));
 }
 
+TEST_CASE("a page renders the stored site name in its title and header", "[web][unit]") {
+  const auto page = render("signin.html",
+                           cms::api::signin_model(cms::api::choose_locale("en", ""),
+                                                  "Example Academy", ""));
+  REQUIRE(page.has_value());
+  CHECK(contains(*page, "<title>Example Academy</title>"));
+  CHECK(contains(*page, ">Example Academy</a>"));
+  CHECK_FALSE(contains(*page, "<title>CMS Learn</title>"));
+}
+
+TEST_CASE("a site name carrying markup reaches the page as text, never as script", "[web][unit]") {
+  const auto page = render("signin.html",
+                           cms::api::signin_model(cms::api::choose_locale("en", ""),
+                                                  "<script>alert(1)</script>", ""));
+  REQUIRE(page.has_value());
+  CHECK(contains(*page, "&lt;script&gt;alert(1)&lt;/script&gt;"));
+  CHECK_FALSE(contains(*page, "<script>alert(1)</script>"));
+}
+
 TEST_CASE("the sign-up form carries no password value", "[web][unit]") {
   const auto page = render("signup.html", signup_page_model(cms::api::choose_locale("en", "")));
   REQUIRE(page.has_value());

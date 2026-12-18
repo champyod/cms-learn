@@ -42,7 +42,7 @@ export function Layout({ mode, site_name, heading, body }: LayoutProps) {
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>{site_name}</title>
+        <title>{slot(mode, "site_name", site_name)}</title>
         <link rel="stylesheet" href="/static/app.css" />
         <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
         {/* Pinned: htmx 4.0.0, vendored under web/public so production fetches nothing at runtime. The
@@ -52,7 +52,7 @@ export function Layout({ mode, site_name, heading, body }: LayoutProps) {
       <body className="min-h-dvh bg-base-100 text-base-content">
         <header className="navbar mx-auto max-w-5xl gap-4 border-b border-base-300 px-4">
           <a className="font-semibold tracking-tight" href="/">
-            {site_name}
+            {slot(mode, "site_name", site_name)}
           </a>
           <nav className="ms-auto flex items-center gap-3 text-sm">
             <a className="link link-hover" href="/">
