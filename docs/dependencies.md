@@ -23,7 +23,11 @@ and enables `s3` alone; the dependency list and the version of each service are 
 `~/.local/share/vcpkg/ports/aws-sdk-cpp/vcpkg.json`.
 
 Exact baseline versions are resolved at configure time by vcpkg and recorded in `vcpkg-lock` output;
-the two overlay ports are the ones that differ from the registry.
+the two overlay ports are the ones that differ from the registry. The drogon overlay also carries one
+local patch the registry does not (`vcpkg-ports/drogon/0004-db-client-teardown.patch`): the last
+`DbClient` reference released inside a DbLoop callback destroyed the loop pool on that same thread and
+`EventLoopThread`'s destructor joined itself (drogon issue #2552, `Resource deadlock avoided`), so
+the pool is held in a `unique_ptr` and torn down on a helper thread in that case.
 
 ### OpenSSL 4.x is deliberately not taken
 

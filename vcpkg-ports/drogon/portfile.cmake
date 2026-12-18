@@ -5,6 +5,13 @@
 # Two registry patches are absent here. 0004 rewrites drogon_ctl view generation and does not apply
 # to this release; this project renders with Inja and never enables the ctl feature. 0005 backports a
 # chunked-encoding fix into 1.9.13 that this release already contains.
+#
+# 0004-db-client-teardown.patch is ours, not a registry patch: the last DbClient shared_ptr can be
+# released inside a DbLoop callback, and destroying the loop pool on that thread made
+# EventLoopThread::~EventLoopThread join itself (std::system_error: Resource deadlock avoided) and
+# abort the process (upstream drogon issue #2552, open; upstream PR #2556 takes the same shape). It
+# holds the pool in a unique_ptr and defers its teardown to a helper thread when the destructor runs
+# on a loop thread; drop the patch when a drogon release carries the fix.
 vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO drogonframework/drogon
@@ -15,6 +22,7 @@ vcpkg_from_github(
         0001-vcpkg.patch
         0002-drogon-config.patch
         0003-deps-redis.patch
+        0004-db-client-teardown.patch
 )
 
 vcpkg_check_features(
