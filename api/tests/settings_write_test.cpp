@@ -131,6 +131,40 @@ TEST_CASE("the site name accepts its own alphabet and refuses what would break a
   CHECK(invalid_utf8.find("UTF-8") != std::string::npos);
 }
 
+TEST_CASE("the site tagline accepts its own alphabet and refuses what would break a page",
+          "[settings][write][unit]") {
+  CHECK(cms::api::key_refusal("site.tagline", "Learn competitive programming").empty());
+  // Thai consonants, vowels and marks: each code point is a multi-byte UTF-8 sequence, so a rule that
+  // counted bytes rather than code points would refuse a tagline this short.
+  CHECK(cms::api::key_refusal("site.tagline",
+                              "\xE0\xB8\xA3\xE0\xB8\xB1\xE0\xB8\x9A"
+                              "\xE0\xB8\xAA\xE0\xB8\xA1\xE0\xB8\xB1"
+                              "\xE0\xB8\x84\xE0\xB8\xA3")
+            .empty());
+  CHECK(cms::api::key_refusal("site.tagline", "").empty());
+  CHECK(cms::api::key_refusal("site.tagline", std::string(cms::api::TAGLINE_MAX_CODE_POINTS, 'a'))
+            .empty());
+  // Longer than a site name may be, still within the tagline's own cap.
+  CHECK(cms::api::SITE_NAME_MAX_CODE_POINTS < cms::api::TAGLINE_MAX_CODE_POINTS);
+
+  const auto too_long = cms::api::key_refusal(
+      "site.tagline", std::string(cms::api::TAGLINE_MAX_CODE_POINTS + 1, 'a'));
+  CHECK(too_long.find("site.tagline") != std::string::npos);
+  CHECK(too_long.find("160") != std::string::npos);
+
+  const auto newline = cms::api::key_refusal("site.tagline", "Line\nBreak");
+  CHECK(newline.find("site.tagline") != std::string::npos);
+  CHECK(newline.find("control") != std::string::npos);
+
+  const auto remove = cms::api::key_refusal("site.tagline", "Tag\x7F" "line");
+  CHECK(remove.find("site.tagline") != std::string::npos);
+  CHECK(remove.find("control") != std::string::npos);
+
+  const auto invalid_utf8 = cms::api::key_refusal("site.tagline", "bad \xC3");
+  CHECK(invalid_utf8.find("site.tagline") != std::string::npos);
+  CHECK(invalid_utf8.find("UTF-8") != std::string::npos);
+}
+
 TEST_CASE("a catalogued setting is written and read back", "[settings][write][live]") {
   if (!has_live_database()) {
     SKIP("CMSLEAN_TEST_DSN is not set");

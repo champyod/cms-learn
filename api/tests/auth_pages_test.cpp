@@ -99,6 +99,29 @@ TEST_CASE("a site name carrying markup reaches the page as text, never as script
   CHECK_FALSE(contains(*page, "<script>alert(1)</script>"));
 }
 
+TEST_CASE("a site tagline renders under the brand only when it is non-empty", "[web][unit]") {
+  const auto locale = cms::api::choose_locale("en", "");
+  const auto shown = render(
+      "signin.html",
+      cms::api::signin_model(locale, "CMS Learn", "", "Learn competitive programming"));
+  REQUIRE(shown.has_value());
+  CHECK(contains(*shown, "Learn competitive programming"));
+
+  const auto hidden = render("signin.html", cms::api::signin_model(locale, "CMS Learn", ""));
+  REQUIRE(hidden.has_value());
+  CHECK_FALSE(contains(*hidden, "Learn competitive programming"));
+}
+
+TEST_CASE("a site tagline carrying markup reaches the page as text, never as script", "[web][unit]") {
+  const auto page = render(
+      "signin.html",
+      cms::api::signin_model(cms::api::choose_locale("en", ""), "CMS Learn", "",
+                             "<script>tag(1)</script>"));
+  REQUIRE(page.has_value());
+  CHECK(contains(*page, "&lt;script&gt;tag(1)&lt;/script&gt;"));
+  CHECK_FALSE(contains(*page, "<script>tag(1)</script>"));
+}
+
 TEST_CASE("the sign-up form carries no password value", "[web][unit]") {
   const auto page = render("signup.html", signup_page_model(cms::api::choose_locale("en", "")));
   REQUIRE(page.has_value());
@@ -146,7 +169,7 @@ TEST_CASE("the settings model renders one group and marks every secret value sea
 TEST_CASE("the settings model offers only what a service reads, and states what a change costs", "[web][unit]") {
   const auto locale = cms::api::choose_locale("en", "");
   const auto model = cms::api::settings_model(locale, "CMS Learn", sample_settings(), "site");
-  // site.name is read by the page itself; site.tagline is catalogued and read by nothing, so it is not offered (ADR 0054 §6).
+  // site.name is read by the page itself; site.maintenance_mode is catalogued and read by nothing, so it is not offered (ADR 0054 §6).
   REQUIRE(model["settings"].size() == 1);
   CHECK(model["settings"][0]["key"] == "site.name");
   CHECK(model["settings"][0]["scope"] == "site");

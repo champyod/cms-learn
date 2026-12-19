@@ -18,6 +18,12 @@ namespace cms::api {
 /// is still a page.
 [[nodiscard]] std::string site_name_of(const SettingsStore& store);
 
+/// @brief The installation's own tagline, as the settings row publishes it.
+///
+/// @return The stored `site.tagline`, or an empty string when the row is absent: an empty tagline renders no
+/// element in the header rather than a placeholder nobody wrote.
+[[nodiscard]] std::string site_tagline_of(const SettingsStore& store);
+
 /// @brief The site's retention sentence: the stored `site.retention_notice`, or the declared default.
 ///
 /// The page that holds the rule and the notice beside the signup form both read this one value, so they say
@@ -30,6 +36,7 @@ namespace cms::api {
 /// @param site_name The installation's own name.
 /// @param settings The visible settings, already redacted by `visible_settings`.
 /// @param requested_group The group the query asked for; the first group when it names none or an unknown one.
+/// @param site_tagline The installation's own tagline; empty renders no tagline in the shell.
 /// @return The model for one group. A secret's value is replaced with an empty string here as well as being
 /// redacted upstream, so a template that lost its tier branch still could not render one.
 ///
@@ -37,7 +44,8 @@ namespace cms::api {
 /// would put words on the admin page that no source in this repository authored.
 [[nodiscard]] nlohmann::json settings_model(const Locale& locale, std::string_view site_name,
                                             const std::vector<VisibleSetting>& settings,
-                                            std::string_view requested_group);
+                                            std::string_view requested_group,
+                                            std::string_view site_tagline = {});
 
 /// @brief One setting as the field the admin surface renders.
 /// @param setting A visible setting, already redacted by `visible_settings`.

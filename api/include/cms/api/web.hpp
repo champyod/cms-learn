@@ -65,28 +65,33 @@ struct LevelView {
   bool is_learner{false};
 };
 
-/// @brief The fields every page's shell reads: locale, the language switch, the site name, navigation and
-/// footer.
+/// @brief The fields every page's shell reads: locale, the language switch, the site name, the tagline,
+/// navigation and footer.
 ///
 /// @param locale The locale the page is rendered in.
 /// @param site_name The installation's own name.
 /// @param levels The rungs the shell's meter offers, and the learner's own rung.
+/// @param site_tagline The installation's own tagline; empty renders no tagline in the header.
 /// @return The shared part of a page model, built once so a second page cannot present a different shell.
 ///
 /// The meter is the shell's, not a page's: it sits immediately before the language switch on every page
 /// that carries a learner, so no page can offer a different control.
 [[nodiscard]] nlohmann::json shell_model(const Locale& locale, std::string_view site_name,
-                                         const LevelView& levels);
+                                         const LevelView& levels,
+                                         std::string_view site_tagline = {});
 
 /// @brief Builds the model `home.html` renders from.
 ///
 /// @param locale The locale to render in.
 /// @param tracks The curriculum to list.
 /// @param site_name The installation's own name.
+/// @param levels The rungs the shell's meter offers, and the learner's own rung.
+/// @param site_tagline The installation's own tagline; empty renders no tagline in the header.
 /// @return The model, with every word the locale cannot supply replaced by the other locale's.
 [[nodiscard]] nlohmann::json home_model(const Locale& locale,
                                         const std::vector<bank::Track>& tracks,
-                                        std::string_view site_name, const LevelView& levels);
+                                        std::string_view site_name, const LevelView& levels,
+                                        std::string_view site_tagline = {});
 
 /// @brief One task as its page reads it: metadata, both statement locales and the first example.
 ///
@@ -112,12 +117,15 @@ struct TaskPage {
 /// @param locale The locale to render in.
 /// @param task The task the route resolved and may serve.
 /// @param site_name The installation's own name.
+/// @param levels The rungs the shell's meter offers, and the learner's own rung.
+/// @param site_tagline The installation's own tagline; empty renders no tagline in the header.
 /// @return The model, with the same locale fallback the home page uses.
 ///
 /// `starter_source` is always empty: the content model defines no starter file, and the field must never
 /// fall back to the reference solution.
 [[nodiscard]] nlohmann::json task_model(const Locale& locale, const TaskPage& task,
-                                        std::string_view site_name, const LevelView& levels);
+                                        std::string_view site_name, const LevelView& levels,
+                                        std::string_view site_tagline = {});
 
 /// @brief One row of the all-tasks page: what a learner chooses a task by, and nothing more.
 struct TaskListItem {
@@ -151,22 +159,27 @@ struct TaskListPage {
 /// @param page The filters the request applied and the tasks the filters left.
 /// @param vocabulary Every topic the filter may offer, so a chip is named the same way everywhere.
 /// @param site_name The installation's own name.
+/// @param levels The rungs the shell's meter offers, and the learner's own rung.
+/// @param site_tagline The installation's own tagline; empty renders no tagline in the header.
 /// @return The model, with the same locale fallback the other pages use.
 [[nodiscard]] nlohmann::json task_list_model(const Locale& locale, const TaskListPage& page,
                                              const std::vector<bank::Topic>& vocabulary,
-                                             std::string_view site_name, const LevelView& levels);
+                                             std::string_view site_name, const LevelView& levels,
+                                             std::string_view site_tagline = {});
 
 /// @brief Builds the model `progress.html` renders from.
 ///
 /// @param locale The locale to render in.
 /// @param view What the learner's own `progress` rows say, already counted per topic.
 /// @param site_name The installation's own name.
+/// @param site_tagline The installation's own tagline; empty renders no tagline in the header.
 /// @return The model, with the same locale fallback every page uses.
 ///
 /// A topic with no rows is marked untried rather than ranked: the schema holds no threshold, so this model
 /// has no way to call a topic weak and does not pretend to.
 [[nodiscard]] nlohmann::json progress_model(const Locale& locale, const ProgressView& view,
-                                            std::string_view site_name);
+                                            std::string_view site_name,
+                                            std::string_view site_tagline = {});
 
 /// @brief Builds the model `policy.html` renders from.
 ///
@@ -174,10 +187,12 @@ struct TaskListPage {
 /// @param site_name The installation's own name.
 /// @param retention_notice The site's own retention sentence, the one public setting both this page and the
 /// signup notice render.
+/// @param site_tagline The installation's own tagline; empty renders no tagline in the header.
 /// @return The model. The sentence is the site's text, never a copy held in this file, so the page and the
 /// signup form cannot say different things.
 [[nodiscard]] nlohmann::json policy_model(const Locale& locale, std::string_view site_name,
-                                          std::string_view retention_notice);
+                                          std::string_view retention_notice,
+                                          std::string_view site_tagline = {});
 
 /// @brief Renders one template of @p template_root against @p model.
 ///

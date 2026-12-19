@@ -62,7 +62,7 @@ for the exploit/misuse path named in the card.
 
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
-| AF-site.tagline-1 | Render the tagline under the brand on every page when non-empty; omit the element when empty | A: one shell-model field + empty check in the layout — pro: default empty costs nothing; con: needs a length cap and escaping. B: meta description only — pro: SEO; con: invisible to users | intended: a one-line site description appears; exploit: markup/overlong text — autoescape, cap ~160, reject control chars | S | **ON** |
+| AF-site.tagline-1 | Render the tagline under the brand on every page when non-empty; omit the element when empty | A: one shell-model field + empty check in the layout — pro: default empty costs nothing; con: needs a length cap and escaping. B: meta description only — pro: SEO; con: invisible to users | intended: a one-line site description appears; exploit: markup/overlong text — autoescape, cap ~160, reject control chars | S | **ON** · accepted 2026-12-19 (ADR 0072) |
 | AF-site.tagline-2 | Use the tagline as an unescaped HTML banner | A: escaped text (AF-1) — safe; B: raw HTML — con: public-tier stored XSS | exploit: script in tagline executes for every anonymous visitor | S | **OFF** |
 
 ### `site.base_url` — text · operator · hot — current: unread
@@ -835,3 +835,4 @@ Accepted decisions are appended here and in `docs/decisions/0072-adaptive-featur
 | AF-site.name-1 | accepted: enable | 2026-12-18 | docs/decisions/0072-adaptive-features.md |
 | AF-site.name-2 | accepted: enable | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
 | AF-site.name-3 | decided: disable raw HTML; keep escaped text (sanitized and raw options rejected) | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
+| AF-site.tagline-1 | accepted: enable | 2026-12-19 | docs/decisions/0072-adaptive-features.md |

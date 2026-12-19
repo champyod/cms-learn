@@ -182,6 +182,78 @@ stored="$(psql_db -c "SELECT value_text FROM settings WHERE key = 'site.name'")"
 [ "$stored" = "<script>alert(1)</script>" ] && ok "the refused site name leaves the row unchanged" \
   || bad "the refused site name leaves the row unchanged" "stored: ${stored:-nothing}"
 
+# The stored site tagline renders under the brand on every page, and an empty tagline renders no element.
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.tagline=Learn competitive programming" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "a site tagline is accepted from a live session" \
+  || bad "a site tagline is accepted from a live session" "HTTP $status: $body"
+signin_tagline="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin?lang=en")"
+case "$signin_tagline" in
+  *'Learn competitive programming'*) ok "every page renders the stored tagline in the header" ;;
+  *) bad "every page renders the stored tagline in the header" "the sign-in page does not carry the written tagline" ;;
+esac
+
+# Markup in the stored tagline is text, never script: the write accepts it and the page escapes it.
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.tagline=<script>tag(1)</script>" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "a tagline carrying markup is stored as text" \
+  || bad "a tagline carrying markup is stored as text" "HTTP $status: $body"
+stored="$(psql_db -c "SELECT value_text FROM settings WHERE key = 'site.tagline'")"
+[ "$stored" = "<script>tag(1)</script>" ] && ok "the stored tagline keeps the markup as bytes" \
+  || bad "the stored tagline keeps the markup as bytes" "stored: ${stored:-nothing}"
+signin_tagline_markup="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin?lang=en")"
+case "$signin_tagline_markup" in
+  *'&lt;script&gt;tag(1)&lt;/script&gt;'*) ok "every page escapes stored tagline markup as text" ;;
+  *) bad "every page escapes stored tagline markup as text" "the sign-in page does not carry the escaped tagline" ;;
+esac
+case "$signin_tagline_markup" in
+  *'<script>tag(1)</script>'*) bad "a stored markup tagline never runs as script" "the page carries a raw script tag" ;;
+  *) ok "a stored markup tagline never runs as script" ;;
+esac
+
+# Control characters are refused at the write, and the row keeps the value it already held.
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.tagline=Line"$'\n'"Break" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "400" ] && ok "a tagline carrying a control character is refused" \
+  || bad "a tagline carrying a control character is refused" "HTTP $status: $body"
+case "$body" in
+  *site.tagline*) ok "the refusal names the tagline field" ;;
+  *) bad "the refusal names the tagline field" "got: ${body:-nothing}" ;;
+esac
+stored="$(psql_db -c "SELECT value_text FROM settings WHERE key = 'site.tagline'")"
+[ "$stored" = "<script>tag(1)</script>" ] && ok "the refused tagline leaves the row unchanged" \
+  || bad "the refused tagline leaves the row unchanged" "stored: ${stored:-nothing}"
+
+# An empty tagline clears the row and the header no longer carries a tagline element.
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.tagline=" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "an empty tagline is accepted" \
+  || bad "an empty tagline is accepted" "HTTP $status: $body"
+stored="$(psql_db -c "SELECT value_text FROM settings WHERE key = 'site.tagline'")"
+[ -z "$stored" ] && ok "an empty tagline empties the row" \
+  || bad "an empty tagline empties the row" "stored: ${stored:-nothing}"
+signin_cleared="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin?lang=en")"
+case "$signin_cleared" in
+  *'tag(1)'*) bad "an empty tagline removes the tagline element" "the page still carries the old tagline" ;;
+  *) ok "an empty tagline removes the tagline element" ;;
+esac
+
 # The page a person lands on says a secret is stored and that it is sealed; it never renders the value.
 # The page needs settings:read, which the writing session's role now holds, and it shows one group at a time: fetch the
 # mail group, where the secret is rendered.
@@ -202,7 +274,11 @@ case "$page_site" in
   *) bad "a setting a service reads is offered" "site.name is missing" ;;
 esac
 case "$page_site" in
-  *'name="site.tagline"'*) bad "a catalogued-but-unread setting is not offered" "site.tagline is on the page" ;;
+  *'name="site.tagline"'*) ok "a setting a service reads is offered" ;;
+  *) bad "a setting a service reads is offered" "site.tagline is missing" ;;
+esac
+case "$page_site" in
+  *'name="site.maintenance_mode"'*) bad "a catalogued-but-unread setting is not offered" "site.maintenance_mode is on the page" ;;
   *) ok "a catalogued-but-unread setting is not offered" ;;
 esac
 missing="$(printf '%s' "$page_site" | python3 -c '

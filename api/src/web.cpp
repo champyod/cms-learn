@@ -193,10 +193,10 @@ auto label(const Locale& locale, std::string_view english, std::string_view thai
   return std::string{fallback};
 }
 
-/// The shell fields every page fills the same way: locale, the language switch, the site name, navigation
-/// and footer. One function so a second page cannot present a different shell than the first.
-auto shell_model(const Locale& locale, std::string_view site_name, const LevelView& levels)
-    -> nlohmann::json {
+/// The shell fields every page fills the same way: locale, the language switch, the site name, the tagline,
+/// navigation and footer. One function so a second page cannot present a different shell than the first.
+auto shell_model(const Locale& locale, std::string_view site_name, const LevelView& levels,
+                 std::string_view site_tagline) -> nlohmann::json {
   const auto& words = words_for(locale);
   const auto other_words = words_for(Locale{.code = locale.other, .other = locale.code});
 
@@ -205,6 +205,8 @@ auto shell_model(const Locale& locale, std::string_view site_name, const LevelVi
   data["other_locale"] = locale.other;
   data["other_locale_label"] = std::string{other_words.heading};
   data["site_name"] = std::string{site_name};
+  data["site_tagline"] = std::string{site_tagline};
+  data["has_tagline"] = !site_tagline.empty();
   data["is_signed_in"] = false;
   data["nav"] = {{"curriculum", std::string{words.curriculum}},
                  {"tasks", std::string{words.tasks}},
@@ -240,9 +242,10 @@ auto shell_model(const Locale& locale, std::string_view site_name, const LevelVi
 
 
 auto home_model(const Locale& locale, const std::vector<bank::Track>& tracks,
-                std::string_view site_name, const LevelView& levels) -> nlohmann::json {
+                std::string_view site_name, const LevelView& levels,
+                std::string_view site_tagline) -> nlohmann::json {
   const auto& words = words_for(locale);
-  auto data = shell_model(locale, site_name, levels);
+  auto data = shell_model(locale, site_name, levels, site_tagline);
   data["heading"] = std::string{words.heading};
   data["lede"] = std::string{words.lede};
   data["band_label"] = std::string{words.band};
@@ -271,9 +274,9 @@ auto home_model(const Locale& locale, const std::vector<bank::Track>& tracks,
 }
 
 auto task_model(const Locale& locale, const TaskPage& task, std::string_view site_name,
-                const LevelView& levels) -> nlohmann::json {
+                const LevelView& levels, std::string_view site_tagline) -> nlohmann::json {
   const auto& words = words_for(locale);
-  auto data = shell_model(locale, site_name, levels);
+  auto data = shell_model(locale, site_name, levels, site_tagline);
   data["example_label"] = std::string{words.example_label};
   data["source_label"] = std::string{words.source_label};
   data["submit_label"] = std::string{words.submit_label};
@@ -296,9 +299,9 @@ auto task_model(const Locale& locale, const TaskPage& task, std::string_view sit
 
 auto task_list_model(const Locale& locale, const TaskListPage& page,
                      const std::vector<bank::Topic>& vocabulary, std::string_view site_name,
-                     const LevelView& levels) -> nlohmann::json {
+                     const LevelView& levels, std::string_view site_tagline) -> nlohmann::json {
   const auto& words = words_for(locale);
-  auto data = shell_model(locale, site_name, levels);
+  auto data = shell_model(locale, site_name, levels, site_tagline);
   data["heading"] = std::string{words.list_heading};
   data["lede"] = std::string{words.list_lede};
   data["level_label"] = std::string{words.level};
@@ -365,9 +368,10 @@ auto task_list_model(const Locale& locale, const TaskListPage& page,
   return data;
 }
 
-auto progress_model(const Locale& locale, const ProgressView& view, std::string_view site_name)
-    -> nlohmann::json {  const auto& words = words_for(locale);
-  auto data = shell_model(locale, site_name, LevelView{});
+auto progress_model(const Locale& locale, const ProgressView& view, std::string_view site_name,
+                    std::string_view site_tagline) -> nlohmann::json {
+  const auto& words = words_for(locale);
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline);
   data["heading"] = std::string{words.progress_heading};
   data["lede"] = std::string{words.progress_lede};
   data["attempted_label"] = std::string{words.attempted};
@@ -395,9 +399,9 @@ auto progress_model(const Locale& locale, const ProgressView& view, std::string_
   return data;
 }
 
-auto policy_model(const Locale& locale, std::string_view site_name, std::string_view retention_notice)
-    -> nlohmann::json {
-  auto data = shell_model(locale, site_name, LevelView{});
+auto policy_model(const Locale& locale, std::string_view site_name, std::string_view retention_notice,
+                  std::string_view site_tagline) -> nlohmann::json {
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline);
   data["heading"] = label(locale, "Privacy and retention", "ความเป็นส่วนตัวและการเก็บข้อมูล");
   data["lede"] = label(locale, "What happens to a learner's data", "ข้อมูลของผู้เรียนได้รับการดูแลอย่างไร");
   data["notice"] = std::string{retention_notice};

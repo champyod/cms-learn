@@ -51,9 +51,16 @@ export function Layout({ mode, site_name, heading, body }: LayoutProps) {
       </head>
       <body className="min-h-dvh bg-base-100 text-base-content">
         <header className="navbar mx-auto max-w-5xl gap-4 border-b border-base-300 px-4">
-          <a className="font-semibold tracking-tight" href="/">
-            {slot(mode, "site_name", site_name)}
-          </a>
+          <div className="flex flex-col">
+            <a className="font-semibold tracking-tight" href="/">
+              {slot(mode, "site_name", site_name)}
+            </a>
+            {when(mode, "has_tagline")}
+            <span className="text-xs opacity-70">
+              {slot(mode, "site_tagline", "Learn competitive programming")}
+            </span>
+            {endWhen(mode)}
+          </div>
           <nav className="ms-auto flex items-center gap-3 text-sm">
             <a className="link link-hover" href="/">
               {slot(mode, "nav.curriculum", "หลักสูตร")}

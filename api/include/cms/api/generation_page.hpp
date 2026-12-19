@@ -37,8 +37,10 @@ struct GenerationJobView {
 [[nodiscard]] auto generation_stream_payload(const GenerationJobView& job) -> std::string;
 
 /// @brief The template model for the generation screen.
+/// @param site_tagline The installation's own tagline; empty renders no tagline in the header.
 [[nodiscard]] auto generation_model(const Locale& locale, std::string_view site_name,
-                                    const std::vector<GenerationJobView>& jobs, std::string_view csrf_token)
-    -> nlohmann::json;
+                                    const std::vector<GenerationJobView>& jobs,
+                                    std::string_view csrf_token,
+                                    std::string_view site_tagline = {}) -> nlohmann::json;
 
 }  // namespace cms::api

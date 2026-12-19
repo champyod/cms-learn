@@ -215,9 +215,9 @@ auto read_admin_handle(db::connection& database, std::string_view admin_id) -> R
                                      "the signed-in administrator no longer exists"));
 }
 
-auto task_form_model(const Locale& locale, std::string_view site_name, const TaskForm& form)
-    -> nlohmann::json {
-  auto data = shell_model(locale, site_name, LevelView{});
+auto task_form_model(const Locale& locale, std::string_view site_name, const TaskForm& form,
+                     std::string_view site_tagline) -> nlohmann::json {
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline);
   const auto english = locale.code == "en";
   data["csrf_token"] = form.csrf_token;
   const auto notice = [&form, &english]() -> std::string {
@@ -283,9 +283,9 @@ auto task_form_model(const Locale& locale, std::string_view site_name, const Tas
   return data;
 }
 
-auto panel_model(const Locale& locale, std::string_view site_name, const PanelHome& home)
-    -> nlohmann::json {
-  auto data = shell_model(locale, site_name, LevelView{});
+auto panel_model(const Locale& locale, std::string_view site_name, const PanelHome& home,
+                 std::string_view site_tagline) -> nlohmann::json {
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline);
   fill_words(locale, data);
   data["admin_handle"] = home.admin_handle;
   data["csrf_token"] = home.csrf_token;
@@ -317,9 +317,10 @@ auto panel_model(const Locale& locale, std::string_view site_name, const PanelHo
 }
 
 auto organisations_model(const Locale& locale, std::string_view site_name,
-                         const std::vector<OrganisationRow>& organisations, std::string_view csrf_token)
+                         const std::vector<OrganisationRow>& organisations,
+                         std::string_view csrf_token, std::string_view site_tagline)
     -> nlohmann::json {
-  auto data = shell_model(locale, site_name, LevelView{});
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline);
   data["heading"] = label(locale, "Schools", "โรงเรียน");
   data["lede"] = label(locale, "The schools an administrator added; the signup form offers them.",
                        "รายชื่อโรงเรียนที่ผู้ดูแลเพิ่มไว้ ผู้สมัครเลือกจากรายการนี้");

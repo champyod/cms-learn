@@ -23,6 +23,7 @@ namespace {
 
 constexpr std::string_view SECRET_TIER = "secret";
 constexpr std::string_view SITE_NAME_KEY = "site.name";
+constexpr std::string_view SITE_TAGLINE_KEY = "site.tagline";
 
 /// One code point of UTF-8, or nothing when the bytes are not the encoding RFC 3629 defines: a continuation
 /// byte out of place, an overlong form, a surrogate, or a sequence cut short at the end.
@@ -78,9 +79,10 @@ auto is_control(std::uint32_t point) -> bool {
 
 enum class TextRule : std::uint8_t { accepted, not_utf8, control_character, too_long };
 
-/// The first reason @p value fails the text rule for a rendered site name, so the refusal can say which of the
-/// three rules broke: the caller names the key and the reason rather than echoing a silent boolean.
-auto check_text_value(std::string_view value) -> TextRule {
+/// The first reason @p value fails the text rule for a rendered site value of @p max_points code points, so the
+/// refusal can say which of the three rules broke: the caller names the key and the reason rather than echoing
+/// a silent boolean.
+auto check_text_value(std::string_view value, std::size_t max_points) -> TextRule {
   auto points = std::size_t{0};
   for (auto at = std::size_t{0}; at < value.size();) {
     const auto decoded = decode_utf8(value, at);
@@ -90,7 +92,7 @@ auto check_text_value(std::string_view value) -> TextRule {
     if (is_control(decoded->point)) {
       return TextRule::control_character;
     }
-    if (points >= SITE_NAME_MAX_CODE_POINTS) {
+    if (points >= max_points) {
       return TextRule::too_long;
     }
     at += decoded->width;
@@ -165,11 +167,16 @@ auto matches_kind(std::string_view kind, std::string_view value) -> bool {
 }
 
 auto key_refusal(std::string_view key, std::string_view value) -> std::string {
-  if (key != SITE_NAME_KEY) {
+  auto cap = std::size_t{0};
+  if (key == SITE_NAME_KEY) {
+    cap = SITE_NAME_MAX_CODE_POINTS;
+  } else if (key == SITE_TAGLINE_KEY) {
+    cap = TAGLINE_MAX_CODE_POINTS;
+  } else {
     return {};
   }
   const auto name = std::string{key};
-  const auto rule = check_text_value(value);
+  const auto rule = check_text_value(value, cap);
   if (rule == TextRule::not_utf8) {
     return name + " must be valid UTF-8";
   }
@@ -177,8 +184,7 @@ auto key_refusal(std::string_view key, std::string_view value) -> std::string {
     return name + " must not contain control characters";
   }
   if (rule == TextRule::too_long) {
-    return name + " must be at most " + std::to_string(SITE_NAME_MAX_CODE_POINTS) +
-           " code points";
+    return name + " must be at most " + std::to_string(cap) + " code points";
   }
   return {};
 }

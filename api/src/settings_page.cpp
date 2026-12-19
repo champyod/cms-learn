@@ -55,6 +55,13 @@ auto site_name_of(const SettingsStore& store) -> std::string {
   return cms::setting_text(*snapshot, "site.name");
 }
 
+auto site_tagline_of(const SettingsStore& store) -> std::string {
+  const auto settings = store.load();
+  const auto snapshot =
+      settings == nullptr ? std::make_shared<const SettingsSnapshot>() : settings;
+  return cms::setting_text(*snapshot, "site.tagline");
+}
+
 auto retention_notice_of(const SettingsStore& store) -> std::string {
   const auto settings = store.load();
   const auto snapshot =
@@ -63,8 +70,8 @@ auto retention_notice_of(const SettingsStore& store) -> std::string {
 }
 
 auto settings_model(const Locale& locale, std::string_view site_name,
-                    const std::vector<VisibleSetting>& settings, std::string_view requested_group)
-    -> nlohmann::json {
+                    const std::vector<VisibleSetting>& settings, std::string_view requested_group,
+                    std::string_view site_tagline) -> nlohmann::json {
   auto groups = std::vector<std::string>{};
   for (const auto& setting : settings) {
     if (!is_implemented(setting.key)) {
@@ -80,7 +87,7 @@ auto settings_model(const Locale& locale, std::string_view site_name,
                           ? requested
                           : (groups.empty() ? std::string{} : groups.front());
 
-  auto data = shell_model(locale, site_name, LevelView{});
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline);
   data["title"] = pick(locale, ENGLISH_SETTINGS.title, THAI_SETTINGS.title);
   data["lede"] = pick(locale, ENGLISH_SETTINGS.lede, THAI_SETTINGS.lede);
   data["submit_label"] = pick(locale, ENGLISH_SETTINGS.submit_label, THAI_SETTINGS.submit_label);

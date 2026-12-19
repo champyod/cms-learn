@@ -15,6 +15,7 @@ namespace cms::api {
 inline const std::vector<std::string_view>& implemented_settings() {
   static const auto keys = std::vector<std::string_view>{
       "site.name",
+      "site.tagline",
       "site.registration_open",
       "site.registration_domain_allowlist",
       "site.registration_requires_approval",

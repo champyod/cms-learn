@@ -140,3 +140,65 @@ chose **A: keep escaped text**, rejecting B (a sanitizer dependency plus its own
 risk) and C (raw HTML from a public setting is stored XSS on every page). No code changes: the existing
 escaping in `api/src/web.cpp` and the profile of `site.name` in ADR 0072 already implement A; a logo
 belongs in `brand.logo_light` / `brand.logo_dark`.
+
+
+## Amendment, 2026-12-19 — AF-site.tagline-1: the site tagline renders under the brand
+
+The operator accepted **AF-site.tagline-1** as recommended: enable. The catalogue ships `site.tagline`
+(text, public, hot, default empty) and the settings service already writes it, yet no page read the value:
+the layout had no place for a one-line description, and the setting was catalogued and unread.
+
+### Decision
+
+1. **One reader, one shell field.** `site_tagline_of(store)` in `api/include/cms/api/settings_page.hpp`
+   and `api/src/settings_page.cpp` reads `site.tagline` the way `site_name_of` reads `site.name` (an empty
+   store answers the empty string). `shell_model` in `api/src/web.cpp` takes a trailing
+   `site_tagline = {}` and sets `tagline` to the value and `has_tagline` to whether it is non-empty.
+   Every model builder that reaches the shell takes the same trailing parameter with the empty default,
+   so existing callers and tests keep compiling; every page route — home, policy, task, tasks, progress,
+   settings, sign in, sign up, the panel home, task form, generation screen, models and schools — passes
+   `site_tagline_of(*store)`.
+2. **The layout renders under the brand only when there is a tagline.**
+   `design/pages/layout.tsx` wraps the brand link and `<span className="text-xs opacity-70">{{
+   site_tagline }}</span>` in a column, the span inside `{% if has_tagline %}` / `{% endif %}`. The
+   generated `api/templates/*.html` carry the same block; the design fixture shows the sample text
+   `Learn competitive programming`. An empty tagline renders no element at all.
+3. **Escaped like every other value.** `render_page` sets `set_html_autoescape(true)`, so a tagline
+   carrying markup reaches the page as text: `<script>tag(1)</script>` renders as
+   `&lt;script&gt;tag(1)&lt;/script&gt;` and never as a script (OWASP XSS Prevention Cheat Sheet,
+   "Output Encoding", accessed 2026-12-18:
+   https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html).
+4. **The write is bounded by the same rule.** `key_refusal` in `api/src/settings_write.cpp` now takes a
+   cap per key: `site.name` stays 120 code points (`SITE_NAME_MAX_CODE_POINTS`) and `site.tagline` is
+   160 (`TAGLINE_MAX_CODE_POINTS`, declared in `api/include/cms/api/settings_write.hpp`); both refuse
+   invalid UTF-8 and C0 U+0000-U+001F, U+007F and C1 U+0080-U+009F control characters, naming the key and
+   the cap. `apply_settings`, `plan_setting` and `apply_inside` already call it, so the write, plan
+   and apply paths refuse the same tagline values with the same message; every existing `site.name`
+   message and test is unchanged and no other key is constrained.
+
+### Evidence
+
+- **External:** OWASP XSS Prevention Cheat Sheet — https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html (accessed 2026-12-18): untrusted values are HTML-entity encoded on output, and the application never inserts untrusted data into HTML syntax it does not control.
+- **Repo:** `api/include/cms/api/settings_write.hpp` and `api/src/settings_write.cpp` (`TAGLINE_MAX_CODE_POINTS`, `check_text_value`, `key_refusal`); `api/include/cms/api/settings_page.hpp` and `api/src/settings_page.cpp` (`site_tagline_of`); `api/src/web.cpp` (`shell_model` sets `site_tagline` and `has_tagline`); the page model builders in `api/include/cms/api/web.hpp`, `api/include/cms/api/auth_view.hpp`, `api/include/cms/api/admin_routes.hpp`, `api/include/cms/api/generation_page.hpp`, `api/include/cms/api/page_routes.hpp` and their routes; `design/pages/layout.tsx` (the brand column); `api/templates/*.html` (generated).
+- **Tests:** `api/tests/auth_pages_test.cpp` asserts a non-empty tagline renders on the sign-in page, an empty one renders no sample text, and markup is escaped as text and never raw script; `api/tests/settings_write_test.cpp` asserts the accepted tagline shapes (English, Thai, 160 code points) and the refusals (161 code points naming `site.tagline` and `160`, newline and other control characters, invalid UTF-8); `api/tests/settings_route_test.sh` asserts a written tagline renders on `/signin?lang=en`, a stored markup tagline is escaped and never raw script, a control-character tagline is 400 leaving the row unchanged, and an empty tagline is 303 and clears the header.
+
+### Rejected
+
+- **Meta description only.** A `<meta name="description">` is invisible to every reader on the page: the
+  operator would change the setting and see nothing, and the card's intended path — a one-line site
+  description appears — would not be met.
+- **Leave `site.tagline` unread.** A public setting the settings service writes and no surface reads is a
+  promise the catalogue cannot keep; ADR 0054 §5 records unread keys rather than offering a field whose
+  edit changes nothing, and reading it is what closes the gap.
+
+### Consequences
+
+- Every page with the shared layout now shows the operator's tagline under the brand when the setting is
+  non-empty, and shows no tagline element when the row is empty or absent; the design fixture shows the
+  sample text.
+- `site.tagline` is capped at 160 code points with control characters refused and invalid UTF-8 refused
+  on every write, plan and apply path; a value over the cap is a named `invalid_argument` refusal, not a
+  silent truncation.
+- `docs/settings.md` states the rendering and the cap beside `site.name`'s sentence, the catalogue table
+  is unchanged, `FEATURES.md` gains F-044 (class C) for the behaviour, and `docs/adaptive-features.md`
+  records the decision in its card and ledger.
