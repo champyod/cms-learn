@@ -127,6 +127,13 @@ if [ "$closed_with_email" != "0" ]; then
   log "FAILED: ${closed_with_email} closed account(s) still hold an email in the restored database"
   exit 1
 fi
+closed_with_submissions="$(psql -X -q -A -t -v ON_ERROR_STOP=1 "$target_url" -c \
+  "SELECT count(*) FROM submissions WHERE account_id IN (SELECT id FROM learner_accounts WHERE status = 'closed');")"
+log "submissions of closed accounts: ${closed_with_submissions}"
+if [ "$closed_with_submissions" != "0" ]; then
+  log "FAILED: ${closed_with_submissions} submission(s) of closed account(s) survive in the restored database"
+  exit 1
+fi
 verify_app_role "$target_url" || { log "FAILED: the restored database is not readable by the api role"; exit 1; }
 
 if [ "${RESTORE_ASSERT_TABLES:-}" != "" ]; then
