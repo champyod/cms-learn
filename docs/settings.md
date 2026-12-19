@@ -91,6 +91,9 @@ verification mail's subject line; it is capped at 120 code points with control c
 `site.tagline` is rendered, autoescaped, under the brand in the header of every page when non-empty and
 omitted when empty; it is capped at 160 code points with control characters refused at write (ADR 0072).
 
+`site.base_url` is empty or a bare `http://` or `https://` origin; when set it supplies the verification
+mail link and the canonical page link (ADR 0072).
+
 ### Brand and navigation
 
 | Key | Kind | Tier | Default | Reload |

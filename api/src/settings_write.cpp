@@ -24,6 +24,8 @@ namespace {
 constexpr std::string_view SECRET_TIER = "secret";
 constexpr std::string_view SITE_NAME_KEY = "site.name";
 constexpr std::string_view SITE_TAGLINE_KEY = "site.tagline";
+constexpr std::string_view SITE_BASE_URL_KEY = "site.base_url";
+constexpr std::size_t SITE_BASE_URL_MAX_BYTES = 255;
 
 /// One code point of UTF-8, or nothing when the bytes are not the encoding RFC 3629 defines: a continuation
 /// byte out of place, an overlong form, a surrogate, or a sequence cut short at the end.
@@ -101,6 +103,53 @@ auto check_text_value(std::string_view value, std::size_t max_points) -> TextRul
   return TextRule::accepted;
 }
 
+/// A bare http:// or https:// origin: a non-empty host of ASCII letters, digits, '.' or '-', an optional
+/// :port of 1..65535 digits, and nothing after it — no path, query, fragment, userinfo or whitespace.
+auto is_origin_url(std::string_view value) -> bool {
+  auto rest = std::string_view{};
+  if (value.starts_with("https://")) {
+    rest = value.substr(8);
+  } else if (value.starts_with("http://")) {
+    rest = value.substr(7);
+  } else {
+    return false;
+  }
+  auto host = std::size_t{0};
+  while (host < rest.size() &&
+         (std::isalpha(static_cast<unsigned char>(rest[host])) != 0 ||
+          std::isdigit(static_cast<unsigned char>(rest[host])) != 0 || rest[host] == '.' ||
+          rest[host] == '-')) {
+    ++host;
+  }
+  if (host == 0 || !std::isalnum(static_cast<unsigned char>(rest.front())) ||
+      !std::isalnum(static_cast<unsigned char>(rest[host - 1]))) {
+    return false;
+  }
+  for (auto index = std::size_t{1}; index < host; ++index) {
+    if (rest[index] == '.' && rest[index - 1] == '.') {
+      return false;
+    }
+  }
+  if (host == rest.size()) {
+    return true;
+  }
+  if (rest[host] != ':') {
+    return false;
+  }
+  const auto port = rest.substr(host + 1);
+  if (port.empty() || port.size() > 5) {
+    return false;
+  }
+  auto number = std::uint32_t{0};
+  for (const auto digit : port) {
+    if (std::isdigit(static_cast<unsigned char>(digit)) == 0) {
+      return false;
+    }
+    number = number * 10U + static_cast<std::uint32_t>(digit - '0');
+  }
+  return number >= 1U && number <= 65535U;
+}
+
 auto is_integer(std::string_view text) -> bool {
   if (text.empty()) {
     return false;
@@ -167,6 +216,22 @@ auto matches_kind(std::string_view kind, std::string_view value) -> bool {
 }
 
 auto key_refusal(std::string_view key, std::string_view value) -> std::string {
+  if (key == SITE_BASE_URL_KEY) {
+    if (value.empty()) {
+      return {};
+    }
+    if (value.size() > SITE_BASE_URL_MAX_BYTES) {
+      return std::string{SITE_BASE_URL_KEY} + " is longer than " +
+             std::to_string(SITE_BASE_URL_MAX_BYTES) + " characters";
+    }
+    if (check_text_value(value, value.size()) == TextRule::not_utf8) {
+      return std::string{SITE_BASE_URL_KEY} + " must be valid UTF-8";
+    }
+    if (!is_origin_url(value)) {
+      return std::string{SITE_BASE_URL_KEY} + " must be a bare http:// or https:// origin";
+    }
+    return {};
+  }
   auto cap = std::size_t{0};
   if (key == SITE_NAME_KEY) {
     cap = SITE_NAME_MAX_CODE_POINTS;

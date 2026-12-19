@@ -38,9 +38,11 @@ struct GenerationJobView {
 
 /// @brief The template model for the generation screen.
 /// @param site_tagline The installation's own tagline; empty renders no tagline in the header.
+/// @param site_base_url The site's public origin; empty renders no canonical link.
 [[nodiscard]] auto generation_model(const Locale& locale, std::string_view site_name,
                                     const std::vector<GenerationJobView>& jobs,
                                     std::string_view csrf_token,
-                                    std::string_view site_tagline = {}) -> nlohmann::json;
+                                    std::string_view site_tagline = {},
+                                    std::string_view site_base_url = {}) -> nlohmann::json;
 
 }  // namespace cms::api

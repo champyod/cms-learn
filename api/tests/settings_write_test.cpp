@@ -165,6 +165,37 @@ TEST_CASE("the site tagline accepts its own alphabet and refuses what would brea
   CHECK(invalid_utf8.find("UTF-8") != std::string::npos);
 }
 
+TEST_CASE("a site base URL accepts one bare origin and refuses anything else",
+          "[settings][write][unit]") {
+  CHECK(cms::api::key_refusal("site.base_url", "").empty());
+  CHECK(cms::api::key_refusal("site.base_url", "https://school.example").empty());
+  CHECK(cms::api::key_refusal("site.base_url", "http://localhost:8080").empty());
+  CHECK(cms::api::key_refusal("site.base_url", std::string{"https://"} + std::string(247, 'a')).empty());
+
+  CHECK(cms::api::key_refusal("site.base_url", "https://").find("site.base_url") != std::string::npos);
+  CHECK(cms::api::key_refusal("site.base_url", "HTTPS://school.example").find("site.base_url") != std::string::npos);
+  CHECK(cms::api::key_refusal("site.base_url", "https://school.example:0").find("site.base_url") != std::string::npos);
+  CHECK(cms::api::key_refusal("site.base_url", "https://.").find("site.base_url") != std::string::npos);
+  CHECK(cms::api::key_refusal("site.base_url", "https://foo..bar").find("site.base_url") != std::string::npos);
+  CHECK(cms::api::key_refusal("site.base_url", std::string{"https://"} + std::string(248, 'a')).find("site.base_url") != std::string::npos);
+
+  const auto refused = std::vector<std::string>{
+      "javascript:alert(1)",
+      "https://school.example/path",
+      "https://user@school.example",
+      "https://school.example?q=1",
+      "https://school.example#f",
+      "https://school.example:99999",
+      "ftp://school.example",
+      "https://school.example\n",
+  };
+  for (const auto& value : refused) {
+    const auto refusal = cms::api::key_refusal("site.base_url", value);
+    CHECK_FALSE(refusal.empty());
+    CHECK(refusal.find("site.base_url") != std::string::npos);
+  }
+}
+
 TEST_CASE("a catalogued setting is written and read back", "[settings][write][live]") {
   if (!has_live_database()) {
     SKIP("CMSLEAN_TEST_DSN is not set");

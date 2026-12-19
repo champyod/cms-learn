@@ -202,3 +202,29 @@ the layout had no place for a one-line description, and the setting was catalogu
 - `docs/settings.md` states the rendering and the cap beside `site.name`'s sentence, the catalogue table
   is unchanged, `FEATURES.md` gains F-044 (class C) for the behaviour, and `docs/adaptive-features.md`
   records the decision in its card and ledger.
+
+
+## Amendment, 2026-12-19 — AF-site.tagline-2: the tagline stays escaped text
+
+The operator compared keeping the tagline escaped (A) against rendering it as an unescaped HTML banner (B).
+Evidence: OWASP XSS Prevention Cheat Sheet (accessed 2026-12-18,
+https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html) — untrusted
+values are output-encoded, and no sanitizer exists in the tree. The operator chose **A: keep escaped text**;
+B would turn the public `site.tagline` value into stored XSS for every visitor. No code change: the existing
+Inja autoescape in `api/src/web.cpp` and the layout slot implement A.
+
+## Amendment, 2026-12-19 — AF-site.base_url-1: a validated origin supplies mail and canonical links
+
+The operator compared using `site.base_url` for absolute verification links and page canonical URLs (A)
+against leaving the setting unread (B), and chose **A**. Evidence: OWASP Unvalidated Redirects and Forwards
+Cheat Sheet — https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html
+(accessed 2026-12-19) — an untrusted destination turns a link into a phishing open redirect; RFC 3986
+https://datatracker.ietf.org/doc/html/rfc3986 defines the scheme and authority an origin consists of.
+
+Decision: `key_refusal` accepts `site.base_url` only when empty or a bare `http://` or `https://` origin
+(non-empty host, optional 1..65535 port, no path/query/fragment/userinfo, at most 255 bytes). When set,
+`verification_mail` appends `Verify: <origin>/verify?token=<token>` to the body only if the stored value
+still passes the same rule, and every page model gets `canonical_href = <origin><path>` plus `has_canonical`
+(`render_page` emits `<link rel="canonical">` when `has_canonical` is true). Empty value adds no link and no canonical tag. Rejected: B (leave
+unread — a dead setting); string concatenation without validation (open redirect/phishing and header
+injection). The setting is read by code, so `implemented_settings` offers it on the settings page.

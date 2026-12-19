@@ -81,6 +81,7 @@ struct PathWords {
 /// @param levels The rung vocabulary the shell's meter draws.
 /// @param has_learner True when the request carries a learner — the only case that has path state at all.
 /// @param site_tagline The installation's own tagline; empty renders no tagline in the header.
+/// @param site_base_url The site's public origin; empty renders no canonical link.
 /// @return The model, with the path words and every stage's fields set, or unset together.
 ///
 /// The route and the test both call this, which is what keeps `home.html` from ever being rendered from a
@@ -89,8 +90,9 @@ struct PathWords {
                                           const std::vector<StagePath>& paths,
                                           std::string_view site_name, const LevelView& levels,
                                           bool has_learner,
-                                          std::string_view site_tagline = {}) -> nlohmann::json {
-  auto model = home_model(locale, tracks, site_name, levels, site_tagline);
+                                          std::string_view site_tagline = {},
+                                          std::string_view site_base_url = {}) -> nlohmann::json {
+  auto model = home_model(locale, tracks, site_name, levels, site_tagline, site_base_url);
   const auto words = path_words(locale.code);
   model["done_label"] = std::string{words.done};
   model["next_label"] = std::string{words.next};

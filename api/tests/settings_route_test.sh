@@ -254,6 +254,50 @@ case "$signin_cleared" in
   *) ok "an empty tagline removes the tagline element" ;;
 esac
 
+# A bare http(s) base origin supplies the canonical link on the page; an invalid origin is refused.
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.base_url=https://school.example" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "a bare https origin is accepted as the base URL" \
+  || bad "a bare https origin is accepted as the base URL" "HTTP $status: $body"
+signin_base="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin?lang=en")"
+case "$signin_base" in
+  *'rel="canonical" href="https://school.example/signin"'*) ok "the page carries the canonical link from the base URL" ;;
+  *) bad "the page carries the canonical link from the base URL" "the sign-in page has no matching canonical link" ;;
+esac
+
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.base_url=https://school.example/path" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "400" ] && ok "a base URL carrying a path is refused" \
+  || bad "a base URL carrying a path is refused" "HTTP $status: $body"
+case "$body" in
+  *site.base_url*) ok "the refusal names the base URL field" ;;
+  *) bad "the refusal names the base URL field" "got: ${body:-nothing}" ;;
+esac
+stored="$(psql_db -c "SELECT value_text FROM settings WHERE key = 'site.base_url'")"
+[ "$stored" = "https://school.example" ] && ok "the refused base URL leaves the row unchanged" \
+  || bad "the refused base URL leaves the row unchanged" "stored: ${stored:-nothing}"
+
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.base_url=" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "an empty base URL is accepted" \
+  || bad "an empty base URL is accepted" "HTTP $status: $body"
+signin_no_base="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin?lang=en")"
+case "$signin_no_base" in
+  *'rel="canonical"'*) bad "an empty base URL removes the canonical link" "the page still carries a canonical link" ;;
+  *) ok "an empty base URL removes the canonical link" ;;
+esac
 # The page a person lands on says a secret is stored and that it is sealed; it never renders the value.
 # The page needs settings:read, which the writing session's role now holds, and it shows one group at a time: fetch the
 # mail group, where the secret is rendered.
@@ -276,6 +320,10 @@ esac
 case "$page_site" in
   *'name="site.tagline"'*) ok "a setting a service reads is offered" ;;
   *) bad "a setting a service reads is offered" "site.tagline is missing" ;;
+esac
+case "$page_site" in
+  *'name="site.base_url"'*) ok "a setting a service reads is offered" ;;
+  *) bad "a setting a service reads is offered" "site.base_url is missing" ;;
 esac
 case "$page_site" in
   *'name="site.maintenance_mode"'*) bad "a catalogued-but-unread setting is not offered" "site.maintenance_mode is on the page" ;;

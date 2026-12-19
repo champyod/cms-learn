@@ -122,6 +122,17 @@ TEST_CASE("a site tagline carrying markup reaches the page as text, never as scr
   CHECK_FALSE(contains(*page, "<script>tag(1)</script>"));
 }
 
+TEST_CASE("a page carries the canonical link only when the site base URL is set", "[web][unit]") {
+  const auto locale = cms::api::choose_locale("en", "");
+  const auto shown = render("signin.html", cms::api::signin_model(locale, "CMS Learn", "", "", "https://school.example"));
+  REQUIRE(shown.has_value());
+  CHECK(contains(*shown, "rel=\"canonical\" href=\"https://school.example/signin\""));
+
+  const auto hidden = render("signin.html", cms::api::signin_model(locale, "CMS Learn", ""));
+  REQUIRE(hidden.has_value());
+  CHECK_FALSE(contains(*hidden, "rel=\"canonical\""));
+}
+
 TEST_CASE("the sign-up form carries no password value", "[web][unit]") {
   const auto page = render("signup.html", signup_page_model(cms::api::choose_locale("en", "")));
   REQUIRE(page.has_value());

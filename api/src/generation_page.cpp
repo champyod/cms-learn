@@ -161,8 +161,12 @@ auto generation_stream_payload(const GenerationJobView& job) -> std::string {
 }
 
 auto generation_model(const Locale& locale, std::string_view site_name, const std::vector<GenerationJobView>& jobs,
-                      std::string_view csrf_token, std::string_view site_tagline) -> nlohmann::json {
-  auto data = shell_model(locale, site_name, LevelView{}, site_tagline);
+                      std::string_view csrf_token, std::string_view site_tagline,
+                      std::string_view site_base_url) -> nlohmann::json {
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url);
+  data["canonical_href"] = site_base_url.empty() ? std::string{}
+                                                 : std::string{site_base_url} + "/admin/generate";
+  data["has_canonical"] = !site_base_url.empty();
   data["heading"] = "สร้างโจทย์";
   data["lede"] = "งานที่สั่งไว้ และขั้นตอนที่เดินไปแล้ว อ่านจากการบันทึกของแต่ละขั้น ไม่ใช่จากการประมาณ";
   data["new_heading"] = "สั่งสร้างงานใหม่";

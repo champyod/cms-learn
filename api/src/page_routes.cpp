@@ -276,7 +276,8 @@ auto register_home_route(const std::shared_ptr<SettingsStore>& store,
         const auto page = render_page(
             template_root, "home.html",
             home_page_model(locale, *curriculum, path_state->paths, site_name_of(*store), *levels,
-                            path_state->is_learner, site_tagline_of(*store)));
+                            path_state->is_learner, site_tagline_of(*store),
+                            site_base_url_of(*store)));
         if (!page) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},
                                  drogon::k500InternalServerError));
@@ -300,7 +301,8 @@ auto register_policy_route(const std::shared_ptr<SettingsStore>& store, std::str
         const auto page = render_page(template_root, "policy.html",
                                       policy_model(locale, site_name_of(*store),
                                                    retention_notice_of(*store),
-                                                   site_tagline_of(*store)));
+                                                   site_tagline_of(*store),
+                                                   site_base_url_of(*store)));
         if (!page) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},
                                  drogon::k500InternalServerError));
@@ -363,7 +365,7 @@ auto register_task_route(const std::shared_ptr<SettingsStore>& store,
         const auto page = render_page(
             template_root, "task.html",
             task_model(locale, **task, site_name_of(*store), *levels,
-                       site_tagline_of(*store)));
+                       site_tagline_of(*store), site_base_url_of(*store)));
         if (!page) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},
                                  drogon::k500InternalServerError));
@@ -421,7 +423,8 @@ auto register_settings_route(const std::shared_ptr<SettingsStore>& store,
         const auto page = render_page(
             template_root, "settings.html",
             settings_model(locale, site_name_of(*store), *view->for_snapshot(*snapshot),
-                           request->getParameter("group"), site_tagline_of(*store)));
+                           request->getParameter("group"), site_tagline_of(*store),
+                           site_base_url_of(*store)));
         if (!page) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},
                                  drogon::k500InternalServerError));
@@ -554,7 +557,7 @@ auto register_task_list_route(const std::shared_ptr<SettingsStore>& store,
         const auto rendered = render_page(
             template_root, "tasks.html",
             task_list_model(locale, page, *vocabulary, site_name_of(*store), *levels,
-                            site_tagline_of(*store)));
+                            site_tagline_of(*store), site_base_url_of(*store)));
         if (!rendered) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},
                                  drogon::k500InternalServerError));

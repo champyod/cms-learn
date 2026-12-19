@@ -63,13 +63,13 @@ for the exploit/misuse path named in the card.
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
 | AF-site.tagline-1 | Render the tagline under the brand on every page when non-empty; omit the element when empty | A: one shell-model field + empty check in the layout — pro: default empty costs nothing; con: needs a length cap and escaping. B: meta description only — pro: SEO; con: invisible to users | intended: a one-line site description appears; exploit: markup/overlong text — autoescape, cap ~160, reject control chars | S | **ON** · accepted 2026-12-19 (ADR 0072) |
-| AF-site.tagline-2 | Use the tagline as an unescaped HTML banner | A: escaped text (AF-1) — safe; B: raw HTML — con: public-tier stored XSS | exploit: script in tagline executes for every anonymous visitor | S | **OFF** |
+| AF-site.tagline-2 | Use the tagline as an unescaped HTML banner | A: escaped text (AF-1) — safe; B: raw HTML — con: public-tier stored XSS | exploit: script in tagline executes for every anonymous visitor | S | **OFF** · decided 2026-12-19: keep escaped text (ADR 0072) |
 
 ### `site.base_url` — text · operator · hot — current: unread
 
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
-| AF-site.base_url-1 | Use the base URL for absolute links in verification mail and canonical metadata; validate it is a bare http(s) origin (no path/query/userinfo) or refuse | A: parse with an RFC 3986/9110 origin check and append fixed paths — pro: mail links work behind a proxy; con: needs an origin parser test. B: string concat — con: open-redirect/CRLF risk | intended: verification links point at the public site; exploit: `javascript:` or attacker host in the setting turns mail links and redirects into phishing — allowlist scheme http/https, refuse userinfo/fragment, refuse value on invalid write | S | **ON** |
+| AF-site.base_url-1 | Use the base URL for absolute links in verification mail and canonical metadata; validate it is a bare http(s) origin (no path/query/userinfo) or refuse | A: parse with an RFC 3986/9110 origin check and append fixed paths — pro: mail links work behind a proxy; con: needs an origin parser test. B: string concat — con: open-redirect/CRLF risk | intended: verification links point at the public site; exploit: `javascript:` or attacker host in the setting turns mail links and redirects into phishing — allowlist scheme http/https, refuse userinfo/fragment, refuse value on invalid write | S | **ON** · accepted 2026-12-19 (ADR 0072) |
 | AF-site.base_url-2 | Use `site.base_url` as the post-signin/post-action redirect target | A: never redirect to a setting-derived absolute URL (use fixed relative paths) — safe; B: redirect to base_url + path — con: one typo/compromise redirects every login to another origin (E9 3xx) | exploit: operator-controlled open redirect; a stolen admin session changes base_url and harvests credentials | S | **OFF** |
 
 ### `site.contact_email` — text · public · hot — current: unread
@@ -836,3 +836,5 @@ Accepted decisions are appended here and in `docs/decisions/0072-adaptive-featur
 | AF-site.name-2 | accepted: enable | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
 | AF-site.name-3 | decided: disable raw HTML; keep escaped text (sanitized and raw options rejected) | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
 | AF-site.tagline-1 | accepted: enable | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
+| AF-site.tagline-2 | decided: disable raw HTML; keep escaped text | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
+| AF-site.base_url-1 | accepted: enable | 2026-12-19 | docs/decisions/0072-adaptive-features.md |

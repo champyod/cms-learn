@@ -164,9 +164,14 @@ auto verification_mail(const SettingsSnapshot& settings, std::string_view email,
   const auto name = key_refusal("site.name", stored).empty() && !stored.empty()
                         ? stored
                         : std::string{setting_default_of("site.name")};
+  auto body = "Enter this code to verify your address: " + std::string{token};
+  const auto base = setting_text(settings, "site.base_url");
+  if (!base.empty() && key_refusal("site.base_url", base).empty()) {
+    body += "\nVerify: " + base + "/verify?token=" + std::string{token};
+  }
   return MailMessage{.to = std::string{email},
                      .subject = "Your " + name + " verification code",
-                     .body = "Enter this code to verify your address: " + std::string{token}};
+                     .body = std::move(body)};
 }
 
 auto issue_verification(db::connection& database, std::string_view principal_id)

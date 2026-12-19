@@ -77,8 +77,11 @@ auto signin_notice(const Locale& locale, SigninNotice notice) -> std::string {
 }
 
 auto signin_model(const Locale& locale, std::string_view site_name, std::string_view message,
-                  std::string_view site_tagline) -> nlohmann::json {
-  auto data = shell_model(locale, site_name, LevelView{}, site_tagline);
+                  std::string_view site_tagline, std::string_view site_base_url) -> nlohmann::json {
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url);
+  data["canonical_href"] = site_base_url.empty() ? std::string{}
+                                                 : std::string{site_base_url} + "/signin";
+  data["has_canonical"] = !site_base_url.empty();
   data["title"] = label(locale, ENGLISH_SIGNIN.title, THAI_SIGNIN.title);
   data["lede"] = label(locale, ENGLISH_SIGNIN.lede, THAI_SIGNIN.lede);
   data["email_label"] = label(locale, ENGLISH_SIGNIN.email_label, THAI_SIGNIN.email_label);
@@ -93,8 +96,11 @@ auto signin_model(const Locale& locale, std::string_view site_name, std::string_
 }
 
 auto signup_model(const Locale& locale, std::string_view site_name, std::string_view message,
-                  std::string_view site_tagline) -> nlohmann::json {
-  auto data = shell_model(locale, site_name, LevelView{}, site_tagline);
+                  std::string_view site_tagline, std::string_view site_base_url) -> nlohmann::json {
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url);
+  data["canonical_href"] = site_base_url.empty() ? std::string{}
+                                                 : std::string{site_base_url} + "/signup";
+  data["has_canonical"] = !site_base_url.empty();
   data["title"] = label(locale, ENGLISH_SIGNUP.title, THAI_SIGNUP.title);
   data["lede"] = label(locale, ENGLISH_SIGNUP.lede, THAI_SIGNUP.lede);
   data["email_label"] = label(locale, ENGLISH_SIGNUP.email_label, THAI_SIGNUP.email_label);
