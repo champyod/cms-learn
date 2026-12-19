@@ -342,6 +342,55 @@ case "$signin_no_contact" in
   *'mailto:'*) bad "an empty contact email removes the mailto link" "the footer still carries a mailto link" ;;
   *) ok "an empty contact email removes the mailto link" ;;
 esac
+# The default locale serves requests that name no language; an unsupported locale is refused.
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.locale_default=en" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "an implemented locale is accepted as the default" \
+  || bad "an implemented locale is accepted as the default" "HTTP $status: $body"
+signin_default_locale="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin")"
+case "$signin_default_locale" in
+  *'<html lang="en"'*) ok "a request with no language preference gets the configured default locale" ;;
+  *) bad "a request with no language preference gets the configured default locale" "the sign-in page is not English by default" ;;
+esac
+signin_explicit_locale="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin?lang=th")"
+case "$signin_explicit_locale" in
+  *'<html lang="th"'*) ok "an explicit lang query still wins over the default locale" ;;
+  *) bad "an explicit lang query still wins over the default locale" "?lang=th did not render Thai" ;;
+esac
+signin_browser_locale="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" -H "Accept-Language: th-TH,th;q=0.9" "http://127.0.0.1:$listen_port/signin")"
+case "$signin_browser_locale" in
+  *'<html lang="th"'*) ok "a browser language preference still wins over the default locale" ;;
+  *) bad "a browser language preference still wins over the default locale" "Accept-Language: th did not render Thai" ;;
+esac
+
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.locale_default=fr" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "400" ] && ok "an unsupported default locale is refused" \
+  || bad "an unsupported default locale is refused" "HTTP $status: $body"
+case "$body" in
+  *site.locale_default*) ok "the refusal names the default locale field" ;;
+  *) bad "the refusal names the default locale field" "got: ${body:-nothing}" ;;
+esac
+stored="$(psql_db -c "SELECT value_text FROM settings WHERE key = 'site.locale_default'")"
+[ "$stored" = "en" ] && ok "the refused default locale leaves the row unchanged" \
+  || bad "the refused default locale leaves the row unchanged" "stored: ${stored:-nothing}"
+
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.locale_default=th" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "the default locale is restored" \
+  || bad "the default locale is restored" "HTTP $status: $body"
 # The page a person lands on says a secret is stored and that it is sealed; it never renders the value.
 # The page needs settings:read, which the writing session's role now holds, and it shows one group at a time: fetch the
 # mail group, where the secret is rendered.
@@ -372,6 +421,10 @@ esac
 case "$page_site" in
   *'name="site.contact_email"'*) ok "a setting a service reads is offered" ;;
   *) bad "a setting a service reads is offered" "site.contact_email is missing" ;;
+esac
+case "$page_site" in
+  *'name="site.locale_default"'*) ok "a setting a service reads is offered" ;;
+  *) bad "a setting a service reads is offered" "site.locale_default is missing" ;;
 esac
 case "$page_site" in
   *'name="site.maintenance_mode"'*) bad "a catalogued-but-unread setting is not offered" "site.maintenance_mode is on the page" ;;

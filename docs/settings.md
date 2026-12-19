@@ -97,6 +97,9 @@ mail link and the canonical page link (ADR 0072).
 `site.contact_email` is empty or a single bare email address; when set it renders as an escaped `mailto:`
 link in the shared footer (ADR 0072).
 
+`site.locale_default` is `th` or `en` and applies only when the request names neither `?lang=` nor an
+`Accept-Language` preference (ADR 0072).
+
 ### Brand and navigation
 
 | Key | Kind | Tier | Default | Reload |

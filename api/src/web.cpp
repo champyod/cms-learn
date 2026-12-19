@@ -183,12 +183,16 @@ auto is_inside(const std::filesystem::path& root, const std::filesystem::path& c
 
 }  // namespace
 
-auto choose_locale(std::string_view query_language, std::string_view accept_language) -> Locale {
+auto choose_locale(std::string_view query_language, std::string_view accept_language,
+                    std::string_view default_locale) -> Locale {
   auto requested = lower(query_language);
   if (requested.empty() && !accept_language.empty()) {
     // Only the first tag matters: "th-TH,en;q=0.8" wants Thai, and the rest is a fallback list.
     const auto comma = accept_language.find(',');
     requested = lower(accept_language.substr(0, comma));
+  }
+  if (requested.empty()) {
+    requested = lower(default_locale);
   }
   if (requested.starts_with(ENGLISH)) {
     return Locale{.code = std::string{ENGLISH}, .other = std::string{THAI}};

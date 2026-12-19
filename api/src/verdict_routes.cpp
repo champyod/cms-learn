@@ -24,11 +24,13 @@
 #include <cms/api/authorize.hpp>
 #include <cms/api/http.hpp>
 #include <cms/api/route_text.hpp>
+#include <cms/api/settings_page.hpp>
 #include <cms/api/task_view.hpp>
 #include <cms/api/verdict_view.hpp>
 #include <cms/api/web.hpp>
 #include <cms/capability.hpp>
 #include <cms/db/tables.hpp>
+#include <cms/settings_snapshot.hpp>
 
 namespace cms::api {
 namespace {
@@ -77,7 +79,7 @@ struct VerdictTarget {
 /// Resolves the same target the one-shot fragment route uses, so a stream and a page can never show
 /// different accounts, versions or locales.
 auto resolve_target(db::connection& database, const drogon::HttpRequestPtr& request,
-                    std::string_view task_id) -> Result<VerdictTarget> {
+                    std::string_view task_id, const SettingsStore& store) -> Result<VerdictTarget> {
   const auto viewer = task_viewer(database, request->getCookie("cms_session"));
   if (!viewer) {
     return std::unexpected(viewer.error());
@@ -96,7 +98,8 @@ auto resolve_target(db::connection& database, const drogon::HttpRequestPtr& requ
   }
   return VerdictTarget{viewer->account_id, std::string{task_id}, **version,
                        choose_locale(request->getParameter("lang"),
-                                     request->getHeader("accept-language"))};
+                                     request->getHeader("accept-language"),
+                                     site_locale_default_of(store))};
 }
 
 auto refuse(const std::function<void(const drogon::HttpResponsePtr&)>& callback, const Error& error)
@@ -398,14 +401,15 @@ class VerdictStreams {
 }  // namespace
 
 auto register_verdict_route(const std::shared_ptr<const db::connection_config>& database_config,
-                            const std::string& database_url) -> void {
+                            const std::string& database_url,
+                            const std::shared_ptr<SettingsStore>& store) -> void {
   drogon::app().registerHandler(
       "/tasks/{}/verdict",
-      [database_config](const drogon::HttpRequestPtr& request,
-                        std::function<void(const drogon::HttpResponsePtr&)>&& callback,
-                        std::string_view task_id) {
+      [database_config, store](const drogon::HttpRequestPtr& request,
+                               std::function<void(const drogon::HttpResponsePtr&)>&& callback,
+                               std::string_view task_id) {
         auto database = db::connection{database_config};
-        const auto target = resolve_target(database, request, task_id);
+        const auto target = resolve_target(database, request, task_id, *store);
         if (!target) {
           refuse(callback, target.error());
           return;
@@ -432,11 +436,11 @@ auto register_verdict_route(const std::shared_ptr<const db::connection_config>& 
   streams.start(database_config, database_url);
   drogon::app().registerHandler(
       "/tasks/{}/verdict/stream",
-      [database_config, &streams](const drogon::HttpRequestPtr& request,
-                                  std::function<void(const drogon::HttpResponsePtr&)>&& callback,
-                                  std::string_view task_id) {
+      [database_config, store, &streams](const drogon::HttpRequestPtr& request,
+                                         std::function<void(const drogon::HttpResponsePtr&)>&& callback,
+                                         std::string_view task_id) {
         auto database = db::connection{database_config};
-        const auto target = resolve_target(database, request, task_id);
+        const auto target = resolve_target(database, request, task_id, *store);
         if (!target) {
           refuse(callback, target.error());
           return;

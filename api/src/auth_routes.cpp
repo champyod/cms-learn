@@ -153,7 +153,8 @@ auto register_auth_routes(const std::shared_ptr<SettingsStore>& store,
           const drogon::HttpRequestPtr& request,
           std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         const auto locale = choose_locale(request->getParameter("lang"),
-                                          request->getHeader("accept-language"));
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
         callback(render_signin(template_root, locale, site_name_of(*store),
                                site_tagline_of(*store), site_base_url_of(*store),
                                site_contact_email_of(*store),
@@ -169,7 +170,8 @@ auto register_auth_routes(const std::shared_ptr<SettingsStore>& store,
           std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         auto database = db::connection{database_config};
         const auto locale = choose_locale(request->getParameter("lang"),
-                                          request->getHeader("accept-language"));
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
         const auto principal = authenticate(database, form_field(request->body(), "identifier"),
                                             form_field(request->body(), "password"));
         if (!principal) {
@@ -211,7 +213,8 @@ auto register_auth_routes(const std::shared_ptr<SettingsStore>& store,
           const drogon::HttpRequestPtr& request,
           std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         const auto locale = choose_locale(request->getParameter("lang"),
-                                          request->getHeader("accept-language"));
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
         auto database = db::connection{database_config};
         const auto organisations = organisations_model(database);
         callback(
@@ -228,7 +231,8 @@ auto register_auth_routes(const std::shared_ptr<SettingsStore>& store,
           std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         auto database = db::connection{database_config};
         const auto locale = choose_locale(request->getParameter("lang"),
-                                          request->getHeader("accept-language"));
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
         const auto settings = store->load();
         if (settings == nullptr) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},

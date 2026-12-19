@@ -265,7 +265,8 @@ auto register_home_route(const std::shared_ptr<SettingsStore>& store,
           return;
         }
         const auto locale = choose_locale(request->getParameter("lang"),
-                                          request->getHeader("accept-language"));
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
         const auto path_state = read_path_state(database, *curriculum,
                                                 request->getCookie("cms_session"), locale.code);
         if (!path_state) {
@@ -297,7 +298,8 @@ auto register_policy_route(const std::shared_ptr<SettingsStore>& store, std::str
           const drogon::HttpRequestPtr& request,
           std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         const auto locale = choose_locale(request->getParameter("lang"),
-                                          request->getHeader("accept-language"));
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
         const auto page = render_page(template_root, "policy.html",
                                       policy_model(locale, site_name_of(*store),
                                                    retention_notice_of(*store),
@@ -362,7 +364,8 @@ auto register_task_route(const std::shared_ptr<SettingsStore>& store,
           return;
         }
         const auto locale = choose_locale(request->getParameter("lang"),
-                                          request->getHeader("accept-language"));
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
         const auto page = render_page(
             template_root, "task.html",
             task_model(locale, **task, site_name_of(*store), *levels,
@@ -421,7 +424,8 @@ auto register_settings_route(const std::shared_ptr<SettingsStore>& store,
           return;
         }
         const auto locale = choose_locale(request->getParameter("lang"),
-                                          request->getHeader("accept-language"));
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
         const auto page = render_page(
             template_root, "settings.html",
             settings_model(locale, site_name_of(*store), *view->for_snapshot(*snapshot),
@@ -555,7 +559,8 @@ auto register_task_list_route(const std::shared_ptr<SettingsStore>& store,
           return;
         }
         const auto locale = choose_locale(request->getParameter("lang"),
-                                          request->getHeader("accept-language"));
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
         const auto rendered = render_page(
             template_root, "tasks.html",
             task_list_model(locale, page, *vocabulary, site_name_of(*store), *levels,

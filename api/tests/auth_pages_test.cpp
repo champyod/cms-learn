@@ -63,6 +63,16 @@ auto signup_page_model(const cms::api::Locale& locale) -> nlohmann::json {
 
 }  // namespace
 
+TEST_CASE("a request that names no language uses the configured site default", "[web][unit]") {
+  CHECK(cms::api::choose_locale("", "", "en").code == "en");
+  CHECK(cms::api::choose_locale("", "", "th").code == "th");
+}
+
+TEST_CASE("an explicit language wins over the configured site default", "[web][unit]") {
+  CHECK(cms::api::choose_locale("", "th-TH,en;q=0.8", "en").code == "th");
+  CHECK(cms::api::choose_locale("en", "th", "th").code == "en");
+}
+
 TEST_CASE("the footer links the site's contact address only when one is set", "[web][unit]") {
   const auto locale = cms::api::choose_locale("en", "");
   const auto shown = render(

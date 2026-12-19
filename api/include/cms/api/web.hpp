@@ -29,10 +29,12 @@ struct Locale {
 ///
 /// @param query_language The `lang` query parameter, empty when absent.
 /// @param accept_language The `Accept-Language` header, empty when absent.
+/// @param default_locale The locale the site configured for a request that names none.
 /// @return Thai unless the request asks for English, because the site's readers are primarily Thai and a
 /// page in the wrong language is worse than a page in the default one.
 [[nodiscard]] Locale choose_locale(std::string_view query_language,
-                                   std::string_view accept_language);
+                                   std::string_view accept_language,
+                                   std::string_view default_locale = "th");
 
 /// @brief The label to show for @p locale.
 ///

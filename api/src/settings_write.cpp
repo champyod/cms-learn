@@ -27,6 +27,7 @@ constexpr std::string_view SITE_TAGLINE_KEY = "site.tagline";
 constexpr std::string_view SITE_BASE_URL_KEY = "site.base_url";
 constexpr std::size_t SITE_BASE_URL_MAX_BYTES = 255;
 constexpr std::string_view SITE_CONTACT_EMAIL_KEY = "site.contact_email";
+constexpr std::string_view SITE_LOCALE_DEFAULT_KEY = "site.locale_default";
 constexpr std::size_t EMAIL_MAX_BYTES = 254;
 constexpr std::size_t EMAIL_LOCAL_MAX_BYTES = 64;
 constexpr std::size_t EMAIL_LABEL_MAX_CHARS = 63;
@@ -310,6 +311,12 @@ auto key_refusal(std::string_view key, std::string_view value) -> std::string {
       return std::string{SITE_CONTACT_EMAIL_KEY} + " must be a bare email address";
     }
     return {};
+  }
+  if (key == SITE_LOCALE_DEFAULT_KEY) {
+    if (value == "th" || value == "en") {
+      return {};
+    }
+    return std::string{SITE_LOCALE_DEFAULT_KEY} + " must be th or en";
   }
   auto cap = std::size_t{0};
   if (key == SITE_NAME_KEY) {

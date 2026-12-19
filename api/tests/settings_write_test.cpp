@@ -222,6 +222,19 @@ TEST_CASE("a site contact email accepts one bare address and refuses anything el
   }
 }
 
+TEST_CASE("the site locale defaults to an implemented dictionary locale",
+          "[settings][write][unit]") {
+  CHECK(cms::api::key_refusal("site.locale_default", "th").empty());
+  CHECK(cms::api::key_refusal("site.locale_default", "en").empty());
+
+  const auto refused = std::vector<std::string>{"", "fr", "TH", "en ", "english", "th,en"};
+  for (const auto& value : refused) {
+    const auto refusal = cms::api::key_refusal("site.locale_default", value);
+    CHECK_FALSE(refusal.empty());
+    CHECK(refusal.find("site.locale_default") != std::string::npos);
+  }
+}
+
 TEST_CASE("a catalogued setting is written and read back", "[settings][write][live]") {
   if (!has_live_database()) {
     SKIP("CMSLEAN_TEST_DSN is not set");

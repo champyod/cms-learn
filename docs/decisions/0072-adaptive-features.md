@@ -252,3 +252,25 @@ dot; reject control chars, whitespace, `< > ? # & " : ; , / \`, non-ASCII). The 
 `contact_email`, `contact_href` (`mailto:` + address) and `has_contact_email`; the layout footer renders an
 escaped anchor inside `when(mode, "has_contact_email")`. The setting is read by code, so
 `implemented_settings` offers it. Rejected: leave unread; raw text without a link.
+
+
+## Amendment, 2026-12-19 — AF-site.contact_email-2: the contact email stays escaped text
+
+The operator chose **A: escaped text link** over raw HTML markup for `site.contact_email`. Evidence: OWASP XSS
+Prevention Cheat Sheet (accessed 2026-12-18,
+https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html). Raw HTML
+would parse every stored byte as page markup; any sanitizer bypass would run script for every visitor. No
+code change: the footer anchor in `design/pages/layout.tsx` and Inja autoescape already render the address as
+an escaped mailto link.
+
+## Amendment, 2026-12-19 — AF-site.locale_default-1: the default locale serves requests with no preference
+
+The operator chose **A: configured default, browser still wins**. Evidence: `docs/settings.md` declares
+`site.locale_default` (text, public, hot, default `th`); RFC 9110 §12.5.4 Accept-Language —
+https://www.rfc-editor.org/rfc/rfc9110.html#field.accept-language (accessed 2026-12-19). Decision:
+`key_refusal` accepts only `th` or `en` for `site.locale_default` and refuses empty/other values by name;
+`choose_locale` takes a trailing `default_locale = "th"` used only when neither `?lang=` nor
+`Accept-Language` names a language, while those two keep priority. Every route that selects a locale reads
+`site_locale_default_of(*store)`; `register_verdict_route` takes the settings store so the verdict fragment
+uses the same rule. The setting is read by code, so `implemented_settings` offers it. Rejected: hardcoded
+Thai (dead setting); configured default overriding the browser (ignores the visitor's own language choice).

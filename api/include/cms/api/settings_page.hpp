@@ -36,6 +36,11 @@ namespace cms::api {
 /// renders no contact link rather than a guessed address.
 [[nodiscard]] std::string site_contact_email_of(const SettingsStore& store);
 
+/// @brief The locale a request that named none is rendered in.
+///
+/// @return The stored `site.locale_default`, or an empty string when the row is absent.
+[[nodiscard]] std::string site_locale_default_of(const SettingsStore& store);
+
 /// @brief The site's retention sentence: the stored `site.retention_notice`, or the declared default.
 ///
 /// The page that holds the rule and the notice beside the signup form both read this one value, so they say

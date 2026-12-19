@@ -76,6 +76,13 @@ auto site_contact_email_of(const SettingsStore& store) -> std::string {
   return cms::setting_text(*snapshot, "site.contact_email");
 }
 
+auto site_locale_default_of(const SettingsStore& store) -> std::string {
+  const auto settings = store.load();
+  const auto snapshot =
+      settings == nullptr ? std::make_shared<const SettingsSnapshot>() : settings;
+  return cms::setting_text(*snapshot, "site.locale_default");
+}
+
 auto retention_notice_of(const SettingsStore& store) -> std::string {
   const auto settings = store.load();
   const auto snapshot =

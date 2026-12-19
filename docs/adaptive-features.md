@@ -77,13 +77,13 @@ for the exploit/misuse path named in the card.
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
 | AF-site.contact_email-1 | Render a contact mailto link on the policy/signin/signup pages and footer when the value is a syntactically valid address; refuse an invalid value at write | A: strict address shape check + escaped `mailto:` link — pro: one text field; con: simple parser limits (no full RFC 5322). B: raw text — con: broken links | intended: parents/learners see a real contact; exploit: CRLF/mailto parameter injection or markup — validate shape, escape attribute, reject control chars | S | **ON** · accepted 2026-12-19 (ADR 0072) |
-| AF-site.contact_email-2 | Render the value as raw HTML | A: escaped text; B: raw — con: public-tier XSS | exploit: script for every visitor | S | **OFF** |
+| AF-site.contact_email-2 | Render the value as raw HTML | A: escaped text; B: raw — con: public-tier XSS | exploit: script for every visitor | S | **OFF** · decided 2026-12-19: keep escaped text (ADR 0072) |
 
-### `site.locale_default` — text · public · hot — current: `choose_locale` defaults to Thai when no query/header preference (`api/src/web.cpp`)
+### `site.locale_default` — text · public · hot — current: read by every locale choice since AF-site.locale_default-1 (2026-12-19)
 
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
-| AF-site.locale_default-1 | Make the default locale read from the setting when the request names none; reject a locale that is not in `site.locales` and not in the dictionary | A: pass the setting into `choose_locale` and validate against the supported pair (th,en) — pro: operators can default to English; con: dictionary coverage must gate it. B: keep hardcoded Thai — con: setting unused | intended: anonymous visitor with no preference sees the operator's default; exploit: unknown locale string produces empty dictionary fallback or broken pages — validate at write and at read, fall back to th with a named refusal at write | S | **ON** |
+| AF-site.locale_default-1 | Make the default locale read from the setting when the request names none; reject a locale that is not in `site.locales` and not in the dictionary | A: pass the setting into `choose_locale` and validate against the supported pair (th,en) — pro: operators can default to English; con: dictionary coverage must gate it. B: keep hardcoded Thai — con: setting unused | intended: anonymous visitor with no preference sees the operator's default; exploit: unknown locale string produces empty dictionary fallback or broken pages — validate at write and at read, fall back to th with a named refusal at write | S | **ON** · accepted 2026-12-19 (ADR 0072) |
 | AF-site.locale_default-2 | Accept any locale tag and serve whatever dictionary exists | A: validate against supported locales; B: pass through — con: arbitrary tags become a route surface and broken copy | exploit: lock every anonymous page into an unsupported language (availability/UX); no security boundary crossed | S | **OFF** |
 
 ### `site.locales` — text · public · hot — current: unread; dictionary is th+en only
@@ -840,3 +840,5 @@ Accepted decisions are appended here and in `docs/decisions/0072-adaptive-featur
 | AF-site.base_url-1 | accepted: enable | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
 | AF-site.base_url-2 | decided: no setting-derived redirects; fixed relative paths | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
 | AF-site.contact_email-1 | accepted: enable | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
+| AF-site.contact_email-2 | decided: disable raw HTML; keep escaped text link | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
+| AF-site.locale_default-1 | accepted: enable | 2026-12-19 | docs/decisions/0072-adaptive-features.md |

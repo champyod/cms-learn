@@ -54,7 +54,8 @@ auto register_progress_route(const std::shared_ptr<SettingsStore>& store,
           return;
         }
         const auto locale = choose_locale(request->getParameter("lang"),
-                                          request->getHeader("accept-language"));
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
         const auto page = render_page(template_root, "progress.html",
                                       progress_model(locale, *view, site_name_of(*store),
                                                      site_tagline_of(*store),

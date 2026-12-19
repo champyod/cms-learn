@@ -3,6 +3,7 @@
 #include <cms/api/authorize.hpp>
 #include <cms/api/http.hpp>
 #include <cms/api/route_text.hpp>
+#include <cms/api/settings_page.hpp>
 #include <cms/api/settings_region.hpp>
 #include <cms/api/settings_route.hpp>
 #include <cms/capability.hpp>
@@ -60,7 +61,8 @@ auto register_settings_region_route(const std::shared_ptr<SettingsStore>& store,
           return;
         }
         const auto locale = choose_locale(request->getParameter("lang"),
-                                          request->getHeader("accept-language"));
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
         callback(settings_region_response(*store, *view, locale, request->getParameter("group")));
       },
       {drogon::Get});

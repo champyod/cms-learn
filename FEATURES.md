@@ -21,7 +21,7 @@ rows now carry `F-078`, `F-077` and `F-079`, and `F-069`, `F-070` and `F-071` st
 exposure contract, the WAF and the encrypted offsite backups that already held them. A duplicate id is
 a gate failure (`tools/check-registry.ts`), so it cannot recur silently.
 
-Counts at last update: **66 shipped · 2 partial · 4 planned** (72 features).
+Counts at last update: **67 shipped · 2 partial · 4 planned** (73 features).
 
 ---
 
@@ -88,6 +88,8 @@ Counts at last update: **66 shipped · 2 partial · 4 planned** (72 features).
 | F-045 | A validated bare http(s) `site.base_url` supplies the verification mail link and the canonical page link; path, query, userinfo, fragment and control characters are refused | C | ● | ADR 0072; `api/src/settings_write.cpp` (`key_refusal` accepts empty or a bare http(s) origin only), `api/src/accounts.cpp` (`verification_mail` appends the verification link only for an accepted origin), `api/src/settings_page.cpp` (`site_base_url_of`; every page route passes it), `api/src/web.cpp` (each model sets `canonical_href` and `has_canonical`; `render_page` emits the canonical `<link>` when set), `api/tests/settings_write_test.cpp`, `api/tests/accounts_test.cpp`, `api/tests/auth_pages_test.cpp`, `api/tests/settings_route_test.sh` — gate: `check:cpp` |
 
 | F-046 | A validated bare `site.contact_email` renders as an escaped `mailto:` link in the shared footer; CRLF, whitespace and mailto parameter characters are refused at write | C | ● | ADR 0072; `api/src/settings_write.cpp` (`key_refusal` accepts empty or a single bare address only), `api/src/settings_page.cpp` (`site_contact_email_of`; every page route passes it), `api/src/web.cpp` (`shell_model` sets `contact_email`, `contact_href` and `has_contact_email`), `design/pages/layout.tsx` (footer link inside `when(mode, "has_contact_email")`), `api/tests/settings_write_test.cpp`, `api/tests/auth_pages_test.cpp`, `api/tests/settings_route_test.sh` — gate: `check:cpp` |
+
+| F-047 | The default locale is a setting: `site.locale_default` is `th` or `en` and applies only when a request names neither `?lang=` nor `Accept-Language`; invalid values are refused at write | C | ● | ADR 0072; `api/src/settings_write.cpp` (`key_refusal` accepts only th/en), `api/src/settings_page.cpp` (`site_locale_default_of`), `api/src/web.cpp` (`choose_locale` trailing default only when no preference), `api/src/verdict_routes.cpp` (store threaded to the verdict fragment), `api/tests/settings_write_test.cpp`, `api/tests/auth_pages_test.cpp`, `api/tests/settings_route_test.sh` — gate: `check:cpp` |
 
 ## Accounts and security
 
