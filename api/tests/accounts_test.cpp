@@ -32,7 +32,49 @@ auto registration_settings(bool requires_approval, bool requires_email = true) -
   return snapshot;
 }
 
+auto site_name_settings(std::string_view name) -> cms::SettingsSnapshot {
+  auto snapshot = cms::SettingsSnapshot{1, {}};
+  snapshot.values.emplace("site.name", std::string{name});
+  return snapshot;
+}
+
+auto has_line_break(std::string_view text) -> bool {
+  return text.find('\r') != std::string_view::npos || text.find('\n') != std::string_view::npos;
+}
+
 }  // namespace
+
+TEST_CASE("the verification mail names the default site when no name is stored", "[accounts][unit]") {
+  const auto snapshot = cms::SettingsSnapshot{1, {}};
+  const auto message = cms::api::verification_mail(snapshot, "student@example.org", "abc123");
+
+  CHECK(message.to == std::string{"student@example.org"});
+  CHECK(message.subject == std::string{"Your CMS Learn verification code"});
+  CHECK(message.body == std::string{"Enter this code to verify your address: abc123"});
+}
+
+TEST_CASE("the verification mail subject carries the stored site name", "[accounts][unit]") {
+  const auto message = cms::api::verification_mail(site_name_settings("Example Academy"),
+                                                  "student@example.org", "abc123");
+
+  CHECK(message.subject == std::string{"Your Example Academy verification code"});
+  CHECK(message.body.find("abc123") != std::string::npos);
+}
+
+TEST_CASE("a site name with line breaks cannot inject a mail header line", "[accounts][unit]") {
+  const auto message = cms::api::verification_mail(
+      site_name_settings("Evil\r\nBcc: victim@example.org"), "student@example.org", "abc123");
+
+  CHECK(!has_line_break(message.subject));
+  CHECK(!has_line_break(message.body));
+  CHECK(message.subject == std::string{"Your CMS Learn verification code"});
+}
+
+TEST_CASE("an empty stored site name falls back to the declared default", "[accounts][unit]") {
+  const auto message = cms::api::verification_mail(site_name_settings(""), "student@example.org", "abc123");
+
+  CHECK(message.subject == std::string{"Your CMS Learn verification code"});
+}
 
 TEST_CASE("a signup is verified, approved, and only then opens a session", "[accounts][live]") {
   if (std::getenv("CMSLEAN_TEST_DSN") == nullptr) {
