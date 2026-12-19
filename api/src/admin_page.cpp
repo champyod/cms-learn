@@ -216,9 +216,10 @@ auto read_admin_handle(db::connection& database, std::string_view admin_id) -> R
 }
 
 auto task_form_model(const Locale& locale, std::string_view site_name, const TaskForm& form,
-                     std::string_view site_tagline, std::string_view site_base_url)
-    -> nlohmann::json {
-  auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url);
+                     std::string_view site_tagline, std::string_view site_base_url,
+                     std::string_view site_contact_email) -> nlohmann::json {
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url,
+                          site_contact_email);
   data["canonical_href"] = site_base_url.empty() ? std::string{}
                                                  : std::string{site_base_url} + "/admin/tasks/new";
   data["has_canonical"] = !site_base_url.empty();
@@ -288,8 +289,10 @@ auto task_form_model(const Locale& locale, std::string_view site_name, const Tas
 }
 
 auto panel_model(const Locale& locale, std::string_view site_name, const PanelHome& home,
-                 std::string_view site_tagline, std::string_view site_base_url) -> nlohmann::json {
-  auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url);
+                 std::string_view site_tagline, std::string_view site_base_url,
+                 std::string_view site_contact_email) -> nlohmann::json {
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url,
+                          site_contact_email);
   data["canonical_href"] = site_base_url.empty() ? std::string{}
                                                  : std::string{site_base_url} + "/admin";
   data["has_canonical"] = !site_base_url.empty();
@@ -326,8 +329,10 @@ auto panel_model(const Locale& locale, std::string_view site_name, const PanelHo
 auto organisations_model(const Locale& locale, std::string_view site_name,
                          const std::vector<OrganisationRow>& organisations,
                          std::string_view csrf_token, std::string_view site_tagline,
-                         std::string_view site_base_url) -> nlohmann::json {
-  auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url);
+                         std::string_view site_base_url, std::string_view site_contact_email)
+    -> nlohmann::json {
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url,
+                          site_contact_email);
   data["canonical_href"] = site_base_url.empty() ? std::string{}
                                                  : std::string{site_base_url} + "/admin/orgs";
   data["has_canonical"] = !site_base_url.empty();

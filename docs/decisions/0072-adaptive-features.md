@@ -228,3 +228,27 @@ still passes the same rule, and every page model gets `canonical_href = <origin>
 (`render_page` emits `<link rel="canonical">` when `has_canonical` is true). Empty value adds no link and no canonical tag. Rejected: B (leave
 unread — a dead setting); string concatenation without validation (open redirect/phishing and header
 injection). The setting is read by code, so `implemented_settings` offers it on the settings page.
+
+
+## Amendment, 2026-12-19 — AF-site.base_url-2: redirects stay fixed relative paths
+
+The operator compared never redirecting from `site.base_url` (A) against redirecting to `site.base_url` plus a
+path (B), and chose **A**. Evidence: OWASP Unvalidated Redirects and Forwards Cheat Sheet (accessed
+2026-12-19, https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html)
+— a setting-controlled redirect is a phishing/open-redirect path and a stolen admin session can change it.
+No code change: every redirect in the service uses a fixed relative path; `site.base_url` feeds only the
+verification mail link and canonical page link.
+
+## Amendment, 2026-12-19 — AF-site.contact_email-1: a validated contact address renders as a mailto link
+
+The operator accepted **AF-site.contact_email-1** against leaving the setting unread: render the stored
+contact address as an escaped `mailto:` link in the shared footer (policy, sign-in, sign-up and every
+page with the shell) when it is set, and nothing when empty. Evidence: RFC 6068, The 'mailto' URI Scheme —
+https://www.rfc-editor.org/info/rfc6068 (accessed 2026-12-19) — the address is a URI authority component;
+OWASP XSS Prevention Cheat Sheet (accessed 2026-12-18) — untrusted values are output-encoded. Decision:
+`key_refusal` accepts `site.contact_email` only when empty or a single bare address (local 1..64 bytes,
+domain labels 1..63, total <= 254, ASCII letters/digits/`. _ % + -` with no leading/trailing/consecutive
+dot; reject control chars, whitespace, `< > ? # & " : ; , / \`, non-ASCII). The shell model exposes
+`contact_email`, `contact_href` (`mailto:` + address) and `has_contact_email`; the layout footer renders an
+escaped anchor inside `when(mode, "has_contact_email")`. The setting is read by code, so
+`implemented_settings` offers it. Rejected: leave unread; raw text without a link.

@@ -94,6 +94,9 @@ omitted when empty; it is capped at 160 code points with control characters refu
 `site.base_url` is empty or a bare `http://` or `https://` origin; when set it supplies the verification
 mail link and the canonical page link (ADR 0072).
 
+`site.contact_email` is empty or a single bare email address; when set it renders as an escaped `mailto:`
+link in the shared footer (ADR 0072).
+
 ### Brand and navigation
 
 | Key | Kind | Tier | Default | Reload |

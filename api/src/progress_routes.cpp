@@ -58,7 +58,8 @@ auto register_progress_route(const std::shared_ptr<SettingsStore>& store,
         const auto page = render_page(template_root, "progress.html",
                                       progress_model(locale, *view, site_name_of(*store),
                                                      site_tagline_of(*store),
-                                                     site_base_url_of(*store)));
+                                                     site_base_url_of(*store),
+                                                     site_contact_email_of(*store)));
         if (!page) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},
                                  drogon::k500InternalServerError));

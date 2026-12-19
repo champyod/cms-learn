@@ -69,6 +69,13 @@ auto site_base_url_of(const SettingsStore& store) -> std::string {
   return cms::setting_text(*snapshot, "site.base_url");
 }
 
+auto site_contact_email_of(const SettingsStore& store) -> std::string {
+  const auto settings = store.load();
+  const auto snapshot =
+      settings == nullptr ? std::make_shared<const SettingsSnapshot>() : settings;
+  return cms::setting_text(*snapshot, "site.contact_email");
+}
+
 auto retention_notice_of(const SettingsStore& store) -> std::string {
   const auto settings = store.load();
   const auto snapshot =
@@ -78,8 +85,8 @@ auto retention_notice_of(const SettingsStore& store) -> std::string {
 
 auto settings_model(const Locale& locale, std::string_view site_name,
                     const std::vector<VisibleSetting>& settings, std::string_view requested_group,
-                    std::string_view site_tagline, std::string_view site_base_url)
-    -> nlohmann::json {
+                    std::string_view site_tagline, std::string_view site_base_url,
+                    std::string_view site_contact_email) -> nlohmann::json {
   auto groups = std::vector<std::string>{};
   for (const auto& setting : settings) {
     if (!is_implemented(setting.key)) {
@@ -95,7 +102,8 @@ auto settings_model(const Locale& locale, std::string_view site_name,
                           ? requested
                           : (groups.empty() ? std::string{} : groups.front());
 
-  auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url);
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url,
+                          site_contact_email);
   data["canonical_href"] = site_base_url.empty() ? std::string{}
                                                  : std::string{site_base_url} + "/settings";
   data["has_canonical"] = !site_base_url.empty();

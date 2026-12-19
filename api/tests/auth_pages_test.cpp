@@ -63,6 +63,30 @@ auto signup_page_model(const cms::api::Locale& locale) -> nlohmann::json {
 
 }  // namespace
 
+TEST_CASE("the footer links the site's contact address only when one is set", "[web][unit]") {
+  const auto locale = cms::api::choose_locale("en", "");
+  const auto shown = render(
+      "signin.html",
+      cms::api::signin_model(locale, "CMS Learn", "", "", "", "school@example.org"));
+  REQUIRE(shown.has_value());
+  CHECK(contains(*shown, "href=\"mailto:school@example.org\""));
+  CHECK(contains(*shown, ">school@example.org</a>"));
+
+  const auto hidden = render("signin.html", cms::api::signin_model(locale, "CMS Learn", ""));
+  REQUIRE(hidden.has_value());
+  CHECK_FALSE(contains(*hidden, "mailto:"));
+}
+
+TEST_CASE("a contact address carrying markup reaches the page as text, never as script", "[web][unit]") {
+  const auto page = render(
+      "signin.html",
+      cms::api::signin_model(cms::api::choose_locale("en", ""), "CMS Learn", "", "", "",
+                             "<script>contact(1)</script>"));
+  REQUIRE(page.has_value());
+  CHECK(contains(*page, "&lt;script&gt;contact(1)&lt;/script&gt;"));
+  CHECK_FALSE(contains(*page, "<script>contact(1)</script>"));
+}
+
 TEST_CASE("the sign-in form carries neither a password nor an email value", "[web][unit]") {
   const auto page = render("signin.html", cms::api::signin_model(cms::api::choose_locale("th", ""),
                                                                  "CMS Learn", ""));

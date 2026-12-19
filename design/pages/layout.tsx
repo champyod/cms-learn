@@ -135,6 +135,11 @@ export function Layout({ mode, site_name, heading, body }: LayoutProps) {
         <main className="mx-auto max-w-5xl px-4 py-8">{body}</main>
         <footer className="mx-auto max-w-5xl px-4 py-8 text-sm opacity-70">
           {slot(mode, "footer.notice", "เนื้อหาภาษาไทยและอังกฤษอยู่ในหน้าเดียวกัน")}
+          {when(mode, "has_contact_email")}
+          <a className="link link-hover ms-2" href={slot(mode, "contact_href", "mailto:school@example.org")}>
+            {slot(mode, "contact_email", "school@example.org")}
+          </a>
+          {endWhen(mode)}
         </footer>
       </body>
     </html>

@@ -21,7 +21,7 @@ rows now carry `F-078`, `F-077` and `F-079`, and `F-069`, `F-070` and `F-071` st
 exposure contract, the WAF and the encrypted offsite backups that already held them. A duplicate id is
 a gate failure (`tools/check-registry.ts`), so it cannot recur silently.
 
-Counts at last update: **65 shipped · 2 partial · 4 planned** (71 features).
+Counts at last update: **66 shipped · 2 partial · 4 planned** (72 features).
 
 ---
 
@@ -86,6 +86,8 @@ Counts at last update: **65 shipped · 2 partial · 4 planned** (71 features).
 | F-043 | The stored site name renders in every page's title and header and in the verification mail subject, autoescaped, with a value that is valid UTF-8, free of control characters and at most 120 code points | C | ● | ADR 0072; `design/pages/layout.tsx` (`slot(mode, "site_name", site_name)` in the title and the brand link, regenerated into `api/templates/*.html`), `api/src/settings_write.cpp` (`key_refusal`, called from `apply_settings`, `plan_setting` and `apply_inside`), `api/tests/auth_pages_test.cpp` (the rendered title, the header, and escaped markup), `api/tests/settings_route_test.sh` (`/signin?lang=en` carries the written name; a stored markup value is escaped and a control-character value is 400 leaving the row unchanged), the verification mail: `api/src/accounts.cpp` (`verification_mail`, called by `sign_up`; the subject names the stored site name and falls back to `CMS Learn` when the name breaks the value rule or is empty), `api/tests/accounts_test.cpp` (four `[accounts][unit]` cases: the default name, a stored name, a stored name carrying CRLF in the subject and body, and an empty stored name) — gate: `check:cpp` |
 
 | F-045 | A validated bare http(s) `site.base_url` supplies the verification mail link and the canonical page link; path, query, userinfo, fragment and control characters are refused | C | ● | ADR 0072; `api/src/settings_write.cpp` (`key_refusal` accepts empty or a bare http(s) origin only), `api/src/accounts.cpp` (`verification_mail` appends the verification link only for an accepted origin), `api/src/settings_page.cpp` (`site_base_url_of`; every page route passes it), `api/src/web.cpp` (each model sets `canonical_href` and `has_canonical`; `render_page` emits the canonical `<link>` when set), `api/tests/settings_write_test.cpp`, `api/tests/accounts_test.cpp`, `api/tests/auth_pages_test.cpp`, `api/tests/settings_route_test.sh` — gate: `check:cpp` |
+
+| F-046 | A validated bare `site.contact_email` renders as an escaped `mailto:` link in the shared footer; CRLF, whitespace and mailto parameter characters are refused at write | C | ● | ADR 0072; `api/src/settings_write.cpp` (`key_refusal` accepts empty or a single bare address only), `api/src/settings_page.cpp` (`site_contact_email_of`; every page route passes it), `api/src/web.cpp` (`shell_model` sets `contact_email`, `contact_href` and `has_contact_email`), `design/pages/layout.tsx` (footer link inside `when(mode, "has_contact_email")`), `api/tests/settings_write_test.cpp`, `api/tests/auth_pages_test.cpp`, `api/tests/settings_route_test.sh` — gate: `check:cpp` |
 
 ## Accounts and security
 

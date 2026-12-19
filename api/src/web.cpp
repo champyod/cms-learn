@@ -210,7 +210,8 @@ auto label(const Locale& locale, std::string_view english, std::string_view thai
 /// The shell fields every page fills the same way: locale, the language switch, the site name, the tagline,
 /// navigation and footer. One function so a second page cannot present a different shell than the first.
 auto shell_model(const Locale& locale, std::string_view site_name, const LevelView& levels,
-                 std::string_view site_tagline, std::string_view site_base_url) -> nlohmann::json {
+                 std::string_view site_tagline, std::string_view site_base_url,
+                 std::string_view site_contact_email) -> nlohmann::json {
   const auto& words = words_for(locale);
   const auto other_words = words_for(Locale{.code = locale.other, .other = locale.code});
 
@@ -223,6 +224,10 @@ auto shell_model(const Locale& locale, std::string_view site_name, const LevelVi
   data["has_tagline"] = !site_tagline.empty();
   data["site_base_url"] = std::string{site_base_url};
   data["has_site_base_url"] = !site_base_url.empty();
+  data["contact_email"] = std::string{site_contact_email};
+  data["has_contact_email"] = !site_contact_email.empty();
+  data["contact_href"] =
+      site_contact_email.empty() ? std::string{} : std::string{"mailto:"} + std::string{site_contact_email};
   data["is_signed_in"] = false;
   data["nav"] = {{"curriculum", std::string{words.curriculum}},
                  {"tasks", std::string{words.tasks}},
@@ -259,10 +264,12 @@ auto shell_model(const Locale& locale, std::string_view site_name, const LevelVi
 
 auto home_model(const Locale& locale, const std::vector<bank::Track>& tracks,
                 std::string_view site_name, const LevelView& levels,
-                std::string_view site_tagline, std::string_view site_base_url) -> nlohmann::json {
+                std::string_view site_tagline, std::string_view site_base_url,
+                std::string_view site_contact_email) -> nlohmann::json {
   const auto& words = words_for(locale);
   auto data = with_canonical(
-      shell_model(locale, site_name, levels, site_tagline, site_base_url), site_base_url, "/");
+      shell_model(locale, site_name, levels, site_tagline, site_base_url, site_contact_email),
+      site_base_url, "/");
   data["heading"] = std::string{words.heading};
   data["lede"] = std::string{words.lede};
   data["band_label"] = std::string{words.band};
@@ -292,11 +299,12 @@ auto home_model(const Locale& locale, const std::vector<bank::Track>& tracks,
 
 auto task_model(const Locale& locale, const TaskPage& task, std::string_view site_name,
                 const LevelView& levels, std::string_view site_tagline,
-                std::string_view site_base_url) -> nlohmann::json {
+                std::string_view site_base_url, std::string_view site_contact_email)
+    -> nlohmann::json {
   const auto& words = words_for(locale);
   auto data = with_canonical(
-      shell_model(locale, site_name, levels, site_tagline, site_base_url), site_base_url,
-      std::string{"/tasks/"} + task.id);
+      shell_model(locale, site_name, levels, site_tagline, site_base_url, site_contact_email),
+      site_base_url, std::string{"/tasks/"} + task.id);
   data["example_label"] = std::string{words.example_label};
   data["source_label"] = std::string{words.source_label};
   data["submit_label"] = std::string{words.submit_label};
@@ -320,10 +328,12 @@ auto task_model(const Locale& locale, const TaskPage& task, std::string_view sit
 auto task_list_model(const Locale& locale, const TaskListPage& page,
                      const std::vector<bank::Topic>& vocabulary, std::string_view site_name,
                      const LevelView& levels, std::string_view site_tagline,
-                     std::string_view site_base_url) -> nlohmann::json {
+                     std::string_view site_base_url, std::string_view site_contact_email)
+    -> nlohmann::json {
   const auto& words = words_for(locale);
   auto data = with_canonical(
-      shell_model(locale, site_name, levels, site_tagline, site_base_url), site_base_url, "/tasks");
+      shell_model(locale, site_name, levels, site_tagline, site_base_url, site_contact_email),
+      site_base_url, "/tasks");
   data["heading"] = std::string{words.list_heading};
   data["lede"] = std::string{words.list_lede};
   data["level_label"] = std::string{words.level};
@@ -391,11 +401,12 @@ auto task_list_model(const Locale& locale, const TaskListPage& page,
 }
 
 auto progress_model(const Locale& locale, const ProgressView& view, std::string_view site_name,
-                    std::string_view site_tagline, std::string_view site_base_url) -> nlohmann::json {
+                    std::string_view site_tagline, std::string_view site_base_url,
+                    std::string_view site_contact_email) -> nlohmann::json {
   const auto& words = words_for(locale);
   auto data = with_canonical(
-      shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url), site_base_url,
-      "/progress");
+      shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url, site_contact_email),
+      site_base_url, "/progress");
   data["heading"] = std::string{words.progress_heading};
   data["lede"] = std::string{words.progress_lede};
   data["attempted_label"] = std::string{words.attempted};
@@ -424,10 +435,11 @@ auto progress_model(const Locale& locale, const ProgressView& view, std::string_
 }
 
 auto policy_model(const Locale& locale, std::string_view site_name, std::string_view retention_notice,
-                  std::string_view site_tagline, std::string_view site_base_url) -> nlohmann::json {
+                  std::string_view site_tagline, std::string_view site_base_url,
+                  std::string_view site_contact_email) -> nlohmann::json {
   auto data = with_canonical(
-      shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url), site_base_url,
-      "/policy");
+      shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url, site_contact_email),
+      site_base_url, "/policy");
   data["heading"] = label(locale, "Privacy and retention", "ความเป็นส่วนตัวและการเก็บข้อมูล");
   data["lede"] = label(locale, "What happens to a learner's data", "ข้อมูลของผู้เรียนได้รับการดูแลอย่างไร");
   data["notice"] = std::string{retention_notice};

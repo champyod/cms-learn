@@ -74,6 +74,7 @@ struct LevelView {
 /// @param site_tagline The installation's own tagline; empty renders no tagline in the header.
 /// @param site_base_url The site's public origin; when set every page model carries a canonical link built
 /// from it, and when empty no canonical link is rendered.
+/// @param site_contact_email The address the footer shows; empty renders no contact link.
 /// @return The shared part of a page model, built once so a second page cannot present a different shell.
 ///
 /// The meter is the shell's, not a page's: it sits immediately before the language switch on every page
@@ -81,7 +82,8 @@ struct LevelView {
 [[nodiscard]] nlohmann::json shell_model(const Locale& locale, std::string_view site_name,
                                          const LevelView& levels,
                                          std::string_view site_tagline = {},
-                                         std::string_view site_base_url = {});
+                                         std::string_view site_base_url = {},
+                                         std::string_view site_contact_email = {});
 
 /// @brief Builds the model `home.html` renders from.
 ///
@@ -91,12 +93,14 @@ struct LevelView {
 /// @param levels The rungs the shell's meter offers, and the learner's own rung.
 /// @param site_tagline The installation's own tagline; empty renders no tagline in the header.
 /// @param site_base_url The site's public origin; empty renders no canonical link.
+/// @param site_contact_email The address the footer shows; empty renders no contact link.
 /// @return The model, with every word the locale cannot supply replaced by the other locale's.
 [[nodiscard]] nlohmann::json home_model(const Locale& locale,
                                         const std::vector<bank::Track>& tracks,
                                         std::string_view site_name, const LevelView& levels,
                                         std::string_view site_tagline = {},
-                                        std::string_view site_base_url = {});
+                                        std::string_view site_base_url = {},
+                                        std::string_view site_contact_email = {});
 
 /// @brief One task as its page reads it: metadata, both statement locales and the first example.
 ///
@@ -125,6 +129,7 @@ struct TaskPage {
 /// @param levels The rungs the shell's meter offers, and the learner's own rung.
 /// @param site_tagline The installation's own tagline; empty renders no tagline in the header.
 /// @param site_base_url The site's public origin; empty renders no canonical link.
+/// @param site_contact_email The address the footer shows; empty renders no contact link.
 /// @return The model, with the same locale fallback the home page uses.
 ///
 /// `starter_source` is always empty: the content model defines no starter file, and the field must never
@@ -132,7 +137,8 @@ struct TaskPage {
 [[nodiscard]] nlohmann::json task_model(const Locale& locale, const TaskPage& task,
                                         std::string_view site_name, const LevelView& levels,
                                         std::string_view site_tagline = {},
-                                        std::string_view site_base_url = {});
+                                        std::string_view site_base_url = {},
+                                        std::string_view site_contact_email = {});
 
 /// @brief One row of the all-tasks page: what a learner chooses a task by, and nothing more.
 struct TaskListItem {
@@ -169,12 +175,14 @@ struct TaskListPage {
 /// @param levels The rungs the shell's meter offers, and the learner's own rung.
 /// @param site_tagline The installation's own tagline; empty renders no tagline in the header.
 /// @param site_base_url The site's public origin; empty renders no canonical link.
+/// @param site_contact_email The address the footer shows; empty renders no contact link.
 /// @return The model, with the same locale fallback the other pages use.
 [[nodiscard]] nlohmann::json task_list_model(const Locale& locale, const TaskListPage& page,
                                              const std::vector<bank::Topic>& vocabulary,
                                              std::string_view site_name, const LevelView& levels,
                                              std::string_view site_tagline = {},
-                                             std::string_view site_base_url = {});
+                                             std::string_view site_base_url = {},
+                                             std::string_view site_contact_email = {});
 
 /// @brief Builds the model `progress.html` renders from.
 ///
@@ -183,6 +191,7 @@ struct TaskListPage {
 /// @param site_name The installation's own name.
 /// @param site_tagline The installation's own tagline; empty renders no tagline in the header.
 /// @param site_base_url The site's public origin; empty renders no canonical link.
+/// @param site_contact_email The address the footer shows; empty renders no contact link.
 /// @return The model, with the same locale fallback every page uses.
 ///
 /// A topic with no rows is marked untried rather than ranked: the schema holds no threshold, so this model
@@ -190,7 +199,8 @@ struct TaskListPage {
 [[nodiscard]] nlohmann::json progress_model(const Locale& locale, const ProgressView& view,
                                             std::string_view site_name,
                                             std::string_view site_tagline = {},
-                                            std::string_view site_base_url = {});
+                                            std::string_view site_base_url = {},
+                                            std::string_view site_contact_email = {});
 
 /// @brief Builds the model `policy.html` renders from.
 ///
@@ -200,12 +210,14 @@ struct TaskListPage {
 /// signup notice render.
 /// @param site_tagline The installation's own tagline; empty renders no tagline in the header.
 /// @param site_base_url The site's public origin; empty renders no canonical link.
+/// @param site_contact_email The address the footer shows; empty renders no contact link.
 /// @return The model. The sentence is the site's text, never a copy held in this file, so the page and the
 /// signup form cannot say different things.
 [[nodiscard]] nlohmann::json policy_model(const Locale& locale, std::string_view site_name,
                                           std::string_view retention_notice,
                                           std::string_view site_tagline = {},
-                                          std::string_view site_base_url = {});
+                                          std::string_view site_base_url = {},
+                                          std::string_view site_contact_email = {});
 
 /// @brief Renders one template of @p template_root against @p model.
 ///

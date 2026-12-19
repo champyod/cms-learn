@@ -196,6 +196,32 @@ TEST_CASE("a site base URL accepts one bare origin and refuses anything else",
   }
 }
 
+TEST_CASE("a site contact email accepts one bare address and refuses anything else",
+          "[settings][write][unit]") {
+  CHECK(cms::api::key_refusal("site.contact_email", "").empty());
+  CHECK(cms::api::key_refusal("site.contact_email", "school@example.org").empty());
+  CHECK(cms::api::key_refusal("site.contact_email", "admin+tag@sub.example.org").empty());
+
+  const auto refused = std::vector<std::string>{
+      "not-an-email",
+      "a@b?x=1",
+      "a b@c.d",
+      "<a@b.c>",
+      "a@b..c",
+      "a@b.c.",
+      "@b.c",
+      "a@",
+      "a@@b.c",
+      std::string(64, 'a') + "@" + std::string(188, 'b') + ".c",
+      "school@example.org\n",
+  };
+  for (const auto& value : refused) {
+    const auto refusal = cms::api::key_refusal("site.contact_email", value);
+    CHECK_FALSE(refusal.empty());
+    CHECK(refusal.find("site.contact_email") != std::string::npos);
+  }
+}
+
 TEST_CASE("a catalogued setting is written and read back", "[settings][write][live]") {
   if (!has_live_database()) {
     SKIP("CMSLEAN_TEST_DSN is not set");

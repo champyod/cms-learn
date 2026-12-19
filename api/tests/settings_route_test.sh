@@ -298,6 +298,50 @@ case "$signin_no_base" in
   *'rel="canonical"'*) bad "an empty base URL removes the canonical link" "the page still carries a canonical link" ;;
   *) ok "an empty base URL removes the canonical link" ;;
 esac
+# A stored contact address renders as an escaped mailto link; an invalid address is refused.
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.contact_email=school@example.org" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "a bare email address is accepted as the contact" \
+  || bad "a bare email address is accepted as the contact" "HTTP $status: $body"
+signin_contact="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin?lang=en")"
+case "$signin_contact" in
+  *'href="mailto:school@example.org"'*) ok "the footer carries the contact mailto link" ;;
+  *) bad "the footer carries the contact mailto link" "the sign-in footer has no mailto link" ;;
+esac
+
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.contact_email=school@example.org?bcc=evil@example.org" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "400" ] && ok "a contact address carrying mailto parameters is refused" \
+  || bad "a contact address carrying mailto parameters is refused" "HTTP $status: $body"
+case "$body" in
+  *site.contact_email*) ok "the refusal names the contact email field" ;;
+  *) bad "the refusal names the contact email field" "got: ${body:-nothing}" ;;
+esac
+stored="$(psql_db -c "SELECT value_text FROM settings WHERE key = 'site.contact_email'")"
+[ "$stored" = "school@example.org" ] && ok "the refused contact leaves the row unchanged" \
+  || bad "the refused contact leaves the row unchanged" "stored: ${stored:-nothing}"
+
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.contact_email=" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "an empty contact email is accepted" \
+  || bad "an empty contact email is accepted" "HTTP $status: $body"
+signin_no_contact="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin?lang=en")"
+case "$signin_no_contact" in
+  *'mailto:'*) bad "an empty contact email removes the mailto link" "the footer still carries a mailto link" ;;
+  *) ok "an empty contact email removes the mailto link" ;;
+esac
 # The page a person lands on says a secret is stored and that it is sealed; it never renders the value.
 # The page needs settings:read, which the writing session's role now holds, and it shows one group at a time: fetch the
 # mail group, where the secret is rendered.
@@ -324,6 +368,10 @@ esac
 case "$page_site" in
   *'name="site.base_url"'*) ok "a setting a service reads is offered" ;;
   *) bad "a setting a service reads is offered" "site.base_url is missing" ;;
+esac
+case "$page_site" in
+  *'name="site.contact_email"'*) ok "a setting a service reads is offered" ;;
+  *) bad "a setting a service reads is offered" "site.contact_email is missing" ;;
 esac
 case "$page_site" in
   *'name="site.maintenance_mode"'*) bad "a catalogued-but-unread setting is not offered" "site.maintenance_mode is on the page" ;;

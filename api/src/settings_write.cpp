@@ -26,6 +26,11 @@ constexpr std::string_view SITE_NAME_KEY = "site.name";
 constexpr std::string_view SITE_TAGLINE_KEY = "site.tagline";
 constexpr std::string_view SITE_BASE_URL_KEY = "site.base_url";
 constexpr std::size_t SITE_BASE_URL_MAX_BYTES = 255;
+constexpr std::string_view SITE_CONTACT_EMAIL_KEY = "site.contact_email";
+constexpr std::size_t EMAIL_MAX_BYTES = 254;
+constexpr std::size_t EMAIL_LOCAL_MAX_BYTES = 64;
+constexpr std::size_t EMAIL_LABEL_MAX_CHARS = 63;
+constexpr std::size_t EMAIL_DOMAIN_MAX_BYTES = 253;
 
 /// One code point of UTF-8, or nothing when the bytes are not the encoding RFC 3629 defines: a continuation
 /// byte out of place, an overlong form, a surrogate, or a sequence cut short at the end.
@@ -150,6 +155,68 @@ auto is_origin_url(std::string_view value) -> bool {
   return number >= 1U && number <= 65535U;
 }
 
+/// One label of an email domain: ASCII letters, digits, '.' and '-', 1..63 characters, the first and last
+/// alphanumeric, and no two dots in a row.
+auto is_email_domain(std::string_view domain) -> bool {
+  if (domain.empty() || domain.size() > EMAIL_DOMAIN_MAX_BYTES) {
+    return false;
+  }
+  auto label_length = std::size_t{0};
+  for (auto index = std::size_t{0}; index < domain.size(); ++index) {
+    const auto character = domain[index];
+    const auto byte = static_cast<unsigned char>(character);
+    if (character == '.') {
+      if (label_length == 0 ||
+          std::isalnum(static_cast<unsigned char>(domain[index - 1])) == 0) {
+        return false;
+      }
+      label_length = 0;
+      continue;
+    }
+    if (std::isalpha(byte) == 0 && std::isdigit(byte) == 0 && character != '-') {
+      return false;
+    }
+    ++label_length;
+    if (label_length > EMAIL_LABEL_MAX_CHARS) {
+      return false;
+    }
+  }
+  return label_length > 0 && std::isalnum(static_cast<unsigned char>(domain.back())) != 0;
+}
+
+/// A single bare address local@domain: an ASCII local part of letters, digits, '.', '_', '%', '+', '-',
+/// 1..64 bytes, not starting or ending with '.', no '..'; a domain of dot-separated labels over letters,
+/// digits, '-' and '.', each 1..63 characters, starting and ending alphanumeric; and at most 254 bytes
+/// in total. Whitespace, control characters, mail-header and mailto delimiters and non-ASCII bytes fail
+/// the alphabet check.
+auto is_bare_email(std::string_view value) -> bool {
+  if (value.size() > EMAIL_MAX_BYTES) {
+    return false;
+  }
+  const auto at = value.find('@');
+  if (at == std::string_view::npos || value.find('@', at + 1) != std::string_view::npos) {
+    return false;
+  }
+  const auto local = value.substr(0, at);
+  const auto domain = value.substr(at + 1);
+  if (local.empty() || local.size() > EMAIL_LOCAL_MAX_BYTES || local.front() == '.' ||
+      local.back() == '.') {
+    return false;
+  }
+  for (auto index = std::size_t{0}; index < local.size(); ++index) {
+    const auto character = local[index];
+    const auto byte = static_cast<unsigned char>(character);
+    if (std::isalpha(byte) == 0 && std::isdigit(byte) == 0 && character != '.' && character != '_' &&
+        character != '%' && character != '+' && character != '-') {
+      return false;
+    }
+    if (character == '.' && index > 0 && local[index - 1] == '.') {
+      return false;
+    }
+  }
+  return is_email_domain(domain);
+}
+
 auto is_integer(std::string_view text) -> bool {
   if (text.empty()) {
     return false;
@@ -229,6 +296,18 @@ auto key_refusal(std::string_view key, std::string_view value) -> std::string {
     }
     if (!is_origin_url(value)) {
       return std::string{SITE_BASE_URL_KEY} + " must be a bare http:// or https:// origin";
+    }
+    return {};
+  }
+  if (key == SITE_CONTACT_EMAIL_KEY) {
+    if (value.empty()) {
+      return {};
+    }
+    if (check_text_value(value, value.size()) == TextRule::not_utf8) {
+      return std::string{SITE_CONTACT_EMAIL_KEY} + " must be valid UTF-8";
+    }
+    if (!is_bare_email(value)) {
+      return std::string{SITE_CONTACT_EMAIL_KEY} + " must be a bare email address";
     }
     return {};
   }
