@@ -95,6 +95,7 @@ enum class PanelAction : std::uint8_t {
   save_task_draft,
   create_generation_job,
   publish_task,
+  approve_task,
   create_organisation,
 };
 

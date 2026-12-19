@@ -3,6 +3,7 @@
 #include <memory>
 #include <string>
 
+#include <cms/api/settings_view.hpp>
 #include <cms/db/connection.hpp>
 
 namespace cms::api {
@@ -15,6 +16,7 @@ namespace cms::api {
 /// Both routes require the same approved session as the page and answer the page's one 404 when the task is
 /// not servable; the stream additionally ends on its own timeout and is capped per session.
 auto register_verdict_route(
+    const std::shared_ptr<SettingsStore>& store,
     const std::shared_ptr<const db::connection_config>& database_config,
     const std::string& database_url) -> void;
 

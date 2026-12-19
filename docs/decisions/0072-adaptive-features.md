@@ -127,3 +127,16 @@ that is a second injection surface for the same stored value.
 - `docs/settings.md` states that `site.name` also appears in the verification mail subject; `FEATURES.md`
   F-043 gains `api/src/accounts.cpp` and `api/tests/accounts_test.cpp` as evidence, and
   `docs/adaptive-features.md` records the decision in its card and ledger.
+
+
+## Amendment, 2026-12-19 — AF-site.name-3: site.name stays escaped text
+
+Three options were compared for how `site.name` renders: keep escaped text (A), enable sanitized markup
+(B), or enable raw HTML (C). Evidence: OWASP XSS Prevention Cheat Sheet (accessed 2026-12-18,
+https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html) —
+untrusted values must be output-encoded, and HTML sanitization is a separate, high-risk control the tree
+does not have (no sanitizer dependency exists in `docs/dependencies.md` or the API build). The operator
+chose **A: keep escaped text**, rejecting B (a sanitizer dependency plus its own XSS corpus and bypass
+risk) and C (raw HTML from a public setting is stored XSS on every page). No code changes: the existing
+escaping in `api/src/web.cpp` and the profile of `site.name` in ADR 0072 already implement A; a logo
+belongs in `brand.logo_light` / `brand.logo_dark`.

@@ -83,10 +83,14 @@ auto perform_panel_action(db::connection& database, const SettingsSnapshot& sett
                                      .task_version = integer_field(body, "task_version"),
                                      .brief = form_field(body, "brief")});
     case PanelAction::publish_task:
-      return publish_task(database, actor,
+      return publish_task(database, settings, actor,
                           PublishTaskRequest{.task_id = form_field(body, "task_id"),
                                              .task_version = integer_field(body, "task_version"),
                                              .job_id = integer_field(body, "job_id")});
+    case PanelAction::approve_task:
+      return approve_task(database, actor,
+                          ApproveTaskRequest{.task_id = form_field(body, "task_id"),
+                                             .task_version = integer_field(body, "task_version")});
     case PanelAction::save_task_draft: {
       const auto saved = save_task_draft(database, settings, actor, body);
       if (!saved) {

@@ -33,6 +33,10 @@ CREATE TABLE tasks (
   -- False means an administrator owns this row; the seeder imports but never overwrites one.
   seeded boolean NOT NULL DEFAULT true,
   seeded_at timestamptz NOT NULL DEFAULT now(),
+  -- Who approved this row for publishing and when (ADR 0073): a generated task carries neither until an
+  -- administrator holding user:approve approves it, and the two are written together or not at all.
+  approved_by uuid REFERENCES admin_accounts (id),
+  approved_at timestamptz,
   CONSTRAINT tasks_pkey PRIMARY KEY (id, version),
   CONSTRAINT tasks_difficulty_band CHECK (
     difficulty BETWEEN 800 AND 3500 AND difficulty % 100 = 0
@@ -44,7 +48,8 @@ CREATE TABLE tasks (
   -- A checker that names a file has one, and one that does not carries none. Written as a
   -- biconditional so the two states cannot drift apart, with the empty string standing for "none"
   -- rather than a nullable column the writer has to remember to null.
-  CONSTRAINT tasks_checker_path CHECK ((checker = 'testlib') = (length(checker_path) > 0))
+  CONSTRAINT tasks_checker_path CHECK ((checker = 'testlib') = (length(checker_path) > 0)),
+  CONSTRAINT tasks_approval_complete CHECK ((approved_by IS NULL) = (approved_at IS NULL))
 );
 
 CREATE INDEX tasks_published_idx ON tasks (difficulty, id)

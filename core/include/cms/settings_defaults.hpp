@@ -91,6 +91,9 @@ inline constexpr std::array k_setting_defaults{
     SettingDefault{"content.markdown_enabled", "true"},
     SettingDefault{"content.assets_path", "/cdn"},
     SettingDefault{"content.assets_cache_seconds", "31536000"},
+    // tasks
+    // Which generated tasks need an administrator's approval before publishing (ADR 0073).
+    SettingDefault{"tasks.approval_mode", "off"},
     // storage
     SettingDefault{"storage.endpoint", "http://objects:8333"},
     SettingDefault{"storage.region", "us-east-1"},

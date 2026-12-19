@@ -18,9 +18,11 @@ namespace cms::api {
 /// @param task_id the task the job was run for.
 /// @param task_version that task's version.
 /// @param job_id the generation job whose specification row carries the limits and groups.
-/// @return Success, or the refusal that stopped it: no verified certificate, no specification row, or a task that is
-/// not there.
+/// @param approval_needed True when a generated task needs an administrator's approval before publishing (ADR 0073).
+/// @return Success, or the refusal that stopped it: no verified certificate, no specification row, an unapproved
+/// generated task, or a task that is not there.
 [[nodiscard]] auto publish_generated_task(db::connection& database, const Actor& actor, std::string_view task_id,
-                                          std::int64_t task_version, std::int64_t job_id) -> Result<void>;
+                                          std::int64_t task_version, std::int64_t job_id,
+                                          bool approval_needed) -> Result<void>;
 
 }  // namespace cms::api
