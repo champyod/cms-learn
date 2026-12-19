@@ -16,6 +16,7 @@
 #include <cms/api/auth.hpp>
 #include <cms/api/authorize.hpp>
 #include <cms/api/difficulty.hpp>
+#include <cms/api/approval.hpp>
 #include <cms/api/features.hpp>
 #include <cms/api/form_body.hpp>
 #include <cms/api/http.hpp>
@@ -336,8 +337,14 @@ auto register_task_route(const std::shared_ptr<SettingsStore>& store,
                                  drogon::k500InternalServerError));
           return;
         }
-        const auto task =
-            read_task_page(database, task_id, viewer->audience, permitted.has_value());
+        const auto settings = store->load();
+        if (settings == nullptr) {
+          callback(text_response(std::string{INTERNAL_ERROR_BODY},
+                                 drogon::k500InternalServerError));
+          return;
+        }
+        const auto task = read_task_page(database, task_id, viewer->audience, permitted.has_value(),
+                                         generated_task_needs_approval(*settings));
         if (!task) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},
                                  drogon::k500InternalServerError));
@@ -460,12 +467,18 @@ auto register_task_list_route(const std::shared_ptr<SettingsStore>& store,
         }
 
         const auto settings = store->load();
+        if (settings == nullptr) {
+          callback(text_response(std::string{INTERNAL_ERROR_BODY},
+                                 drogon::k500InternalServerError));
+          return;
+        }
         // A feature is a setting: with `features.practice` off, the practice list is not this site's surface at all,
         // so it answers "not here" rather than an empty page that reads like a bug.
-        if (settings != nullptr && !feature_enabled(*settings, "practice")) {
+        if (!feature_enabled(*settings, "practice")) {
           callback(text_response("this site has practice switched off", drogon::k404NotFound));
           return;
         }
+        const auto approval_needed = generated_task_needs_approval(*settings);
 
         auto page = TaskListPage{};
         auto filters = TaskListFilters{};
@@ -533,7 +546,7 @@ auto register_task_list_route(const std::shared_ptr<SettingsStore>& store,
         filters.topics = selected;
 
         const auto listed =
-            read_task_list(database, filters, viewer->audience, permitted.has_value());
+            read_task_list(database, filters, viewer->audience, permitted.has_value(), approval_needed);
         if (!listed) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},
                                  drogon::k500InternalServerError));

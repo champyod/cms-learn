@@ -114,6 +114,10 @@ bounds (ADR 0041), where an absent column is the task's value. Its invariant is 
 something and admits a case — `task_subtasks_narrows_something` and `task_subtasks_admits_a_case` — so a
 group that admits no input is refused at the schema rather than by a reader.
 
+`tasks` carries the approval record of a generated task (ADR 0073): `approved_by` names the administrator
+who approved it, `approved_at` the moment, `tasks_approval_complete` keeps them both-or-neither, and a
+row that still needs approval stays out of the published queries.
+
 `model.sql` holds `models` — one row per provider model, the key sealed before it reaches the column
 (`sealed_key` carries the shape core produces) — and `models_audit`, the trail of a model's enable, default
 and key changes. The audit row records that the key changed, never the key: it stores the sealed string, so

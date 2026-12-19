@@ -1975,10 +1975,20 @@ struct Tasks_ {
     using data_type = ::sqlpp::timestamp;
     using has_default = std::true_type;
   };
+  struct ApprovedBy {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(approved_by, approvedBy);
+    using data_type = std::optional<::sqlpp::text>;
+    using has_default = std::true_type;
+  };
+  struct ApprovedAt {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(approved_at, approvedAt);
+    using data_type = std::optional<::sqlpp::timestamp>;
+    using has_default = std::true_type;
+  };
   SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(tasks, tasks);
   template <typename T>
   using _table_columns =
-      sqlpp::table_columns<T, Id, Version, TaskType, Status, TitleEn, TitleTh, Difficulty, TimeLimitMs, MemoryUsedLimitMb, MemoryReservedLimitMb, Points, Checker, CheckerPath, Origin, Verification, Solution, ContentHash, Seeded, SeededAt>;
+      sqlpp::table_columns<T, Id, Version, TaskType, Status, TitleEn, TitleTh, Difficulty, TimeLimitMs, MemoryUsedLimitMb, MemoryReservedLimitMb, Points, Checker, CheckerPath, Origin, Verification, Solution, ContentHash, Seeded, SeededAt, ApprovedBy, ApprovedAt>;
   using _required_insert_columns = sqlpp::detail::type_set<Id, Version, Status, TitleEn, TitleTh, Difficulty, TimeLimitMs, MemoryUsedLimitMb, MemoryReservedLimitMb, Checker, Origin, Verification, Solution, ContentHash>;
 };
 

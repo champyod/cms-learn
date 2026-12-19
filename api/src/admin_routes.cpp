@@ -97,6 +97,8 @@ auto done_code(PanelAction action) -> std::string_view {
       return "job-queued";
     case PanelAction::publish_task:
       return "task-published";
+    case PanelAction::approve_task:
+      return "task-approved";
     case PanelAction::create_organisation:
       return "organisation-created";
   }
@@ -861,6 +863,7 @@ auto register_admin_routes(const std::shared_ptr<const db::connection_config>& d
   post("/admin/create-learner", PanelAction::create_learner);
   post("/admin/generate", PanelAction::create_generation_job);
   post("/admin/publish", PanelAction::publish_task);
+  post("/admin/approve-task", PanelAction::approve_task);
   post("/admin/create-admin", PanelAction::create_admin);
   post("/admin/approve", PanelAction::approve);
   post("/admin/revoke-admin", PanelAction::revoke_admin);

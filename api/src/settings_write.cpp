@@ -1,10 +1,12 @@
 #include <cms/api/settings_write.hpp>
 
+#include <cms/approval_mode.hpp>
 #include <cms/seal.hpp>
 
 #include <algorithm>
 #include <cctype>
 #include <exception>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -29,6 +31,21 @@ auto is_integer(std::string_view text) -> bool {
          std::ranges::all_of(start, [](char character) {
            return std::isdigit(static_cast<unsigned char>(character)) != 0;
          });
+}
+
+/// A text setting whose grammar the table cannot check refuses any value outside its closed set here, naming the
+/// accepted values rather than storing a row no reader could honour (ADR 0073).
+auto value_refusal(const CatalogueEntry& entry, std::string_view value) -> std::optional<std::string> {
+  if (entry.key != "tasks.approval_mode" ||
+      std::ranges::any_of(cms::k_approval_modes, [value](std::string_view mode) { return mode == value; })) {
+    return std::nullopt;
+  }
+  auto accepted = std::string{};
+  for (const auto mode : cms::k_approval_modes) {
+    accepted += accepted.empty() ? "" : ", ";
+    accepted += mode;
+  }
+  return entry.key + " accepts " + accepted + ", not \"" + std::string{value} + "\"";
 }
 
 auto entry_for(const std::vector<CatalogueEntry>& catalogue, std::string_view key)
@@ -138,6 +155,9 @@ auto apply_settings(db::connection& database, const std::vector<CatalogueEntry>&
     if (!matches_kind(entry->kind, change.value)) {
       return std::unexpected(Error::make(ErrorCode::invalid_argument,
                                          change.key + " expects a " + entry->kind));
+    }
+    if (const auto refused = value_refusal(*entry, change.value); refused.has_value()) {
+      return std::unexpected(Error::make(ErrorCode::invalid_argument, *refused));
     }
   }
 

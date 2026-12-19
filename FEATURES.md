@@ -21,7 +21,7 @@ rows now carry `F-078`, `F-077` and `F-079`, and `F-069`, `F-070` and `F-071` st
 exposure contract, the WAF and the encrypted offsite backups that already held them. A duplicate id is
 a gate failure (`tools/check-registry.ts`), so it cannot recur silently.
 
-Counts at last update: **62 shipped · 2 partial · 4 planned** (68 features).
+Counts at last update: **63 shipped · 2 partial · 4 planned** (69 features).
 
 ---
 
@@ -121,6 +121,7 @@ Counts at last update: **62 shipped · 2 partial · 4 planned** (68 features).
 | F-073 | Every C++ unit built by CMake presets under ASan + UBSan with `-Werror`, run through ctest, and analysed by clang-tidy — with the gate proven to fail | C | ● | `CMakePresets.json`, `cmake/Sanitizers.cmake`, `CMakeLists.txt` + `tools/cpp/gate.ts` (42 targets, 88 cases, 81 units analysed, 0 findings on the last run) + `tools/cpp/falsify.ts` **7/7**: use-after-free, signed overflow, stack overflow, `-Wunused-variable`, `bugprone-use-after-move`, a clean control and an empty tree — mandatory because ADR 0006 puts C++ on the internet-facing path |
 | F-074 | Admin panel on its own listener, behind the proxy, with its own CSRF token and the session's account as the actor | C | ● | `api/src/admin_routes.cpp`, `api/src/csrf.cpp`, `api/tests/admin_panel_e2e.sh`; routed at `deploy/Caddyfile` and asserted by `tools/check-deploy.sh` + `tools/falsify/cases/deploy.ts`. The operator chose one container with two listeners over a separate container |
 | F-075 | One plan render driver: `deploy/plan` is output of `deploy/schema/main.sql`, and the gate renders it again rather than trusting the commit | C | ● | `tools/render-plan.sh`, `tools/check-schema.sh`, `tools/falsify/cases/schema.ts` |
+| F-080 | Generated-task approval switch: `tasks.approval_mode` off/learner/all gates publishing of generated tasks, `approved_by`/`approved_at` are written by an admin action needing `user:approve`, and unapproved generated tasks stay out of the published and next-task reads | C | ● | `api/include/cms/api/approval.hpp`, `api/src/admin_actions.cpp` (`approve_task`), `api/src/task_publish.cpp`, `api/src/task_view.cpp`, `bank/src/next_task.cpp`, `deploy/schema/content.sql` — gates `check:cpp`, `check:live`, `check:settings`, `check:visibility`, `check:db`; ADR 0073 |
 | F-076 | One falsification harness for the gates: each case is data, staged in a tree, and a mutation that does not land reads as setup failure | C | ● | `tools/falsify/runner.ts`, `tools/falsify/cases.ts`, `tools/falsify/self-check.ts` (`bun run falsify:runner-selfcheck`) |
 
 ---

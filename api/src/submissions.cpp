@@ -12,6 +12,7 @@
 #include <cms/api/task_view.hpp>
 #include <cms/api/uuid.hpp>
 #include <cms/db/tables.hpp>
+#include <cms/db/task_predicate.hpp>
 
 namespace cms::api {
 namespace {
@@ -57,10 +58,15 @@ auto audience_placeholders(std::size_t count) -> std::string {
   return text;
 }
 
-auto submit_sql(std::size_t audience_size) -> std::string {
+auto submit_sql(std::size_t audience_size, bool approval_needed) -> std::string {
   auto sql = std::string{SUBMIT_HEAD};
   sql += audience_placeholders(audience_size);
   sql += SUBMIT_TAIL;
+  if (approval_needed) {
+    sql += " AND (tasks.origin <> '";
+    sql += cms::db::GENERATED_ORIGIN;
+    sql += "' OR tasks.approved_by IS NOT NULL)";
+  }
   return sql;
 }
 
@@ -93,8 +99,8 @@ auto account_of(db::connection& database, std::string_view session_id) -> std::s
 }  // namespace
 
 auto submit_solution(db::connection& database, std::string_view session_id, std::string_view task_id,
-                     std::string_view source, std::span<const std::int64_t> audience)
-    -> Result<Submission> {
+                     std::string_view source, std::span<const std::int64_t> audience,
+                     bool approval_needed) -> Result<Submission> {
   if (source.empty()) {
     return std::unexpected(
         Error::make(ErrorCode::invalid_argument, "a submission needs a program"));
@@ -110,7 +116,7 @@ auto submit_solution(db::connection& database, std::string_view session_id, std:
     return std::unexpected(
         Error::make(ErrorCode::permission_denied, "no live session; sign in before submitting"));
   }
-  const auto version = published_version(database, task_id);
+  const auto version = published_version(database, task_id, approval_needed);
   if (!version) {
     return std::unexpected(version.error());
   }
@@ -126,7 +132,8 @@ auto submit_solution(db::connection& database, std::string_view session_id, std:
     for (const auto principal : principals) {
       parameters.emplace_back(principal);
     }
-    const auto written = database.execute_text(submit_sql(principals.size()), std::move(parameters));
+    const auto written =
+        database.execute_text(submit_sql(principals.size(), approval_needed), std::move(parameters));
     if (written == 1) {
       // The row the page and the next-task query both read: without it a "seen" task stays unseen forever.
       // A failure here is not swallowed — the submission is refused with the reason, because a submit that
@@ -147,7 +154,7 @@ auto submit_solution(db::connection& database, std::string_view session_id, std:
       return std::unexpected(
           Error::make(ErrorCode::permission_denied, "no live session; sign in before submitting"));
     }
-    const auto current = published_version(database, task_id);
+    const auto current = published_version(database, task_id, approval_needed);
     if (!current || !*current) {
       return std::unexpected(
           Error::make(ErrorCode::not_found, "no published task called " + std::string{task_id}));

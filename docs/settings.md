@@ -129,6 +129,14 @@ panel cannot turn a navigation entry into a link to another site.
 | `content.markdown_enabled` | bool | operator | `true` | hot |
 | `content.assets_path` | text | public | `/cdn` | hot |
 | `content.assets_cache_seconds` | int | operator | `31536000` | hot |
+| `tasks.approval_mode` | text | operator | `off` | hot |
+
+`tasks.approval_mode` decides whether a generated task (origin `ai`) must be approved before it can be
+published: `off` requires no approval; `learner` requires it only for a generated task requested by a
+learner (that request path is not built yet, so no task qualifies today); `all` requires it for every
+generated task. Any other value is refused when the setting is written, naming those three. Approval is
+recorded on the task row (`approved_by`, `approved_at`), and a generated task that still needs approval
+stays out of the published queries.
 
 `content.assets_path` is the prefix under which immutable public objects are reachable. The api owns
 that path rather than the proxy, because the value must change from the panel without a reload; the
