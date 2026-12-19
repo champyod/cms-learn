@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include <cms/api/actor.hpp>
+#include <cms/api/mailer.hpp>
 #include <cms/db/connection.hpp>
 #include <cms/error.hpp>
 #include <cms/settings_snapshot.hpp>
@@ -22,6 +23,19 @@ struct SignupOutcome {
   std::string principal_id;
   bool mail_sent{false};
 };
+
+/// @brief Builds the verification message from the stored `site.name`, matching the default when it is absent.
+///
+/// @param settings The snapshot the site name is read from.
+/// @param email The address the message goes to.
+/// @param token The verification code the learner enters.
+/// @return The message whose subject names the site and whose body carries the code.
+///
+/// The subject is "Your " + name + " verification code". A stored name that breaks the `site.name` value rule
+/// — `key_refusal("site.name", name)` is non-empty — or is empty falls back to the declared default, so a
+/// snapshot bypassing the write path cannot inject a header line.
+[[nodiscard]] MailMessage verification_mail(const SettingsSnapshot& settings,
+                                             std::string_view email, std::string_view token);
 
 /// @brief Creates a pending account, issues a verification token and mails it when mail is enabled.
 ///

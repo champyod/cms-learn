@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <optional>
 #include <string>
@@ -21,6 +23,82 @@ namespace cms::api {
 namespace {
 
 constexpr std::string_view SECRET_TIER = "secret";
+constexpr std::string_view SITE_NAME_KEY = "site.name";
+
+/// One code point of UTF-8, or nothing when the bytes are not the encoding RFC 3629 defines: a continuation
+/// byte out of place, an overlong form, a surrogate, or a sequence cut short at the end.
+struct Decoded {
+  std::uint32_t point{};
+  std::size_t width{};
+};
+
+auto decode_utf8(std::string_view text, std::size_t at) -> std::optional<Decoded> {
+  const auto lead = static_cast<unsigned char>(text[at]);
+  if (lead < 0x80U) {
+    return Decoded{.point = lead, .width = 1};
+  }
+  auto width = std::size_t{0};
+  auto point = std::uint32_t{0};
+  auto lowest = std::uint32_t{0};
+  if (lead >= 0xC2U && lead <= 0xDFU) {
+    width = 2;
+    point = lead & 0x1FU;
+    lowest = 0x80U;
+  } else if (lead >= 0xE0U && lead <= 0xEFU) {
+    width = 3;
+    point = lead & 0x0FU;
+    lowest = 0x800U;
+  } else if (lead >= 0xF0U && lead <= 0xF4U) {
+    width = 4;
+    point = lead & 0x07U;
+    lowest = 0x10000U;
+  } else {
+    return std::nullopt;
+  }
+  if (at + width > text.size()) {
+    return std::nullopt;
+  }
+  for (auto offset = std::size_t{1}; offset < width; ++offset) {
+    const auto next = static_cast<unsigned char>(text[at + offset]);
+    if ((next & 0xC0U) != 0x80U) {
+      return std::nullopt;
+    }
+    point = (point << 6U) | (next & 0x3FU);
+  }
+  if (point < lowest || point > 0x10FFFFU || (point >= 0xD800U && point <= 0xDFFFU)) {
+    return std::nullopt;
+  }
+  return Decoded{.point = point, .width = width};
+}
+
+/// C0 (U+0000-U+001F), U+007F and C1 (U+0080-U+009F): characters that break what a value is printed into —
+/// an HTML title or header, a mail header — rather than showing as part of the name.
+auto is_control(std::uint32_t point) -> bool {
+  return point <= 0x1FU || (point >= 0x7FU && point <= 0x9FU);
+}
+
+enum class TextRule : std::uint8_t { accepted, not_utf8, control_character, too_long };
+
+/// The first reason @p value fails the text rule for a rendered site name, so the refusal can say which of the
+/// three rules broke: the caller names the key and the reason rather than echoing a silent boolean.
+auto check_text_value(std::string_view value) -> TextRule {
+  auto points = std::size_t{0};
+  for (auto at = std::size_t{0}; at < value.size();) {
+    const auto decoded = decode_utf8(value, at);
+    if (!decoded) {
+      return TextRule::not_utf8;
+    }
+    if (is_control(decoded->point)) {
+      return TextRule::control_character;
+    }
+    if (points >= SITE_NAME_MAX_CODE_POINTS) {
+      return TextRule::too_long;
+    }
+    at += decoded->width;
+    ++points;
+  }
+  return TextRule::accepted;
+}
 
 auto is_integer(std::string_view text) -> bool {
   if (text.empty()) {
@@ -31,21 +109,6 @@ auto is_integer(std::string_view text) -> bool {
          std::ranges::all_of(start, [](char character) {
            return std::isdigit(static_cast<unsigned char>(character)) != 0;
          });
-}
-
-/// A text setting whose grammar the table cannot check refuses any value outside its closed set here, naming the
-/// accepted values rather than storing a row no reader could honour (ADR 0073).
-auto value_refusal(const CatalogueEntry& entry, std::string_view value) -> std::optional<std::string> {
-  if (entry.key != "tasks.approval_mode" ||
-      std::ranges::any_of(cms::k_approval_modes, [value](std::string_view mode) { return mode == value; })) {
-    return std::nullopt;
-  }
-  auto accepted = std::string{};
-  for (const auto mode : cms::k_approval_modes) {
-    accepted += accepted.empty() ? "" : ", ";
-    accepted += mode;
-  }
-  return entry.key + " accepts " + accepted + ", not \"" + std::string{value} + "\"";
 }
 
 auto entry_for(const std::vector<CatalogueEntry>& catalogue, std::string_view key)
@@ -102,6 +165,36 @@ auto matches_kind(std::string_view kind, std::string_view value) -> bool {
   return kind == "text";
 }
 
+auto key_refusal(std::string_view key, std::string_view value) -> std::string {
+  if (key == "tasks.approval_mode") {
+    if (std::ranges::any_of(cms::k_approval_modes, [value](std::string_view mode) { return mode == value; })) {
+      return {};
+    }
+    auto accepted = std::string{};
+    for (const auto mode : cms::k_approval_modes) {
+      accepted += accepted.empty() ? "" : ", ";
+      accepted += mode;
+    }
+    return std::string{key} + " accepts " + accepted + ", not \"" + std::string{value} + "\"";
+  }
+  if (key != SITE_NAME_KEY) {
+    return {};
+  }
+  const auto name = std::string{key};
+  const auto rule = check_text_value(value);
+  if (rule == TextRule::not_utf8) {
+    return name + " must be valid UTF-8";
+  }
+  if (rule == TextRule::control_character) {
+    return name + " must not contain control characters";
+  }
+  if (rule == TextRule::too_long) {
+    return name + " must be at most " + std::to_string(SITE_NAME_MAX_CODE_POINTS) +
+           " code points";
+  }
+  return {};
+}
+
 auto writes_a_secret(const std::vector<CatalogueEntry>& catalogue,
                      const std::vector<SettingChange>& changes) -> bool {
   return std::ranges::any_of(changes, [&catalogue](const SettingChange& change) {
@@ -156,8 +249,9 @@ auto apply_settings(db::connection& database, const std::vector<CatalogueEntry>&
       return std::unexpected(Error::make(ErrorCode::invalid_argument,
                                          change.key + " expects a " + entry->kind));
     }
-    if (const auto refused = value_refusal(*entry, change.value); refused.has_value()) {
-      return std::unexpected(Error::make(ErrorCode::invalid_argument, *refused));
+    const auto refusal = key_refusal(entry->key, change.value);
+    if (!refusal.empty()) {
+      return std::unexpected(Error::make(ErrorCode::invalid_argument, refusal));
     }
   }
 

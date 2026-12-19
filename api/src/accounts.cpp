@@ -17,6 +17,7 @@
 #include <cms/api/audit.hpp>
 #include <cms/api/mailer.hpp>
 #include <cms/api/settings_defaults.hpp>
+#include <cms/api/settings_write.hpp>
 #include <cms/api/uuid.hpp>
 #include <cms/db/tables.hpp>
 
@@ -157,6 +158,17 @@ auto system_exists(db::connection& database, std::string_view system_id) -> bool
 
 }  // namespace
 
+auto verification_mail(const SettingsSnapshot& settings, std::string_view email,
+                       std::string_view token) -> MailMessage {
+  const auto stored = setting_text(settings, "site.name");
+  const auto name = key_refusal("site.name", stored).empty() && !stored.empty()
+                        ? stored
+                        : std::string{setting_default_of("site.name")};
+  return MailMessage{.to = std::string{email},
+                     .subject = "Your " + name + " verification code",
+                     .body = "Enter this code to verify your address: " + std::string{token}};
+}
+
 auto issue_verification(db::connection& database, std::string_view principal_id)
     -> Result<std::string> {
   auto token = random_token();
@@ -233,9 +245,7 @@ auto sign_up(db::connection& database, const SettingsSnapshot& settings, std::st
     return std::unexpected(token.error());
   }
 
-  const auto sent = send_mail(settings, {.to = std::string{email},
-                                         .subject = "Your CMS Learn verification code",
-                                         .body = "Enter this code to verify your address: " + *token});
+  const auto sent = send_mail(settings, verification_mail(settings, email, *token));
   if (!sent) {
     return std::unexpected(sent.error());
   }

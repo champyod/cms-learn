@@ -136,6 +136,52 @@ case "$stored" in
   *) ok "the row carries no part of the secret" ;;
 esac
 
+# The stored site name reaches every page's title and header, not only the settings form.
+signin_page="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin?lang=en")"
+case "$signin_page" in
+  *'<title>CMS Learn Probe</title>'*) ok "every page renders the stored site name in its title" ;;
+  *) bad "every page renders the stored site name in its title" "the sign-in page does not carry the written name" ;;
+esac
+
+# Markup in the stored name is text, never script: the write accepts it and the page escapes it.
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.name=<script>alert(1)</script>" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "a site name carrying markup is stored as text" \
+  || bad "a site name carrying markup is stored as text" "HTTP $status: $body"
+stored="$(psql_db -c "SELECT value_text FROM settings WHERE key = 'site.name'")"
+[ "$stored" = "<script>alert(1)</script>" ] && ok "the stored name keeps the markup as bytes" \
+  || bad "the stored name keeps the markup as bytes" "stored: ${stored:-nothing}"
+signin_markup="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin?lang=en")"
+case "$signin_markup" in
+  *'&lt;script&gt;alert(1)&lt;/script&gt;'*) ok "every page escapes stored markup as text" ;;
+  *) bad "every page escapes stored markup as text" "the sign-in page does not carry the escaped name" ;;
+esac
+case "$signin_markup" in
+  *'<script>alert(1)</script>'*) bad "a stored markup name never runs as script" "the page carries a raw script tag" ;;
+  *) ok "a stored markup name never runs as script" ;;
+esac
+
+# Control characters are refused at the write, and the row keeps the value it already held.
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.name=Line"$'\n'"Break" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "400" ] && ok "a site name carrying a control character is refused" \
+  || bad "a site name carrying a control character is refused" "HTTP $status: $body"
+case "$body" in
+  *site.name*) ok "the refusal names the site name field" ;;
+  *) bad "the refusal names the site name field" "got: ${body:-nothing}" ;;
+esac
+stored="$(psql_db -c "SELECT value_text FROM settings WHERE key = 'site.name'")"
+[ "$stored" = "<script>alert(1)</script>" ] && ok "the refused site name leaves the row unchanged" \
+  || bad "the refused site name leaves the row unchanged" "stored: ${stored:-nothing}"
+
 # The page a person lands on says a secret is stored and that it is sealed; it never renders the value.
 # The page needs settings:read, which the writing session's role now holds, and it shows one group at a time: fetch the
 # mail group, where the secret is rendered.

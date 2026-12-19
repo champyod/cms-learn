@@ -209,6 +209,10 @@ inline auto apply_inside(db::connection& database, const std::vector<CatalogueEn
     return std::unexpected(
         Error::make(ErrorCode::invalid_argument, changes->key + " expects a " + entry->kind));
   }
+  const auto refusal = key_refusal(entry->key, changes->value);
+  if (!refusal.empty()) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument, refusal));
+  }
   const auto wanted = check_still_wanted(database, plan, *changes);
   if (!wanted) {
     return std::unexpected(wanted.error());
