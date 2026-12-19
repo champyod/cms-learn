@@ -292,7 +292,7 @@ TEST_CASE("a role is granted only by an account that holds user:write", "[admin_
   CHECK(again->detail.find("already") != std::string::npos);
 }
 
-TEST_CASE("closing an account removes what identifies it and keeps the submissions",
+TEST_CASE("closing an account removes what identifies it and deletes its submissions",
           "[admin_actions][live]") {
   skip_without_database();
   auto database = cms::test::live_database();
@@ -370,7 +370,7 @@ TEST_CASE("closing an account removes what identifies it and keeps the submissio
   CHECK(count_rows(database, sqlpp::select(sqlpp::count(one).as(row_count))
                                  .from(cms::db::submissions)
                                  .where(cms::db::submissions.accountId ==
-                                        std::string{CLOSED_LEARNER_ID})) == 1);
+                                        std::string{CLOSED_LEARNER_ID})) == 0);
 
   const auto again =
       cms::api::close_account(database, acting("admin", WRITER_ID), CLOSED_LEARNER_ID);
