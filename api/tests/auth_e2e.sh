@@ -69,6 +69,7 @@ as_actor "INSERT INTO settings (key, kind, value_text, description)
           VALUES ('site.registration_open', 'bool', 'true', 'probe'),
                  ('site.registration_requires_approval', 'bool', 'true', 'probe'),
                  ('site.name', 'text', 'CMS Learn', 'probe'),
+                 ('site.retention_notice', 'text', 'RETENTION PROBE: kept while the account exists, deleted with it, and a request to remove it may be made at any time', 'probe'),
                  ('mail.password', 'text', 'top-secret-probe', 'probe');" \
   || { echo "  [!!] settings insert failed"; exit 1; }
 
@@ -132,6 +133,25 @@ if [ "$status" = "200" ] && grep -q 'name="handle"' "$work/body"; then
   ok "the sign-up page renders its form"
 else
   bad "the sign-up page renders its form" "HTTP $status"
+fi
+
+# The retention notice is one public setting: the policy page serves it without a session, and the signup
+# form carries the same sentence beside the submit control with a link to that page. The probe value differs
+# from the declared default, so this proves the pages read the setting rather than a constant.
+retention="RETENTION PROBE: kept while the account exists, deleted with it, and a request to remove it may be made at any time"
+status="$(get /policy)"
+if [ "$status" = "200" ] && grep -qF "$retention" "$work/body"; then
+  ok "the policy page serves the retention notice the setting names, without a session"
+else
+  bad "the policy page serves the retention notice the setting names, without a session" "HTTP $status"
+fi
+
+status="$(get /signup)"
+if [ "$status" = "200" ] && grep -qF "$retention" "$work/body" \
+  && grep -q 'href="/policy"' "$work/body"; then
+  ok "the sign-up form carries the same notice and links to the policy page"
+else
+  bad "the sign-up form carries the same notice and links to the policy page" "HTTP $status"
 fi
 
 status="$(post /signin --data-urlencode "identifier=nobody@example.org" \

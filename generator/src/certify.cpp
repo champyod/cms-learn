@@ -605,6 +605,22 @@ auto certify_job(cms::db::connection& database, const cms::store::ObjectStore& s
     certificate.checks.push_back(result.sentence);
   }
 
+  // What the certificate does not claim is as important as what it does: a job whose deployment has no prover
+  // established nothing about the algorithm's properties, and a reader of this certificate should see that.
+  auto proved = false;
+  for (const auto& found : database(sqlpp::select(cms::db::generationArtefacts.id)
+                                        .from(cms::db::generationArtefacts)
+                                        .where(cms::db::generationArtefacts.jobId == job_id &&
+                                               cms::db::generationArtefacts.kind == std::string{"proof"}))) {
+    (void)found;
+    proved = true;
+  }
+  certificate.checks.push_back(
+      proved ? std::string{"the algorithm's properties were established by a proof this job recorded"}
+             : std::string{"no proof was established for this task: its properties were measured by execution, "
+                           "not proved"});
+
+
   // The certificate and the verification move together: the caller commits both or neither.
   auto checks = std::string{"["};
   auto first_check = true;

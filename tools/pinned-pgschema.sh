@@ -110,4 +110,36 @@ cms_pgschema_resolve() {
     export CMSLEARN_PGSCHEMA=<path>"
 }
 
+# `--install <dir>`: fetch the release this document pins, verify it against the digest the schema image
+# builds from, and hand the caller a directory it can put on PATH. It is the same resolution afterwards, so a
+# binary that reports another version fails at the pin rather than rendering a plan nobody committed.
+cms_pgschema_install() {
+  local dir="$1" pin sha url
+  [ -n "$dir" ] || cms_pgschema_refuse "--install needs a directory to write into"
+  pin="$(cms_pgschema_pinned)"
+  [ -n "$pin" ] || cms_pgschema_refuse "docs/dependencies.md names no pgschema version"
+  sha="$(sed -n 's/^ARG PGSCHEMA_SHA256=//p' "$cms_pgschema_dir/../deploy/schema/Dockerfile" | head -1)"
+  [ -n "$sha" ] || cms_pgschema_refuse "deploy/schema/Dockerfile names no PGSCHEMA_SHA256, so a download cannot be verified"
+  for tool in curl sha256sum; do
+    command -v "$tool" >/dev/null 2>&1 || cms_pgschema_refuse "$tool is required to install the pinned tool"
+  done
+  mkdir -p "$dir"
+  url="https://github.com/pgplex/pgschema/releases/download/v${pin}/pgschema-${pin}-linux-amd64"
+  curl -fsSL --retry 3 -o "$dir/pgschema" "$url" \
+    || cms_pgschema_refuse "cannot download $url"
+  if ! printf '%s  %s\n' "$sha" "$dir/pgschema" | sha256sum -c - >/dev/null 2>&1; then
+    rm -f "$dir/pgschema"
+    cms_pgschema_refuse "the release asset does not match the digest deploy/schema/Dockerfile builds from: expected $sha"
+  fi
+  chmod 0555 "$dir/pgschema"
+  CMSLEARN_PGSCHEMA="$dir/pgschema"
+  cms_pgschema_resolve "$pin"
+  printf '%s\n' "$dir"
+}
+
+if [ "${1:-}" = "--install" ]; then
+  cms_pgschema_install "${2:-}"
+  exit 0
+fi
+
 cms_pgschema_resolve "${CMSLEARN_PGSCHEMA_VERSION:-}"

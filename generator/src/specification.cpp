@@ -1,5 +1,7 @@
 #include <cms/generate/specification.hpp>
 
+#include "text.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <exception>
@@ -36,7 +38,11 @@ constexpr std::string_view ORACLE_KIND = "oracle";
 constexpr std::int16_t PROOF_STEP = 3;
 constexpr std::int64_t BYTES_PER_VALUE = 8;
 constexpr std::int64_t BYTES_PER_MB = 1024 * 1024;
+/// One malformed answer is asked again with the refusal it earned; a second refusal is reported as it stands.
+constexpr std::size_t MAX_ANSWERS_PER_SPECIFICATION = 2;
 
+/// The one score mode that lets a task carry groups, as the field's own choices name it.
+constexpr std::string_view SUBTASK_SCORE_MODE = "subtasks";
 /// @return @p names as one list, so a refusal can name every missing fact in one message.
 auto joined(const std::vector<std::string>& names) -> std::string {
   auto text = std::string{};
@@ -121,6 +127,12 @@ auto read_subtasks(const simdjson::dom::object& object, std::vector<SubtaskConst
     if (!position) {
       return std::unexpected(refuse("a subtask names no position"));
     }
+    // The points are not typed any more: a group states which class of method earns it, and the pipeline derives
+    // what it is worth from the weights in content. A class left out gives the group no score.
+    const auto method_class = detail::field_text(subtask, "method_class");
+    if (!method_class || detail::trimmed(*method_class).empty()) {
+      return std::unexpected(refuse("subtask " + std::to_string(*position) + " names no method class"));
+    }
     auto bounds = cms::SubtaskBounds{};
     for (const auto& [name, target] : {std::pair{"min_n", &bounds.min_n}, std::pair{"max_n", &bounds.max_n},
                                        std::pair{"value_min", &bounds.value_min},
@@ -131,12 +143,16 @@ auto read_subtasks(const simdjson::dom::object& object, std::vector<SubtaskConst
       }
       *target = *value;
     }
-    into.push_back(SubtaskConstraint{.position = static_cast<std::int32_t>(*position), .bounds = bounds});
+    into.push_back(SubtaskConstraint{.position = static_cast<std::int32_t>(*position),
+                                    .points = 0,
+                                    .method_class = std::string{detail::trimmed(*method_class)},
+                                    .bounds = bounds});
   }
   return {};
 }
 
-auto parse_specification_answer(std::string_view answer, const ModelCall& call) -> Result<Step3Answer> {
+auto parse_specification_answer(std::string_view answer, const ModelCall& call,
+                                std::string_view score_mode) -> Result<Step3Answer> {
   auto parsed = Step3Answer{};
   parsed.call = call;
   parsed.answer_json = std::string{answer};
@@ -172,12 +188,24 @@ auto parse_specification_answer(std::string_view answer, const ModelCall& call) 
         if (!subtasks) {
           return std::unexpected(subtasks.error());
         }
+        // The task counts marks the way its operator set it to. Groups are only scored when the task scores by them,
+        // so an answer that states groups for a task counting marks per case describes a task that cannot exist, and
+        // the refusal says which setting stands in the way rather than only that the answer is wrong.
+        if (!parsed.specification.subtasks.empty() && !score_mode.empty() && score_mode != SUBTASK_SCORE_MODE) {
+          return std::unexpected(refuse("this task counts its marks by " + std::string{score_mode} +
+                                        ", so it cannot carry the " +
+                                        std::to_string(parsed.specification.subtasks.size()) +
+                                        " groups this answer states; either it is set to " +
+                                        std::string{SUBTASK_SCORE_MODE} + " or the answer states no groups"));
+        }
         for (const auto& subtask : parsed.specification.subtasks) {
           if (const auto refused = cms::narrowing_refusal(subtask.bounds, parsed.specification.bounds);
               refused.has_value()) {
             return std::unexpected(refuse("subtask " + std::to_string(subtask.position) + ": " + *refused));
           }
         }
+        // The points arrive from the weights once every group names its method class, and the pipeline checks then
+        // that they add up to the whole score.
         const auto oracle = detail::field_text(object, "oracle");
         if (!oracle || oracle->empty()) {
           return std::unexpected(refuse("the specification answer carries no oracle program to check"));
@@ -191,40 +219,74 @@ auto parse_specification_answer(std::string_view answer, const ModelCall& call) 
   return parsed;
 }
 
-auto specification_prompt(const CandidatePlan& chosen) -> Result<std::string> {
+auto specification_prompt(const CandidatePlan& chosen, std::string_view score_mode, std::string_view io)
+    -> Result<std::string> {
   const auto framed = frame_data(ModelData{.label = "the chosen plan", .text = chosen.plan_json});
+  const auto format =
+      frame_data(ModelData{.label = "the format the teacher asked for", .text = std::string{io}});
   if (!framed) {
     return std::unexpected(framed.error());
   }
-  return "You are step 3 of a task-generation pipeline. The chosen plan is below as data. Read it into a\n"
-         "specification, and write a brute-force oracle program that answers the specification exactly.\n\n" +
-         *framed +
+  if (!format) {
+    return std::unexpected(format.error());
+  }
+  return "You are step 3 of a task-generation pipeline. The chosen plan is below as data, and so is the input and\n"
+         "output format the teacher asked for. Read both into a specification, and write a brute-force oracle\n"
+         "program that answers that specification exactly.\n\n" +
+         *framed + "\n" + *format +
          "\n\nAnswer with one JSON object and nothing else:\n"
          "{\"input\": \"<what the program reads, in words>\",\n"
          " \"output\": \"<what it writes, in words>\",\n"
          " \"input_shape\": \"n_then_values\",\n"
          " \"bounds\": {\"min_n\": <int>, \"max_n\": <int>, \"value_min\": <int>, \"value_max\": <int>},\n"
-         " \"subtasks\": [{\"position\": <int>, \"min_n\": <int?>, \"max_n\": <int?>, \"value_min\": <int?>,\n"
-         "               \"value_max\": <int?>}],\n"
+         " \"subtasks\": [{\"position\": <int>, \"method_class\": <one of the ten forms>, \"min_n\": <int?>,\n"
+         "               \"max_n\": <int?>, \"value_min\": <int?>, \"value_max\": <int?>}],\n"
+         "               \"value_min\": <int?>, \"value_max\": <int?>}],\n"
          " \"oracle\": \"<a complete C++17 program: reads the input shape, prints the answer>\"}\n"
-         "A subtask's bounds narrow the task's own: every field is optional, an absent field is the task's value, at\n"
-         "least one field must be present, and no field may leave the task's bound.\n";
+         "A subtask's bounds narrow the task's own: every field is optional and an absent field is the task's value,\n"
+         "but a group that names no bound at all admits every case the task admits, so it is refused: at least one\n"
+         "of min_n, max_n, value_min or value_max must be narrower than the task's own, and a bound equal to it is\n"
+         "no narrowing. No field may leave the task's bound.\n"
+         "Leave out a bound the group does not narrow, instead of writing null or a string in its place: a null is\n"
+         "refused, because a reader cannot tell it from a bound the group never had.\n"
+         "With a task admitting 1 <= n <= 200000 and values -1000000000..1000000000, the group\n"
+         "{\"position\": 1, \"method_class\": \"O(n^2)\", \"max_n\": 1000} stands: 1000 is strictly below 200000.\n"
+         "A group that restates the task's own max_n 200000 is refused: it names no narrowing at all.\n"
+         "So give every group its own max_n below the task's max_n (for example 100, 1000 or 100000),\n"
+         "not the task's max_n: the group is the weaker plan, and its cost class is that plan's.\n"
+         "Every subtask names the cost class of the method that earns it, written exactly as one of O(1), O(log n),\n"
+         "O(n), O(n log n), O(n log^2 n), O(n^2), O(n^2 log n), O(n^3), O(n sqrt n) or O(2^n). Do not state points:\n"
+         "what a group is worth is derived from that class and the weights in content, not chosen by you.\n" +
+         (score_mode.empty() || score_mode == SUBTASK_SCORE_MODE
+              ? std::string{"This task is scored by its groups, so state at least one subtask.\n"}
+              : std::string{"This task counts its marks by "} + std::string{score_mode} +
+                    ", so it carries no groups: write an empty subtasks array, because a group it cannot score is a\n"
+                    "row nobody can be graded on.\n");
 }
 
-auto specify_step3(ModelClient& client, const CandidatePlan& chosen) -> Result<Step3Answer> {
-  const auto prompt = specification_prompt(chosen);
+auto specify_step3(ModelClient& client, const CandidatePlan& chosen, std::string_view score_mode,
+                   std::string_view io, std::int64_t base_time_ms) -> Result<Step3Answer> {
+  const auto prompt = specification_prompt(chosen, score_mode, io);
   if (!prompt) {
     return std::unexpected(prompt.error());
   }
-  const auto completion = client.complete(*prompt);
-  if (!completion) {
-    return std::unexpected(completion.error());
+  auto answer = Result<Step3Answer>{std::unexpected(Error::make(ErrorCode::unavailable, "no answer yet"))};
+  auto asked = std::string{*prompt};
+  for (std::size_t attempt = 1; attempt <= MAX_ANSWERS_PER_SPECIFICATION; ++attempt) {
+    const auto completion = ask_again(client, asked);
+    if (!completion) {
+      return std::unexpected(completion.error());
+    }
+    answer = parse_specification_answer(completion->text, completion->call, score_mode);
+    if (answer) {
+      break;
+    }
+    asked = detail::with_refusal(*prompt, answer.error().message);
   }
-  auto answer = parse_specification_answer(completion->text, completion->call);
   if (!answer) {
     return std::unexpected(answer.error());
   }
-  const auto limit = derive_limit(chosen.intended_complexity, answer->specification.bounds);
+  const auto limit = derive_limit(chosen.intended_complexity, answer->specification.bounds, base_time_ms);
   if (!limit) {
     return std::unexpected(limit.error());
   }

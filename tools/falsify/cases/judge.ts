@@ -2,6 +2,7 @@ import type { Gate } from "../contract.ts";
 
 export const JUDGE_GATE: Gate = {
   id: "judge",
+  needs: ["build/safety/judge/cms_judge_run", "build/safety/judge/cms_checker_token", "build/safety/bank/cms_seed_content"],
   stage: ["content", "deploy", "docs/dependencies.md", "judge", "tools"],
   command: {
     command: "bash",

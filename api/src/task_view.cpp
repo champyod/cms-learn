@@ -18,6 +18,7 @@
 #include <cms/api/route_text.hpp>
 #include <cms/api/settings_route.hpp>
 #include <cms/db/tables.hpp>
+#include <cms/db/task_predicate.hpp>
 
 namespace cms::api {
 namespace {
@@ -131,12 +132,14 @@ auto is_active(db::connection& database, const Account& account) -> Result<bool>
 /// preview reaches the same rows minus the visibility question — the person previewing is the person who would publish
 /// it, so a row they can see must be a row the learner could be served. Both readers start from this predicate, so a
 /// third reader cannot decide on status alone without deleting the rule it calls.
-auto servable_task() -> auto {
-  return db::tasks.status == std::string{PUBLISHED} && db::tasks.verification == std::string{VERIFIED};
+auto servable_task(bool approval_needed) -> auto {
+  return db::tasks.status == std::string{PUBLISHED} && db::tasks.verification == std::string{VERIFIED} &&
+         db::approval_satisfied(approval_needed);
 }
 
 auto visible_task_row(db::connection& database, std::string_view task_id, std::int32_t version,
-                      const std::vector<std::int64_t>& audience) -> std::optional<TaskPage> {
+                      const std::vector<std::int64_t>& audience, bool approval_needed)
+    -> std::optional<TaskPage> {
   const auto is_visible = sqlpp::exists(
       sqlpp::select(db::taskVisibility.taskId)
           .from(db::taskVisibility)
@@ -150,15 +153,15 @@ auto visible_task_row(db::connection& database, std::string_view task_id, std::i
                     .from(db::tasks)
                     .where(db::tasks.id == std::string{task_id} &&
                            db::tasks.version == static_cast<std::int64_t>(version) &&
-                           servable_task() && is_visible))) {
+                           servable_task(approval_needed) && is_visible))) {
     return task_row_from(row);
   }
   return std::nullopt;
 }
 
 /// The row a viewer holding `content:read` sees: the published version, whatever its visibility rows say.
-auto any_task_row(db::connection& database, std::string_view task_id, std::int32_t version)
-    -> std::optional<TaskPage> {
+auto any_task_row(db::connection& database, std::string_view task_id, std::int32_t version,
+                  bool approval_needed) -> std::optional<TaskPage> {
   for (const auto& row :
        database(sqlpp::select(db::tasks.id, db::tasks.version, db::tasks.titleEn, db::tasks.titleTh,
                               db::tasks.timeLimitMs, db::tasks.memoryUsedLimitMb,
@@ -166,7 +169,7 @@ auto any_task_row(db::connection& database, std::string_view task_id, std::int32
                     .from(db::tasks)
                     .where(db::tasks.id == std::string{task_id} &&
                            db::tasks.version == static_cast<std::int64_t>(version) &&
-                           servable_task()))) {
+                           servable_task(approval_needed)))) {
     return task_row_from(row);
   }
   return std::nullopt;
@@ -252,14 +255,15 @@ auto task_viewer(db::connection& database, std::string_view session_id) -> Resul
 }
 
 /// @return The newest published, certified version of @p task_id, or nothing when there is none.
-auto published_version(db::connection& database, std::string_view task_id)
+auto published_version(db::connection& database, std::string_view task_id, bool approval_needed)
     -> Result<std::optional<std::int32_t>> {
   try {
     for (const auto& row :
          database(sqlpp::select(db::tasks.version)
                       .from(db::tasks)
                       .where(db::tasks.id == std::string{task_id} &&
-                             db::tasks.status == std::string{PUBLISHED})
+                             db::tasks.status == std::string{PUBLISHED} &&
+                             db::approval_satisfied(approval_needed))
                       .order_by(db::tasks.version.desc())
                       .limit(1))) {
       return static_cast<std::int32_t>(row.version);
@@ -271,9 +275,9 @@ auto published_version(db::connection& database, std::string_view task_id)
 }
 
 auto servable_version(db::connection& database, std::string_view task_id,
-                      std::span<const std::int64_t> audience, bool may_read_hidden)
+                      std::span<const std::int64_t> audience, bool may_read_hidden, bool approval_needed)
     -> Result<std::optional<std::int32_t>> {
-  const auto version = published_version(database, task_id);
+  const auto version = published_version(database, task_id, approval_needed);
   if (!version) {
     return std::unexpected(version.error());
   }
@@ -327,9 +331,9 @@ auto read_task_refusal(db::connection& database, std::string_view task_id, bool 
 }
 
 auto read_task_page(db::connection& database, std::string_view task_id,
-                    std::span<const std::int64_t> audience, bool may_read_hidden)
+                    std::span<const std::int64_t> audience, bool may_read_hidden, bool approval_needed)
     -> Result<std::optional<TaskPage>> {
-  const auto version = servable_version(database, task_id, audience, may_read_hidden);
+  const auto version = servable_version(database, task_id, audience, may_read_hidden, approval_needed);
   if (!version) {
     return std::unexpected(version.error());
   }
@@ -339,8 +343,8 @@ auto read_task_page(db::connection& database, std::string_view task_id,
 
   try {
     const auto values = std::vector<std::int64_t>(audience.begin(), audience.end());
-    auto page = may_read_hidden ? any_task_row(database, task_id, **version)
-                                : visible_task_row(database, task_id, **version, values);
+    auto page = may_read_hidden ? any_task_row(database, task_id, **version, approval_needed)
+                                : visible_task_row(database, task_id, **version, values, approval_needed);
     if (!page) {
       return std::optional<TaskPage>{};
     }
@@ -372,7 +376,7 @@ struct Candidate {
 };
 
 auto read_candidates(db::connection& database, std::span<const std::int64_t> audience,
-                     bool may_read_hidden) -> std::vector<Candidate> {
+                     bool may_read_hidden, bool approval_needed) -> std::vector<Candidate> {
   auto candidates = std::vector<Candidate>{};
   auto seen = std::set<std::string>{};
   const auto collect = [&candidates, &seen](auto&& rows) {
@@ -393,7 +397,8 @@ auto read_candidates(db::connection& database, std::span<const std::int64_t> aud
     collect(database(sqlpp::select(db::tasks.id, db::tasks.version, db::tasks.titleEn,
                                    db::tasks.titleTh, db::tasks.difficulty)
                          .from(db::tasks)
-                         .where(db::tasks.status == std::string{PUBLISHED})
+                         .where(db::tasks.status == std::string{PUBLISHED} &&
+                                db::approval_satisfied(approval_needed))
                          .order_by(db::tasks.id.asc(), db::tasks.version.desc())));
     return candidates;
   }
@@ -407,7 +412,8 @@ auto read_candidates(db::connection& database, std::span<const std::int64_t> aud
   collect(database(sqlpp::select(db::tasks.id, db::tasks.version, db::tasks.titleEn,
                                  db::tasks.titleTh, db::tasks.difficulty)
                        .from(db::tasks)
-                       .where(db::tasks.status == std::string{PUBLISHED} && is_visible)
+                       .where(db::tasks.status == std::string{PUBLISHED} && is_visible &&
+                              db::approval_satisfied(approval_needed))
                        .order_by(db::tasks.id.asc(), db::tasks.version.desc())));
   return candidates;
 }
@@ -458,14 +464,14 @@ auto carries_one_of(const std::vector<std::string>& wanted, const std::set<std::
 }  // namespace
 
 auto read_task_list(db::connection& database, const TaskListFilters& filters,
-               std::span<const std::int64_t> audience, bool may_read_hidden)
+               std::span<const std::int64_t> audience, bool may_read_hidden, bool approval_needed)
     -> Result<TaskListSlice> {
   if (!may_read_hidden && audience.empty()) {
     return std::unexpected(
         Error::make(ErrorCode::invalid_argument, "the audience is empty; a request carries its viewer"));
   }
   try {
-    const auto candidates = read_candidates(database, audience, may_read_hidden);
+    const auto candidates = read_candidates(database, audience, may_read_hidden, approval_needed);
     const auto topics = read_candidate_topics(database, candidates);
 
     auto listed = std::vector<TaskListItem>{};

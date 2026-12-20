@@ -1,8 +1,11 @@
 #include <cms/api/settings_page.hpp>
 
 #include <cms/api/settings_catalogue.hpp>
+#include <cms/settings_defaults.hpp>
+#include <cms/settings_read.hpp>
 
 #include <algorithm>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,6 +20,9 @@ constexpr std::string_view SEALED_MARK = "sealed";
 /// itself: a secret is redacted before the route reads it, which is why the marker is what tells this page that a value
 /// exists at all.
 constexpr std::string_view REDACTED_MARK = "<redacted>";
+
+/// The one public sentence the policy page and the signup notice render, so they cannot say different things.
+constexpr std::string_view RETENTION_NOTICE_KEY = "site.retention_notice";
 
 struct SettingsWords {
   std::string_view title;
@@ -123,19 +129,56 @@ auto pick(const Locale& locale, std::string_view english, std::string_view thai)
 
 auto site_name_of(const SettingsStore& store) -> std::string {
   const auto settings = store.load();
-  return settings == nullptr ? std::string{}
-                             : setting_value<std::string>(*settings, "site.name").value_or("");
+  const auto snapshot =
+      settings == nullptr ? std::make_shared<const SettingsSnapshot>() : settings;
+  return cms::setting_text(*snapshot, "site.name");
+}
+
+auto site_tagline_of(const SettingsStore& store) -> std::string {
+  const auto settings = store.load();
+  const auto snapshot =
+      settings == nullptr ? std::make_shared<const SettingsSnapshot>() : settings;
+  return cms::setting_text(*snapshot, "site.tagline");
+}
+
+auto site_base_url_of(const SettingsStore& store) -> std::string {
+  const auto settings = store.load();
+  const auto snapshot =
+      settings == nullptr ? std::make_shared<const SettingsSnapshot>() : settings;
+  return cms::setting_text(*snapshot, "site.base_url");
+}
+
+auto site_contact_email_of(const SettingsStore& store) -> std::string {
+  const auto settings = store.load();
+  const auto snapshot =
+      settings == nullptr ? std::make_shared<const SettingsSnapshot>() : settings;
+  return cms::setting_text(*snapshot, "site.contact_email");
+}
+
+auto site_locale_default_of(const SettingsStore& store) -> std::string {
+  const auto settings = store.load();
+  const auto snapshot =
+      settings == nullptr ? std::make_shared<const SettingsSnapshot>() : settings;
+  return cms::setting_text(*snapshot, "site.locale_default");
+}
+
+auto retention_notice_of(const SettingsStore& store) -> std::string {
+  const auto settings = store.load();
+  const auto snapshot =
+      settings == nullptr ? std::make_shared<const SettingsSnapshot>() : settings;
+  return cms::setting_text(*snapshot, RETENTION_NOTICE_KEY);
 }
 
 auto settings_model(const Locale& locale, std::string_view site_name,
-                    const std::vector<VisibleSetting>& settings, std::string_view requested_group)
-    -> nlohmann::json {
+                    const std::vector<VisibleSetting>& settings, std::string_view requested_group,
+                    std::string_view site_tagline, std::string_view site_base_url,
+                    std::string_view site_contact_email) -> nlohmann::json {
   auto groups = std::vector<std::string>{};
   for (const auto& setting : settings) {
     if (!is_implemented(setting.key)) {
       continue;
     }
-    const auto group = group_of(setting.key);
+    const auto group = setting_scope(setting.key);
     if (std::find(groups.begin(), groups.end(), group) == groups.end()) {
       groups.push_back(group);
     }
@@ -145,11 +188,15 @@ auto settings_model(const Locale& locale, std::string_view site_name,
                           ? requested
                           : (groups.empty() ? std::string{} : groups.front());
 
-  auto data = shell_model(locale, site_name, LevelView{});
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url,
+                          site_contact_email);
+  data["canonical_href"] = site_base_url.empty() ? std::string{}
+                                                 : std::string{site_base_url} + "/settings";
+  data["has_canonical"] = !site_base_url.empty();
   data["title"] = pick(locale, ENGLISH_SETTINGS.title, THAI_SETTINGS.title);
   data["lede"] = pick(locale, ENGLISH_SETTINGS.lede, THAI_SETTINGS.lede);
   data["submit_label"] = pick(locale, ENGLISH_SETTINGS.submit_label, THAI_SETTINGS.submit_label);
-  data["secret_hint"] = pick(locale, ENGLISH_SETTINGS.secret_hint, THAI_SETTINGS.secret_hint);
+  data["secret_hint"] = secret_hint_label(locale);
   data["action"] = "/settings";
   data["active_group"] = active;
 
@@ -174,28 +221,35 @@ auto settings_model(const Locale& locale, std::string_view site_name,
                              "Only the settings the system reads are offered. The rest are catalogued and unread, and are "
                              "recorded rather than shown.",
                              "แสดงเฉพาะค่าที่ระบบอ่านจริง ค่าที่เหลืออยู่ในสารบัญแต่ยังไม่มีใครอ่าน จึงบันทึกไว้แทนการแสดง");
-
   data["settings"] = nlohmann::json::array();
   for (const auto& setting : offered) {
-    if (group_of(setting.key) != active) {
+    if (setting_scope(setting.key) != active) {
       continue;
     }
-    const auto is_secret = setting.tier == SECRET_TIER;
-    // A secret is write-only on a page: it shows that a value is stored and that it is sealed, and the value itself never
-    // leaves the row (ADR 0054 §4).
-    const auto shown = is_secret ? (setting.value == REDACTED_MARK ? std::string{SEALED_MARK} : std::string{})
-                                 : setting.value;
-    const auto reload = setting.reload;
-    data["settings"].push_back({{"key", setting.key},
-                                {"tier", setting.tier},
-                                {"description", setting_label(locale, setting.key)},
-                                {"value", shown},
-                                {"scope", setting_scope(setting.key)},
-                                {"permission", setting_permission(setting.tier)},
-                                {"effect", setting_effect_label(locale, reload)},
-                                {"sealed", is_secret}});
+    data["settings"].push_back(setting_field(setting, locale));
   }
   return data;
+}
+
+auto setting_field(const VisibleSetting& setting, const Locale& locale) -> nlohmann::json {
+  const auto is_secret = setting.tier == SECRET_TIER;
+  // A secret is write-only on a page: it shows that a value is stored and that it is sealed, and the value itself never
+  // leaves the row (ADR 0054 §4).
+  const auto shown = is_secret
+                         ? (setting.value == REDACTED_MARK ? std::string{SEALED_MARK} : std::string{})
+                         : setting.value;
+  return {{"key", setting.key},
+          {"tier", setting.tier},
+          {"description", setting_label(locale, setting.key)},
+          {"value", shown},
+          {"scope", setting_scope(setting.key)},
+          {"permission", setting_permission(setting.tier)},
+          {"effect", setting_effect_label(locale, setting.reload)},
+          {"sealed", is_secret}};
+}
+
+auto secret_hint_label(const Locale& locale) -> std::string {
+  return pick(locale, ENGLISH_SETTINGS.secret_hint, THAI_SETTINGS.secret_hint);
 }
 
 }  // namespace cms::api

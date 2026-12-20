@@ -1,4 +1,4 @@
-# 0067 — The templates are output, not source
+# 0077 — The templates are output, not source
 
 Status: accepted 2026-11-30
 

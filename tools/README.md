@@ -1,6 +1,6 @@
 # Tools — one job per language
 
-Seventy-two files under `tools/`: thirty-nine shell, thirty-three TypeScript. C++ owns a fourth kind of
+One hundred and ten files under `tools/`: fifty-one shell, fifty-nine TypeScript. C++ owns a fourth kind of
 work and owns no file here. The three rows below say which language does which job, and every file in
 the inventory maps to exactly one of them.
 
@@ -53,6 +53,7 @@ tool and is not counted.
 | `tools/check-db.sh` | shell | 111 | assertion | gate — `db/include/cms/db/tables.hpp` is byte-identical to a fresh render |
 | `tools/check-deploy.sh` | shell | 149 | assertion | gate — compose exposure, isolation, pinning, Caddyfile, Prometheus |
 | `tools/check-first-run.sh` | shell | 319 | assertion | gate — the first run's order, refusals and idempotence, with stubbed docker and curl |
+| `tools/check-identity.sh` | shell | 201 | assertion | gate — a tracked file names no machine and carries no real address; the documentation ranges pass and the plant runs inside the gate |
 | `tools/check-generator.sh` | shell | 72 | assertion | gate — a generated draft is the shape the loader reads, and two runs are identical |
 | `tools/check-island-fallback.sh` | shell | 44 | assertion | gate — the submission form posts without the editor island |
 | `tools/check-isolation.sh` | shell | 65 | assertion | gate — a fork bomb is contained by the sandbox and the box is torn down |
@@ -96,12 +97,10 @@ tool and is not counted.
 | `tools/falsify/scratch.ts` | typescript | 72 | orchestration | owns the runner's scratch subdirectory, its lock and the orphan sweep |
 | `tools/falsify/self-check.ts` | typescript | 79 | orchestration | proves the runner reports a fake-green gate as `NOT CAUGHT` and a real one as caught |
 | `tools/falsify/text.ts` | typescript | 5 | orchestration | the shared one-line failure helpers |
-| `tools/falsify-claim-gate.sh` | shell | 89 | assertion | gate — the claim gate goes red on a claim that is not exclusive |
 | `tools/falsify-cli-gate.sh` | shell | 98 | assertion | gate — the control-client gate goes red on a hidden database driver |
 | `tools/falsify-db-gate.sh` | shell | 100 | assertion | gate — the database-layer gate goes red on a drifted header |
 | `tools/falsify-generator-gate.sh` | shell | 69 | assertion | gate — the generator gate goes red on a draft the loader could not read |
 | `tools/falsify-island-gate.sh` | shell | 82 | assertion | gate — the island-fallback gate goes red on a form that cannot post |
-| `tools/falsify-publish-gate.sh` | shell | 55 | assertion | gate — the publish gate goes red on a draft without machine evidence |
 | `tools/falsify-settings-gate.sh` | shell | 88 | assertion | gate — the settings gate goes red on a secret that can be read back |
 | `tools/falsify-templates-gate.sh` | shell | 46 | assertion | gate — the template gate goes red on a stale or orphaned template |
 | `tools/falsify-vocab-gate.sh` | shell | 172 | assertion | gate — the vocabulary gate goes red on an unresolved, ambiguous or looping tag |
@@ -118,11 +117,17 @@ tool and is not counted.
 | `tools/vocab/build.ts` | typescript | 96 | orchestration | rebuilds `seed/vocab/vocabulary.json` from the raw syllabus evidence |
 | `tools/vocab/gate.ts` | typescript | 235 | orchestration | reads the vocabulary as a graph and reports unresolved ids, duplicate meanings and loops |
 
+One script in this list is run by hand and no tier invokes it: `tools/render-assets.sh` renders the committed
+rasters from the SVG masters after a design change (`--check` compares). `tools/check-gate-reach.ts`
+reads this list as its `MANUAL_TOOLS`, so a hand-run script has to say so here or the reach gate names it.
+
 | Language | Files | Lines |
 |---|---|---|
-| shell | 39 | 4 277 |
-| typescript | 33 | 3 977 |
-| total | 72 | 8 254 |
+| shell | 51 | 7 194 |
+| typescript | 59 | 7 385 |
+| total | 110 | 14 579 |
+
+Counts cover every `.sh` and `.ts` under `tools/`, recursively.
 
 ## Gates and falsifiers
 
@@ -157,7 +162,8 @@ Every `check:` gate except `check:catalogue` and `check:isolation` has a falsifi
 | `check:cli` | `check:cli:falsify` — `tools/falsify-cli-gate.sh` |
 | `check:db` | `check:db:falsify` — `tools/falsify-db-gate.sh` |
 | `check:generator` | `falsify:generator` — `tools/falsify-generator-gate.sh` |
-| `check:publish` | `falsify:publish` — `tools/falsify-publish-gate.sh` |
+| `check:publish` | `falsify:publish` — `tools/falsify/cases/publish.ts`, `bun run tools/falsify/runner.ts publish` |
+| `check:claim` | `falsify:claim` — `tools/falsify/cases/claim.ts`, `bun run tools/falsify/runner.ts claim` |
 | `vocab:gate` | `vocab:gate:falsify` — `tools/falsify-vocab-gate.sh` |
 
 Three of them break the naming pattern rather than the pairing: `templates`, `island` and `settings`
@@ -176,13 +182,14 @@ C++ harness it has no free-space floor, because a staged tree here is kilobytes.
 a required `verify` witness — a second script that must exit 0 — so a shell mutation that did not land
 reads as `SETUP FAILED`, never as a caught defect.
 
-Four more gates carry their falsification inside the gate file itself, so they need no second script:
+Five more gates carry their falsification inside the gate file itself, so they need no second script:
 `check-scaffold.sh` plants the header defect at the end of its own run, `check-verify.sh` points the
 verifier at a reference that prints nothing, `check-content-db.sh` requires its second seed to write
 nothing, and `check-unseen-task.sh` drops `progress_account_task_idx` and requires a sequential scan.
 
 Two gates have no falsification at all, in a script or in the file:
 
+`check-identity.sh` plants a real address, a masking placeholder and an identity term and requires the detector to refuse each one.
 | Gate | Script |
 |---|---|
 | `check:catalogue` | `tools/render-catalogue.ts --check` |

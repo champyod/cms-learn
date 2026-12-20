@@ -8,22 +8,29 @@ namespace cms::api {
 
 /// @brief The settings a service actually reads, which are the only ones the page offers (ADR 0054).
 ///
-/// The catalogue in `deploy/catalogue/settings.json` describes 109 keys and the platform reads 17 of them: the rest are
+/// The catalogue in `deploy/catalogue/settings.json` describes 113 keys and the platform reads 24 of them: the rest are
 /// declarations of intent, not settings, and offering one would promise an effect the platform does not have. The list is
 /// hand-kept beside the code that reads each key, because a generated list would go stale exactly where it matters — the
 /// reader is deleted and the key keeps being offered. `settings_route_test.sh` holds the page to it, in both directions.
 inline const std::vector<std::string_view>& implemented_settings() {
   static const auto keys = std::vector<std::string_view>{
       "site.name",
+      "site.tagline",
+      "site.base_url",
+      "site.contact_email",
+      "site.locale_default",
       "site.registration_open",
       "site.registration_domain_allowlist",
       "site.registration_requires_approval",
       "site.registration_requires_email",
+      "site.retention_notice",
       "identity.session_absolute_hours",
       "identity.password_min_length",
       "identity.elevation_minutes",
       "identity.argon2_memory_kib",
       "identity.argon2_iterations",
+      "judge.cpp_standard",
+      "judge.verdict_detail",
       "mail.enabled",
       "mail.host",
       "mail.port",

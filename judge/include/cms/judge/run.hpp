@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -12,11 +14,23 @@
 
 namespace cms::judge {
 
-/// @brief The C++ standard a submission is compiled with when its task declares none.
+/// @brief Every standard a compile line may name, and the one list the resolution below accepts.
 ///
-/// No task field declares a standard today; this is the named default the judge uses, and the same value
-/// the reference examples are built against.
-inline constexpr std::string_view DEFAULT_CPP_STANDARD = "c++17";
+/// The task field's choices mirror this list; the judge refuses anything outside it by name, so a setting or
+/// a field a reader typed by hand cannot reach the compiler as an argument. The values are the dialects
+/// g++ 16 compiles under, in the two spellings the compile line accepts — the plain one and the gnu one
+/// that permits GNU extensions (the dialect IOI's published compile line uses).
+inline constexpr std::array<std::string_view, 4> k_cpp_standards{"gnu++17", "c++17", "gnu++20", "c++20"};
+
+/// @brief Whether @p candidate is a standard the judge accepts.
+[[nodiscard]] auto is_cpp_standard(std::string_view candidate) -> bool;
+
+/// @brief The standard one submission compiles with: the task's value when it names one, else the site's.
+///
+/// @param site The site's setting, or the declared default when no row exists.
+/// @param task The value of the task's optional cpp_standard field, empty when it declares none.
+/// @return The chosen standard, or invalid_argument naming the value that is not accepted.
+[[nodiscard]] auto resolve_cpp_standard(std::string_view site, std::string_view task) -> Result<std::string>;
 
 /// @brief Every verdict a judged submission can reach, including the ones the database spells differently.
 enum class SubmissionVerdict : std::uint8_t {
@@ -31,6 +45,59 @@ enum class SubmissionVerdict : std::uint8_t {
   checker_failed,
   failed,
 };
+
+/// @brief How much of a failing case a verdict shows.
+///
+/// The levels are cumulative: each adds to the one before it, and only the last hands a learner the case's
+/// input, expected output and actual output.
+enum class VerdictDetail : std::uint8_t {
+  verdict_only = 1,
+  failing_case = 2,
+  failing_case_runtime = 3,
+  failing_case_data = 4,
+};
+
+/// @brief Every level a site setting or a task field may name, as the text those rows hold.
+inline constexpr std::array<std::string_view, 4> k_verdict_detail_levels{"1", "2", "3", "4"};
+
+/// @brief Whether @p candidate is a level the judge accepts.
+[[nodiscard]] auto is_verdict_detail(std::string_view candidate) -> bool;
+
+/// @brief The level one verdict is written at: the task's value when it names one, else the site's.
+///
+/// @param site The site's setting, or the declared default when no row exists.
+/// @param task The value of the task's optional verdict_detail field, empty when it declares none.
+/// @return The chosen level, or invalid_argument naming the value that is not accepted.
+[[nodiscard]] auto resolve_verdict_detail(std::string_view site, std::string_view task)
+    -> Result<VerdictDetail>;
+
+/// @brief The text a row holds for @p level, which is also what an operator types.
+[[nodiscard]] auto verdict_detail_name(VerdictDetail level) -> std::string_view;
+
+/// @brief One failing case, as a detail may show it.
+struct FailingCase {
+  /// 1-based, in the order the task's examples run.
+  std::size_t number{0};
+  /// The run's time, already worded (`31 ms`); empty when the sandbox reported none.
+  std::string runtime;
+  /// Why the verdict was reached when it has a reason beyond its name; empty otherwise.
+  std::string reason;
+  std::string_view input;
+  std::string_view expected;
+  std::string_view actual;
+};
+
+/// @brief The detail text for a failing case at @p level.
+///
+/// Level 1 is the verdict's word and nothing else; level 2 names the case; level 3 adds its runtime; level 4
+/// adds the case's input, expected output and actual output, each cut to a bounded size with a sentence
+/// saying so. No level below 4 carries the case's data.
+[[nodiscard]] auto failing_case_detail(VerdictDetail level, SubmissionVerdict verdict,
+                                       const FailingCase& failure) -> std::string;
+
+/// @brief The detail text for a verdict with no case — a compile error — at @p level.
+[[nodiscard]] auto verdict_detail_with_reason(VerdictDetail level, SubmissionVerdict verdict,
+                                              std::string_view reason) -> std::string;
 
 /// @brief One judged submission: what was decided, and the sentence that explains it.
 struct Judgement {
@@ -82,9 +149,18 @@ struct TaskRun {
   /// The address space the program may map, passed to isolate as `--mem`.
   std::int64_t memory_reserved_limit_kb{262144};
   std::string checker;
-  std::string cpp_standard{std::string{DEFAULT_CPP_STANDARD}};
+  /// What the compile line names; it is resolved before a run (resolve_cpp_standard) and never defaulted here.
+  std::string cpp_standard;
+  /// How much of a failing case the run may show; resolved before a run, never defaulted here.
+  VerdictDetail verdict_detail{VerdictDetail::failing_case_runtime};
   std::vector<Case> cases;
 };
+
+/// @brief The arguments a compile passes to the compiler, in order, for @p task's standard.
+///
+/// The judge builds its compile spec from this and nothing else names the standard, so a case reads the
+/// same list the sandbox receives rather than the value the caller resolved.
+[[nodiscard]] auto compile_arguments(const TaskRun& task) -> std::vector<std::string>;
 
 /// @brief Where and with what one submission is run.
 struct RunSettings {

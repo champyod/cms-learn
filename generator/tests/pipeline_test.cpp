@@ -212,11 +212,25 @@ auto json_string(std::string_view text) -> std::string {
 }
 
 /// @return One shard's answer: the three facts step 2 reads, and the trap sentence ADR 0036 §3 makes the plan carry.
-auto planner_answer(std::string_view approach) -> std::string {
+auto planner_answer(std::string_view approach, std::string_view concept_text) -> std::string {
   return "{\"approach\": \"" + std::string{approach} +
          "\", \"intended_complexity\": \"O(n log n)\", \"fits_bounds\": true, "
+         "\"technique_concept\": \"" + std::string{concept_text} + "\", "
+         "\"setting\": \"a night food market\", \"setting_names\": \"stall, dish, vendor, price\", "
+         "\"why_distinct\": \"its objects differ\", "
          "\"trap\": \"the reader is meant to believe a scan of every range is fast enough\", "
          "\"constraints\": {\"n\": 200000}}";
+}
+
+auto research_answer() -> std::string {
+  return "{\"facts\": \"A stall vendor weighs dishes on a brass scale. Prices are written on "
+         "chalkboards in baht.\"}";
+}
+
+auto situation_answer() -> std::string {
+  return "{\"situation\": \"A vendor weighs orders at a night market stall.\", "
+         "\"names\": \"stall, dish, vendor, price\", "
+         "\"include\": \"what is weighed\", \"avoid\": \"algorithm\"}";
 }
 
 auto judge_answer() -> std::string {
@@ -231,8 +245,8 @@ auto specification_answer() -> std::string {
   // the honest way to ask for a wider half-limit margin (see TASK_TIME_MS).
   return R"({"input": "n, then n integers", "output": "their sum", "input_shape": "n_then_values",)"
          R"("bounds": {"min_n": 1, "max_n": 5000000, "value_min": -1000000000, "value_max": 1000000000},)"
-         R"("subtasks": [{"position": 1, "max_n": 100}, )"
-         R"({"position": 2, "min_n": 1000, "max_n": 200000}], "oracle": )" +
+         R"("subtasks": [{"position": 1, "method_class": "n", "points": 70, "max_n": 100}, )"
+         R"({"position": 2, "method_class": "n", "points": 30, "min_n": 1000, "max_n": 200000}], "oracle": )" +
          json_string(SUM_ORACLE) + "}";
 }
 
@@ -254,8 +268,11 @@ auto statement_answer(std::string_view locale) -> std::string {
 /// The twelve answers a whole job asks for, in order. Kept as text so a socket can serve exactly what the recorded client
 /// answers: the model's shape is the product's, and only where it comes from differs.
 auto whole_job_answers(std::string_view reference = SUM_REFERENCE) -> std::vector<std::string> {
-  return {planner_answer("prefix sums"), planner_answer("segment tree"), planner_answer("sqrt decomposition"),
-          planner_answer("sparse table"), judge_answer(), specification_answer(), statement_answer("en"),
+  return {planner_answer("prefix sums", "positions are objects and a running total is computed over them"),
+          planner_answer("segment tree", "nodes of a binary tree are objects and intervals are combined over nodes"),
+          planner_answer("sqrt decomposition", "blocks of positions are objects and each block keeps its own total"),
+          planner_answer("sparse table", "precomputed interval tables are objects and queries read two tables"),
+          judge_answer(), specification_answer(), research_answer(), situation_answer(), statement_answer("en"),
           std::string{reference}, std::string{FIRST_PARTIAL}, std::string{SECOND_PARTIAL}, std::string{GENERATOR},
           std::string{CHECKER}, std::string{VALIDATOR}};
 }
@@ -270,7 +287,16 @@ auto whole_job_recording(std::string_view reference = SUM_REFERENCE) -> cms::gen
 /// and parses the answer the same way. Only the vendor is absent, which is the one thing a test cannot stand in for.
 class LocalModelServer {
  public:
-  explicit LocalModelServer(std::vector<std::string> answers) : answers_(std::move(answers)) {
+  /// A scripted answer and the text its prompt carries, so a concurrent call gets its own answer whatever order the
+  /// requests arrive in: the pipeline asks several prompts at once (solution.cpp: reference and each subtask), and an
+  /// answer chosen by arrival order went to the wrong step.
+  struct Scripted {
+    std::string marker;
+    std::string answer;
+  };
+
+  explicit LocalModelServer(std::vector<Scripted> answers)
+      : answers_(std::move(answers)), taken_(answers_.size(), 0) {
     listener_ = ::socket(AF_INET, SOCK_STREAM, 0);
     REQUIRE(listener_ >= 0);
     auto address = ::sockaddr_in{};
@@ -334,8 +360,30 @@ class LocalModelServer {
         }
         request.append(buffer.data(), static_cast<std::size_t>(read));
       }
-      const auto answer = answers_.at(answered_ < answers_.size() ? answered_ : answers_.size() - 1);
+      // Match the request's prompt to the scripted answer that owns that prompt. A prompt carrying no marker
+      // (a retry or a refusal follow-up) takes the next answer not yet given out, in scripted order.
+      const auto request_body = request.substr(header_end == std::string::npos ? 0 : header_end);
+      auto at = answers_.size();
+      for (std::size_t index = 0; index < answers_.size(); ++index) {
+        if (!answers_[index].marker.empty() && request_body.find(answers_[index].marker) != std::string::npos) {
+          at = index;
+          break;
+        }
+      }
+      if (at == answers_.size()) {
+        for (std::size_t index = 0; index < answers_.size(); ++index) {
+          if (taken_[index] == 0) {
+            at = index;
+            break;
+          }
+        }
+      }
+      if (at == answers_.size()) {
+        at = answers_.size() - 1;
+      }
+      ++taken_[at];
       ++answered_;
+      const auto& answer = answers_.at(at).answer;
       // A JSON string may not hold a raw control character, and the answers carry newlines and tabs.
       auto escaped = std::string{};
       for (const auto character : answer) {
@@ -362,11 +410,34 @@ class LocalModelServer {
 
   int listener_{-1};
   std::uint16_t port_{0};
-  std::vector<std::string> answers_;
+  std::vector<Scripted> answers_;
+  std::vector<std::size_t> taken_;
   std::size_t answered_{0};
   std::atomic<bool> stopping_{false};
   std::thread thread_;
 };
+
+/// The same answers as whole_job_answers, each tagged with the prompt text that asks for it, so a concurrent step gets
+/// its own answer no matter which request arrives first (the model endpoint serves prompts, not queue positions).
+auto whole_job_scripted(std::string_view reference = SUM_REFERENCE) -> std::vector<LocalModelServer::Scripted> {
+  return {
+      {.marker = "This is candidate 1 of", .answer = planner_answer("prefix sums", "positions are objects and a running total is computed over them")},
+      {.marker = "This is candidate 2 of", .answer = planner_answer("segment tree", "nodes of a binary tree are objects and intervals are combined over nodes")},
+      {.marker = "This is candidate 3 of", .answer = planner_answer("sqrt decomposition", "blocks of positions are objects and each block keeps its own total")},
+      {.marker = "This is candidate 4 of", .answer = planner_answer("sparse table", "precomputed interval tables are objects and queries read two tables")},
+      {.marker = "You choose which of the candidate plans", .answer = judge_answer()},
+      {.marker = "You are step 3 of a task-generation pipeline", .answer = specification_answer()},
+      {.marker = "the chosen setting", .answer = research_answer()},
+      {.marker = "this call chooses the situation", .answer = situation_answer()},
+      {.marker = "You write the statement of one", .answer = statement_answer("en")},
+      {.marker = "Write the reference solution", .answer = std::string{reference}},
+      {.marker = "earn subtask 1", .answer = std::string{FIRST_PARTIAL}},
+      {.marker = "earn subtask 2", .answer = std::string{SECOND_PARTIAL}},
+      {.marker = "Write the test-case generator", .answer = std::string{GENERATOR}},
+      {.marker = "Write the checker", .answer = std::string{CHECKER}},
+      {.marker = "Write the validator", .answer = std::string{VALIDATOR}},
+  };
+}
 
 /// The deployment's seal key in this binary, and the helper the model fixtures seal with.
 constexpr std::string_view TEST_SEAL_KEY = "0123456789abcdef0123456789abcdef";
@@ -631,6 +702,9 @@ auto content_root_with_one_locale() -> std::filesystem::path {
   std::filesystem::create_directories(limited);
   std::filesystem::copy_file(root / "topics.json", limited / "topics.json",
                              std::filesystem::copy_options::overwrite_existing);
+  // Step 3 reads the class weights before step 4 checks a locale, so a root missing them fails one step early.
+  std::filesystem::copy_file(root / "scoring.json", limited / "scoring.json",
+                             std::filesystem::copy_options::overwrite_existing);
   auto file = std::ofstream{limited / "locales.json"};
   REQUIRE(file.good());
   // A synthetic language, so this fixture proves the refusal without naming a real one anywhere in the generator.
@@ -663,8 +737,9 @@ TEST_CASE("a queued job runs every step and ends done on a verified certificate"
   CHECK(report->job_id == job);
   CHECK(report->state == "done");
   CHECK(report->steps.size() == 7);
-  // Four shards, the decision, the specification, the statement, the reference, two partials, three test programs.
-  CHECK(client.prompts().size() == 13);
+  // Four shards, the decision, the specification, the research, the situation, the statement, the reference,
+  // two partials and three test programs: fifteen calls, and the fifteen prompts below are one per scripted answer.
+  CHECK(client.prompts().size() == 15);
 
   const auto [state, holder, attempts] = job_row(database, job);
   CHECK(state == "done");
@@ -794,10 +869,15 @@ TEST_CASE("a step's refusal ends the job failed and is recorded on the job", "[g
   auto certifier = cms::generate::SqlCertifier{*cms::generate::test::live_client(), store, COMMIT};
   auto wired = Wired{certifier, store};
   // The first shard answers with a plan that names no approach, which step 1 refuses by name.
-  auto client = cms::generate::RecordedClient{
-      "deployer-model", "prompt-v1", 7,
-      {"{\"approach\": \"\", \"intended_complexity\": \"O(n log n)\", \"fits_bounds\": true, "
-       "\"trap\": \"a scan is fast enough\"}"}};
+  // The four shards are asked at once and each refused answer is asked again, so every one of the eight calls
+  // carries the same defect: the refusal the job records is the planner's own sentence rather than the recording
+  // running out of answers.
+  const auto malformed = std::string{"{\"approach\": \"\", \"intended_complexity\": \"O(n log n)\", "
+                                     "\"fits_bounds\": true, \"technique_concept\": \"positions are objects\", "
+                                     "\"setting\": \"a market stall\", \"setting_names\": \"stall, price\", "
+                                     "\"why_distinct\": \"objects\", \"trap\": \"a scan is fast enough\"}"};
+  auto client = cms::generate::RecordedClient{"deployer-model", "prompt-v1", 7,
+                                              std::vector<std::string>(8, malformed)};
 
   const auto report = cms::generate::run_pipeline(client, database, WORKER, wired.ports, facts());
 
@@ -846,7 +926,7 @@ TEST_CASE("a task statement in a locale the content does not declare is refused 
   CHECK(holder.empty());
 }
 
-TEST_CASE("the brief names the task's own difficulty, topics and technique", "[generate][live]") {
+TEST_CASE("the brief names the task's own difficulty and topics", "[generate][live]") {
   if (!cms::generate::test::has_live_database()) {
     SKIP("CMSLEAN_TEST_DSN is not set");
   }
@@ -858,7 +938,6 @@ TEST_CASE("the brief names the task's own difficulty, topics and technique", "[g
   const auto brief = cms::generate::load_brief(database, claim);
 
   REQUIRE(brief.has_value());
-  CHECK(brief->technique == "prefix-sums");
   CHECK(brief->difficulty == "900");
   CHECK(brief->topics == std::vector<std::string>{"prefix-sums"});
   CHECK(brief->locales == std::vector<std::string>{"en"});
@@ -875,7 +954,7 @@ TEST_CASE("the binary's path drives a queued job to done through a real certific
   auto store = cms::generate::test::MemoryStore{};
   auto certifier = cms::generate::SqlCertifier{*cms::generate::test::live_client(), store, COMMIT};
   auto wired = Wired{certifier, store};
-  auto server = LocalModelServer{whole_job_answers()};
+  auto server = LocalModelServer{whole_job_scripted()};
 
   // The record an operator adds: sealed key, the protocol the adapter speaks, the endpoint the server answers on.
   write_model_record(database, "probe-model", server.base_url(), "probe-model-1", sealed("probe-key"));

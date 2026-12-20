@@ -11,7 +11,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 
 import {
   hasFailure,
@@ -61,6 +61,36 @@ function run(command: string, args: string[], cwd: string, env?: Record<string, 
   };
 }
 
+/**
+ * The install directory of the compiler that builds the tree, which clang-tidy has to be pointed at.
+ *
+ * clang++ resolves the libstdc++ it was configured for, not the one the build compiled against, so a
+ * unit that includes <expected> dies on a header the compiler itself read fine. g++ names its own
+ * include directory, and one dirname step up is the install directory --gcc-install-dir wants. The
+ * answer is derived on every run and never written down: the repository carries the command, not the
+ * host's path — and a derivation that fails is a reason, never a tidy run with incomplete flags.
+ */
+function standardLibraryDir(root: string): { dir: string } | { reason: string } {
+  const command = "g++ -print-file-name=include";
+  const derived = run("g++", ["-print-file-name=include"], root);
+  if (derived.status !== 0) {
+    return { reason: `standard-library directory unknown: ${command} exited ${derived.status}` };
+  }
+  const include = derived.output.trim();
+  // A driver that cannot find the file prints its own argument back, which is a relative name; taking it
+  // would hand clang-tidy a directory that is not the compiler's install tree.
+  if (!isAbsolute(include) || !existsSync(include)) {
+    return {
+      reason: `standard-library directory unknown: ${command} named no existing absolute include directory`,
+    };
+  }
+  const dir = dirname(include);
+  if (!existsSync(dir)) {
+    return { reason: `standard-library directory unknown: the install directory named by ${command} does not exist` };
+  }
+  return { dir };
+}
+
 /** More than one clang-tidy over a slice of the units; four is what the memory a unit costs allows. */
 const DEFAULT_TIDY_WORKERS = 4;
 
@@ -103,8 +133,10 @@ interface TidyPoolResult {
  * The pool exists because one clang-tidy over every unit is the whole cost of the slow pass. Slices are
  * disjoint, so the merged finding set is the single run's set with nothing lost or counted twice; and a
  * worker that dies leaves its units unread, which must fail the gate rather than pass as an empty slice.
+ * Every worker is handed the same compiler install directory, so no slice is analysed against another
+ * standard library.
  */
-export function analyseTidy(root: string, units: string[], workers: number): TidyPoolResult {
+export function analyseTidy(root: string, units: string[], workers: number, gccInstallDir: string): TidyPoolResult {
   const slices = tidySlices(units, workers);
   const scratch = mkdtempSync(join(tmpdir(), "cms-tidy-"));
   const database = join(root, "build", TIDY_PRESET);
@@ -112,7 +144,16 @@ export function analyseTidy(root: string, units: string[], workers: number): Tid
   const started = Date.now();
   // The compile database is written by the compiler that builds the tree, so it can carry an option
   // only that compiler knows; clang refuses an unknown -W option and would fail a unit it understands.
-  const flags = ["-p", database, "--config-file", config, "-extra-arg=-Wno-unknown-warning-option"];
+  // The install directory is what makes clang read the same standard library the build did; it reaches
+  // every worker through this list and is never printed, because a gate log travels with the repository.
+  const flags = [
+    "-p",
+    database,
+    "--config-file",
+    config,
+    "-extra-arg=-Wno-unknown-warning-option",
+    `--extra-arg=--gcc-install-dir=${gccInstallDir}`,
+  ];
   // Each worker is a subshell of its own: without the parentheses the `&` would background only the
   // status write and the workers would run one after another.
   const commands = slices.map(
@@ -270,6 +311,36 @@ function auditDatabaseComponents(root: string, traceFile: string): ComponentAudi
   };
 }
 
+/** The output's own explanation when no diagnostic rule matched — kept to one summary line, never "see output". */
+function unexplainedReason(output: string): string {
+  const lines = output.split("\n");
+  const errorAt = lines.findIndex((line) => line.startsWith("CMake Error"));
+  if (errorAt !== -1) {
+    const header = lines[errorAt];
+    const messageLines: string[] = [];
+    for (let index = errorAt + 1; index < lines.length; index++) {
+      const line = lines[index];
+      if (/^Call Stack/.test(line) || line.trim() === "") {
+        break;
+      }
+      messageLines.push(line.trim());
+    }
+    const message = messageLines.join(" ");
+    const location = /CMake Error at ([^:\n]+):([0-9]+)/.exec(header);
+    const frame = lines.slice(errorAt).find((line) => /^\s+[^:\n]+:[0-9]+ \(/.test(line))?.trim();
+    const where = location !== null ? `${location[1]}:${location[2]}` : "cmake";
+    const variable = /(\w+) is not set/.exec(message)?.[1];
+    const target = variable === undefined ? null : new RegExp(`Point ${variable} at ([^.\\n]+)`).exec(message);
+    const suffix = ` (${where}${frame !== undefined ? `; first frame ${frame}` : ""})`;
+    if (variable !== undefined) {
+      return `${variable} is not set${target !== null ? `; point ${variable} at ${target[1].trim()}` : ""}${suffix}`;
+    }
+    return `${message}${suffix}`;
+  }
+  const notable = lines.map((line) => line.trim()).filter((line) => line !== "" && !line.startsWith("-- "));
+  return notable.slice(0, 3).join("; ") || output.trim().split("\n")[0] || "cmake said nothing";
+}
+
 export function runGate(root: string, options: { tidy?: boolean } = {}): GateReport {
   const tidy = options.tidy ?? true;
   const report: GateReport = {
@@ -305,7 +376,7 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
   const configured = run("cmake", ["--preset", preset, `--trace-redirect=${traceFile}`], cpp);
   if (configured.status !== 0) {
     report.findings.push(...parseCompilerOutput(configured.output).findings);
-    report.reasons.push(`configure failed: ${rulesOf(parseCompilerOutput(configured.output)).join(", ") || "see output"}`);
+    report.reasons.push(`configure failed: ${rulesOf(parseCompilerOutput(configured.output)).join(", ") || unexplainedReason(configured.output)}`);
     return report;
   }
 
@@ -326,7 +397,7 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
   const buildDiagnostics = parseCompilerOutput(built.output);
   report.findings.push(...buildDiagnostics.findings);
   if (built.status !== 0 || hasFailure(buildDiagnostics)) {
-    report.reasons.push(`build failed: ${rulesOf(buildDiagnostics).join(", ") || "see output"}`);
+    report.reasons.push(`build failed: ${rulesOf(buildDiagnostics).join(", ") || unexplainedReason(built.output)}`);
     return report;
   }
   report.targets = (built.output.match(/Built target /g) ?? []).length;
@@ -336,7 +407,11 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
   // so the cases that assert that data fail there for a reason no planted defect caused. No preset and no CI
   // job sets it, so a gate run excludes nothing unless its caller asked it to.
   const exclude = process.env.CMS_CTEST_EXCLUDE ?? "";
-  const tested = run("ctest", exclude === "" ? ["--preset", preset] : ["--preset", preset, "-E", exclude], cpp);
+  const tested = run(
+    "ctest",
+    exclude === "" ? ["--preset", preset, "--output-on-failure"] : ["--preset", preset, "-E", exclude, "--output-on-failure"],
+    cpp,
+  );
   const outcome = readTestOutcome(tested.output);
   report.cases = Math.max(outcome.total - outcome.notRun.length, 0);
   report.skipped = outcome.notRun.map((entry) => entry.name);
@@ -365,6 +440,14 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
       flat,
     );
     if (crash) report.reasons.push(`sanitizer: ${crash[0].split(/\s+#\d/)[0].trim().slice(0, 200)}`);
+
+    // A summary names the case; the case's own output names the reason. ctest prints it with
+    // --output-on-failure, and a gate that keeps it to itself is a gate that makes every failure a
+    // hypothesis.
+    const marker = tested.output.indexOf("***Failed");
+    const tail = marker === -1 ? tested.output : tested.output.slice(marker);
+    const caseOutput = tail.split("The following tests FAILED")[0].trim().split("\n").slice(0, 140).join("\n");
+    if (caseOutput !== "") report.reasons.push(`failing case output:\n${caseOutput}`);
     return report;
   }
 
@@ -399,6 +482,14 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
   }
 
   // 4. Static analysis over the compile database the build just produced.
+  // The directory clang-tidy must be given belongs to the compiler that builds the tree, so it is
+  // derived here rather than written down; a run that cannot derive it stops instead of analysing
+  // every unit against a standard library the build never used.
+  const standardLibrary = standardLibraryDir(cpp);
+  if ("reason" in standardLibrary) {
+    report.reasons.push(standardLibrary.reason);
+    return report;
+  }
   const tidyConfigured = run("cmake", ["--preset", TIDY_PRESET], cpp);
   const database = join(root, "build", TIDY_PRESET, "compile_commands.json");
   if (tidyConfigured.status !== 0 || !existsSync(database)) {
@@ -425,7 +516,7 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
   // as if it were a diagnostic. Promotion belongs in .clang-tidy (`WarningsAsErrors: '*'`), where it
   // is visible and applies the same way to a human running the tool by hand.
   const unitList = [...units].sort();
-  const pool = analyseTidy(cpp, unitList, tidyWorkerCount(unitList.length));
+  const pool = analyseTidy(cpp, unitList, tidyWorkerCount(unitList.length), standardLibrary.dir);
   report.findings.push(...pool.findings);
   report.analysed = unitList.length;
   report.workers = pool.slices.length;

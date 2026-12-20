@@ -1,4 +1,5 @@
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -23,14 +24,20 @@
 #include <cms/api/http.hpp>
 #include <cms/api/page_routes.hpp>
 #include <cms/api/progress_routes.hpp>
+#include <cms/api/request_metrics.hpp>
 #include <cms/api/route_text.hpp>
+#include <cms/api/settings_page.hpp>
+#include <cms/api/settings_region.hpp>
+#include <cms/api/settings_region_route.hpp>
 #include <cms/api/settings_route.hpp>
 #include <cms/api/settings_source.hpp>
 #include <cms/api/settings_view.hpp>
 #include <cms/api/settings_watcher.hpp>
 #include <cms/api/submissions.hpp>
+#include <cms/api/approval.hpp>
 #include <cms/api/task_view.hpp>
 #include <cms/api/verdict_routes.hpp>
+#include <cms/api/web.hpp>
 #include <cms/capability.hpp>
 #include <cms/db/connection.hpp>
 #include <cms/settings_snapshot.hpp>
@@ -40,6 +47,8 @@ namespace {
 constexpr std::size_t DATABASE_CONNECTIONS = 4;
 /// The backstop for a notification that never arrived. A policy value, named rather than inlined.
 constexpr unsigned SETTINGS_POLL_SECONDS = 30;
+// The request attribute the two advices pass the arrival moment through.
+constexpr std::string_view REQUEST_START_ATTRIBUTE = "cms_request_start";
 
 auto fail(std::string_view message) -> int {
   try {
@@ -69,7 +78,9 @@ using cms::api::text_response;
 
 auto register_routes(const std::shared_ptr<cms::SettingsStore>& store,
                      const std::shared_ptr<const cms::db::connection_config>& database_config,
-                     const std::vector<cms::api::CatalogueEntry>& catalogue) -> void {
+                     const std::vector<cms::api::CatalogueEntry>& catalogue,
+                     const std::shared_ptr<const cms::api::SettingsView>& view,
+                     const std::shared_ptr<cms::api::RequestMetrics>& metrics) -> void {
   auto& app = drogon::app();
 
   app.registerHandler(
@@ -98,7 +109,7 @@ auto register_routes(const std::shared_ptr<cms::SettingsStore>& store,
 
   app.registerHandler(
       "/metrics",
-      [store, database_config](const drogon::HttpRequestPtr&,
+      [store, database_config, metrics](const drogon::HttpRequestPtr&,
               std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         auto body = std::string{};
         body += "# HELP cms_learn_settings_version The settings row version this process holds.\n";
@@ -118,6 +129,7 @@ auto register_routes(const std::shared_ptr<cms::SettingsStore>& store,
         body += "# HELP cms_learn_csp_reports_total Reports the browser sent for a page that broke the policy.\n";
         body += "# TYPE cms_learn_csp_reports_total counter\n";
         body += "cms_learn_csp_reports_total " + std::to_string(csp_reports.load()) + "\n";
+        body += metrics->render();
         callback(text_response(std::move(body)));
       },
       {drogon::Get});
@@ -127,9 +139,9 @@ auto register_routes(const std::shared_ptr<cms::SettingsStore>& store,
   // so a task hidden from the viewer is refused by the insert rather than by a check the handler could miss.
   app.registerHandler(
       "/tasks/{}/submit",
-      [database_config](const drogon::HttpRequestPtr& request,
-                        std::function<void(const drogon::HttpResponsePtr&)>&& callback,
-                        std::string_view task_id) {
+      [store, database_config](const drogon::HttpRequestPtr& request,
+                               std::function<void(const drogon::HttpResponsePtr&)>&& callback,
+                               std::string_view task_id) {
         auto database = cms::db::connection{database_config};
         const auto viewer = cms::api::task_viewer(database, request->getCookie("cms_session"));
         if (!viewer) {
@@ -142,10 +154,17 @@ auto register_routes(const std::shared_ptr<cms::SettingsStore>& store,
           }
           return;
         }
+        const auto settings = store->load();
+        if (settings == nullptr) {
+          callback(text_response(std::string{cms::api::INTERNAL_ERROR_BODY},
+                                 drogon::k500InternalServerError));
+          return;
+        }
         const auto submitted =
             cms::api::submit_solution(database, request->getCookie("cms_session"), task_id,
                                       cms::api::form_field(request->body(), "source"),
-                                      viewer->audience);
+                                      viewer->audience,
+                                      cms::api::generated_task_needs_approval(*settings));
 
         if (!submitted) {
           callback(text_response(submitted.error().message, drogon::k400BadRequest));
@@ -160,8 +179,8 @@ auto register_routes(const std::shared_ptr<cms::SettingsStore>& store,
   // cannot write settings as somebody else by editing a field.
   app.registerHandler(
       "/settings",
-      [database_config, catalogue](const drogon::HttpRequestPtr& request,
-                                   std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+      [store, view, database_config, catalogue](const drogon::HttpRequestPtr& request,
+                                                std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         auto database = cms::db::connection{database_config};
         const auto principal =
             cms::api::account_of_session(database, request->getCookie("cms_session"));
@@ -195,6 +214,23 @@ auto register_routes(const std::shared_ptr<cms::SettingsStore>& store,
         const auto written = cms::api::commit_settings(database_config, catalogue, changes, writer);
         if (!written) {
           callback(text_response(written.error().message, drogon::k400BadRequest));
+          return;
+        }
+        // The write is committed, so the snapshot this process holds is stale. Publishing the rows the transaction
+        // left is what makes the change reach the running service now rather than at the next poll.
+        const auto republished = cms::api::load_settings(database);
+        if (republished) {
+          store->publish(*republished);
+        }
+
+        // A fragment request asks for the one region the change touched: the shell around it is already on the
+        // reader's screen, so answering with it again would cost a page and repaint everything.
+        if (cms::api::is_region_request(request->getHeader("hx-request"))) {
+          const auto locale = cms::api::choose_locale(request->getParameter("lang"),
+                                                      request->getHeader("accept-language"),
+                                                      cms::api::site_locale_default_of(*store));
+          callback(cms::api::settings_region_response(*store, *view, locale,
+                                                      cms::api::touched_group(changes)));
           return;
         }
         callback(drogon::HttpResponse::newRedirectionResponse("/settings", drogon::k303SeeOther));
@@ -265,14 +301,17 @@ auto run() -> int {
 
   auto store = std::make_shared<cms::SettingsStore>(*snapshot);
   auto settings_view = std::make_shared<cms::api::SettingsView>(*catalogue);
-  register_routes(store, database_config, *catalogue);
+  auto metrics = std::make_shared<cms::api::RequestMetrics>();
+  register_routes(store, database_config, *catalogue, settings_view, metrics);
   cms::api::register_home_route(store, database_config, config->template_root);
   cms::api::register_curriculum_route(store, database_config, config->template_root);
+  cms::api::register_policy_route(store, config->template_root);
   cms::api::register_task_route(store, database_config, config->template_root);
   cms::api::register_task_list_route(store, database_config, config->template_root);
   cms::api::register_level_route(database_config);
   cms::api::register_progress_route(store, database_config, config->template_root);
   cms::api::register_settings_route(store, database_config, settings_view, config->template_root);
+  cms::api::register_settings_region_route(store, database_config, settings_view);
   cms::api::register_auth_routes(store, database_config, config->template_root, config->tls_mode);
   // The panel is mounted only when the operator gave it a listener; an unconfigured feature is absent,
   // never merely hidden behind a check.
@@ -289,7 +328,7 @@ auto run() -> int {
     cms::api::register_admin_routes(database_config, store, config->template_root, panel_port,
                                     store_config);
   }
-  cms::api::register_verdict_route(database_config, config->database_url);
+  cms::api::register_verdict_route(database_config, config->database_url, store);
   register_asset_route(config->static_root);
 
   auto watcher = cms::api::SettingsWatcher{database, store, config->database_url,
@@ -302,6 +341,21 @@ auto run() -> int {
   admin.start();
 
   auto& app = drogon::app();
+  // The duration is measured where every request passes, so a route cannot forget to record itself.
+  app.registerPreRoutingAdvice([metrics](const drogon::HttpRequestPtr& request) {
+    request->getAttributes()->insert(std::string{REQUEST_START_ATTRIBUTE},
+                                     std::chrono::steady_clock::now());
+  });
+  app.registerPostHandlingAdvice(
+      [metrics](const drogon::HttpRequestPtr& request, const drogon::HttpResponsePtr& response) {
+        const auto start = request->getAttributes()->get<std::chrono::steady_clock::time_point>(
+            std::string{REQUEST_START_ATTRIBUTE});
+        const auto seconds =
+            start == std::chrono::steady_clock::time_point{}
+                ? 0.0
+                : std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        metrics->observe(seconds, static_cast<int>(response->statusCode()));
+      });
   app.addListener(config->listen_address,
                   static_cast<std::uint16_t>(std::stoi(config->listen_port)));
   if (panel_port != 0) {

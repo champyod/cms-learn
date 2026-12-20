@@ -6,9 +6,11 @@ import { progressFixture } from "./pages/progress.tsx";
 import { AdminHome } from "./pages/admin_home.tsx";
 import { AdminGenerate } from "./pages/admin_generate.tsx";
 import { AdminModels } from "./pages/admin_models.tsx";
+import { AdminOrgs, orgsFixture } from "./pages/admin_orgs.tsx";
 import { AdminTaskForm } from "./pages/admin_task_form.tsx";
 import { Home } from "./pages/home.tsx";
 import { Curriculum } from "./pages/curriculum.tsx";
+import { Policy, policyFixture } from "./pages/policy.tsx";
 import { Progress } from "./pages/progress.tsx";
 import { Settings } from "./pages/settings.tsx";
 import { Signin } from "./pages/signin.tsx";
@@ -20,7 +22,6 @@ import type { Locale } from "./locale.tsx";
 
 // The registry is the single list of pages. The gate compares it against the templates on disk, so a page
 // without a generated template — or a template with no page — is a failure rather than a silent omission.
-//
 // A page component is a function of the render locale as well as the mode: the template port renders the
 // Thai set, the served default, and the preview asks the locale context for the one its request carries.
 export type PageComponent = (mode: Mode, locale: Locale) => React.ReactElement;
@@ -32,6 +33,8 @@ const dataOf = (locale: Locale) => ({
   taskForm: taskFormFixture,
   home: homeFixture[locale],
   landing: landingFixture[locale],
+  orgs: orgsFixture,
+  policy: policyFixture,
   progress: progressFixture[locale],
   settings: settingsFixture,
   signin: signinFixture[locale],
@@ -49,12 +52,16 @@ export const renderPage = (name: string, mode: Mode, locale: Locale): React.Reac
       return <AdminGenerate mode={mode} data={data.generate} />;
     case "admin_models":
       return <AdminModels mode={mode} data={data.models} />;
+    case "admin_orgs":
+      return <AdminOrgs mode={mode} data={data.orgs} />;
     case "admin_task_form":
       return <AdminTaskForm mode={mode} data={data.taskForm} />;
     case "home":
       return <Home mode={mode} data={data.landing} />;
     case "curriculum":
       return <Curriculum mode={mode} data={data.home} />;
+    case "policy":
+      return <Policy mode={mode} data={data.policy} />;
     case "progress":
       return <Progress mode={mode} data={data.progress} />;
     case "settings":
@@ -62,7 +69,18 @@ export const renderPage = (name: string, mode: Mode, locale: Locale): React.Reac
     case "signin":
       return <Signin mode={mode} data={data.signin} />;
     case "signup":
-      return <Signup mode={mode} data={data.signup} />;
+      return (
+        <Signup
+          mode={mode}
+          data={data.signup}
+          organisations={[{ id: "a0000001-1111-4111-8111-0000000000aa", name: "MWIT" }]}
+          retention={{
+            notice: "ข้อมูลของผู้เรียนจะถูกเก็บไว้ตราบเท่าที่บัญชียังอยู่ ลบเมื่อบัญชีถูกลบ และขอลบได้ทุกเมื่อ",
+            href: "/policy",
+            link_label: "นโยบายความเป็นส่วนตัว",
+          }}
+        />
+      );
     case "task":
       return <Task mode={mode} data={data.task} />;
     case "tasks":
@@ -76,9 +94,11 @@ export const pages: Record<string, PageComponent> = {
   admin_home: (mode, locale) => renderPage("admin_home", mode, locale),
   admin_generate: (mode, locale) => renderPage("admin_generate", mode, locale),
   admin_models: (mode, locale) => renderPage("admin_models", mode, locale),
+  admin_orgs: (mode, locale) => renderPage("admin_orgs", mode, locale),
   admin_task_form: (mode, locale) => renderPage("admin_task_form", mode, locale),
   home: (mode, locale) => renderPage("home", mode, locale),
   curriculum: (mode, locale) => renderPage("curriculum", mode, locale),
+  policy: (mode, locale) => renderPage("policy", mode, locale),
   progress: (mode, locale) => renderPage("progress", mode, locale),
   settings: (mode, locale) => renderPage("settings", mode, locale),
   signin: (mode, locale) => renderPage("signin", mode, locale),

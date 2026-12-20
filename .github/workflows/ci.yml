@@ -4,11 +4,12 @@ on:
   push:
     branches: [master, main]
   pull_request:
-  # Two tiers. A push runs the fast tier (`bun run gate:fast`): schema, content, build, unit, live and
-  # end-to-end cases. The full proof — every falsification and the clang-tidy analysis — runs nightly
-  # (daily at 02:17 UTC) and on demand (`bun run gate:all` locally). The falsification alone measured
-  # 3374 s on a reused staged tree, and a defect it catches is worth catching once a day, not forty
-  # times a week.
+  # Two tiers, and this workflow keeps both honest. A push runs the fast lane one command at a time
+  # (content, references, deployment files, security, the gate matrix, the C++ fast build), so the UI
+  # shows which gate failed; the full lane runs `bun run gate:fast` inside the gate container and then
+  # the rest of the proof. The explicit steps are kept for that granularity, and tools/check-ci-parity.ts
+  # fails by name when a workflow command and the fast tier's step list diverge. The falsification alone
+  # measured 3374 s on a reused staged tree, so it is worth catching once a day, not forty times a week.
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
@@ -44,7 +45,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.3.14
 
       - name: install
         run: bun install --frozen-lockfile
@@ -80,7 +81,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.3.14
 
       - name: build and run every reference against its own examples
         run: bash tools/check-references.sh
@@ -90,18 +91,19 @@ jobs:
         run: bun run check:references:falsify
 
   # The compose file is a security contract: ports, isolation, pinning, the Caddyfile and the
-  # Prometheus config are asserted here, and the assertion is itself proven to fail.
-  deploy-contract:
-    name: deployment contract
+  # Prometheus config are asserted here, and the assertion is itself proven to fail. Nothing in this job
+  # deploys: it reads the deployment files and connects to no server.
+  deployment-files:
+    name: deployment files
     runs-on: ubuntu-latest
-    # The deploy contract, the upgrade drill and isolation need docker and belong to the full proof.
+    # The deployment gate, the upgrade drill and isolation need docker and belong to the full proof.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.3.14
 
       - name: deployment invariants
         run: bash tools/check-deploy.sh
@@ -118,6 +120,9 @@ jobs:
       - name: sandbox isolation
         run: bun run check:isolation
 
+      - name: sandbox isolation falsifiability
+        run: bun run check:isolation:falsify
+
   # Scanning is a gate, not a report someone reads later: a leaked token or a root-user Dockerfile
   # fails the build, and the scan is itself proven to catch planted defects.
   security:
@@ -130,10 +135,10 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.3.14
 
       - name: secrets, vulnerable dependencies, deployment hardening
-        run: bash tools/security-scan.sh
+        run: bun run check:security
 
       - name: scan falsifiability
         run: bun run check:security:falsify
@@ -149,7 +154,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.3.14
 
       - name: install
         run: bun install --frozen-lockfile
@@ -159,6 +164,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends postgresql
+
+      - uses: ./.github/actions/pgschema
 
       - name: schema gate
         run: bun run check:schema
@@ -182,6 +189,9 @@ jobs:
       - name: stack gate
         run: bun run check:stack
 
+      - name: gate reachability
+        run: bun run check:gate-reach
+
       # The falsification runs are the full proof's work: nightly and on demand, not on every push.
       - name: gate falsifiability
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -193,6 +203,8 @@ jobs:
           bun run falsify:island
           bun run falsify:settings
           bun run check:stack:falsify
+          bun run check:gate-reach:falsify
+          bun run falsify:runner-selfcheck
 
   # C++ sits on the internet-facing path (ADR 0006), so its safety is a gate and not a promise. CMake
   # presets own the sanitizer and warning flags, ctest owns pass/fail per example, clang-tidy owns the
@@ -254,27 +266,71 @@ jobs:
   # The lane that builds the api. A push runs the fast tier here; the slow half — the clang-tidy analysis
   # and every falsification — runs nightly and on demand (the schedule interval is stated at the top of the
   # file), and `gate:all` is the same proof from a checkout.
+  # The lane that builds the api. It runs on the runner host rather than in a job container, because the
+  # store proof starts a container: a job container has no host step and no docker of its own, and the one
+  # interface that could hand it the daemon - /var/run/docker.sock - lets a container control the whole
+  # machine, which is a capability this lane must not carry. The gate still runs inside the pinned image;
+  # only the store lives on the host, and the gate reaches it by address.
   cpp-full:
     name: cpp full
     runs-on: ubuntu-latest
-    container: gcc:16.2.0-trixie
     if: github.event_name != 'pull_request'
     env:
-      VCPKG_ROOT: ${{ github.workspace }}/.vcpkg-root
+      VCPKG_ROOT: /src/.vcpkg-root
+      CMSLEARN_S3_ENDPOINT: http://host.docker.internal:8333
     steps:
       - uses: actions/checkout@v4
 
-      - name: toolchain
+      # Disk management beside the gate, not a restructuring. The measurement is printed before the build
+      # and again after the job so a run that eats gigabytes leaves a number behind instead of a write error
+      # naming some file. The floor is asserted now: a full disk fails as "N GiB short" with the cleanup,
+      # not halfway through a compile. The floor is a policy, not a measurement: ten GiB is what reading
+      # what this build unpacks suggested, and nobody has measured a GitHub-hosted runner's free space —
+      # so it is a default an administrator overrides with CMSLEARN_RUNNER_FLOOR_GIB, and the step prints
+      # which value applied and where it came from. Cleanup is bounded: dangling images and stopped
+      # containers go (the
+      # two containers this lane starts are removed at the end, but a crashed run leaves them); the
+      # vcpkg archive cache stays — deleting it makes every port on the next run a from-source build,
+      # which costs more disk and time, not less.
+      - name: runner disk — before the heavy step
         run: |
-          apt-get update
-          apt-get install -y --no-install-recommends ${BUILD_TOOLS}
+          set -eu
+          df -h /
+          docker image prune -f
+          docker container prune -f
+          df -h /
+          avail_gib="$(df --output=avail -BG / | tail -1 | tr -dc '0-9')"
+          if [ -n "${CMSLEARN_RUNNER_FLOOR_GIB:-}" ]; then
+            floor_gib="$CMSLEARN_RUNNER_FLOOR_GIB"
+            floor_source="CMSLEARN_RUNNER_FLOOR_GIB"
+          else
+            floor_gib=10
+            floor_source="default policy (10 GiB, chosen by reading the build's needs — not measured on a runner)"
+          fi
+          echo "runner disk: floor ${floor_gib} GiB from ${floor_source}; ${avail_gib} GiB free"
+          echo "${avail_gib}" > "$RUNNER_TEMP/disk-before-gib"
+          if [ "$avail_gib" -lt "$floor_gib" ]; then
+            echo "runner disk: ${avail_gib} GiB free, floor ${floor_gib} GiB — short by $((floor_gib - avail_gib)) GiB" >&2
+            echo "cleanup that fixes it: remove old build trees (rm -rf build .vcpkg-root) and cached images (docker image prune -a -f); the vcpkg archive cache under ~/.cache/vcpkg stays on purpose" >&2
+            exit 1
+          fi
 
-      - name: vcpkg checkout
+      # The object store runs on the host, serving S3 on a published port. The gate container reaches it at
+      # host.docker.internal, so no socket and no daemon access is needed anywhere.
+      - name: object store on the host
         run: |
-          git clone --filter=blob:none https://github.com/microsoft/vcpkg "${VCPKG_ROOT}"
-          git -C "${VCPKG_ROOT}" checkout --quiet ab9a05e70421507222d83861ac1a31be7e4272d4
+          docker run -d --rm --name cms-store -p 8333:8333 chrislusf/seaweedfs:4.51 server -s3 -dir=/data
+          for _ in $(seq 1 80); do
+            curl -sf -o /dev/null --max-time 2 http://127.0.0.1:8333/status && exit 0
+            sleep 0.5
+          done
+          docker logs cms-store || true
+          echo "::error::the object store did not answer on 127.0.0.1:8333"
+          exit 1
 
-      # Same key as the fast lane, and for the same reason: one package tree, one compiler.
+      # The key carries the image tag on purpose: a vcpkg binary archive is keyed by an ABI hash that
+      # includes the compiler, so a cache built by another gcc would either miss or hand back a binary
+      # this compiler cannot link. Move the tag here whenever the container tag moves.
       - name: vcpkg package cache
         uses: actions/cache@v4
         with:
@@ -285,81 +341,202 @@ jobs:
           restore-keys: |
             vcpkg-${{ runner.os }}-gcc16.2.0-trixie-
 
-      - name: vcpkg bootstrap
-        run: $VCPKG_ROOT/bootstrap-vcpkg.sh -disableMetrics
-
-      - name: postgres server
+      # The pinned image carries the compiler; the root phase adds only what the gates resolve outside it,
+      # exactly as docs/infra/runner-gate.md's recipe does - minus the socket it used to grant.
+      - name: gate container, no socket
         run: |
-          apt-get update
-          apt-get install -y --no-install-recommends postgresql postgresql-client
+          docker run -d --name cms-gate --user 0 \
+            --add-host host.docker.internal:host-gateway \
+            -v "$GITHUB_WORKSPACE:/src" \
+            -v "$HOME/.cache/vcpkg/archives:/root/.cache/vcpkg/archives" \
+            -e VCPKG_ROOT=/src/.vcpkg-root \
+            -e CMSLEARN_S3_ENDPOINT="$CMSLEARN_S3_ENDPOINT" \
+            -w /src gcc:16.2.0-trixie tail -f /dev/null
+          docker exec -u 0 cms-gate bash -c '
+            set -euo pipefail
+            [ "$(id -u)" = 0 ] || { echo "the root phase must run as root, not as $(id -un)" >&2; exit 1; }
+            apt-get update -qq
+            printf "%s\n%s\n" "#!/bin/sh" "exit 101" > /usr/sbin/policy-rc.d
+            chmod 0755 /usr/sbin/policy-rc.d
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq '"${BUILD_TOOLS}"'
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql-common postgresql-client
+            server="$(apt-cache search --names-only "^postgresql-1[5-9]" | sort | tail -1 | cut -d" " -f1)"
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${server:-postgresql}"
+            if [ ! -d /src/.vcpkg-root/.git ]; then
+              git clone --filter=blob:none https://github.com/microsoft/vcpkg /src/.vcpkg-root
+            fi
+            git -C /src/.vcpkg-root checkout --quiet ab9a05e70421507222d83861ac1a31be7e4272d4
+            /src/.vcpkg-root/bootstrap-vcpkg.sh -disableMetrics
+            curl -fsSL --retry 2 -o /tmp/bun.zip https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-linux-x64.zip
+            echo "951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e848f  /tmp/bun.zip" | sha256sum -c -
+            unzip -q -o /tmp/bun.zip -d /opt/bun
+            ln -sf /opt/bun/bun-linux-x64/bun /usr/local/bin/bun
+            printf "%s\n%s\n" "#!/bin/sh" "exec /opt/bun/bun-linux-x64/bun x \"\$@\"" > /usr/local/bin/bunx
+            chmod 0755 /usr/local/bin/bunx
+            bun --version
+            id -u runner >/dev/null 2>&1 || useradd --create-home --uid 1000 runner
+            mkdir -p /home/runner/.cache/tmp /home/runner/.cache/ccache /home/runner/.cache/bun
+            chown -R 1000:1000 /home/runner/.cache /src'
 
-      - uses: oven-sh/setup-bun@v2
+      - name: pinned pgschema
+        run: |
+          docker exec -u 0 cms-gate bash -c 'cd /src && bash tools/pinned-pgschema.sh --install /usr/local/bin >/dev/null && pgschema --version'
+
+      # web/public/app.css is generated and gitignored; api_render_e2e serves it, so this job builds it.
+      - name: published stylesheet
+        run: |
+          docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun install --frozen-lockfile && bun run build:css'
 
       # A push runs the fast tier here: build, unit, live and end-to-end cases, and the fast gates. Its
       # last line names everything it left for the full proof.
+      # The gate now carries a failing case's output into its report; this step repeats it by name so the
+      # job log has the three cases' own lines even when the gate's report is trimmed.
+      - name: the e2e cases by name, with their own output
+        if: failure()
+        run: |
+          for name in api_object_readers_e2e api_task_form_e2e api_task_list_route_e2e; do
+            echo "----- ${name}"
+            docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp \
+              -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache \
+              -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun cms-gate \
+              bash -c "cd /src/build/safety && ctest -R ${name} --output-on-failure" || true
+          done
+
       - name: fast tier (every push)
         if: github.event_name == 'push'
-        run: bun run gate:fast
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run gate:fast'
 
       # The full proof runs nightly and on demand: the clang-tidy analysis and every falsification.
       - name: full tier — build, run and analyse
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: bun run check:cpp
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:cpp'
 
       - name: full tier — safety gate falsifiability
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: bun run check:cpp:falsify
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:cpp:falsify'
 
       # The barrier gate needs a binary this lane has just built and the postgres server installed above.
       # It runs before the live cases so a failure later in the job cannot hide it.
       - name: full tier — generation barrier gate
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: |
-          bun run check:pipeline
-          bun run check:pipeline:falsify
+          docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:pipeline && bun run check:pipeline:falsify'
 
       # The gates below read the binaries this lane just built, which is why they live here rather than in
       # the matrix job: a gate that skips for want of a binary is a gate that proves nothing.
       - name: full tier — database, content and query gates
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: |
-          bun run check:db
-          bun run check:content:db
-          bun run check:unseen
-          bun run check:visibility
-          bun run check:visibility:falsify
+          docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:db && bun run check:content:db && bun run check:unseen && bun run check:visibility && bun run check:visibility:falsify'
 
       - name: full tier — verifier, judge and render gates
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: |
-          bun run check:verify
-          bun run check:judge
-          bun run check:judge:falsify
-          bun run check:render
+          docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:verify && bun run check:judge && bun run check:judge:falsify && bun run check:render'
 
       - name: full tier — live database cases
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: bun run check:live
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:live'
 
       - name: full tier — generation and publish gates
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: |
-          bun run check:generator
-          bun run falsify:generator
-          bun run check:publish
-          bun run falsify:publish
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:generator && bun run check:publish'
 
       - name: full tier — workspace scaffold gate
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: bun run check:scaffold
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:scaffold'
 
-  # CD is not wired yet: there is no image to build and no host to deploy to (F-061/F-062 are
-  # planned). This job exists so a deploy step has one obvious place to land, and so CI says so out
-  # loud instead of implying a pipeline that does not exist.
+      # The whole tier's stages that no earlier step ran. Each needs the toolchain this container carries:
+      # the leak gates compile against the vcpkg tree, the claim gate needs the postgres server and the
+      # pinned pgschema installed above, and the object store gate reads the core binaries check:cpp built.
+      - name: full tier — leak gates
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:brief-leak && bun run check:algo-leak'
+
+      - name: full tier — claim gate
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:claim'
+
+      # check:cpp built the core object binaries with the safety preset, which is what this gate reads.
+      - name: full tier — object store gate
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:objects'
+
+      # This runner carries no age key, no backup archive and no service credentials, so check:restore refuses
+      # by name (exit 2) before it can drill; that refusal is reported and tolerated, while a real failure
+      # (exit 1) still fails the job. The drill is proven only on a machine that has those four things.
+      - name: full tier — restore gate (refused here until a deployment carries its key and archive)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          set +e
+          docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:restore'
+          rc=$?
+          set -e
+          if [ "$rc" -eq 2 ]; then
+            echo "check:restore refused by name — no age key, no archive, no service credentials on this runner; the refusal is the signal, not a pass"
+            exit 0
+          fi
+          exit "$rc"
+
+      # The second half of the measurement: what the job left behind. It runs even after a failure so a
+      # run that died for disk reasons still prints the number that explains it.
+      - name: runner disk — after the job
+        if: always()
+        run: |
+          df -h /
+          if [ -f "$RUNNER_TEMP/disk-before-gib" ]; then
+            after_gib="$(df --output=avail -BG / | tail -1 | tr -dc '0-9')"
+            before_gib="$(cat "$RUNNER_TEMP/disk-before-gib")"
+            echo "runner disk: ${before_gib} GiB free before, ${after_gib} GiB after ($((before_gib - after_gib)) GiB consumed by this run)"
+          fi
+
+      - name: full tier — database, content and query falsifications
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:db:falsify && bun run falsify:content-db && bun run falsify:unseen'
+
+      - name: full tier — generation falsifications
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run falsify:generator && bun run falsify:publish && bun run falsify:render'
+
+      - name: full tier — claim and live falsifications
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run falsify:claim && bun run check:live:falsify'
+
+      - name: full tier — leak falsifications
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:brief-leak:falsify && bun run check:algo-leak:falsify'
+
+      - name: full tier — object store falsification
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:objects:falsify'
+
+      # The restore falsifier's cases plant a defect in the drill's live/scratch rule; its preflight needs the
+      # same age key, archive and credentials the drill needs, so on this runner it refuses by name and the
+      # refusal is tolerated while a real failure still fails the job.
+      - name: full tier — restore falsification (refused here with the drill)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          set +e
+          docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:restore:falsify'
+          rc=$?
+          set -e
+          if [ "$rc" -eq 2 ]; then
+            echo "check:restore:falsify refused by name — the drill has no key, archive or credentials on this runner"
+            exit 0
+          fi
+          exit "$rc"
+
+      - name: stop the containers
+        if: always()
+        run: docker rm -f cms-gate cms-store || true
+
+  # CI never deploys: it builds and marks a version, and the deployment is the operator's own action
+  # on the operator's own machine (F-068). This job says that out loud on every run instead of leaving
+  # a reader to infer a pipeline that does not exist and is not wanted.
   deploy-state:
     name: deployment
     runs-on: ubuntu-latest
-    needs: [content, references, deploy-contract, security, cpp-fast, cpp-full]
+    needs: [content, references, deployment-files, security, cpp-fast, cpp-full]
     # cpp-full is skipped on pull requests, and a job whose dependency was skipped is skipped too,
     # so without this the deployment report disappears from every PR.
     if: always()
@@ -367,33 +544,3 @@ jobs:
       - name: report
         run: |
           echo "::notice::No deployment target yet — F-061 (containers) and F-062 (ingress/TLS) are planned. CI only."
-
-  notify:
-    name: discord
-    runs-on: ubuntu-latest
-    needs: [content, references, deploy-contract, security, cpp-fast, cpp-full]
-    if: failure() && github.event_name != 'pull_request'
-    steps:
-      # The webhook is a credential, so it lives only in repository secrets and is never echoed.
-      # No secret means no notification, reported as a notice rather than a green step pretending to
-      # have told anyone.
-      - name: post failure to Discord
-        env:
-          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          REPO: ${{ github.repository }}
-          BRANCH: ${{ github.ref_name }}
-          SHA: ${{ github.sha }}
-          ACTOR: ${{ github.actor }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          set -euo pipefail
-          if [ -z "${WEBHOOK:-}" ]; then
-            echo "::notice title=Discord::DISCORD_WEBHOOK_URL is not set — notification skipped"
-            exit 0
-          fi
-          payload="$(jq -n \
-            --arg repo "$REPO" --arg branch "$BRANCH" --arg sha "${SHA:0:7}" \
-            --arg actor "$ACTOR" --arg url "$RUN_URL" \
-            '{content: ("**CI failed** — `" + $repo + "` @ `" + $branch + "` (" + $sha + ") by " + $actor + "\nNo deploy happened. Run: " + $url)}')"
-          curl -fsS -H "Content-Type: application/json" -d "$payload" "$WEBHOOK" >/dev/null
-          echo "notified Discord"

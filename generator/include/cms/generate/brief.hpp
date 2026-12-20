@@ -8,13 +8,16 @@
 
 namespace cms::generate {
 
-/// @brief What step 1 receives: the fourteen authoring rows of ADR 0014, as the teacher set them.
+/// @brief What step 1 receives: the authoring rows the teacher sets, with a blank row marked "not set".
 ///
-/// A blank row is not a missing value. `0014` says the template fills it, so the planner is told which rows the
-/// teacher left alone instead of being handed a default this code invented. `technique` and `difficulty` are
-/// the two the form requires, and they are the two a run is refused without.
+/// A blank row is not a missing value and not a default this code invented: the prompt says the row is unset,
+/// which is what is true. It once said "(the template's)", naming a source that exists nowhere in this
+/// repository, so a reader of the prompt was told a template supplied the row while nothing ever did.
+/// `topics` and `difficulty` are the two the form requires, and they are the two a run is refused without. There
+/// is no separate technique row: the task's technique is its first topic, because the content gate requires a
+/// technique to be one of the task's topics, so
+/// a second field holding the same id would be one value written twice.
 struct Brief {
-  std::string technique;
   std::string difficulty;
   std::vector<std::string> topics;
   std::string io;
@@ -28,6 +31,8 @@ struct Brief {
   std::vector<std::string> locales;
   std::string brief;
   std::string cast;
+  /// @brief How the task counts marks, as its own field states it. A task scoring per case carries no groups.
+  std::string score_mode;
 };
 
 /// @brief Checks the two rows the authoring form requires.

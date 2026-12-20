@@ -15,7 +15,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 export TMPDIR="$work"
 
-for tool in bun python3; do
+for tool in bun; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     printf 'cannot be exercised: %s is not on PATH\n' "$tool" >&2
     exit 77
@@ -61,89 +61,32 @@ case_of() {
   fi
 }
 
-# Each mutation edits the staged copy in place; python3 keeps the JSON valid so the gate reaches the
+# Each mutation edits the staged copy in place; bun keeps the JSON valid so the gate reaches the
+# check under test instead of failing to parse the file.
+# Each mutation edits the staged copy in place; bun keeps the JSON valid so the gate reaches the
 # check under test instead of failing to parse the file.
 plant_parent_cycle() {
-  python3 - <<'PY'
-import json
-
-path = "seed/vocab/vocabulary.json"
-with open(path) as handle:
-    vocabulary = json.load(handle)
-child = next(node for node in vocabulary["nodes"] if node["parent"] is not None)
-for node in vocabulary["nodes"]:
-    if node["id"] == child["parent"]:
-        node["parent"] = child["id"]
-with open(path, "w") as handle:
-    json.dump(vocabulary, handle, indent=2, ensure_ascii=False)
-PY
+  bun -e 'const fs = require("node:fs"); const path = "seed/vocab/vocabulary.json"; const vocabulary = JSON.parse(fs.readFileSync(path, "utf8")); const child = vocabulary.nodes.find((node) => node.parent !== null); for (const node of vocabulary.nodes) if (node.id === child.parent) node.parent = child.id; fs.writeFileSync(path, JSON.stringify(vocabulary, null, 2));'
 }
 
 plant_shared_alias() {
-  python3 - <<'PY'
-import json
-
-path = "seed/vocab/vocabulary.json"
-with open(path) as handle:
-    vocabulary = json.load(handle)
-donor, receiver = vocabulary["nodes"][0], vocabulary["nodes"][1]
-receiver["aliases"].append(dict(donor["aliases"][0]))
-with open(path, "w") as handle:
-    json.dump(vocabulary, handle, indent=2, ensure_ascii=False)
-PY
+  bun -e 'const fs = require("node:fs"); const path = "seed/vocab/vocabulary.json"; const vocabulary = JSON.parse(fs.readFileSync(path, "utf8")); const [donor, receiver] = [vocabulary.nodes[0], vocabulary.nodes[1]]; receiver.aliases.push({ ...donor.aliases[0] }); fs.writeFileSync(path, JSON.stringify(vocabulary, null, 2));'
 }
 
 plant_unmapped_statement() {
-  python3 - <<'PY'
-import json
-
-path = "seed/vocab/mapping.json"
-with open(path) as handle:
-    mapping = json.load(handle)
-mapping["mapped"].pop(next(iter(mapping["mapped"])))
-with open(path, "w") as handle:
-    json.dump(mapping, handle, indent=2, ensure_ascii=False)
-PY
+  bun -e 'const fs = require("node:fs"); const path = "seed/vocab/mapping.json"; const mapping = JSON.parse(fs.readFileSync(path, "utf8")); delete mapping.mapped[Object.keys(mapping.mapped)[0]]; fs.writeFileSync(path, JSON.stringify(mapping, null, 2));'
 }
 
 plant_name_without_provenance() {
-  python3 - <<'PY'
-import json
-
-path = "seed/vocab/vocabulary.json"
-with open(path) as handle:
-    vocabulary = json.load(handle)
-node = next(node for node in vocabulary["nodes"] if node["th"] is not None)
-node["th_source"] = None
-with open(path, "w") as handle:
-    json.dump(vocabulary, handle, indent=2, ensure_ascii=False)
-PY
+  bun -e 'const fs = require("node:fs"); const path = "seed/vocab/vocabulary.json"; const vocabulary = JSON.parse(fs.readFileSync(path, "utf8")); const node = vocabulary.nodes.find((n) => n.th !== null); node.th_source = null; fs.writeFileSync(path, JSON.stringify(vocabulary, null, 2));'
 }
 
 plant_stale_topic_id() {
-  python3 - <<'PY'
-import json
-
-path = "content/topics.json"
-with open(path) as handle:
-    document = json.load(handle)
-document["topics"][0]["id"] = "no-such-topic"
-with open(path, "w") as handle:
-    json.dump(document, handle, indent=2, ensure_ascii=False)
-PY
+  bun -e 'const fs = require("node:fs"); const path = "content/topics.json"; const document = JSON.parse(fs.readFileSync(path, "utf8")); document.topics[0].id = "no-such-topic"; fs.writeFileSync(path, JSON.stringify(document, null, 2));'
 }
 
 plant_unknown_stage_tag() {
-  python3 - <<'PY'
-import json
-
-path = "content/tracks.json"
-with open(path) as handle:
-    tracks = json.load(handle)
-tracks["tracks"][0]["stages"][0]["tags"].append("no-such-tag")
-with open(path, "w") as handle:
-    json.dump(tracks, handle, indent=2, ensure_ascii=False)
-PY
+  bun -e 'const fs = require("node:fs"); const path = "content/tracks.json"; const tracks = JSON.parse(fs.readFileSync(path, "utf8")); tracks.tracks[0].stages[0].tags.push("no-such-tag"); fs.writeFileSync(path, JSON.stringify(tracks, null, 2));'
 }
 
 # Control: an untouched copy must pass, or every case below is meaningless.

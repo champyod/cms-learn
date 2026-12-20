@@ -1,8 +1,9 @@
 import type { Gate } from "../contract.ts";
 
 /// FEATURES.md is a promise list: a citation that does not resolve is a promise the platform cannot keep.
-/// The cases plant the two defects the gate exists for — a row whose path is missing and a row whose ADR is
-/// missing — plus one for the counts line, which must say what the rows say.
+/// The cases plant the defects the gate exists for — a row whose path is missing, a row whose ADR is missing,
+/// a counts line that disagrees with the rows, and a duplicate feature id, which must fail by name because
+/// an id that is not an identity cannot be cited.
 export const REGISTRY_GATE: Gate = {
   id: "registry",
   stage: ["FEATURES.md"],
@@ -48,13 +49,18 @@ export const REGISTRY_GATE: Gate = {
       name: "a counts line that disagrees with the rows",
       plant: [
         {
-          kind: "patch",
+          kind: "patchRegex",
           path: "FEATURES.md",
-          find: "Counts at last update: **52 shipped · 5 partial · 7 planned** (64 features).",
-          replace: "Counts at last update: **51 shipped · 5 partial · 8 planned** (64 features).",
+          find: "Counts at last update: \\*\\*(\\d+) shipped",
+          replace: "Counts at last update: **999 shipped",
         },
       ],
       expect: { status: "non-zero", message: "the rows say" },
+    },
+    {
+      name: "two rows under one feature id",
+      plant: [{ kind: "patch", path: "FEATURES.md", find: "| F-076 |", replace: "| F-075 |" }],
+      expect: { status: "non-zero", message: "F-075 is declared twice" },
     },
   ],
 };

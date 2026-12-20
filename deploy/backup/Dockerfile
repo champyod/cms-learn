@@ -6,8 +6,8 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends age rclone ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
-COPY run.sh restore-drill.sh health.sh /usr/local/bin/
-RUN chmod 0555 /usr/local/bin/run.sh /usr/local/bin/restore-drill.sh /usr/local/bin/health.sh \
+COPY run.sh restore-drill.sh redact-archives.sh health.sh /usr/local/bin/
+RUN chmod 0555 /usr/local/bin/run.sh /usr/local/bin/restore-drill.sh /usr/local/bin/redact-archives.sh /usr/local/bin/health.sh \
  && mkdir -p /backups \
  && chown postgres:postgres /backups
 

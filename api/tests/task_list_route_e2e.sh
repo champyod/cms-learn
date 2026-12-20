@@ -67,7 +67,7 @@ PGHOST="$work" PGPORT="$port" PGDATABASE="$database" PGUSER=postgres \
 # The topic vocabulary and the rung list are content: the filter offers both, so both are seeded the way an
 # installation seeds them, not hand-written here.
 CMSLEARN_DATABASE_URL="host=$work port=$port dbname=$database user=postgres" \
-  timeout 120 "$seeder" --content "$repo/content" >"$work/seed.log" 2>&1 \
+  timeout 120 env -u CMSLEARN_S3_ENDPOINT -u CMSLEARN_S3_REGION -u CMSLEARN_S3_BUCKET -u CMSLEARN_S3_ACCESS_KEY_ID -u CMSLEARN_S3_SECRET_ACCESS_KEY "$seeder" --content "$repo/content" >"$work/seed.log" 2>&1 \
   || { echo "  [!!] the seeder failed"; tail -5 "$work/seed.log"; exit 1; }
 
 # Four published tasks: two share a topic, one carries two topics, one carries a third, and one has no

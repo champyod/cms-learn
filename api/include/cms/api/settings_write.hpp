@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,6 +24,28 @@ struct SettingChange {
 /// is refused at planning time with the message the write path would give, rather than by a second
 /// opinion that can drift from this one.
 [[nodiscard]] bool matches_kind(std::string_view kind, std::string_view value);
+
+/// @brief The longest text a site name may carry, counted in Unicode code points rather than bytes.
+inline constexpr std::size_t SITE_NAME_MAX_CODE_POINTS = 120;
+
+/// @brief The longest text a site tagline may carry, counted in Unicode code points rather than bytes.
+///
+/// The tagline is rendered into every page's header under the brand, so it shares the site name's value rule
+/// with a larger cap: valid UTF-8, no control character, at most this many code points.
+inline constexpr std::size_t TAGLINE_MAX_CODE_POINTS = 160;
+
+/// @brief The refusal for the first value rule @p key's @p value breaks, naming the key and the reason.
+///
+/// A value that reaches page text, a mail link or canonical metadata is checked here rather than only in the
+/// template: text must be valid UTF-8, carry no control character (C0 U+0000-U+001F, U+007F and C1
+/// U+0080-U+009F), and stay within the key's limit; `site.base_url` must also be a bare http(s) origin. The table knows no string grammar, so the write path,
+/// the plan path and the apply path all call this one function and refuse the same values with the same
+/// message.
+///
+/// @param key The catalogue key the value belongs to; only keys with a rule are constrained.
+/// @param value The value as it arrived, before it is stored.
+/// @return The sentence to refuse with; empty when the value breaks no rule for that key.
+[[nodiscard]] std::string key_refusal(std::string_view key, std::string_view value);
 
 /// @brief Applies catalogued changes to the settings table.
 ///

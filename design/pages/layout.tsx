@@ -23,7 +23,7 @@ export function Layout({ mode, site_name, heading, body }: LayoutProps) {
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>{site_name}</title>
+        <title>{slot(mode, "site_name", site_name)}</title>
         <link rel="stylesheet" href="/static/app.css" />
         <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
         {/* Pinned: htmx 4.0.0, vendored under web/public so production fetches nothing at runtime. The

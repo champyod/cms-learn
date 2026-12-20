@@ -12,6 +12,7 @@
 
 #include <cms/api/actor.hpp>
 #include <cms/api/authorize.hpp>
+#include <cms/api/classroom_comparison.hpp>
 #include <cms/api/csrf.hpp>
 #include <cms/api/form_body.hpp>
 #include <cms/api/http.hpp>
@@ -84,6 +85,8 @@ auto done_code(PanelAction action) -> std::string_view {
       return "learner-approved";
     case PanelAction::revoke_admin:
       return "admin-revoked";
+    case PanelAction::close_account:
+      return "account-closed";
     case PanelAction::issue_verification:
       return "verification-issued";
     case PanelAction::save_task_draft:
@@ -92,6 +95,12 @@ auto done_code(PanelAction action) -> std::string_view {
       return "role-granted";
     case PanelAction::create_generation_job:
       return "job-queued";
+    case PanelAction::publish_task:
+      return "task-published";
+    case PanelAction::approve_task:
+      return "task-approved";
+    case PanelAction::create_organisation:
+      return "organisation-created";
   }
   return {};
 }
@@ -131,9 +140,13 @@ auto render_home(const std::shared_ptr<Panel>& panel, db::connection& database,
                               .roles = *roles,
                               .administrators = *administrators};
   const auto locale = choose_locale(request->getParameter("lang"),
-                                    request->getHeader("accept-language"));
+                                    request->getHeader("accept-language"),
+                                    site_locale_default_of(*panel->store));
   const auto page = render_page(panel->template_root, "admin_home.html",
-                                panel_model(locale, site_name_of(*panel->store), home));
+                                panel_model(locale, site_name_of(*panel->store), home,
+                                            site_tagline_of(*panel->store),
+                                            site_base_url_of(*panel->store),
+                                            site_contact_email_of(*panel->store)));
   if (!page) {
     return text_response(std::string{INTERNAL_ERROR_BODY}, drogon::k500InternalServerError);
   }
@@ -206,7 +219,8 @@ auto handle_task_form(const std::shared_ptr<Panel>& panel, const drogon::HttpReq
     return;
   }
   const auto locale = choose_locale(request->getParameter("lang"),
-                                    request->getHeader("accept-language"));
+                                    request->getHeader("accept-language"),
+                                    site_locale_default_of(*panel->store));
   const auto page = render_page(
       panel->template_root, "admin_task_form.html",
       task_form_model(locale, site_name_of(*panel->store),
@@ -214,7 +228,9 @@ auto handle_task_form(const std::shared_ptr<Panel>& panel, const drogon::HttpReq
                                .notice = request->getParameter("done"),
                                .message = {},
                                .types = *types,
-                               .selected_type = request->getParameter("type_id")}));
+                               .selected_type = request->getParameter("type_id")},
+                      site_tagline_of(*panel->store), site_base_url_of(*panel->store),
+                      site_contact_email_of(*panel->store)));
   if (!page) {
     callback(text_response(std::string{INTERNAL_ERROR_BODY}, drogon::k500InternalServerError));
     return;
@@ -493,8 +509,14 @@ auto write_model(const std::shared_ptr<const db::connection_config>& config, std
 }
 
 auto models_model(const Locale& locale, std::string_view site_name, const std::vector<ModelRow>& rows,
-                  std::string_view csrf_token, std::string_view notice) -> nlohmann::json {
-  auto data = shell_model(locale, site_name, LevelView{});
+                  std::string_view csrf_token, std::string_view notice,
+                  std::string_view site_tagline, std::string_view site_base_url,
+                  std::string_view site_contact_email) -> nlohmann::json {
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url,
+                          site_contact_email);
+  data["canonical_href"] = site_base_url.empty() ? std::string{}
+                                                 : std::string{site_base_url} + "/admin/models";
+  data["has_canonical"] = !site_base_url.empty();
   data["title"] = "Models";
   data["lede"] = "The model the worker calls: one record is the enabled default.";
   data["list_title"] = "Records";
@@ -602,11 +624,15 @@ auto handle_generation(const std::shared_ptr<Panel>& panel, const drogon::HttpRe
     callback(text_response(permitted.error().message, status_of(permitted.error().code)));
     return;
   }
-  const auto locale = choose_locale(request->getParameter("lang"), request->getHeader("accept-language"));
+  const auto locale = choose_locale(request->getParameter("lang"), request->getHeader("accept-language"),
+                                    site_locale_default_of(*panel->store));
   const auto page = render_page(panel->template_root, "admin_generate.html",
                                 generation_model(locale, site_name_of(*panel->store),
                                                  read_generation_jobs(database, 20),
-                                                 panel->tokens->token_for(session_id)));
+                                                 panel->tokens->token_for(session_id),
+                                                 site_tagline_of(*panel->store),
+                                                 site_base_url_of(*panel->store),
+                                                 site_contact_email_of(*panel->store)));
   if (!page) {
     callback(text_response(std::string{INTERNAL_ERROR_BODY}, drogon::k500InternalServerError));
     return;
@@ -640,11 +666,15 @@ auto handle_models(const std::shared_ptr<Panel>& panel, const drogon::HttpReques
     callback(text_response(permitted.error().message, status_of(permitted.error().code)));
     return;
   }
-  const auto locale = choose_locale(request->getParameter("lang"), request->getHeader("accept-language"));
+  const auto locale = choose_locale(request->getParameter("lang"), request->getHeader("accept-language"),
+                                    site_locale_default_of(*panel->store));
   const auto page = render_page(panel->template_root, "admin_models.html",
                                 models_model(locale, site_name_of(*panel->store), read_models(database),
                                              panel->tokens->token_for(session_id),
-                                             request->getParameter(std::string{DONE_PARAMETER})));
+                                             request->getParameter(std::string{DONE_PARAMETER}),
+                                             site_tagline_of(*panel->store),
+                                             site_base_url_of(*panel->store),
+                                             site_contact_email_of(*panel->store)));
   if (!page) {
     callback(text_response(std::string{INTERNAL_ERROR_BODY}, drogon::k500InternalServerError));
     return;
@@ -686,6 +716,136 @@ auto handle_models_post(const std::shared_ptr<Panel>& panel, const drogon::HttpR
   callback(redirect(MODELS_PATH));
 }
 
+auto handle_organisations(const std::shared_ptr<Panel>& panel, const drogon::HttpRequestPtr& request,
+                          Callback&& callback) -> void {
+  if (!is_panel_listener(request, panel->panel_port)) {
+    callback(text_response(std::string{NO_PAGE_BODY}, drogon::k404NotFound));
+    return;
+  }
+  auto database = db::connection{panel->database_config};
+  const auto session_id = request->getCookie(std::string{SESSION_COOKIE});
+  const auto account = account_of_session(database, session_id);
+  if (!account) {
+    callback(text_response(account.error().message, drogon::k500InternalServerError));
+    return;
+  }
+  if (account->empty()) {
+    callback(redirect(SIGN_IN_PATH));
+    return;
+  }
+  if (account->kind != ADMIN_KIND) {
+    callback(text_response(std::string{ADMIN_ONLY_BODY}, drogon::k403Forbidden));
+    return;
+  }
+  // Rendering the page is gated the same way the save is: the form is only a wall of 403s for an account
+  // that cannot add a school.
+  const auto permitted = authorize(database, account->kind, account->id, Capability::user_write);
+  if (!permitted) {
+    callback(text_response(permitted.error().message, status_of(permitted.error().code)));
+    return;
+  }
+  const auto organisations = read_organisations(database);
+  if (!organisations) {
+    callback(text_response(organisations.error().message, drogon::k500InternalServerError));
+    return;
+  }
+  const auto locale = choose_locale(request->getParameter("lang"), request->getHeader("accept-language"),
+                                    site_locale_default_of(*panel->store));
+  const auto page = render_page(panel->template_root, "admin_orgs.html",
+                                organisations_model(locale, site_name_of(*panel->store), *organisations,
+                                                    panel->tokens->token_for(session_id),
+                                                    site_tagline_of(*panel->store),
+                                                    site_base_url_of(*panel->store),
+                                                    site_contact_email_of(*panel->store)));
+  if (!page) {
+    callback(text_response(std::string{INTERNAL_ERROR_BODY}, drogon::k500InternalServerError));
+    return;
+  }
+  callback(html_response(*page));
+}
+
+auto handle_organisations_post(const std::shared_ptr<Panel>& panel,
+                               const drogon::HttpRequestPtr& request, Callback&& callback) -> void {
+  if (!is_panel_listener(request, panel->panel_port)) {
+    callback(text_response(std::string{NO_PAGE_BODY}, drogon::k404NotFound));
+    return;
+  }
+  auto database = db::connection{panel->database_config};
+  const auto session_id = request->getCookie(std::string{SESSION_COOKIE});
+  const auto account = account_of_session(database, session_id);
+  if (!account) {
+    callback(text_response(account.error().message, drogon::k500InternalServerError));
+    return;
+  }
+  if (account->empty()) {
+    callback(redirect(SIGN_IN_PATH));
+    return;
+  }
+  if (account->kind != ADMIN_KIND) {
+    callback(text_response(std::string{ADMIN_ONLY_BODY}, drogon::k403Forbidden));
+    return;
+  }
+  if (!panel->tokens->is_token_for(session_id, form_field(request->body(), CSRF_FIELD))) {
+    callback(text_response(std::string{CSRF_REFUSED_BODY}, drogon::k403Forbidden));
+    return;
+  }
+  const auto settings = panel->store->load();
+  if (settings == nullptr) {
+    callback(text_response(std::string{INTERNAL_ERROR_BODY}, drogon::k500InternalServerError));
+    return;
+  }
+  const auto actor = Actor{.kind = account->kind, .id = account->id};
+  const auto outcome = perform_panel_action(database, *settings, actor,
+                                            PanelAction::create_organisation, request->body());
+  if (!outcome) {
+    callback(text_response(outcome.error().message, status_of(outcome.error().code)));
+    return;
+  }
+  callback(redirect(ORGANISATIONS_PATH));
+}
+auto handle_comparisons(const std::shared_ptr<Panel>& panel, const drogon::HttpRequestPtr& request,
+                        Callback&& callback) -> void {
+  if (!is_panel_listener(request, panel->panel_port)) {
+    callback(text_response(std::string{NO_PAGE_BODY}, drogon::k404NotFound));
+    return;
+  }
+  auto database = db::connection{panel->database_config};
+  const auto account = account_of_session(database, request->getCookie(std::string{SESSION_COOKIE}));
+  if (!account) {
+    callback(text_response(account.error().message, drogon::k500InternalServerError));
+    return;
+  }
+  if (account->empty()) {
+    callback(text_response(std::string{"no session"}, drogon::k401Unauthorized));
+    return;
+  }
+  auto version = 0LL;
+  try {
+    version = std::stoll(request->getParameter("version"));
+  } catch (...) {
+    callback(text_response(std::string{"version is not a number"}, drogon::k400BadRequest));
+    return;
+  }
+  const auto actor = Actor{.kind = account->kind, .id = account->id};
+  const auto rows = comparisons_in(database, actor, request->getParameter("classroom"),
+                                   request->getParameter("task"), version);
+  if (!rows) {
+    callback(text_response(rows.error().message, drogon::k403Forbidden));
+    return;
+  }
+  auto body = std::string{"["};
+  for (const auto& row : *rows) {
+    if (body.size() > 1) {
+      body += ',';
+    }
+    body += "{\"left\":\"" + row.left_submission + "\",\"right\":\"" + row.right_submission +
+            "\",\"window\":" + std::to_string(row.token_window) + ",\"shared\":" +
+            std::to_string(row.shared) + ",\"smaller\":" + std::to_string(row.smaller) + "}";
+  }
+  body += ']';
+  callback(json_response(std::move(body)));
+}
+
 
 auto register_admin_routes(const std::shared_ptr<const db::connection_config>& database_config,
                            const std::shared_ptr<SettingsStore>& store,
@@ -705,6 +865,12 @@ auto register_admin_routes(const std::shared_ptr<const db::connection_config>& d
       },
       {drogon::Get});
   app.registerHandler(
+      "/admin/comparisons",
+      [panel](const drogon::HttpRequestPtr& request, Callback&& callback) {
+        handle_comparisons(panel, request, std::move(callback));
+      },
+      {drogon::Get});
+  app.registerHandler(
       "/admin/tasks/new",
       [panel](const drogon::HttpRequestPtr& request, Callback&& callback) {
         handle_task_form(panel, request, std::move(callback));
@@ -721,9 +887,12 @@ auto register_admin_routes(const std::shared_ptr<const db::connection_config>& d
   };
   post("/admin/create-learner", PanelAction::create_learner);
   post("/admin/generate", PanelAction::create_generation_job);
+  post("/admin/publish", PanelAction::publish_task);
+  post("/admin/approve-task", PanelAction::approve_task);
   post("/admin/create-admin", PanelAction::create_admin);
   post("/admin/approve", PanelAction::approve);
   post("/admin/revoke-admin", PanelAction::revoke_admin);
+  post("/admin/close-account", PanelAction::close_account);
   post("/admin/issue-verification", PanelAction::issue_verification);
   post("/admin/grant-role", PanelAction::grant_role);
   post("/admin/tasks/new", PanelAction::save_task_draft);
@@ -749,6 +918,18 @@ auto register_admin_routes(const std::shared_ptr<const db::connection_config>& d
       std::string{MODELS_PATH},
       [panel](const drogon::HttpRequestPtr& request, Callback&& callback) {
         handle_models_post(panel, request, std::move(callback));
+      },
+      {drogon::Post});
+  app.registerHandler(
+      std::string{ORGANISATIONS_PATH},
+      [panel](const drogon::HttpRequestPtr& request, Callback&& callback) {
+        handle_organisations(panel, request, std::move(callback));
+      },
+      {drogon::Get});
+  app.registerHandler(
+      std::string{ORGANISATIONS_PATH},
+      [panel](const drogon::HttpRequestPtr& request, Callback&& callback) {
+        handle_organisations_post(panel, request, std::move(callback));
       },
       {drogon::Post});
   app.registerHandler(

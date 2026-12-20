@@ -285,6 +285,67 @@ struct AuditEvents_ {
   using _required_insert_columns = sqlpp::detail::type_set<ActorKind, InvokedBy, Action>;
 };
 
+struct ClassroomMembers_ {
+  struct ClassroomId {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(classroom_id, classroomId);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct LearnerId {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(learner_id, learnerId);
+    using data_type = std::optional<::sqlpp::text>;
+    using has_default = std::true_type;
+  };
+  struct AdminId {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(admin_id, adminId);
+    using data_type = std::optional<::sqlpp::text>;
+    using has_default = std::true_type;
+  };
+  struct Role {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(role, role);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct JoinedAt {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(joined_at, joinedAt);
+    using data_type = ::sqlpp::timestamp;
+    using has_default = std::true_type;
+  };
+  SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(classroom_members, classroomMembers);
+  template <typename T>
+  using _table_columns =
+      sqlpp::table_columns<T, ClassroomId, LearnerId, AdminId, Role, JoinedAt>;
+  using _required_insert_columns = sqlpp::detail::type_set<ClassroomId, Role>;
+};
+
+struct Classrooms_ {
+  struct Id {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(id, id);
+    using data_type = ::sqlpp::text;
+    using has_default = std::true_type;
+  };
+  struct Name {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(name, name);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct CreatedBy {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(created_by, createdBy);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct CreatedAt {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(created_at, createdAt);
+    using data_type = ::sqlpp::timestamp;
+    using has_default = std::true_type;
+  };
+  SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(classrooms, classrooms);
+  template <typename T>
+  using _table_columns =
+      sqlpp::table_columns<T, Id, Name, CreatedBy, CreatedAt>;
+  using _required_insert_columns = sqlpp::detail::type_set<Name, CreatedBy>;
+};
+
 struct ContentSeed_ {
   struct Singleton {
     SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(singleton, singleton);
@@ -846,6 +907,11 @@ struct LearnerAccounts_ {
     using data_type = std::optional<::sqlpp::text>;
     using has_default = std::true_type;
   };
+  struct OrganisationId {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(organisation_id, organisationId);
+    using data_type = std::optional<::sqlpp::text>;
+    using has_default = std::true_type;
+  };
   struct CreatedAt {
     SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(created_at, createdAt);
     using data_type = ::sqlpp::timestamp;
@@ -854,7 +920,7 @@ struct LearnerAccounts_ {
   SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(learner_accounts, learnerAccounts);
   template <typename T>
   using _table_columns =
-      sqlpp::table_columns<T, Id, SerialId, Handle, Email, EmailVerifiedAt, PasswordHash, Status, LevelId, CreatedAt>;
+      sqlpp::table_columns<T, Id, SerialId, Handle, Email, EmailVerifiedAt, PasswordHash, Status, LevelId, OrganisationId, CreatedAt>;
   using _required_insert_columns = sqlpp::detail::type_set<Handle, Status>;
 };
 
@@ -960,6 +1026,29 @@ struct Levels_ {
   using _table_columns =
       sqlpp::table_columns<T, Id, Position, DifficultyMin, DifficultyMax, Icon, DescriptionEn>;
   using _required_insert_columns = sqlpp::detail::type_set<Id, Position, DifficultyMin, DifficultyMax, Icon>;
+};
+
+struct Organisations_ {
+  struct Id {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(id, id);
+    using data_type = ::sqlpp::text;
+    using has_default = std::true_type;
+  };
+  struct Name {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(name, name);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct CreatedAt {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(created_at, createdAt);
+    using data_type = ::sqlpp::timestamp;
+    using has_default = std::true_type;
+  };
+  SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(organisations, organisations);
+  template <typename T>
+  using _table_columns =
+      sqlpp::table_columns<T, Id, Name, CreatedAt>;
+  using _required_insert_columns = sqlpp::detail::type_set<Name>;
 };
 
 struct Progress_ {
@@ -1321,6 +1410,34 @@ struct SettingsPlans_ {
   using _required_insert_columns = sqlpp::detail::type_set<ActorKind, Changes>;
 };
 
+struct SignInFailures_ {
+  struct AccountKind {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(account_kind, accountKind);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct AccountId {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(account_id, accountId);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct Failures {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(failures, failures);
+    using data_type = ::sqlpp::integral;
+    using has_default = std::false_type;
+  };
+  struct LastFailedAt {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(last_failed_at, lastFailedAt);
+    using data_type = ::sqlpp::timestamp;
+    using has_default = std::false_type;
+  };
+  SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(sign_in_failures, signInFailures);
+  template <typename T>
+  using _table_columns =
+      sqlpp::table_columns<T, AccountKind, AccountId, Failures, LastFailedAt>;
+  using _required_insert_columns = sqlpp::detail::type_set<AccountKind, AccountId, Failures, LastFailedAt>;
+};
+
 struct StageTags_ {
   struct TrackId {
     SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(track_id, trackId);
@@ -1342,6 +1459,64 @@ struct StageTags_ {
   using _table_columns =
       sqlpp::table_columns<T, TrackId, StageId, Tag>;
   using _required_insert_columns = sqlpp::detail::type_set<TrackId, StageId, Tag>;
+};
+
+struct SubmissionComparisons_ {
+  struct Id {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(id, id);
+    using data_type = ::sqlpp::text;
+    using has_default = std::true_type;
+  };
+  struct ClassroomId {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(classroom_id, classroomId);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct TaskId {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(task_id, taskId);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct TaskVersion {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(task_version, taskVersion);
+    using data_type = ::sqlpp::integral;
+    using has_default = std::false_type;
+  };
+  struct LeftSubmission {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(left_submission, leftSubmission);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct RightSubmission {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(right_submission, rightSubmission);
+    using data_type = ::sqlpp::text;
+    using has_default = std::false_type;
+  };
+  struct TokenWindow {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(token_window, tokenWindow);
+    using data_type = ::sqlpp::integral;
+    using has_default = std::false_type;
+  };
+  struct Shared {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(shared, shared);
+    using data_type = ::sqlpp::integral;
+    using has_default = std::false_type;
+  };
+  struct Smaller {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(smaller, smaller);
+    using data_type = ::sqlpp::integral;
+    using has_default = std::false_type;
+  };
+  struct ComputedAt {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(computed_at, computedAt);
+    using data_type = ::sqlpp::timestamp;
+    using has_default = std::true_type;
+  };
+  SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(submission_comparisons, submissionComparisons);
+  template <typename T>
+  using _table_columns =
+      sqlpp::table_columns<T, Id, ClassroomId, TaskId, TaskVersion, LeftSubmission, RightSubmission, TokenWindow, Shared, Smaller, ComputedAt>;
+  using _required_insert_columns = sqlpp::detail::type_set<ClassroomId, TaskId, TaskVersion, LeftSubmission, RightSubmission, TokenWindow, Shared, Smaller>;
 };
 
 struct Submissions_ {
@@ -1800,10 +1975,20 @@ struct Tasks_ {
     using data_type = ::sqlpp::timestamp;
     using has_default = std::true_type;
   };
+  struct ApprovedBy {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(approved_by, approvedBy);
+    using data_type = std::optional<::sqlpp::text>;
+    using has_default = std::true_type;
+  };
+  struct ApprovedAt {
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(approved_at, approvedAt);
+    using data_type = std::optional<::sqlpp::timestamp>;
+    using has_default = std::true_type;
+  };
   SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(tasks, tasks);
   template <typename T>
   using _table_columns =
-      sqlpp::table_columns<T, Id, Version, TaskType, Status, TitleEn, TitleTh, Difficulty, TimeLimitMs, MemoryUsedLimitMb, MemoryReservedLimitMb, Points, Checker, CheckerPath, Origin, Verification, Solution, ContentHash, Seeded, SeededAt>;
+      sqlpp::table_columns<T, Id, Version, TaskType, Status, TitleEn, TitleTh, Difficulty, TimeLimitMs, MemoryUsedLimitMb, MemoryReservedLimitMb, Points, Checker, CheckerPath, Origin, Verification, Solution, ContentHash, Seeded, SeededAt, ApprovedBy, ApprovedAt>;
   using _required_insert_columns = sqlpp::detail::type_set<Id, Version, Status, TitleEn, TitleTh, Difficulty, TimeLimitMs, MemoryUsedLimitMb, MemoryReservedLimitMb, Checker, Origin, Verification, Solution, ContentHash>;
 };
 
@@ -1926,6 +2111,8 @@ using Models = ::sqlpp::table_t<Models_>;
 using AdminAccounts = ::sqlpp::table_t<AdminAccounts_>;
 using AdminRoles = ::sqlpp::table_t<AdminRoles_>;
 using AuditEvents = ::sqlpp::table_t<AuditEvents_>;
+using ClassroomMembers = ::sqlpp::table_t<ClassroomMembers_>;
+using Classrooms = ::sqlpp::table_t<Classrooms_>;
 using ContentSeed = ::sqlpp::table_t<ContentSeed_>;
 using Elevations = ::sqlpp::table_t<Elevations_>;
 using GenerationArtefacts = ::sqlpp::table_t<GenerationArtefacts_>;
@@ -1940,6 +2127,7 @@ using LearnerAccounts = ::sqlpp::table_t<LearnerAccounts_>;
 using LearnerTokens = ::sqlpp::table_t<LearnerTokens_>;
 using LevelTitles = ::sqlpp::table_t<LevelTitles_>;
 using Levels = ::sqlpp::table_t<Levels_>;
+using Organisations = ::sqlpp::table_t<Organisations_>;
 using Progress = ::sqlpp::table_t<Progress_>;
 using RoleCapabilities = ::sqlpp::table_t<RoleCapabilities_>;
 using Roles = ::sqlpp::table_t<Roles_>;
@@ -1948,7 +2136,9 @@ using Settings = ::sqlpp::table_t<Settings_>;
 using SettingsAudit = ::sqlpp::table_t<SettingsAudit_>;
 using SettingsMeta = ::sqlpp::table_t<SettingsMeta_>;
 using SettingsPlans = ::sqlpp::table_t<SettingsPlans_>;
+using SignInFailures = ::sqlpp::table_t<SignInFailures_>;
 using StageTags = ::sqlpp::table_t<StageTags_>;
+using SubmissionComparisons = ::sqlpp::table_t<SubmissionComparisons_>;
 using Submissions = ::sqlpp::table_t<Submissions_>;
 using SystemAccounts = ::sqlpp::table_t<SystemAccounts_>;
 using TaskExamples = ::sqlpp::table_t<TaskExamples_>;
@@ -1969,6 +2159,8 @@ inline const Models models{};
 inline const AdminAccounts adminAccounts{};
 inline const AdminRoles adminRoles{};
 inline const AuditEvents auditEvents{};
+inline const ClassroomMembers classroomMembers{};
+inline const Classrooms classrooms{};
 inline const ContentSeed contentSeed{};
 inline const Elevations elevations{};
 inline const GenerationArtefacts generationArtefacts{};
@@ -1983,6 +2175,7 @@ inline const LearnerAccounts learnerAccounts{};
 inline const LearnerTokens learnerTokens{};
 inline const LevelTitles levelTitles{};
 inline const Levels levels{};
+inline const Organisations organisations{};
 inline const Progress progress{};
 inline const RoleCapabilities roleCapabilities{};
 inline const Roles roles{};
@@ -1991,7 +2184,9 @@ inline const Settings settings{};
 inline const SettingsAudit settingsAudit{};
 inline const SettingsMeta settingsMeta{};
 inline const SettingsPlans settingsPlans{};
+inline const SignInFailures signInFailures{};
 inline const StageTags stageTags{};
+inline const SubmissionComparisons submissionComparisons{};
 inline const Submissions submissions{};
 inline const SystemAccounts systemAccounts{};
 inline const TaskExamples taskExamples{};

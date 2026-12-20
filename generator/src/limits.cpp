@@ -61,12 +61,12 @@ auto operations_at_canonical(std::string_view form, double n) -> std::optional<d
 
 }  // namespace
 
-auto operations_at(std::string_view complexity, std::int64_t n) -> Result<double> {
+auto canonical_form(std::string_view complexity) -> std::string {
   auto form = std::string{complexity};
   const auto open = form.find_first_not_of(" \t");
   const auto close = form.find_last_not_of(" \t");
   if (open == std::string::npos) {
-    return std::unexpected(refuse("the plan names no complexity to derive a limit from"));
+    return {};
   }
   form = form.substr(open, close - open + 1);
   if (form.size() > 2 && form.starts_with("O(") && form.ends_with(')')) {
@@ -82,6 +82,14 @@ auto operations_at(std::string_view complexity, std::int64_t n) -> Result<double
     }
     spaced.push_back(character);
   }
+  return spaced;
+}
+
+auto operations_at(std::string_view complexity, std::int64_t n) -> Result<double> {
+  const auto spaced = canonical_form(complexity);
+  if (spaced.empty()) {
+    return std::unexpected(refuse("the plan names no complexity to derive a limit from"));
+  }
   const auto known = operations_at_canonical(spaced, static_cast<double>(n));
   if (!known) {
     return std::unexpected(Error::make(
@@ -93,7 +101,11 @@ auto operations_at(std::string_view complexity, std::int64_t n) -> Result<double
   return *known;
 }
 
-auto derive_limit(std::string_view complexity, const Bounds& bounds) -> Result<DerivedLimit> {
+auto derive_limit(std::string_view complexity, const Bounds& bounds, std::int64_t base_time_ms) -> Result<DerivedLimit> {
+  if (base_time_ms <= 0) {
+    return std::unexpected(refuse("the configured time base is " + std::to_string(base_time_ms) +
+                                  " ms; a base limit must be positive, so no limit can be derived from it"));
+  }
   if (bounds.min_n <= 0 || bounds.max_n < bounds.min_n) {
     return std::unexpected(refuse("the plan names no bound to derive a limit from: the bounds are n from " +
                                   std::to_string(bounds.min_n) + " to " + std::to_string(bounds.max_n)));
@@ -102,12 +114,13 @@ auto derive_limit(std::string_view complexity, const Bounds& bounds) -> Result<D
   if (!operations) {
     return std::unexpected(operations.error());
   }
-  const auto milliseconds = std::ceil(*operations / static_cast<double>(OPERATIONS_PER_MILLISECOND));
-  if (milliseconds > static_cast<double>(TIME_LIMIT_CEILING_MS)) {
+  const auto scaled = std::ceil(*operations / static_cast<double>(OPERATIONS_PER_MILLISECOND) *
+                                static_cast<double>(base_time_ms) / 1000.0);
+  if (scaled > static_cast<double>(TIME_LIMIT_CEILING_MS)) {
     return std::unexpected(Error::make(
         ErrorCode::invalid_argument,
         "the derivation lands outside the allowed band: " + std::string{complexity} + " at n = " +
-            std::to_string(bounds.max_n) + " needs " + std::to_string(static_cast<std::int64_t>(milliseconds)) +
+            std::to_string(bounds.max_n) + " needs " + std::to_string(static_cast<std::int64_t>(scaled)) +
             " ms, and a task allows " + std::to_string(TIME_LIMIT_FLOOR_MS) + ".." +
             std::to_string(TIME_LIMIT_CEILING_MS) + " ms; the plan and the bound have to be reconciled"));
   }
@@ -129,13 +142,14 @@ auto derive_limit(std::string_view complexity, const Bounds& bounds) -> Result<D
             std::to_string(reserved) + " MB, above the " + std::to_string(MEMORY_LIMIT_CEILING_MB) + " MB ceiling"));
   }
   auto derived = DerivedLimit{};
-  derived.time_limit_ms = std::max(TIME_LIMIT_FLOOR_MS, static_cast<std::int64_t>(milliseconds));
+  derived.time_limit_ms = std::max(TIME_LIMIT_FLOOR_MS, static_cast<std::int64_t>(scaled));
   derived.memory_used_limit_mb = used;
   derived.memory_reserved_limit_mb = reserved;
   derived.derivation = std::string{complexity} + " at n = " + std::to_string(bounds.max_n) + " is " +
                        std::to_string(static_cast<std::int64_t>(*operations)) + " operations; at " +
                        std::to_string(OPERATIONS_PER_MILLISECOND) + " operations per millisecond that is " +
-                       std::to_string(static_cast<std::int64_t>(milliseconds)) + " ms, inside " +
+                       std::to_string(static_cast<std::int64_t>(scaled)) +
+                       " ms at a judge base of " + std::to_string(base_time_ms) + " ms (scaled by base/1000), inside " +
                        std::to_string(TIME_LIMIT_FLOOR_MS) + ".." + std::to_string(TIME_LIMIT_CEILING_MS) +
                        " ms, so the time limit is " + std::to_string(derived.time_limit_ms) + " ms; n values double "
                        "in memory are " + std::to_string(static_cast<std::int64_t>(values)) + " MB, inside " +

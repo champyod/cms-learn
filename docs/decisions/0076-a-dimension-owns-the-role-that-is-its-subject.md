@@ -1,4 +1,4 @@
-# 0066 — A dimension owns the role that is its subject
+# 0076 — A dimension owns the role that is its subject
 
 Status: accepted 2026-11-30
 

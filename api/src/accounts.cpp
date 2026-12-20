@@ -17,6 +17,7 @@
 #include <cms/api/audit.hpp>
 #include <cms/api/mailer.hpp>
 #include <cms/api/settings_defaults.hpp>
+#include <cms/api/settings_write.hpp>
 #include <cms/api/uuid.hpp>
 #include <cms/db/tables.hpp>
 
@@ -157,6 +158,22 @@ auto system_exists(db::connection& database, std::string_view system_id) -> bool
 
 }  // namespace
 
+auto verification_mail(const SettingsSnapshot& settings, std::string_view email,
+                       std::string_view token) -> MailMessage {
+  const auto stored = setting_text(settings, "site.name");
+  const auto name = key_refusal("site.name", stored).empty() && !stored.empty()
+                        ? stored
+                        : std::string{setting_default_of("site.name")};
+  auto body = "Enter this code to verify your address: " + std::string{token};
+  const auto base = setting_text(settings, "site.base_url");
+  if (!base.empty() && key_refusal("site.base_url", base).empty()) {
+    body += "\nVerify: " + base + "/verify?token=" + std::string{token};
+  }
+  return MailMessage{.to = std::string{email},
+                     .subject = "Your " + name + " verification code",
+                     .body = std::move(body)};
+}
+
 auto issue_verification(db::connection& database, std::string_view principal_id)
     -> Result<std::string> {
   auto token = random_token();
@@ -173,9 +190,16 @@ auto issue_verification(db::connection& database, std::string_view principal_id)
 }
 
 auto sign_up(db::connection& database, const SettingsSnapshot& settings, std::string_view email,
-             std::string_view handle) -> Result<SignupOutcome> {
+             std::string_view handle, std::string_view organisation_id) -> Result<SignupOutcome> {
   if (!setting_bool(settings, "site.registration_open")) {
     return std::unexpected(Error::make(ErrorCode::permission_denied, "registration is closed"));
+  }
+
+  if (handle.starts_with(TOMBSTONE_HANDLE_PREFIX)) {
+    return std::unexpected(Error::make(
+        ErrorCode::invalid_argument,
+        "the handle " + std::string{handle} + " cannot be registered: a handle beginning with '" +
+            std::string{TOMBSTONE_HANDLE_PREFIX} + "' is a closed account's tombstone"));
   }
 
   const auto requires_email = setting_bool(settings, "site.registration_requires_email");
@@ -193,15 +217,22 @@ auto sign_up(db::connection& database, const SettingsSnapshot& settings, std::st
 
   const auto principal_id = uuid_v4();
   try {
+    // The column is nullable, so an optional value covers both cases in the two shapes the email rule
+    // already forces: a learner without a school writes NULL, which is the external case.
+    const auto organisation = organisation_id.empty()
+                                  ? std::optional<std::string>{}
+                                  : std::optional<std::string>{std::string{organisation_id}};
     if (email.empty()) {
       database(sqlpp::insert_into(db::learnerAccounts).set(
           db::learnerAccounts.id = principal_id, db::learnerAccounts.handle = std::string{handle},
-          db::learnerAccounts.status = std::string{STATUS_PENDING}));
+          db::learnerAccounts.status = std::string{STATUS_PENDING},
+          db::learnerAccounts.organisationId = organisation));
     } else {
       database(sqlpp::insert_into(db::learnerAccounts).set(
           db::learnerAccounts.id = principal_id, db::learnerAccounts.handle = std::string{handle},
           db::learnerAccounts.email = std::string{email},
-          db::learnerAccounts.status = std::string{STATUS_PENDING}));
+          db::learnerAccounts.status = std::string{STATUS_PENDING},
+          db::learnerAccounts.organisationId = organisation));
     }
     record_audit(database, ACCOUNT_KIND_LEARNER, principal_id, INVOKED_BY, ACTION_SIGNUP,
                  principal_id);
@@ -219,9 +250,7 @@ auto sign_up(db::connection& database, const SettingsSnapshot& settings, std::st
     return std::unexpected(token.error());
   }
 
-  const auto sent = send_mail(settings, {.to = std::string{email},
-                                         .subject = "Your CMS Learn verification code",
-                                         .body = "Enter this code to verify your address: " + *token});
+  const auto sent = send_mail(settings, verification_mail(settings, email, *token));
   if (!sent) {
     return std::unexpected(sent.error());
   }

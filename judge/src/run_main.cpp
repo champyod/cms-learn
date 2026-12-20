@@ -27,7 +27,8 @@ namespace {
 constexpr const char* DATABASE_VARIABLE = "CMSLEARN_DATABASE_URL";
 constexpr std::string_view USAGE =
     "usage: cms_judge_run --isolate <path> --checker <path> [--compiler <path>] [--worker <name>] "
-    "[--box-id <id>] [--standard <std>]";
+    "[--box-id <id>] [--standard <std>] [--detail <1-4>]  (--standard and --detail override the task "
+    "field and the site setting, for a manual run)";
 
 auto fail(std::string_view message) noexcept -> int {
   try {
@@ -47,7 +48,10 @@ struct Flags {
   std::string compiler{"g++"};
   std::string worker{"judge-run"};
   std::string box_id{"0"};
-  std::string standard{std::string{cms::judge::DEFAULT_CPP_STANDARD}};
+  /// Empty unless a manual run names one: the judged path resolves the task's field, then the site setting.
+  std::string standard;
+  /// Empty unless a manual run names one: the judged path resolves the task's field, then the site setting.
+  std::string detail;
 };
 
 auto parse_flags(int argc, char** argv) -> std::optional<Flags> {
@@ -70,6 +74,8 @@ auto parse_flags(int argc, char** argv) -> std::optional<Flags> {
       flags.box_id = value;
     } else if (name == "--standard") {
       flags.standard = value;
+    } else if (name == "--detail") {
+      flags.detail = value;
     } else {
       return std::nullopt;
     }
@@ -111,7 +117,44 @@ auto load_task(cms::db::connection& database, const cms::judge::ClaimedSubmissio
     task.memory_used_limit_kb = row.memoryUsedLimitMb * 1024;
     task.memory_reserved_limit_kb = row.memoryReservedLimitMb * 1024;
     task.checker = flags.checker;
-    task.cpp_standard = flags.standard;
+
+    // The standard is data: a manual run may name one, otherwise the task's own field wins over the site
+    // setting, which is read through the snapshot query without the api's help.
+    const auto site = cms::judge::site_cpp_standard(database);
+    if (!site) {
+      return std::unexpected(site.error());
+    }
+    const auto field = cms::judge::task_cpp_standard(database, submission.task_id, submission.task_version);
+    if (!field) {
+      return std::unexpected(field.error());
+    }
+    const auto chosen = flags.standard.empty()
+                            ? cms::judge::resolve_cpp_standard(*site, field->value_or(std::string{}))
+                            : cms::judge::resolve_cpp_standard(flags.standard, std::string{});
+    if (!chosen) {
+      return std::unexpected(chosen.error());
+    }
+    task.cpp_standard = *chosen;
+
+    // The detail level is data too, in the same chain: a manual run may name one, otherwise the task's field
+    // wins over the site setting.
+    const auto site_detail = cms::judge::site_verdict_detail(database);
+    if (!site_detail) {
+      return std::unexpected(site_detail.error());
+    }
+    const auto detail_field =
+        cms::judge::task_verdict_detail(database, submission.task_id, submission.task_version);
+    if (!detail_field) {
+      return std::unexpected(detail_field.error());
+    }
+    const auto chosen_detail =
+        flags.detail.empty()
+            ? cms::judge::resolve_verdict_detail(*site_detail, detail_field->value_or(std::string{}))
+            : cms::judge::resolve_verdict_detail(flags.detail, std::string{});
+    if (!chosen_detail) {
+      return std::unexpected(chosen_detail.error());
+    }
+    task.verdict_detail = *chosen_detail;
   }
   if (!found) {
     return std::unexpected(cms::Error::make(

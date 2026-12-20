@@ -3,6 +3,20 @@
 Repo-level instructions for any agent working in this checkout. Read the hub-root `AGENTS.md` too:
 this file only adds what is specific to `cms-learn`.
 
+## Language of everything written here — complete as written, no earlier context needed
+
+English only for repository work: commit messages, code comments, documents under `docs/`, gate
+output, and any text added to a tracked file. Thai appears only inside Thai content — `statement.th.md`,
+Thai option labels in `content/`, and Thai copy that the product shows a Thai reader.
+
+Never Chinese, Japanese, Korean, or any other script in a tracked file, a commit, a comment, or a
+chat report. A character that arrives from a prompt, a fetched page, a teammate, a model, or another
+file is not permission to use it: copying it in is a defect, not a translation.
+
+The test, applied to every file before staging: **if one Han, Hiragana, Katakana or Hangul character
+is present, the file is wrong.** This covers table cells and rating words that a document, a review
+report, or a chat answer carries.
+
 ## What this repo is
 
 A learning platform for competitive programming: one shared task bank, two student-chosen paths
@@ -27,7 +41,7 @@ bun run check:cpp:falsify  # proves the gate catches a use-after-free, an overfl
 bun run check:live         # every [live] case against a scratch PostgreSQL cluster, and an empty selection fails
 bun run check:judge        # a claimed submission becomes one verdict through compile, run and checker
 bun run check:visibility   # the serving query hides a task visible to nobody and serves a granted one
-bun run gate               # content + references, in that order — this is what CI runs
+bun run gate               # content + references, in that order — the same gates CI's content and reference jobs run
 bun run gate:all           # the above plus the deployment contract (needs docker) and C++ safety
 ```
 
@@ -43,14 +57,15 @@ Neither replaces the other, and a task with a reference but no examples fails bo
 
 ## Lanes in this repo
 
-Work lands on `main`, one commit per step. That is what the history shows and it is the default here:
-as of 2026-11-01 there is no other branch, local or remote, and never has been.
+Work lands on `main`, one commit per step, and lanes exist beside it: the branch list measured on
+2026-12-14 is in "Git truth" below, and it is the list to trust over any older sentence in this file.
 
 A lane is for when two agents must change the same component at once and a shared working tree would
 make them overwrite each other. Then:
 
 - A lane branch is `learn/<area>/<topic>` — `learn/judge/grading`, `learn/content/pipeline` — and its
-  worktree lives at `<hub>/.worktrees/learn-<area>-<topic>`.
+  worktree lives at `<hub>/.worktrees/learn-<area>-<topic>`: `learn/frontend/design` sits in
+  `<hub>/.worktrees/learn-frontend-design`.
 - Never use a bare `feat/` or `docs/` prefix here. This hub holds another project whose lanes are named
   that way, and a branch called `feat/task-view` in a shared listing says nothing about which project it
   belongs to.
@@ -66,14 +81,22 @@ Canonical user-global rules: `~/.agents/AGENTS.md`; skills `crew-workflow`,
 the builder is the only writer; the checker verifies on command output, not self-reports. Claims
 live in `~/.agents/agent-hub/<slug>/CLAIMS.md` and apply here like anywhere else.
 
-## Git truth (verified 2026-11-04)
+## Git truth (verified 2026-12-14)
 
-- `main` is the only branch, local and remote; work lands there, one commit per step.
+- Work lands on `main`, one commit per step. Beside it on that date: local `learn/frontend/design`
+  (checked out in `<hub>/.worktrees/learn-frontend-design`), `learn/frontend/design-local-block` and
+  `learn/generator/specification`; remote `learn/ci/manifest-proof`, `learn/frontend/design`,
+  `learn/frontend/design-dev-server`, `learn/web/island-rebuild`, and one branch carrying the bare
+  `feat/` prefix the rule above forbids (`feat/task-view`) — it predates the rule, is not a pattern to
+  copy, and is named here so a reader does not treat it as permission.
 - A lane exists only when two agents must change one component at once: branch
   `learn/<area>/<topic>`, worktree `<workspace>/.worktrees/learn-<area>-<topic>`, cut from `main`,
-  base stated in the lane's first commit. No lane exists as of this date.
+  base stated in the lane's first commit.
 - Commit subject: sentence-case imperative, no `type(scope)` prefix (matches `git log`). The body
   carries the why and, on a lane's first commit, the base it was cut from.
+- Review before push: a push happens only after the diff has been read locally end to end and the
+  gate is green. No `WIP:` prefix — a step that is not finished stays uncommitted. One push per
+  finished topic, not one per commit.
 - One intent per commit; no trailers; no secrets; run the gates above before a content commit.
 - Re-verify with `git -C cms-learn branch -a` and `git -C cms-learn worktree list` before trusting
   this section.
@@ -90,7 +113,7 @@ agents may work at once, but only across a boundary that was fixed before any of
 
 ### The board
 
-`~/.agents/agent-hub/-mnt-D-Datas-Disk-Champ-Coding-Github-cms-learn/` is the ownership board.
+`~/.agents/agent-hub/-mnt-dev-Coding-Github-Contest-Management-System-cms-learn/` is the ownership board.
 `CLAIMS.md` is the part that matters: before editing, claim the exact paths the step will touch, and
 release them when it lands. A path held `active` by a different `Run` is live work — report the
 conflict, never resolve it by editing first. `DECISIONS.md` holds the patterns every parallel agent
@@ -154,6 +177,14 @@ finding, not a variation.
   repeated snapshot is refused"` is a sentence, not an operator.
 - **Case:** PascalCase types; snake_case functions and variables; snake_case enumerators
   (`ErrorCode::invalid_argument`); UPPER_SNAKE constants (`SEAL_KEY_BYTES`).
+- **`struct` for data, `class` for an invariant.** `struct` is a passive aggregate whose members may
+  vary independently — row types, bounds, requests, views — so a caller brace-constructs it and reads
+  its fields. `class` means the type protects something: private state, a virtual interface, an
+  invariant. It carries `public:` for exactly the part meant to be open.
+- Neither keyword changes layout, codegen or ABI. A `class` with no `public:` makes its members
+  private and stops brace-initialisation from compiling, and that is the whole mechanical difference.
+  No gate checks the choice — the curated `clang-tidy` set keeps analyzer, bugprone and performance —
+  so review is what holds it.
 - **Predicates** take `is_` / `has_` / `should_` / `can_`; **accessors** stay bare nouns (`text()`,
   `version()`). **Private members** end with an underscore; locals never do.
 - **Abbreviations:** spell them out. The allowlisted acronyms are `id`, `url`, `json`, `http`, `db`.
@@ -218,6 +249,8 @@ Rust — for the same reason: it buys language purity, not a better gate.
   package is a deployment decision to raise rather than an implementation detail to add.
 - Commit a font, model or other vendored binary without its licence text beside it.
 - Delete or weaken a falsification case to reach green.
+- Force-push a rewritten branch. History is not rewritten; a finished subject is finished in a later
+  normal commit that says so.
 
 ## Where knowledge lives
 

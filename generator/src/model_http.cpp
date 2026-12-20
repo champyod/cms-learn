@@ -1,5 +1,6 @@
 #include <cms/generate/model.hpp>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -14,7 +15,16 @@ namespace cms::generate {
 namespace {
 
 constexpr long CONNECT_TIMEOUT_SECONDS = 10;
-constexpr long CALL_TIMEOUT_SECONDS = 120;
+/// A proof is a long answer: measured on a real task, a model writing one exceeded the three hundred seconds a
+/// ordinary answer gets. The bound is the client's patience, not a target, so it is raised for every call rather
+/// than for one stage.
+constexpr long CALL_TIMEOUT_SECONDS = 900;
+
+/// @return Whether libcurl's global state is ready for the handles this client opens from any thread a step runs on.
+auto curl_ready() -> bool {
+  static const auto ready = curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK;
+  return ready;
+}
 
 struct CurlDeleter {
   void operator()(CURL* handle) const { curl_easy_cleanup(handle); }
@@ -70,7 +80,14 @@ class OpenAiChatClient final : public ModelClient {
         prompt_version_(std::move(prompt_version)),
         seed_(seed) {}
 
-  auto complete(std::string_view prompt) -> Result<Completion> override {
+  [[nodiscard]] auto reserve_call_index() -> Result<std::int32_t> override {
+    return next_call_index_.fetch_add(1) + 1;
+  }
+
+  auto complete(std::string_view prompt, std::int32_t call_index) -> Result<Completion> override {
+    if (!curl_ready()) {
+      return std::unexpected(Error::make(ErrorCode::unavailable, "libcurl could not be initialised"));
+    }
     const auto body = "{\"model\":" + json_string(model_id_) + ",\"seed\":" + std::to_string(seed_) +
                       ",\"messages\":[{\"role\":\"user\",\"content\":" + json_string(prompt) + "}]}";
     auto handle = std::unique_ptr<CURL, CurlDeleter>{curl_easy_init()};
@@ -105,12 +122,11 @@ class OpenAiChatClient final : public ModelClient {
     if (!text) {
       return std::unexpected(text.error());
     }
-    ++call_index_;
     return Completion{.text = *text,
                       .call = ModelCall{.model_id = model_id_,
                                         .prompt_version = prompt_version_,
                                         .seed = seed_,
-                                        .call_index = call_index_}};
+                                        .call_index = call_index}};
   }
 
  private:
@@ -133,7 +149,7 @@ class OpenAiChatClient final : public ModelClient {
   std::string model_id_;
   std::string prompt_version_;
   std::int64_t seed_{0};
-  std::int32_t call_index_{0};
+  std::atomic<std::int32_t> next_call_index_{0};
 };
 
 }  // namespace

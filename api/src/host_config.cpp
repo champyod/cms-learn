@@ -25,7 +25,6 @@ constexpr std::array REQUIRED_KEYS{
     std::string_view{"CMSLEARN_TEMPLATE_ROOT"},   std::string_view{"CMSLEARN_STATIC_ROOT"},
 };
 
-constexpr std::size_t SEAL_KEY_BYTES = 32;
 constexpr std::array TLS_MODES{std::string_view{"proxy"}, std::string_view{"direct"}};
 
 auto trim(std::string_view text) -> std::string_view {
@@ -155,7 +154,7 @@ auto check(const entry_map& entries, std::vector<std::string>& problems) -> void
   // The rule is one integer: the seal uses the value's 32 bytes as its key, so a longer value is not a
   // longer key, it is a value the seal cannot use. Base64 of 32 random bytes is 44 characters and is
   // refused here rather than one layer lower.
-  validate("CMSLEARN_SEAL_KEY", value_of(entries, "CMSLEARN_SEAL_KEY").size() == SEAL_KEY_BYTES,
+  validate("CMSLEARN_SEAL_KEY", value_of(entries, "CMSLEARN_SEAL_KEY").size() == cms::seal::KEY_BYTES,
            "CMSLEARN_SEAL_KEY must be exactly 32 characters");
   validate("CMSLEARN_BOOTSTRAP_ADMIN",
            value_of(entries, "CMSLEARN_BOOTSTRAP_ADMIN").find('@') != std::string_view::npos,

@@ -1,8 +1,10 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -37,10 +39,64 @@ class ModelClient {
  public:
   virtual ~ModelClient() = default;
 
+  /// @brief Sends @p prompt as the call numbered @p call_index.
+  ///
+  /// The caller reserves the index with reserve_call_index() before the call starts, so a step that asks several
+  /// shards at once pins each call to the shard's own index instead of the order the threads reached the client.
+  ///
+  /// @param prompt The text this step sends.
+  /// @param call_index The number this call carries in the job's call sequence, reserved before the call.
+  /// @return The completion with its call facts, or the reason the call failed.
+  [[nodiscard]] virtual Result<Completion> complete(std::string_view prompt, std::int32_t call_index) = 0;
+
+  /// @brief Reserves the index the next call through this client carries.
+  /// @return The next index of the job's call sequence, or the reason the client cannot make any call.
+  [[nodiscard]] virtual auto reserve_call_index() -> Result<std::int32_t> = 0;
+
+  /// @brief Sends @p prompt as the next call of the job: its index is reserved first.
   /// @param prompt The text this step sends.
   /// @return The completion with its call facts, or the reason the call failed.
-  [[nodiscard]] virtual Result<Completion> complete(std::string_view prompt) = 0;
+  [[nodiscard]] auto complete(std::string_view prompt) -> Result<Completion> {
+    const auto index = reserve_call_index();
+    if (!index) {
+      return std::unexpected(index.error());
+    }
+    return complete(prompt, *index);
+  }
 };
+
+/// How many times a call is sent before its failure is reported. A timeout or a dropped connection is a fault of
+/// that attempt, and asking the identical question again is the recovery; the answer is never repaired or guessed.
+inline constexpr std::size_t MAX_CALL_ATTEMPTS = 3;
+
+/// @brief Sends @p prompt and asks again on a failed attempt, up to MAX_CALL_ATTEMPTS.
+/// @param client The client the step was handed.
+/// @param prompt The text this step sends.
+/// @return The first successful completion, or the last failure once every attempt failed.
+[[nodiscard]] auto ask_again(ModelClient& client, std::string_view prompt) -> Result<Completion>;
+
+/// @brief Sends @p prompt as the call numbered @p call_index and asks again on a failed attempt, up to
+/// MAX_CALL_ATTEMPTS.
+///
+/// The retries carry the same index: a call that never answered is one call of the job, not a second one.
+///
+/// @param client The client the step was handed.
+/// @param prompt The text this step sends.
+/// @param call_index The index the caller reserved before the call started.
+/// @return The first successful completion, or the last failure once every attempt failed.
+[[nodiscard]] auto ask_again(ModelClient& client, std::string_view prompt, std::int32_t call_index)
+    -> Result<Completion>;
+
+/// @brief Asks every prompt at once, each on its own reserved call index.
+///
+/// The indices are reserved in prompt order before any call starts, so each answer stays keyed to the prompt that
+/// earned it; the completions come back in prompt order and the first refusal is reported in that order.
+///
+/// @param client The client the step was handed.
+/// @param prompts The prompts this step sends, in the order whose answers it wants back.
+/// @return One completion per prompt in prompt order, or the first refusal in prompt order.
+[[nodiscard]] auto ask_all(ModelClient& client, const std::vector<std::string>& prompts)
+    -> Result<std::vector<Completion>>;
 
 /// @brief The model record an operator added and picked (ADR 0055): the endpoint, the protocol shape, the model id and the
 /// sealed key, read from the database rather than from the process environment.
@@ -65,9 +121,11 @@ class RecordedClient final : public ModelClient {
   RecordedClient(std::string model_id, std::string prompt_version, std::int64_t seed,
                  std::vector<std::string> responses);
 
-  [[nodiscard]] auto complete(std::string_view prompt) -> Result<Completion> override;
+  using ModelClient::complete;
+  [[nodiscard]] auto complete(std::string_view prompt, std::int32_t call_index) -> Result<Completion> override;
+  [[nodiscard]] auto reserve_call_index() -> Result<std::int32_t> override;
 
-  /// @return The prompts this client was asked, in order, so a step's test can assert what it sent.
+  /// @return The prompt each call carried, at the call's own index, so a step's test can assert what it sent.
   [[nodiscard]] auto prompts() const -> const std::vector<std::string>& { return prompts_; }
 
  private:
@@ -76,7 +134,8 @@ class RecordedClient final : public ModelClient {
   std::int64_t seed_{0};
   std::vector<std::string> responses_;
   std::vector<std::string> prompts_;
-  std::int32_t call_index_{0};
+  std::atomic<std::int32_t> next_call_index_{0};
+  mutable std::mutex lock_;
 };
 
 /// @brief Reads the effective model record: the enabled default.
@@ -111,13 +170,27 @@ class RecordBackedClient final : public ModelClient {
   RecordBackedClient(std::shared_ptr<const cms::db::connection_config> config, std::string prompt_version,
                      std::int64_t seed);
 
-  [[nodiscard]] auto complete(std::string_view prompt) -> Result<Completion> override;
+  using ModelClient::complete;
+  [[nodiscard]] auto complete(std::string_view prompt, std::int32_t call_index) -> Result<Completion> override;
+  [[nodiscard]] auto reserve_call_index() -> Result<std::int32_t> override;
+
+  /// @brief The same record, with its model replaced, for one stage that needs a different model.
+  ///
+  /// The address, the protocol and the sealed key stay the record's; only the model id changes, because a stage
+  /// that needs an argument and a stage that needs strict JSON are not always served by the same model.
+  [[nodiscard]] static auto with_model(const std::shared_ptr<const cms::db::connection_config>& config,
+                                       const std::string& prompt_version, std::int64_t seed, std::string model_id)
+      -> std::unique_ptr<ModelClient>;
 
  private:
   std::shared_ptr<const cms::db::connection_config> config_;
   std::string prompt_version_;
   std::int64_t seed_{0};
+  std::atomic<std::int32_t> next_call_index_{0};
+  std::mutex lock_;
   std::unique_ptr<ModelClient> adapter_;
+
+  [[nodiscard]] auto adapter() -> Result<ModelClient*>;
 };
 
 /// @brief Builds the OpenAI-compatible chat adapter (generator/src/model_http.cpp).

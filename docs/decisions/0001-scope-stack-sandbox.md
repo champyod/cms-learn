@@ -1,6 +1,6 @@
 # 0001 — Scope, stack, sandbox
 
-Status: accepted 2026-10-25 · §2 superseded by 0004 · §3 superseded by `docs/content-model.md`
+Status: accepted 2026-10-25 · §2 superseded by 0004 and 0006 · §3 superseded by `docs/content-model.md`
 
 ## 1. Judging runs here, on `isolate` in a container
 

@@ -80,6 +80,9 @@ struct PathWords {
 /// @param site_name The installation's own name.
 /// @param levels The rung vocabulary the shell's meter draws.
 /// @param has_learner True when the request carries a learner — the only case that has path state at all.
+/// @param site_tagline The installation's own tagline; empty renders no tagline in the header.
+/// @param site_base_url The site's public origin; empty renders no canonical link.
+/// @param site_contact_email The address the footer shows; empty renders no contact link.
 /// @return The model, with the path words and every stage's fields set, or unset together.
 ///
 /// The route and the test both call this, which is what keeps `home.html` from ever being rendered from a
@@ -87,8 +90,12 @@ struct PathWords {
 [[nodiscard]] inline auto home_page_model(const Locale& locale, const std::vector<bank::Track>& tracks,
                                           const std::vector<StagePath>& paths,
                                           std::string_view site_name, const LevelView& levels,
-                                          bool has_learner) -> nlohmann::json {
-  auto model = home_model(locale, tracks, site_name, levels);
+                                          bool has_learner,
+                                          std::string_view site_tagline = {},
+                                          std::string_view site_base_url = {},
+                                          std::string_view site_contact_email = {}) -> nlohmann::json {
+  auto model = home_model(locale, tracks, site_name, levels, site_tagline, site_base_url,
+                          site_contact_email);
   const auto words = path_words(locale.code);
   model["done_label"] = std::string{words.done};
   model["next_label"] = std::string{words.next};
@@ -132,7 +139,7 @@ struct PathWords {
 /// @param database_config The pool the level vocabulary is read through.
 /// @param template_root The directory the template is rendered from.
 ///
-/// The landing reads no curriculum: the map moved to `/curriculum` (ADR 0069 as amended), and the root
+/// The landing reads no curriculum: the map moved to `/curriculum` (ADR 0079 as amended), and the root
 /// carries the pitch and the feature marquee from one model that needs no content read at all.
 auto register_home_route(const std::shared_ptr<SettingsStore>& store,
                          const std::shared_ptr<const db::connection_config>& database_config,
@@ -175,6 +182,16 @@ auto register_home_route(const std::shared_ptr<SettingsStore>& store,
 auto register_curriculum_route(const std::shared_ptr<SettingsStore>& store,
                                const std::shared_ptr<const db::connection_config>& database_config,
                                std::string_view template_root) -> void;
+
+/// @brief Registers `GET /policy`, the public page that holds the site's retention rule.
+///
+/// @param store The settings the page's site name and its retention sentence are read from.
+/// @param template_root The directory the template is rendered from.
+///
+/// No session is read: a guardian following the link from the signup form, or a reader who arrives later,
+/// gets the page. Its sentence is the same public setting the signup notice renders, so the two agree.
+auto register_policy_route(const std::shared_ptr<SettingsStore>& store,
+                           std::string_view template_root) -> void;
 
 /// @brief Registers `GET /tasks/{id}`, the task page.
 ///

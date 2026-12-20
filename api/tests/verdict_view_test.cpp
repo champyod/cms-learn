@@ -47,4 +47,36 @@ TEST_CASE("an unrecognised stored verdict is reported as judged, never echoed", 
   CHECK_FALSE(contains(*fragment, "<script>"));
 }
 
+TEST_CASE("a finished verdict shows the detail the judge recorded", "[web][unit]") {
+  const auto fragment = render(
+      cms::api::choose_locale("en", ""),
+      cms::api::VerdictView{.is_pending = false,
+                            .verdict = "wrong_answer",
+                            .detail = "wrong_answer: case 2 (31 ms)\ninput: 4 7\nexpected: 11\nactual: 12"});
+  REQUIRE(fragment.has_value());
+  CHECK(contains(*fragment, "Wrong answer"));
+  CHECK(contains(*fragment, "case 2 (31 ms)"));
+  CHECK(contains(*fragment, "expected: 11"));
+  CHECK(contains(*fragment, "<pre"));
+}
+
+TEST_CASE("a finished verdict with no detail draws no detail block", "[web][unit]") {
+  const auto fragment = render(cms::api::choose_locale("en", ""),
+                               cms::api::VerdictView{.is_pending = false, .verdict = "ok"});
+  REQUIRE(fragment.has_value());
+  CHECK(contains(*fragment, "Accepted"));
+  CHECK_FALSE(contains(*fragment, "<pre"));
+}
+
+TEST_CASE("a detail cannot carry markup into the page", "[web][unit]") {
+  const auto fragment = render(
+      cms::api::choose_locale("en", ""),
+      cms::api::VerdictView{.is_pending = false,
+                            .verdict = "wrong_answer",
+                            .detail = "wrong_answer: case 1\nactual: <script>alert(1)</script>"});
+  REQUIRE(fragment.has_value());
+  CHECK(contains(*fragment, "&lt;script&gt;"));
+  CHECK_FALSE(contains(*fragment, "<script>alert"));
+}
+
 

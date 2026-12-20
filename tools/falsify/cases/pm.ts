@@ -19,5 +19,12 @@ export const PM_GATE: Gate = {
       plant: [{ kind: "append", path: "tools/check-db.sh", content: "\nnpm install left-pad\n" }],
       expect: { status: "non-zero", message: "another package manager is invoked" },
     },
+    {
+      name: "lockfile-inside-a-dependency-tree",
+      plant: [
+        { kind: "write", path: ".vcpkg-root/scripts/azure-pipelines/owners-db/package-lock.json", content: "{}\n" },
+      ],
+      expect: { status: "zero" },
+    },
   ],
 };

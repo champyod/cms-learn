@@ -108,6 +108,13 @@
       "reload": "hot"
     },
     {
+      "key": "site.retention_notice",
+      "kind": "text",
+      "tier": "public",
+      "default": "A learner's data is kept while the account exists, deleted with it, and a request to remove it may be made at any time.",
+      "reload": "hot"
+    },
+    {
       "key": "brand.logo_light",
       "kind": "text",
       "tier": "public",
@@ -304,6 +311,13 @@
       "reload": "hot"
     },
     {
+      "key": "tasks.approval_mode",
+      "kind": "text",
+      "tier": "operator",
+      "default": "off",
+      "reload": "hot"
+    },
+    {
       "key": "storage.endpoint",
       "kind": "text",
       "tier": "operator",
@@ -360,6 +374,20 @@
       "reload": "hot"
     },
     {
+      "key": "judge.cpp_standard",
+      "kind": "text",
+      "tier": "operator",
+      "default": "gnu++17",
+      "reload": "hot"
+    },
+    {
+      "key": "judge.verdict_detail",
+      "kind": "int",
+      "tier": "operator",
+      "default": "3",
+      "reload": "hot"
+    },
+    {
       "key": "judge.enabled",
       "kind": "bool",
       "tier": "operator",
@@ -377,7 +405,7 @@
       "key": "judge.time_limit_ms",
       "kind": "int",
       "tier": "operator",
-      "default": "2000",
+      "default": "1000",
       "reload": "hot"
     },
     {
@@ -392,6 +420,13 @@
       "kind": "int",
       "tier": "operator",
       "default": "268435456",
+      "reload": "hot"
+    },
+    {
+      "key": "judge.memory_reserved_bytes",
+      "kind": "int",
+      "tier": "operator",
+      "default": "536870912",
       "reload": "hot"
     },
     {

@@ -32,8 +32,11 @@ else
   ok "a page without the source textarea is refused"
 fi
 
-# A GET form: it would put the whole submission in the URL.
-sed 's/method="post"/method="get"/' "$source_template" >"$work/get-form.html"
+# A GET form: it would put the whole submission in the URL. The plant edits the form that carries the
+# source field, not the first form on the page — the level switch posts too, so a page-wide replacement
+# would leave the submission form correct and test nothing.
+sed 's|action="{{ submit_action }}" method="post"|action="{{ submit_action }}" method="get"|' \
+  "$source_template" >"$work/get-form.html"
 if bash "$gate" "$work/get-form.html" >/dev/null 2>&1; then
   bad "a form that does not post is refused" "the gate accepted method=get"
 else

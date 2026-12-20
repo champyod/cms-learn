@@ -24,6 +24,17 @@ constexpr auto REQUIRED_KEYS = std::array{
     RequiredKey{"CMSLEARN_S3_SECRET_ACCESS_KEY", &ModelConfig::store_secret_access_key},
     RequiredKey{"CMSLEARN_CONTENT_ROOT", &ModelConfig::content_root},
     RequiredKey{"CMSLEARN_COMMIT", &ModelConfig::commit_id},
+    RequiredKey{"CMSLEARN_SEAL_KEY", &ModelConfig::seal_key},
+};
+
+struct OptionalKey {
+  std::string_view variable;
+  std::string ModelConfig::*member;
+};
+
+constexpr auto OPTIONAL_KEYS = std::array{
+    OptionalKey{"CMSLEARN_PROVER_COMMAND", &ModelConfig::prover_command},
+    OptionalKey{"CMSLEARN_PROOF_MODEL", &ModelConfig::proof_model},
 };
 
 }  // namespace
@@ -57,6 +68,9 @@ auto read_model_config(const std::function<std::string(std::string_view)>& looku
     }
     return std::unexpected(Error::make(ErrorCode::invalid_argument,
                                        "the generator worker is missing its configuration: " + named));
+  }
+  for (const auto& key : OPTIONAL_KEYS) {
+    config.*(key.member) = lookup(key.variable);
   }
   return config;
 }

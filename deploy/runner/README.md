@@ -7,8 +7,8 @@ happened to have.
 | Tool | Version | Where the pin lives |
 |---|---|---|
 | GCC | 16.2.0 | the base image, named by digest in the `FROM` line |
-| clang-tidy | 23.1.6 | the exact LLVM package installed below |
-| clang (compile database) | 23.1.6 | the same package set, symlinked for the analyser |
+| clang-tidy | 23.1.8 | the exact LLVM package installed below |
+| clang (compile database) | 23.1.8 | the same package set, symlinked for the analyser |
 | cmake, ninja, make, the ports' build tools | Debian 13 (trixie) | the second `apt-get install` |
 | bun (the gate scripts' runtime) | 1.3.14 | `BUN_VERSION` + `BUN_SHA256` in the `Dockerfile`, checked against the release digest before it is installed |
 

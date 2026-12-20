@@ -18,6 +18,7 @@
 #include <cms/api/settings_defaults.hpp>
 #include <cms/api/settings_page.hpp>
 #include <cms/api/web.hpp>
+#include <cms/db/tables.hpp>
 
 namespace cms::api {
 namespace {
@@ -59,21 +60,48 @@ auto requested_notice(const drogon::HttpRequestPtr& request) -> SigninNotice {
 }
 
 auto render_signin(const std::string& template_root, const Locale& locale,
-                   std::string_view site_name, std::string_view message,
-                   drogon::HttpStatusCode status) -> drogon::HttpResponsePtr {
-  const auto page = render_page(template_root, "signin.html",
-                                signin_model(locale, site_name, message));
+                   std::string_view site_name, std::string_view site_tagline,
+                   std::string_view site_base_url, std::string_view site_contact_email,
+                   std::string_view message, drogon::HttpStatusCode status)
+    -> drogon::HttpResponsePtr {
+  const auto page = render_page(
+      template_root, "signin.html",
+      signin_model(locale, site_name, message, site_tagline, site_base_url, site_contact_email));
   if (!page) {
     return text_response(std::string{INTERNAL_ERROR_BODY}, drogon::k500InternalServerError);
   }
   return html_response(*page, status);
 }
 
+/// The schools the administrator has added, as the select renders them: one {id, name} per row. A learner
+/// who belongs to none picks the empty option, which is the external case.
+auto organisations_model(db::connection& database) -> nlohmann::json {
+  auto rows = nlohmann::json::array();
+  for (const auto& row :
+       database(sqlpp::select(sqlpp::all_of(db::organisations))
+                    .from(db::organisations)
+                    .order_by(db::organisations.name.asc()))) {
+    rows.push_back(nlohmann::json{{"id", std::string{row.id}}, {"name", std::string{row.name}}});
+  }
+  return rows;
+}
+
 auto render_signup(const std::string& template_root, const Locale& locale,
-                   std::string_view site_name, std::string_view message,
-                   drogon::HttpStatusCode status) -> drogon::HttpResponsePtr {
-  const auto page = render_page(template_root, "signup.html",
-                                signup_model(locale, site_name, message));
+                   std::string_view site_name, std::string_view site_tagline,
+                   std::string_view site_base_url, std::string_view site_contact_email,
+                   std::string_view message, std::string_view retention_notice,
+                   const nlohmann::json& organisations, drogon::HttpStatusCode status)
+    -> drogon::HttpResponsePtr {
+  auto model =
+      signup_model(locale, site_name, message, site_tagline, site_base_url, site_contact_email);
+  model["organisations"] = organisations;
+  model["organisation_label"] = "โรงเรียน";
+  model["no_organisation_label"] = "ไม่ใช่โรงเรียนในรายการ";
+  model["retention_notice"] = std::string{retention_notice};
+  model["has_retention_notice"] = !retention_notice.empty();
+  model["retention_href"] = std::string{POLICY_PATH};
+  model["retention_link_label"] = label(locale, "Privacy policy", "นโยบายความเป็นส่วนตัว");
+  const auto page = render_page(template_root, "signup.html", model);
   if (!page) {
     return text_response(std::string{INTERNAL_ERROR_BODY}, drogon::k500InternalServerError);
   }
@@ -125,8 +153,11 @@ auto register_auth_routes(const std::shared_ptr<SettingsStore>& store,
           const drogon::HttpRequestPtr& request,
           std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         const auto locale = choose_locale(request->getParameter("lang"),
-                                          request->getHeader("accept-language"));
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
         callback(render_signin(template_root, locale, site_name_of(*store),
+                               site_tagline_of(*store), site_base_url_of(*store),
+                               site_contact_email_of(*store),
                                signin_notice(locale, requested_notice(request)), drogon::k200OK));
       },
       {drogon::Get});
@@ -139,7 +170,8 @@ auto register_auth_routes(const std::shared_ptr<SettingsStore>& store,
           std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         auto database = db::connection{database_config};
         const auto locale = choose_locale(request->getParameter("lang"),
-                                          request->getHeader("accept-language"));
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
         const auto principal = authenticate(database, form_field(request->body(), "identifier"),
                                             form_field(request->body(), "password"));
         if (!principal) {
@@ -147,7 +179,8 @@ auto register_auth_routes(const std::shared_ptr<SettingsStore>& store,
                                   ? drogon::k403Forbidden
                                   : drogon::k500InternalServerError;
           callback(render_signin(template_root, locale, site_name_of(*store),
-                                 principal.error().message, status));
+                                 site_tagline_of(*store), site_base_url_of(*store),
+                                 site_contact_email_of(*store), principal.error().message, status));
           return;
         }
 
@@ -161,7 +194,9 @@ auto register_auth_routes(const std::shared_ptr<SettingsStore>& store,
         const auto session = create_session(database, principal->kind, principal->id, seconds);
         if (!session) {
           callback(render_signin(template_root, locale, site_name_of(*store),
-                                 session.error().message, drogon::k403Forbidden));
+                                 site_tagline_of(*store), site_base_url_of(*store),
+                                 site_contact_email_of(*store), session.error().message,
+                                 drogon::k403Forbidden));
           return;
         }
 
@@ -174,12 +209,18 @@ auto register_auth_routes(const std::shared_ptr<SettingsStore>& store,
 
   app.registerHandler(
       "/signup",
-      [store, template_root = std::string{template_root}](
+      [store, database_config, template_root = std::string{template_root}](
           const drogon::HttpRequestPtr& request,
           std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         const auto locale = choose_locale(request->getParameter("lang"),
-                                          request->getHeader("accept-language"));
-        callback(render_signup(template_root, locale, site_name_of(*store), "", drogon::k200OK));
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
+        auto database = db::connection{database_config};
+        const auto organisations = organisations_model(database);
+        callback(
+            render_signup(template_root, locale, site_name_of(*store), site_tagline_of(*store),
+                          site_base_url_of(*store), site_contact_email_of(*store), "",
+                          retention_notice_of(*store), organisations, drogon::k200OK));
       },
       {drogon::Get});
 
@@ -190,7 +231,8 @@ auto register_auth_routes(const std::shared_ptr<SettingsStore>& store,
           std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         auto database = db::connection{database_config};
         const auto locale = choose_locale(request->getParameter("lang"),
-                                          request->getHeader("accept-language"));
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
         const auto settings = store->load();
         if (settings == nullptr) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},
@@ -199,19 +241,25 @@ auto register_auth_routes(const std::shared_ptr<SettingsStore>& store,
         }
         const auto password = form_field(request->body(), "password");
         const auto valid = validate_password(*settings, password);
+        const auto organisations = organisations_model(database);
         if (!valid) {
           callback(render_signup(template_root, locale, site_name_of(*store),
-                                 valid.error().message, drogon::k400BadRequest));
+                                 site_tagline_of(*store), site_base_url_of(*store),
+                                 site_contact_email_of(*store), valid.error().message,
+                                 retention_notice_of(*store), organisations, drogon::k400BadRequest));
           return;
         }
         const auto signup = sign_up(database, *settings, form_field(request->body(), "email"),
-                                    form_field(request->body(), "handle"));
+                                    form_field(request->body(), "handle"),
+                                    form_field(request->body(), "organisation_id"));
         if (!signup) {
           const auto status = signup.error().code == ErrorCode::permission_denied
                                   ? drogon::k403Forbidden
                                   : drogon::k400BadRequest;
           callback(render_signup(template_root, locale, site_name_of(*store),
-                                 signup.error().message, status));
+                                 site_tagline_of(*store), site_base_url_of(*store),
+                                 site_contact_email_of(*store), signup.error().message,
+                                 retention_notice_of(*store), organisations, status));
           return;
         }
         const auto stored =

@@ -93,7 +93,7 @@ the C++ workspace.
 git clone https://github.com/champyod/cms-learn.git
 cd cms-learn
 bun install
-bun run gate:all        # everything the CI runs, including the deployment contract
+bun run gate:all        # the local full proof; CI's full lane runs gate:fast and the deployment and security jobs run the rest
 ```
 
 What runs today:

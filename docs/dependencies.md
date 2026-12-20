@@ -23,7 +23,11 @@ and enables `s3` alone; the dependency list and the version of each service are 
 `~/.local/share/vcpkg/ports/aws-sdk-cpp/vcpkg.json`.
 
 Exact baseline versions are resolved at configure time by vcpkg and recorded in `vcpkg-lock` output;
-the two overlay ports are the ones that differ from the registry.
+the two overlay ports are the ones that differ from the registry. The drogon overlay also carries one
+local patch the registry does not (`vcpkg-ports/drogon/0004-db-client-teardown.patch`): the last
+`DbClient` reference released inside a DbLoop callback destroyed the loop pool on that same thread and
+`EventLoopThread`'s destructor joined itself (drogon issue #2552, `Resource deadlock avoided`), so
+the pool is held in a `unique_ptr` and torn down on a helper thread in that case.
 
 ### OpenSSL 4.x is deliberately not taken
 
@@ -134,7 +138,7 @@ added.
 | tailwindcss | 4.3.3 | MIT | build-time CSS generation |
 | @tailwindcss/cli | 4.3.3 | MIT | the `build:css` command |
 | daisyui | 5.7.50 | MIT | component classes, CSS only |
-| @webtui/css | 0.1.10 | MIT | the terminal-idiom reference (ADR 0068); base stylesheet imported, components adopted row by row |
+| @webtui/css | 0.1.10 | MIT | the terminal-idiom reference (ADR 0078); base stylesheet imported, components adopted row by row |
 | htmx | 4.0.0, vendored | 0BSD | partial page updates; no build step |
 | CodeMirror | 6 | MIT | the editor island |
 
@@ -216,8 +220,8 @@ findings on the tree 23 reports none on, so the analyser is pinned the way the c
 
 | What | Version | Pinned by |
 |---|---|---|
-| clang-tidy | 23.1.6 | `deploy/runner/Dockerfile`, the exact LLVM package `1:23.1.6~++20261116014037+5b10d2d74929-1~exp1~20261116134151.96` |
-| clang (the compile database it reads) | 23.1.6 | the same LLVM package set |
+| clang-tidy | 23.1.8 | `deploy/runner/Dockerfile`, the exact LLVM package `1:23.1.8~++20261215074154+8bd1f7f0e771-1~exp1~20261215074216.107` |
+| clang (the compile database it reads) | 23.1.8 | the same LLVM package set |
 | bun (the gates' runtime) | 1.3.14 | `deploy/runner/Dockerfile`, the release `bun-linux-x64.zip` checked against `sha256:951ee2ae…e848f` |
 | the base image | `gcc@sha256:07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb` | the `FROM` line, by digest |
 
@@ -227,9 +231,11 @@ result and the tool that produced it are always reported together.
 
 ### The security gate's tier, and the runner's user
 
-`check:security` — secrets, fixable CVEs, deployment hardening — is part of the fast tier (`bun run gate:fast`)
-as well as the full tier, so a Dockerfile that declares no non-root user fails on the change that adds it rather
-than at the nightly proof.
+`check:security` — secrets, fixable CVEs, deployment hardening — scans with Trivy in a container, so it needs the
+docker daemon. The fast tier runs inside a container that is deliberately given no socket, so the scan cannot
+pass there and is not one of its steps; it belongs to the full tier (`bun run gate:all`) and to CI's `security`
+job, which runs nightly and on demand. The cost, stated rather than hidden: a Dockerfile that declares no
+non-root user is reported by the nightly proof, not by the push that adds it.
 
 The runner image `check:cpp` uses declares `USER runner` (uid/gid 1000). Every path its gate legitimately writes
 is named in the image — `/home/runner` and the caches below it — plus the build tree inside the mounted checkout;

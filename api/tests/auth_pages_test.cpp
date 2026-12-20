@@ -46,7 +46,56 @@ auto sample_settings() -> std::vector<cms::api::VisibleSetting> {
   };
 }
 
+/// The model the signup route builds: the form, the schools it offers, and the retention notice. The route adds
+/// these after signup_model, and inja refuses a page whose keys are missing, so a test that renders the page
+/// supplies what the route supplies.
+auto signup_page_model(const cms::api::Locale& locale) -> nlohmann::json {
+  auto model = cms::api::signup_model(locale, "CMS Learn", "");
+  model["organisations"] = nlohmann::json::array();
+  model["organisation_label"] = "School";
+  model["no_organisation_label"] = "None of these";
+  model["retention_notice"] = "kept while the account exists, deleted with it, on request at any time";
+  model["has_retention_notice"] = true;
+  model["retention_href"] = "/policy";
+  model["retention_link_label"] = "Privacy policy";
+  return model;
+}
+
 }  // namespace
+
+TEST_CASE("a request that names no language uses the configured site default", "[web][unit]") {
+  CHECK(cms::api::choose_locale("", "", "en").code == "en");
+  CHECK(cms::api::choose_locale("", "", "th").code == "th");
+}
+
+TEST_CASE("an explicit language wins over the configured site default", "[web][unit]") {
+  CHECK(cms::api::choose_locale("", "th-TH,en;q=0.8", "en").code == "th");
+  CHECK(cms::api::choose_locale("en", "th", "th").code == "en");
+}
+
+TEST_CASE("the footer links the site's contact address only when one is set", "[web][unit]") {
+  const auto locale = cms::api::choose_locale("en", "");
+  const auto shown = render(
+      "signin.html",
+      cms::api::signin_model(locale, "CMS Learn", "", "", "", "school@example.org"));
+  REQUIRE(shown.has_value());
+  CHECK(contains(*shown, "href=\"mailto:school@example.org\""));
+  CHECK(contains(*shown, ">school@example.org</a>"));
+
+  const auto hidden = render("signin.html", cms::api::signin_model(locale, "CMS Learn", ""));
+  REQUIRE(hidden.has_value());
+  CHECK_FALSE(contains(*hidden, "mailto:"));
+}
+
+TEST_CASE("a contact address carrying markup reaches the page as text, never as script", "[web][unit]") {
+  const auto page = render(
+      "signin.html",
+      cms::api::signin_model(cms::api::choose_locale("en", ""), "CMS Learn", "", "", "",
+                             "<script>contact(1)</script>"));
+  REQUIRE(page.has_value());
+  CHECK(contains(*page, "&lt;script&gt;contact(1)&lt;/script&gt;"));
+  CHECK_FALSE(contains(*page, "<script>contact(1)</script>"));
+}
 
 TEST_CASE("the sign-in form carries neither a password nor an email value", "[web][unit]") {
   const auto page = render("signin.html", cms::api::signin_model(cms::api::choose_locale("th", ""),
@@ -65,12 +114,66 @@ TEST_CASE("the sign-in form carries neither a password nor an email value", "[we
   CHECK_FALSE(contains(email, "value="));
 }
 
+TEST_CASE("a page renders the stored site name in its title and header", "[web][unit]") {
+  const auto page = render("signin.html",
+                           cms::api::signin_model(cms::api::choose_locale("en", ""),
+                                                  "Example Academy", ""));
+  REQUIRE(page.has_value());
+  CHECK(contains(*page, "<title>Example Academy</title>"));
+  CHECK(contains(*page, ">Example Academy</a>"));
+  CHECK_FALSE(contains(*page, "<title>CMS Learn</title>"));
+}
+
+TEST_CASE("a site name carrying markup reaches the page as text, never as script", "[web][unit]") {
+  const auto page = render("signin.html",
+                           cms::api::signin_model(cms::api::choose_locale("en", ""),
+                                                  "<script>alert(1)</script>", ""));
+  REQUIRE(page.has_value());
+  CHECK(contains(*page, "&lt;script&gt;alert(1)&lt;/script&gt;"));
+  CHECK_FALSE(contains(*page, "<script>alert(1)</script>"));
+}
+
+TEST_CASE("a site tagline renders under the brand only when it is non-empty", "[web][unit]") {
+  const auto locale = cms::api::choose_locale("en", "");
+  const auto shown = render(
+      "signin.html",
+      cms::api::signin_model(locale, "CMS Learn", "", "Learn competitive programming"));
+  REQUIRE(shown.has_value());
+  CHECK(contains(*shown, "Learn competitive programming"));
+
+  const auto hidden = render("signin.html", cms::api::signin_model(locale, "CMS Learn", ""));
+  REQUIRE(hidden.has_value());
+  CHECK_FALSE(contains(*hidden, "Learn competitive programming"));
+}
+
+TEST_CASE("a site tagline carrying markup reaches the page as text, never as script", "[web][unit]") {
+  const auto page = render(
+      "signin.html",
+      cms::api::signin_model(cms::api::choose_locale("en", ""), "CMS Learn", "",
+                             "<script>tag(1)</script>"));
+  REQUIRE(page.has_value());
+  CHECK(contains(*page, "&lt;script&gt;tag(1)&lt;/script&gt;"));
+  CHECK_FALSE(contains(*page, "<script>tag(1)</script>"));
+}
+
+TEST_CASE("a page carries the canonical link only when the site base URL is set", "[web][unit]") {
+  const auto locale = cms::api::choose_locale("en", "");
+  const auto shown = render("signin.html", cms::api::signin_model(locale, "CMS Learn", "", "", "https://school.example"));
+  REQUIRE(shown.has_value());
+  CHECK(contains(*shown, "rel=\"canonical\" href=\"https://school.example/signin\""));
+
+  const auto hidden = render("signin.html", cms::api::signin_model(locale, "CMS Learn", ""));
+  REQUIRE(hidden.has_value());
+  CHECK_FALSE(contains(*hidden, "rel=\"canonical\""));
+}
+
 TEST_CASE("the sign-up form carries no password value", "[web][unit]") {
-  const auto page = render("signup.html", cms::api::signup_model(cms::api::choose_locale("en", ""),
-                                                                 "CMS Learn", ""));
+  const auto page = render("signup.html", signup_page_model(cms::api::choose_locale("en", "")));
   REQUIRE(page.has_value());
   CHECK(contains(*page, "<html lang=\"en\" data-theme=\"cms\">"));
   CHECK(contains(*page, "Sign up"));
+  CHECK(contains(*page, "Privacy policy"));
+  CHECK(contains(*page, "href=\"/policy\""));
 
   const auto password = tag_of(*page, "name=\"password\"");
   REQUIRE_FALSE(password.empty());
@@ -111,7 +214,7 @@ TEST_CASE("the settings model renders one group and marks every secret value sea
 TEST_CASE("the settings model offers only what a service reads, and states what a change costs", "[web][unit]") {
   const auto locale = cms::api::choose_locale("en", "");
   const auto model = cms::api::settings_model(locale, "CMS Learn", sample_settings(), "site");
-  // site.name is read by the page itself; site.tagline is catalogued and read by nothing, so it is not offered (ADR 0054 §6).
+  // site.name is read by the page itself; site.maintenance_mode is catalogued and read by nothing, so it is not offered (ADR 0054 §6).
   REQUIRE(model["settings"].size() == 1);
   CHECK(model["settings"][0]["key"] == "site.name");
   CHECK(model["settings"][0]["scope"] == "site");

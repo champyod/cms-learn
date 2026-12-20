@@ -78,7 +78,7 @@
   --color-bad: var(--bad);
 }
 
-/* WebTUI's base vocabulary, mapped onto the record (ADR 0068 §4): its variables resolve to the recorded
+/* WebTUI's base vocabulary, mapped onto the record (ADR 0078 §4): its variables resolve to the recorded
    tokens, so a component that adopts `var(--background1)` reads the record's surface. The mapping sits in
    the base layer after the import, so it outranks the library's own defaults inside the same layer. */
 @layer base {

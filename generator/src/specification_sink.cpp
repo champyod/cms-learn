@@ -42,6 +42,8 @@ constexpr std::string_view KEY_VALUE_MIN = "value_min";
 constexpr std::string_view KEY_VALUE_MAX = "value_max";
 constexpr std::string_view KEY_SUBTASKS = "subtasks";
 constexpr std::string_view KEY_POSITION = "position";
+constexpr std::string_view KEY_POINTS = "points";
+constexpr std::string_view KEY_METHOD_CLASS = "method_class";
 
 /// One row per model call (ADR 0030), with the step's own step and kind.
 constexpr std::string_view RECORD_ARTEFACT = R"(
@@ -122,12 +124,30 @@ auto bounds_members(const cms::SubtaskBounds& bounds) -> std::string {
   return json;
 }
 
+auto joined(const std::vector<std::string>& members) -> std::string {
+  auto text = std::string{};
+  for (std::size_t index = 0; index < members.size(); ++index) {
+    text += index == 0 ? "" : ",";
+    text += members[index];
+  }
+  return text;
+}
+
 auto subtasks_json(const std::vector<SubtaskConstraint>& subtasks) -> std::string {
   auto json = std::string{"["};
   for (std::size_t index = 0; index < subtasks.size(); ++index) {
     json += index == 0 ? "" : ",";
-    json += "{" + integer_member(KEY_POSITION, subtasks[index].position) + "," +
-            bounds_members(subtasks[index].bounds) + "}";
+    // The bounds may all be absent, so the members are joined rather than concatenated with commas: a trailing
+    // comma here makes the whole artefact invalid JSON, and it fails at the next step that reads it.
+    auto members = std::vector<std::string>{integer_member(KEY_POSITION, subtasks[index].position),
+                                            integer_member(KEY_POINTS, subtasks[index].points),
+                                            "\"" + std::string{KEY_METHOD_CLASS} + "\":\"" +
+                                                subtasks[index].method_class + "\""};
+    const auto bounds = bounds_members(subtasks[index].bounds);
+    if (!bounds.empty()) {
+      members.push_back(bounds);
+    }
+    json += "{" + joined(members) + "}";
   }
   json += ']';
   return json;
@@ -201,6 +221,13 @@ auto read_subtasks_json(const simdjson::dom::object& object, std::vector<Subtask
     if (!position) {
       return std::unexpected(refuse("a stored subtask names no " + std::string{KEY_POSITION}));
     }
+    // The points are derived by the pipeline, not written by the model, so a stored answer that predates the
+    // derivation (or states none) reads as nothing yet rather than as a broken specification.
+    const auto points = field_integer(subtask, KEY_POINTS).value_or(0);
+    const auto method_class = field_text(subtask, KEY_METHOD_CLASS);
+    if (!method_class) {
+      return std::unexpected(refuse("a stored subtask names no " + std::string{KEY_METHOD_CLASS}));
+    }
     auto bounds = cms::SubtaskBounds{};
     for (const auto& [name, target] : {std::pair{KEY_MIN_N, &bounds.min_n}, std::pair{KEY_MAX_N, &bounds.max_n},
                                        std::pair{KEY_VALUE_MIN, &bounds.value_min},
@@ -209,7 +236,10 @@ auto read_subtasks_json(const simdjson::dom::object& object, std::vector<Subtask
         return read;
       }
     }
-    subtasks.push_back(SubtaskConstraint{.position = static_cast<std::int32_t>(*position), .bounds = bounds});
+    subtasks.push_back(SubtaskConstraint{.position = static_cast<std::int32_t>(*position),
+                                         .points = static_cast<std::int32_t>(points),
+                                         .method_class = *method_class,
+                                         .bounds = bounds});
   }
   return {};
 }

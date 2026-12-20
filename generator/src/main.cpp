@@ -5,6 +5,7 @@
 #include <cms/generate/certify.hpp>
 #include <cms/generate/config.hpp>
 #include <cms/generate/pipeline.hpp>
+#include <cms/generate/proof.hpp>
 #include <cms/generate/specification.hpp>
 
 #include <array>
@@ -22,6 +23,7 @@
 
 #include <cms/db/connection.hpp>
 #include <cms/object_store.hpp>
+#include <cms/seal.hpp>
 
 namespace {
 
@@ -93,6 +95,24 @@ auto run(const cms::generate::ModelConfig& config) -> int {
   auto solution_sink = cms::generate::SqlSolutionSink{*client, **store};
   auto test_plan_sink = cms::generate::SqlTestPlanSink{*client, **store};
   auto certifier = cms::generate::SqlCertifier{*certifier_client, **store, config.commit_id};
+  // A deployment with no prover records no proof and claims nothing about the algorithm's properties; one that names
+  // the command runs it here, in this process's own environment, the way the compiler that builds a program does.
+  const auto prover = config.prover_command.empty()
+                          ? std::unique_ptr<cms::generate::Prover>{}
+                          : cms::generate::make_process_prover(config.prover_command);
+  // The model is the operator's record, not the environment: the client reads the effective record on its first call,
+  // opens the key with the deployment's key and picks the adapter from the record's protocol. Reading at the call means a
+  // disabled record fails the step by name and ends the job failed, so the operator fixes the record, not the process.
+  const auto model_config = std::make_shared<const cms::db::connection_config>(
+      cms::db::connection_config{.client = client});
+  auto model = cms::generate::RecordBackedClient{model_config, std::string{cms::generate::PROMPT_VERSION},
+                                                  MODEL_CALL_SEED};
+  // A deployment may ask the proof of its own model: the stage that needs an argument is not always served by the
+  // model that writes the strict JSON the other stages depend on.
+  auto proof_model = config.proof_model.empty()
+                         ? std::unique_ptr<cms::generate::ModelClient>{}
+                         : cms::generate::RecordBackedClient::with_model(model_config, std::string{cms::generate::PROMPT_VERSION},
+                                                                         MODEL_CALL_SEED, config.proof_model);
   const auto ports = cms::generate::PipelinePorts{.client = *client,
                                                   .store = **store,
                                                   .candidates = candidate_sink,
@@ -101,17 +121,12 @@ auto run(const cms::generate::ModelConfig& config) -> int {
                                                   .statements = statement_sink,
                                                   .solutions = solution_sink,
                                                   .test_plans = test_plan_sink,
-                                                  .certifier = certifier};
+                                                  .certifier = certifier,
+                                                  .prover = prover.get(),
+                                                  .proof_model = proof_model.get()};
   // The vocabulary and the locale names are content (ADR 0056), read from the root the deployment names, so no
   // language is decided in this binary.
   const auto facts = cms::generate::RunnerFacts{.content_root = std::filesystem::path{config.content_root}};
-  // The model is the operator's record, not the environment: the client reads the effective record on its first call,
-  // opens the key with the deployment's key and picks the adapter from the record's protocol. Reading at the call means a
-  // disabled record fails the step by name and ends the job failed — the operator fixes the record, not the process.
-  const auto model_config = std::make_shared<const cms::db::connection_config>(
-      cms::db::connection_config{.client = client});
-  auto model = cms::generate::RecordBackedClient{model_config, std::string{cms::generate::PROMPT_VERSION},
-                                                  MODEL_CALL_SEED};
 
   const auto report = cms::generate::run_pipeline(model, connection, worker_name(), ports, facts);
   if (!report) {
@@ -176,6 +191,13 @@ auto worker(int argc, char** argv) -> int {
   const auto config = cms::generate::read_model_config(cms::generate::environment_lookup());
   if (!config) {
     std::fprintf(stderr, "cms-generate: %s\n", config.error().message.c_str());
+    return CONFIG_REFUSED;
+  }
+  // Configured here, once, before any work: every model record's key is stored sealed, so without the deployment's key
+  // the first job would fail at its first step while the record it read looked correct.
+  const auto sealed = cms::seal::configure(config->seal_key);
+  if (!sealed) {
+    std::fprintf(stderr, "cms-generate: %s\n", sealed.error().message.c_str());
     return CONFIG_REFUSED;
   }
   if (check_only) {

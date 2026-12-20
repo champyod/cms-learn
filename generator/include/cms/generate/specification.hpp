@@ -27,6 +27,10 @@ using Bounds = cms::TaskBounds;
 /// @brief One subtask's typed constraint: what makes its group smaller than the whole task (ADR 0033, 0041).
 struct SubtaskConstraint {
   std::int32_t position{0};
+  /// @brief What the group is worth, derived from the method class by the pipeline. The groups add up to 100.
+  std::int32_t points{0};
+  /// @brief The cost class of the method that earns this group, as the plan states it.
+  std::string method_class;
   cms::SubtaskBounds bounds;
 };
 
@@ -74,11 +78,21 @@ inline constexpr std::int64_t OPERATIONS_PER_MILLISECOND = 100'000;
 /// @brief The operations a complexity names at @p n, or a refusal naming the form this step cannot read.
 [[nodiscard]] auto operations_at(std::string_view complexity, std::int64_t n) -> Result<double>;
 
+/// @brief @p complexity as the canonical key the cost table uses: trimmed, without the `O(...)` wrapper, and with
+/// every run of spaces collapsed to one.
+///
+/// One rule, read by both the limit derivation and the scoring weights, so a class the limiter accepts is never
+/// unknown to the weights for a spelling reason.
+[[nodiscard]] auto canonical_form(std::string_view complexity) -> std::string;
+
 /// @brief Derives the one limit pair from @p complexity at @p bounds, and states the derivation.
 ///
+/// @param base_time_ms The configured judge base, `judge.time_limit_ms`. The computed milliseconds are
+/// scaled by base / 1000, so the default base of 1000 changes nothing; the allowed band itself does not move.
 /// @return The pair and its sentence, or a refusal naming the reason: no bound to derive from, a complexity this
 /// step cannot read, or a derivation that lands outside the band.
-[[nodiscard]] auto derive_limit(std::string_view complexity, const cms::TaskBounds& bounds) -> Result<DerivedLimit>;
+[[nodiscard]] auto derive_limit(std::string_view complexity, const cms::TaskBounds& bounds,
+                                std::int64_t base_time_ms = 1000) -> Result<DerivedLimit>;
 
 /// @brief The specification as step 3's row stores it, written and read by one definition in `specification_sink.cpp`.
 ///
@@ -92,14 +106,23 @@ inline constexpr std::int64_t OPERATIONS_PER_MILLISECOND = 100'000;
 [[nodiscard]] auto read_specification(std::string_view json) -> Result<Specification>;
 
 /// @brief Reads one specification answer: the four facts, the bounds, the subtasks and the oracle's source.
-[[nodiscard]] auto parse_specification_answer(std::string_view answer, const ModelCall& call)
+///
+/// @param score_mode how the task counts marks. A task that does not score by its groups cannot carry them, so an
+/// answer that states groups for a task scoring per case is refused rather than stored and refused later.
+[[nodiscard]] auto parse_specification_answer(std::string_view answer, const ModelCall& call,
+                                              std::string_view score_mode = "subtasks")
     -> Result<Step3Answer>;
 
-/// @brief The prompt step 3 sends: the chosen plan as framed data, and the JSON shape of the answer.
-[[nodiscard]] auto specification_prompt(const CandidatePlan& chosen) -> Result<std::string>;
+/// @brief The prompt step 3 sends: the chosen plan and the brief's io row as framed data, and the JSON shape.
+[[nodiscard]] auto specification_prompt(const CandidatePlan& chosen, std::string_view score_mode = "subtasks",
+                                        std::string_view io = {}) -> Result<std::string>;
 
 /// @brief Runs step 3: one model call, the specification read back, the limit derived from the plan's complexity.
-[[nodiscard]] auto specify_step3(ModelClient& client, const CandidatePlan& chosen) -> Result<Step3Answer>;
+///
+/// @param base_time_ms The configured judge base, `judge.time_limit_ms`; the derivation scales by base / 1000.
+[[nodiscard]] auto specify_step3(ModelClient& client, const CandidatePlan& chosen,
+                                 std::string_view score_mode = "subtasks", std::string_view io = {},
+                                 std::int64_t base_time_ms = 1000) -> Result<Step3Answer>;
 
 /// @brief What the oracle check proved: the program compiled, ran on the smallest case, and answered.
 struct OracleCheck {

@@ -1,0 +1,14 @@
+{
+  "weights": [
+    { "form": "2^n", "weight": 1 },
+    { "form": "n^3", "weight": 2 },
+    { "form": "n^2 log n", "weight": 3 },
+    { "form": "n^2", "weight": 4 },
+    { "form": "n log^2 n", "weight": 5 },
+    { "form": "n sqrt n", "weight": 6 },
+    { "form": "n log n", "weight": 7 },
+    { "form": "n", "weight": 8 },
+    { "form": "log n", "weight": 9 },
+    { "form": "1", "weight": 10 }
+  ]
+}

@@ -3,6 +3,7 @@
 \i types.sql
 \i levels.sql
 \i authority.sql
+\i classrooms.sql
 \i tokens.sql
 \i audit.sql
 \i model.sql
@@ -16,4 +17,5 @@
 \i curriculum.sql
 \i progress.sql
 \i submissions.sql
+\i comparisons.sql
 \i grants.sql

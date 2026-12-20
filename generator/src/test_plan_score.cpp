@@ -207,40 +207,32 @@ auto write_test_plan(ModelClient& client, const Specification& specification, st
   if (!generator_request) {
     return std::unexpected(generator_request.error());
   }
-  const auto generator = client.complete(*generator_request);
-  if (!generator) {
-    return std::unexpected(generator.error());
+  const auto checker_request = checker_prompt(specification);
+  if (!checker_request) {
+    return std::unexpected(checker_request.error());
+  }
+  const auto validator_request = validator_prompt(specification);
+  if (!validator_request) {
+    return std::unexpected(validator_request.error());
+  }
+  const auto programs = ask_all(client, {*generator_request, *checker_request, *validator_request});
+  if (!programs) {
+    return std::unexpected(programs.error());
   }
   auto answer = Step6Answer{};
-  const auto generator_program = parse_test_program(generator->text, "generator", generator->call);
+  const auto generator_program = parse_test_program((*programs)[0].text, "generator", (*programs)[0].call);
   if (!generator_program) {
     return std::unexpected(generator_program.error());
   }
   answer.generator = *generator_program;
 
-  const auto checker_request = checker_prompt(specification);
-  if (!checker_request) {
-    return std::unexpected(checker_request.error());
-  }
-  const auto checker = client.complete(*checker_request);
-  if (!checker) {
-    return std::unexpected(checker.error());
-  }
-  const auto checker_program = parse_test_program(checker->text, "checker", checker->call);
+  const auto checker_program = parse_test_program((*programs)[1].text, "checker", (*programs)[1].call);
   if (!checker_program) {
     return std::unexpected(checker_program.error());
   }
   answer.checker = *checker_program;
 
-  const auto validator_request = validator_prompt(specification);
-  if (!validator_request) {
-    return std::unexpected(validator_request.error());
-  }
-  const auto validator = client.complete(*validator_request);
-  if (!validator) {
-    return std::unexpected(validator.error());
-  }
-  const auto validator_program = parse_test_program(validator->text, "validator", validator->call);
+  const auto validator_program = parse_test_program((*programs)[2].text, "validator", (*programs)[2].call);
   if (!validator_program) {
     return std::unexpected(validator_program.error());
   }

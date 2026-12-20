@@ -45,8 +45,8 @@ cms_apply_sanitizers(cms_api_config)
 
 # The web layer is its own library so a page can be rendered and an asset path resolved without a
 # server, a database or a listening socket.
-add_library(cms_api_web STATIC src/auth_view.cpp src/settings_page.cpp src/verdict_view.cpp
-                             src/web.cpp)
+add_library(cms_api_web STATIC src/auth_view.cpp src/request_metrics.cpp src/settings_page.cpp
+                             src/settings_region.cpp src/verdict_view.cpp src/web.cpp)
 add_library(cms::api_web ALIAS cms_api_web)
 
 target_include_directories(cms_api_web PUBLIC
@@ -60,17 +60,22 @@ cms_apply_sanitizers(cms_api_web)
 # Authority is its own library so the account state machine, the capability check, elevation and the
 # control protocol are testable without Drogon's server or a file descriptor.
 add_library(cms_api_authority STATIC src/accounts.cpp src/admin_actions.cpp src/audit.cpp src/auth.cpp
-                                      src/authorize.cpp src/elevation.cpp src/admin_socket.cpp
+                                      src/authorize.cpp src/classroom.cpp src/classroom_comparison.cpp
+                                      src/elevation.cpp
+                                      src/admin_socket.cpp
                                       src/admin_protocol.cpp src/admin_protocol_accounts.cpp
                                       src/submissions.cpp
                                       src/settings_view.cpp src/settings_write.cpp
                                       src/settings_plan.cpp src/settings_route.cpp
-                                      src/task_view.cpp src/generation_page.cpp)
+                                      src/task_view.cpp src/generation_page.cpp
+                                      src/task_publish.cpp
+                                      src/settings_source.cpp src/settings_watcher.cpp)
 add_library(cms::api_authority ALIAS cms_api_authority)
 target_include_directories(cms_api_authority PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
 target_link_libraries(cms_api_authority PUBLIC cms::api_identity cms::api_mail cms::db_drogon
-                                             cms::bank cms::seal simdjson::simdjson)
+                                             cms::bank cms::seal simdjson::simdjson
+                                             PostgreSQL::PostgreSQL)
 cms_apply_warnings(cms_api_authority PUBLIC)
 cms_apply_hardening(cms_api_authority)
 cms_apply_sanitizers(cms_api_authority)
@@ -78,8 +83,7 @@ cms_apply_sanitizers(cms_api_authority)
 add_executable(cms_api src/admin_page.cpp src/admin_panel_actions.cpp src/admin_routes.cpp
                        src/auth_routes.cpp src/csrf.cpp src/http.cpp src/main.cpp
                        src/page_routes.cpp src/progress_routes.cpp src/progress_view.cpp
-                       src/settings_source.cpp src/settings_watcher.cpp
-                       src/task_plan.cpp
+                       src/settings_region_route.cpp src/task_plan.cpp
                        src/verdict_routes.cpp)
 
 # The catalogue is a build input, not operator configuration: a key this binary was not compiled against is

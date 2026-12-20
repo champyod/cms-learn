@@ -10,7 +10,9 @@
 #include <sqlpp23/sqlpp23.h>
 
 #include <cms/db/connection.hpp>
+#include <cms/db/settings_loader.hpp>
 #include <cms/db/tables.hpp>
+#include <cms/settings_read.hpp>
 
 namespace cms::judge {
 namespace {
@@ -21,6 +23,23 @@ namespace {
 // `SKIP LOCKED` is the whole concurrency story: a row another worker is claiming at this instant is not a
 // row this one waits for, and the subquery's row lock holds until the update that names it has set the
 // claim, so the row cannot be handed out twice.
+/// The setting that decides the site's dialect, and the task field that may override it per task.
+constexpr std::string_view CPP_STANDARD_SETTING = "judge.cpp_standard";
+constexpr std::string_view CPP_STANDARD_FIELD = "cpp_standard";
+
+/// The setting that decides how much a verdict shows, and the task field that may override it per task.
+constexpr std::string_view VERDICT_DETAIL_SETTING = "judge.verdict_detail";
+constexpr std::string_view VERDICT_DETAIL_FIELD = "verdict_detail";
+
+/// A jsonb column arrives as text, so a string value carries its quotes: a field's value is the text inside
+/// them. Anything that is not a quoted string is handed back as it is and refused by the resolver by name.
+auto unquoted(std::string_view jsonb) -> std::string {
+  if (jsonb.size() >= 2 && jsonb.front() == '"' && jsonb.back() == '"') {
+    return std::string{jsonb.substr(1, jsonb.size() - 2)};
+  }
+  return std::string{jsonb};
+}
+
 constexpr std::string_view CLAIM_SQL = R"claim(
 UPDATE submissions SET claimed_by = $1, claimed_at = now()
 WHERE id = (SELECT id FROM submissions
@@ -96,6 +115,64 @@ auto claim_submission(cms::db::connection& database, std::string_view worker_id)
   } catch (const std::exception& failure) {
     return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
   }
+}
+
+namespace {
+
+/// The value of a setting as text, or the declared default when no row exists.
+///
+/// The rule lives once (`cms/settings_read.hpp`) and the rows are read once, by the loader the api also uses: a judge
+/// that answered a default differently from the api would hand a learner a limit the site never promised.
+auto setting_value(db::connection& database, std::string_view key) -> Result<std::string> {
+  try {
+    const auto snapshot = cms::db::load_settings(database);
+    if (!snapshot) {
+      return std::unexpected(snapshot.error());
+    }
+    const auto& loaded = *snapshot;
+    return cms::setting_value_text(*loaded, key);
+  } catch (const std::exception& failure) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
+  }
+}
+
+/// The text one task field holds, when the task declares it. A jsonb column arrives as text, so a string
+/// value carries its quotes; unquoted() hands the text inside them back.
+auto task_field_value(db::connection& database, std::string_view task_id, std::int64_t task_version,
+                      std::string_view field_key) -> Result<std::optional<std::string>> {
+  try {
+    for (const auto& row :
+         database(sqlpp::select(db::taskFieldValues.value)
+                      .from(db::taskFieldValues)
+                      .where(db::taskFieldValues.taskId == std::string{task_id} &&
+                             db::taskFieldValues.taskVersion == task_version &&
+                             db::taskFieldValues.fieldKey == std::string{field_key}))) {
+      return std::optional<std::string>{unquoted(std::string_view{row.value})};
+    }
+  } catch (const std::exception& failure) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
+  }
+  return std::optional<std::string>{};
+}
+
+}  // namespace
+
+auto site_cpp_standard(db::connection& database) -> Result<std::string> {
+  return setting_value(database, CPP_STANDARD_SETTING);
+}
+
+auto task_cpp_standard(db::connection& database, std::string_view task_id, std::int64_t task_version)
+    -> Result<std::optional<std::string>> {
+  return task_field_value(database, task_id, task_version, CPP_STANDARD_FIELD);
+}
+
+auto site_verdict_detail(db::connection& database) -> Result<std::string> {
+  return setting_value(database, VERDICT_DETAIL_SETTING);
+}
+
+auto task_verdict_detail(db::connection& database, std::string_view task_id, std::int64_t task_version)
+    -> Result<std::optional<std::string>> {
+  return task_field_value(database, task_id, task_version, VERDICT_DETAIL_FIELD);
 }
 
 auto release_stale_claims(cms::db::connection& database, std::chrono::minutes age)

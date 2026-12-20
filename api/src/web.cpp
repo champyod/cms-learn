@@ -241,6 +241,20 @@ auto words_for(const Locale& locale) -> const Words& {
   return locale.code == THAI ? THAI_WORDS : ENGLISH_WORDS;
 }
 
+/// The canonical link a page model carries: the site's public origin joined to the page's own path, or
+/// empty when the operator has set no base URL. One helper so every model appends its path the same way.
+auto with_canonical(nlohmann::json data, std::string_view site_base_url, std::string_view path)
+    -> nlohmann::json {
+  if (!site_base_url.empty()) {
+    data["canonical_href"] = std::string{site_base_url} + std::string{path};
+    data["has_canonical"] = true;
+  } else {
+    data["canonical_href"] = "";
+    data["has_canonical"] = false;
+  }
+  return data;
+}
+
 /// Component-wise, so `/srv/web` does not admit `/srv/webevil`, and a candidate that is the root itself is
 /// not inside it: a directory is not an asset.
 auto is_inside(const std::filesystem::path& root, const std::filesystem::path& candidate) -> bool {
@@ -256,12 +270,16 @@ auto is_inside(const std::filesystem::path& root, const std::filesystem::path& c
 
 }  // namespace
 
-auto choose_locale(std::string_view query_language, std::string_view accept_language) -> Locale {
+auto choose_locale(std::string_view query_language, std::string_view accept_language,
+                    std::string_view default_locale) -> Locale {
   auto requested = lower(query_language);
   if (requested.empty() && !accept_language.empty()) {
     // Only the first tag matters: "th-TH,en;q=0.8" wants Thai, and the rest is a fallback list.
     const auto comma = accept_language.find(',');
     requested = lower(accept_language.substr(0, comma));
+  }
+  if (requested.empty()) {
+    requested = lower(default_locale);
   }
   if (requested.starts_with(ENGLISH)) {
     return Locale{.code = std::string{ENGLISH}, .other = std::string{THAI}};
@@ -280,10 +298,11 @@ auto label(const Locale& locale, std::string_view english, std::string_view thai
   return std::string{fallback};
 }
 
-/// The shell fields every page fills the same way: locale, the language switch, the site name, navigation
-/// and footer. One function so a second page cannot present a different shell than the first.
-auto shell_model(const Locale& locale, std::string_view site_name, const LevelView& levels)
-    -> nlohmann::json {
+/// The shell fields every page fills the same way: locale, the language switch, the site name, the tagline,
+/// navigation and footer. One function so a second page cannot present a different shell than the first.
+auto shell_model(const Locale& locale, std::string_view site_name, const LevelView& levels,
+                 std::string_view site_tagline, std::string_view site_base_url,
+                 std::string_view site_contact_email) -> nlohmann::json {
   const auto& words = words_for(locale);
   const auto other_words = words_for(Locale{.code = locale.other, .other = locale.code});
 
@@ -297,6 +316,14 @@ auto shell_model(const Locale& locale, std::string_view site_name, const LevelVi
       {{{"code", THAI}, {"label", LOCALE_LABEL_THAI}, {"is_current", locale.code == THAI}},
        {{"code", ENGLISH}, {"label", LOCALE_LABEL_ENGLISH}, {"is_current", locale.code == ENGLISH}}});
   data["site_name"] = std::string{site_name};
+  data["site_tagline"] = std::string{site_tagline};
+  data["has_tagline"] = !site_tagline.empty();
+  data["site_base_url"] = std::string{site_base_url};
+  data["has_site_base_url"] = !site_base_url.empty();
+  data["contact_email"] = std::string{site_contact_email};
+  data["has_contact_email"] = !site_contact_email.empty();
+  data["contact_href"] =
+      site_contact_email.empty() ? std::string{} : std::string{"mailto:"} + std::string{site_contact_email};
   data["is_signed_in"] = false;
   data["nav"] = {{"curriculum", std::string{words.curriculum}},
                  {"tasks", std::string{words.tasks}},
@@ -400,7 +427,7 @@ auto landing_features(const Locale& locale) -> std::vector<LandingFeature> {
   };
 }
 
-/// The curriculum map the root used to lead with; it moved to `/curriculum` (ADR 0069 as amended) and
+/// The curriculum map the root used to lead with; it moved to `/curriculum` (ADR 0079 as amended) and
 /// renders from the same model the root always built, plus the address the header's link carries.
 auto curriculum_model(const Locale& locale, const std::vector<bank::Track>& tracks,
                       std::string_view site_name, const LevelView& levels) -> nlohmann::json {
@@ -450,9 +477,13 @@ auto landing_model(const Locale& locale, std::string_view site_name, const Level
 }
 
 auto home_model(const Locale& locale, const std::vector<bank::Track>& tracks,
-                std::string_view site_name, const LevelView& levels) -> nlohmann::json {
+                std::string_view site_name, const LevelView& levels,
+                std::string_view site_tagline, std::string_view site_base_url,
+                std::string_view site_contact_email) -> nlohmann::json {
   const auto& words = words_for(locale);
-  auto data = shell_model(locale, site_name, levels);
+  auto data = with_canonical(
+      shell_model(locale, site_name, levels, site_tagline, site_base_url, site_contact_email),
+      site_base_url, "/");
   data["heading"] = std::string{words.heading};
   data["lede"] = std::string{words.lede};
   data["band_label"] = std::string{words.band};
@@ -481,9 +512,13 @@ auto home_model(const Locale& locale, const std::vector<bank::Track>& tracks,
 }
 
 auto task_model(const Locale& locale, const TaskPage& task, std::string_view site_name,
-                const LevelView& levels) -> nlohmann::json {
+                const LevelView& levels, std::string_view site_tagline,
+                std::string_view site_base_url, std::string_view site_contact_email)
+    -> nlohmann::json {
   const auto& words = words_for(locale);
-  auto data = shell_model(locale, site_name, levels);
+  auto data = with_canonical(
+      shell_model(locale, site_name, levels, site_tagline, site_base_url, site_contact_email),
+      site_base_url, std::string{"/tasks/"} + task.id);
   data["example_label"] = std::string{words.example_label};
   data["source_label"] = std::string{words.source_label};
   data["submit_label"] = std::string{words.submit_label};
@@ -513,9 +548,13 @@ auto task_model(const Locale& locale, const TaskPage& task, std::string_view sit
 
 auto task_list_model(const Locale& locale, const TaskListPage& page,
                      const std::vector<bank::Topic>& vocabulary, std::string_view site_name,
-                     const LevelView& levels) -> nlohmann::json {
+                     const LevelView& levels, std::string_view site_tagline,
+                     std::string_view site_base_url, std::string_view site_contact_email)
+    -> nlohmann::json {
   const auto& words = words_for(locale);
-  auto data = shell_model(locale, site_name, levels);
+  auto data = with_canonical(
+      shell_model(locale, site_name, levels, site_tagline, site_base_url, site_contact_email),
+      site_base_url, "/tasks");
   data["heading"] = std::string{words.list_heading};
   data["lede"] = std::string{words.list_lede};
   data["level_label"] = std::string{words.level};
@@ -704,10 +743,13 @@ auto task_list_model(const Locale& locale, const TaskListPage& page,
   return data;
 }
 
-auto progress_model(const Locale& locale, const ProgressView& view, std::string_view site_name)
-    -> nlohmann::json {
+auto progress_model(const Locale& locale, const ProgressView& view, std::string_view site_name,
+                    std::string_view site_tagline, std::string_view site_base_url,
+                    std::string_view site_contact_email) -> nlohmann::json {
   const auto& words = words_for(locale);
-  auto data = shell_model(locale, site_name, LevelView{});
+  auto data = with_canonical(
+      shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url, site_contact_email),
+      site_base_url, "/progress");
   data["heading"] = std::string{words.progress_heading};
   data["lede"] = std::string{words.progress_lede};
   data["attempted_label"] = std::string{words.attempted};
@@ -735,13 +777,34 @@ auto progress_model(const Locale& locale, const ProgressView& view, std::string_
   return data;
 }
 
+auto policy_model(const Locale& locale, std::string_view site_name, std::string_view retention_notice,
+                  std::string_view site_tagline, std::string_view site_base_url,
+                  std::string_view site_contact_email) -> nlohmann::json {
+  auto data = with_canonical(
+      shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url, site_contact_email),
+      site_base_url, "/policy");
+  data["heading"] = label(locale, "Privacy and retention", "ความเป็นส่วนตัวและการเก็บข้อมูล");
+  data["lede"] = label(locale, "What happens to a learner's data", "ข้อมูลของผู้เรียนได้รับการดูแลอย่างไร");
+  data["notice"] = std::string{retention_notice};
+  return data;
+}
+
 auto render_page(const std::string& template_root, std::string_view page,
                  const nlohmann::json& model) -> Result<std::string> {
   try {
     auto environment = inja::Environment{};
     environment.set_html_autoescape(true);
     environment.set_search_included_templates_in_files(true);
-    return environment.render_file(template_root + "/" + std::string{page}, model);
+    auto html = environment.render_file(template_root + "/" + std::string{page}, model);
+    if (model.is_object() && model.value("has_canonical", false)) {
+      const auto link =
+          environment.render("<link rel=\"canonical\" href=\"{{ canonical_href }}\"/>", model);
+      const auto head_end = html.find("</head>");
+      if (head_end != std::string::npos) {
+        html.insert(head_end, link);
+      }
+    }
+    return html;
   } catch (const std::exception& error) {
     return std::unexpected(Error::make(ErrorCode::internal, error.what()));
   }

@@ -1,6 +1,6 @@
 # 0002 — Theme and account model
 
-Status: accepted 2026-10-25; §1 superseded by ADR 0065 (the visual direction comes from the record)
+Status: accepted 2026-10-25; §1 superseded by ADR 0075 (the visual direction comes from the record) · §2 superseded by [0065](0065-an-administrator-owns-the-school-list.md)
 
 ## 1. Visual direction: "judge mono"
 
@@ -49,7 +49,7 @@ Consequences:
   the audit trail.
 - Rate limits and lockout belong to the auth service, never to the UI.
 
-## 3. CSS## 3. CSS
+## 3. CSS
 
 `web/tokens.css` is the only token definition. **Tailwind 4.3.3 + daisyUI 5.7.50**, both MIT, build
 time only: Tailwind emits only the utilities the templates contain, and daisyUI supplies component

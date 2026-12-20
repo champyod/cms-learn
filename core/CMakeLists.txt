@@ -39,6 +39,16 @@ target_link_libraries(cms_seal PUBLIC cms::core PRIVATE unofficial-sodium::sodiu
 target_compile_features(cms_seal PUBLIC cxx_std_26)
 cms_apply_warnings(cms_seal PUBLIC)
 cms_apply_hardening(cms_seal)
+add_library(cms_code STATIC src/code_tokens.cpp src/token_similarity.cpp)
+add_library(cms::code ALIAS cms_code)
+target_include_directories(cms_code PUBLIC
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+  "$<INSTALL_INTERFACE:include>")
+target_link_libraries(cms_code PUBLIC cms::core)
+target_compile_features(cms_code PUBLIC cxx_std_26)
+cms_apply_warnings(cms_code PUBLIC)
+cms_apply_hardening(cms_code)
+
 
 target_include_directories(cms_core INTERFACE
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"

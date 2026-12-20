@@ -15,6 +15,9 @@
 
 #include <cms/api/auth.hpp>
 #include <cms/api/authorize.hpp>
+#include <cms/api/difficulty.hpp>
+#include <cms/api/approval.hpp>
+#include <cms/api/features.hpp>
 #include <cms/api/form_body.hpp>
 #include <cms/api/http.hpp>
 #include <cms/api/progress_view.hpp>
@@ -38,13 +41,9 @@ namespace {
 constexpr std::string_view SIGN_IN_PATH = "/signin";
 constexpr std::string_view TOPIC_PARAMETER_PREFIX = "topic:";
 constexpr char BAND_SEPARATOR = '-';
-constexpr std::int32_t BAND_MINIMUM = 800;
-constexpr std::int32_t BAND_MAXIMUM = 3500;
-constexpr std::int32_t BAND_STEP = 100;
-
-/// A difficulty on the one scale the content gate enforces: 800-3500, step 100.
+/// A difficulty on the one scale the content gate enforces; `cms/api/difficulty.hpp` states the edges once.
 auto is_band_edge(std::int32_t value) -> bool {
-  return value >= BAND_MINIMUM && value <= BAND_MAXIMUM && value % BAND_STEP == 0;
+  return is_difficulty_edge(value);
 }
 
 /// One whole number and nothing after it: `from_chars` alone stops at the first character it cannot read,
@@ -299,7 +298,8 @@ auto register_curriculum_route(const std::shared_ptr<SettingsStore>& store,
           return;
         }
         const auto locale = choose_locale(request->getParameter("lang"),
-                                          request->getHeader("accept-language"));
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
         const auto path_state = read_path_state(database, *curriculum,
                                                 request->getCookie("cms_session"), locale.code);
         if (!path_state) {
@@ -310,13 +310,40 @@ auto register_curriculum_route(const std::shared_ptr<SettingsStore>& store,
         const auto page = render_page(
             template_root, "curriculum.html",
             home_page_model(locale, *curriculum, path_state->paths, site_name_of(*store), *levels,
-                            path_state->is_learner));
+                            path_state->is_learner, site_tagline_of(*store),
+                            site_base_url_of(*store), site_contact_email_of(*store)));
         if (!page) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},
                                  drogon::k500InternalServerError));
           return;
         }
 
+        callback(html_response(*page));
+      },
+      {drogon::Get});
+}
+
+auto register_policy_route(const std::shared_ptr<SettingsStore>& store, std::string_view template_root)
+    -> void {
+  drogon::app().registerHandler(
+      std::string{POLICY_PATH},
+      [store, template_root = std::string{template_root}](
+          const drogon::HttpRequestPtr& request,
+          std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+        const auto locale = choose_locale(request->getParameter("lang"),
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
+        const auto page = render_page(template_root, "policy.html",
+                                      policy_model(locale, site_name_of(*store),
+                                                   retention_notice_of(*store),
+                                                   site_tagline_of(*store),
+                                                   site_base_url_of(*store),
+                                                   site_contact_email_of(*store)));
+        if (!page) {
+          callback(text_response(std::string{INTERNAL_ERROR_BODY},
+                                 drogon::k500InternalServerError));
+          return;
+        }
         callback(html_response(*page));
       },
       {drogon::Get});
@@ -348,8 +375,14 @@ auto register_task_route(const std::shared_ptr<SettingsStore>& store,
                                  drogon::k500InternalServerError));
           return;
         }
-        const auto task =
-            read_task_page(database, task_id, viewer->audience, permitted.has_value());
+        const auto settings = store->load();
+        if (settings == nullptr) {
+          callback(text_response(std::string{INTERNAL_ERROR_BODY},
+                                 drogon::k500InternalServerError));
+          return;
+        }
+        const auto task = read_task_page(database, task_id, viewer->audience, permitted.has_value(),
+                                         generated_task_needs_approval(*settings));
         if (!task) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},
                                  drogon::k500InternalServerError));
@@ -370,10 +403,13 @@ auto register_task_route(const std::shared_ptr<SettingsStore>& store,
           return;
         }
         const auto locale = choose_locale(request->getParameter("lang"),
-                                          request->getHeader("accept-language"));
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
         const auto page = render_page(
             template_root, "task.html",
-            task_model(locale, **task, site_name_of(*store), *levels));
+            task_model(locale, **task, site_name_of(*store), *levels,
+                       site_tagline_of(*store), site_base_url_of(*store),
+                       site_contact_email_of(*store)));
         if (!page) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},
                                  drogon::k500InternalServerError));
@@ -427,11 +463,13 @@ auto register_settings_route(const std::shared_ptr<SettingsStore>& store,
           return;
         }
         const auto locale = choose_locale(request->getParameter("lang"),
-                                          request->getHeader("accept-language"));
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
         const auto page = render_page(
             template_root, "settings.html",
             settings_model(locale, site_name_of(*store), *view->for_snapshot(*snapshot),
-                           request->getParameter("group")));
+                           request->getParameter("group"), site_tagline_of(*store),
+                           site_base_url_of(*store), site_contact_email_of(*store)));
         if (!page) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},
                                  drogon::k500InternalServerError));
@@ -470,6 +508,20 @@ auto register_task_list_route(const std::shared_ptr<SettingsStore>& store,
                                  drogon::k500InternalServerError));
           return;
         }
+
+        const auto settings = store->load();
+        if (settings == nullptr) {
+          callback(text_response(std::string{INTERNAL_ERROR_BODY},
+                                 drogon::k500InternalServerError));
+          return;
+        }
+        // A feature is a setting: with `features.practice` off, the practice list is not this site's surface at all,
+        // so it answers "not here" rather than an empty page that reads like a bug.
+        if (!feature_enabled(*settings, "practice")) {
+          callback(text_response("this site has practice switched off", drogon::k404NotFound));
+          return;
+        }
+        const auto approval_needed = generated_task_needs_approval(*settings);
 
         auto page = TaskListPage{};
         auto filters = TaskListFilters{};
@@ -554,7 +606,7 @@ auto register_task_list_route(const std::shared_ptr<SettingsStore>& store,
         filters.page_size = page_size;
 
         const auto listed =
-            read_task_list(database, filters, viewer->audience, permitted.has_value());
+            read_task_list(database, filters, viewer->audience, permitted.has_value(), approval_needed);
         if (!listed) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},
                                  drogon::k500InternalServerError));
@@ -581,10 +633,13 @@ auto register_task_list_route(const std::shared_ptr<SettingsStore>& store,
           return;
         }
         const auto locale = choose_locale(request->getParameter("lang"),
-                                          request->getHeader("accept-language"));
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
         const auto rendered = render_page(
             template_root, "tasks.html",
-            task_list_model(locale, page, *vocabulary, site_name_of(*store), *levels));
+            task_list_model(locale, page, *vocabulary, site_name_of(*store), *levels,
+                            site_tagline_of(*store), site_base_url_of(*store),
+                            site_contact_email_of(*store)));
         if (!rendered) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},
                                  drogon::k500InternalServerError));

@@ -39,6 +39,19 @@ function plantAppend(plant: { kind: "append"; path: string; content: string }, r
   appendFileSync(target, plant.content);
 }
 
+/// A patch whose find is a pattern rather than a sentence: a falsifier pinned to a string that carries
+/// today's numbers stops setting up the moment those numbers change, and a case that cannot plant anything
+/// reports a red job that proves nothing.
+function plantPatchRegex(plant: { kind: "patchRegex"; path: string; find: string; replace: string }, root: string): void {
+  const target = stagedPath(root, plant.path);
+  if (!existsSync(target)) throw new Error(`cannot patch ${plant.path}: it is not in the staged tree`);
+  const text = readFileSync(target, "utf8");
+  const pattern = new RegExp(plant.find, "g");
+  const found = [...text.matchAll(pattern)].length;
+  if (found !== 1) throw new Error(`cannot patch ${plant.path}: the pattern occurs ${found} time(s), expected exactly 1`);
+  writeFileSync(target, text.replace(pattern, plant.replace));
+}
+
 function plantPatch(plant: { kind: "patch"; path: string; find: string; replace: string }, root: string): void {
   const target = stagedPath(root, plant.path);
   if (!existsSync(target)) throw new Error(`cannot patch ${plant.path}: it is not in the staged tree`);
@@ -176,6 +189,7 @@ export function applyPlant(plant: Plant, root: string, env: NodeJS.ProcessEnv): 
     case "write": return plantWrite(plant, root);
     case "append": return plantAppend(plant, root);
     case "patch": return plantPatch(plant, root);
+    case "patchRegex": return plantPatchRegex(plant, root);
     case "replaceAll": return plantReplaceAll(plant, root);
     case "remove": return plantRemove(plant, root);
     case "json": return plantJson(plant, root);

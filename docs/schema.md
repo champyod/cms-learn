@@ -51,26 +51,89 @@ manual run — so the reviewed file is the only file that can reach a cluster.
 `check:schema:falsify` breaks the plan, the digests, and the source in seven ways and requires the
 specific refusal each time, because a harness that crashes also exits non-zero.
 
+## The server the plan needs
+
+The plan requires **PostgreSQL 15 or newer**. One constraint needs it: `generation_artefacts_call_unique`
+is `UNIQUE NULLS NOT DISTINCT (job_id, step, kind, locale, call_index)` — `deploy/schema/generation.sql:174`,
+rendered to `deploy/plan/0001_init.sql:583` — and `NULLS NOT DISTINCT` is the PostgreSQL 15 spelling of
+"these two NULLs are the same value".
+
+What the deployment runs is much newer: `release.toml` pins `[images.database]` to `postgres:18.6` with
+digest `sha256:979bccfde35445db618c65107d27d08c6c21339d8dc3ad4c830c6633947be0e4`, which renders into
+`deploy/docker-compose.yml:191`, and `docs/dependencies.md` records 18.6. So the minimum and the pin agree,
+with room between them: 15 is what a reader deploying against a distribution database has to meet, and the
+stack runs 18.6.
+
+An older server fails as a syntax error rather than a version refusal. Applying the committed plan to
+PostgreSQL 14.24 stops at the constraint that carries `NULLS NOT DISTINCT`:
+
+```text
+ERROR: syntax error at or near "NULLS" (SQLSTATE 42601) at deploy/plan/0001_init.sql:583
+```
+
+Nothing refuses a server older than 15: no check exists yet, and the reason is that none of the three
+places that touch a database reads its version. `tools/apply-plan.sh` verifies the plan's digests before
+connecting, `check:schema` applies the plan to whatever cluster it is pointed at, and the schema container
+applies the same plan the same way — a version refusal would be a new check, not a stronger reading of
+these. The first thing that fails on an old server is the DDL above, so this paragraph is where the
+requirement is written.
+
 ## Tables
 
 | File | Holds |
 |---|---|
-| `types.sql` | the closed vocabularies: `setting_kind`, `setting_tier`, `account_kind`, `admin_status`, `principal_status`, `actor_identity`, `capability`, `audit_operation`, `token_purpose`, `task_status`, `task_verification_status`, `task_checker_kind`, `task_origin_kind`, `locale`, `verdict_status` |
-| `authority.sql` | `admin_accounts`, `learner_accounts`, `system_accounts`, `roles`, `role_capabilities`, `admin_roles`, `sessions`, `elevations`, and their live-row indexes |
+| `types.sql` | the closed vocabularies: `setting_kind`, `setting_tier`, `account_kind`, `admin_status`, `principal_status`, `actor_identity`, `classroom_role`, `capability`, `audit_operation`, `token_purpose`, `task_status`, `task_verification_status`, `task_checker_kind`, `task_origin_kind`, `locale`, `verdict_status` |
+| `authority.sql` | `organisations`, `admin_accounts`, `learner_accounts`, `system_accounts`, `roles`, `role_capabilities`, `admin_roles`, `sessions`, `elevations`, `sign_in_failures`, and their live-row indexes |
+| `classrooms.sql` | `classrooms` — the group a submission comparison runs in, named and owned by the administrator who created it — and `classroom_members`, one row per actor with exactly one role, unique per classroom so an actor cannot hold two |
+| `comparisons.sql` | `submission_comparisons` — one row per pair of a task version measured at one token window, storing the two counters the score is derived from rather than a rounded ratio, unique per pair and window |
 | `audit.sql` | `audit_events` with a kind beside each actor id, and the append-only guard |
 | `settings.sql` | `settings`, `settings_meta`, `settings_plans`, `settings_audit` |
 | `settings_functions.sql` | the functions the settings triggers need, including `current_actor()` returning kind and id |
 | `settings_triggers.sql` | the settings triggers |
-| `content.sql` | `topics`, `tasks`, `task_topics`, `task_statements`, `task_examples`, `content_seed`, and the published-row guard |
+| `content.sql` | `topics`, `tasks`, `task_topics`, `task_statements`, `task_examples`, `task_subtasks`, `content_seed`, and the published-row guard |
 | `curriculum.sql` | `tracks`, `track_stages`, `stage_tags` |
 | `levels.sql` | `levels`, `level_titles`, and the trigger that refuses a partial scale |
 | `fields.sql` | `task_types`, `task_field_defs`, `task_field_values`, and the triggers that carry the checks a compiler used to give |
-| `generation.sql` | `generation_state`, `generation_jobs`, `generation_candidates`, `generation_artefacts` |
+| `model.sql` | `models`, `models_audit` |
+| `generation.sql` | `generation_state`, `generation_jobs`, `generation_candidates`, `generation_artefacts`, `generation_specifications`, `generation_solutions`, `generation_programs`, `generation_cases`, `generation_certificates` |
 | `progress.sql` | `progress` — what an account has touched, one row per account and task version |
 | `submissions.sql` | `submissions` |
 | `tokens.sql` | `learner_tokens` |
 | `visibility.sql` | `task_visibility` |
 | `grants.sql` | role grants, row-level security, and the `PUBLIC` revokes |
+
+`organisations` holds the schools an account can belong to: one row per school, the name unique and
+non-blank (`organisations_name_shape`). `learner_accounts.organisation_id` is nullable on purpose — no
+organisation is the external case, so a school removed from the list leaves its accounts external rather
+than orphaned (`ON DELETE SET NULL`) — and `sign_in_failures` is the counter the lockout ladder reads: one
+row per account kind and id, `failures > 0`, so an entry exists only while a failure is live and the ladder
+counts from the row rather than from memory.
+
+`task_subtasks` holds a task's groups: position, points (1 to 1000), and a typed narrowing of the task's own
+bounds (ADR 0041), where an absent column is the task's value. Its invariant is that a group narrows
+something and admits a case — `task_subtasks_narrows_something` and `task_subtasks_admits_a_case` — so a
+group that admits no input is refused at the schema rather than by a reader.
+
+`tasks` carries the approval record of a generated task (ADR 0073): `approved_by` names the administrator
+who approved it, `approved_at` the moment, `tasks_approval_complete` keeps them both-or-neither, and a
+row that still needs approval stays out of the published queries.
+
+`model.sql` holds `models` — one row per provider model, the key sealed before it reaches the column
+(`sealed_key` carries the shape core produces) — and `models_audit`, the trail of a model's enable, default
+and key changes. The audit row records that the key changed, never the key: it stores the sealed string, so
+a reader of the trail cannot read a credential out of it.
+
+The generation pipeline's own records sit beside `generation_jobs`, `generation_candidates` and the
+artefacts: `generation_specifications` is the computed limit and its derivation (the answer and oracle
+calls distinct), `generation_solutions` is one program per position — position 0 the reference, each
+subtask's solution at its subtask's position — each citing the artefact that holds it and carrying the proof
+it earned, `generation_programs` is the generator, checker and validator program per job (one row per role,
+citing the stored artefact), `generation_cases` is the case set per subtask (one row per position, a case
+count above zero), and `generation_certificates` is the verdict record: checks non-empty, evidence an
+object, a generated task's certificate naming the job that produced it, and a hand-written task's job link
+empty because its task link is what names it. These rows are internal to the pipeline: the api serves the
+tasks they produce, never the records themselves, and the generator role holds them without a privilege to
+publish or verify — its grants say so by omission.
 
 Note the names: an account is a `learner_accounts`, `admin_accounts` or `system_accounts` row, not a
 `principals` row — that table was replaced in `docs/decisions/0016-learner-and-admin-accounts.md`, and
@@ -99,6 +162,13 @@ Note the names: an account is a `learner_accounts`, `admin_accounts` or `system_
 8. **History outlives the row.** `settings_audit` carries no foreign key to `settings`, and
    `audit_events` none to anything it describes, so deleting a setting or an account leaves the record
    of what happened intact.
+9. **A closed account is a tombstone, not a deletion.** `close_account` (`api/src/admin_actions.cpp`) is an
+   `UPDATE`: the handle becomes `closed-<id>` and the identifying columns are cleared. The row stays because
+   `audit_events`, `settings`, `settings_plans`, `models` and `elevations` reference a learner actor without
+   `ON DELETE`, so a delete can fail on the record of what the account did; the children that would cascade —
+   `sessions`, `submissions`, `progress`, `learner_tokens` — therefore stay with it. The submitted code is
+   kept, not erased, and the `account.close` audit row names the administrator who performed the close. The
+   runbook in `docs/infra/single-server.md` states what that means for the retention notice.
 
 ## Query layer
 

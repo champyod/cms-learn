@@ -9,6 +9,7 @@
 
 #include <cms/generate/data_frame.hpp>
 #include <cms/generate/specification.hpp>
+#include "text.hpp"
 
 namespace cms::generate {
 namespace {
@@ -35,7 +36,7 @@ auto reference_prompt(const Specification& specification, std::string_view oracl
   return "You are step 5 of a task-generation pipeline. Write the reference solution: a complete C++17 program\n"
          "that reads the input and prints the answer the specification names. It must finish inside the derived\n"
          "limit and agree with the oracle on every case.\n\n" +
-         *spec + "\n\n" + *oracle + "\n\nAnswer with the program and nothing else.\n";
+         *spec + "\n\n" + *oracle + "\n\nAnswer with the program and nothing else: no code fence, no backtick block, no explanation before or after, just the C++ source.\n";
 }
 
 auto partial_prompt(const Specification& specification, const SubtaskConstraint& subtask,
@@ -51,11 +52,20 @@ auto partial_prompt(const Specification& specification, const SubtaskConstraint&
   if (!oracle || !constraint || !bounds) {
     return std::unexpected(!oracle ? oracle.error() : (!constraint ? constraint.error() : bounds.error()));
   }
-  return "You are step 5 of a task-generation pipeline. Write the solution a contestant would submit to earn\n"
-         "subtask " + std::to_string(subtask.position) + " and no more: it must pass every case that satisfies the\n"
-         "constraint below and must fail at least one case the task admits beyond it. A solution that passes\n"
-         "everything is not a partial solution and will be refused.\n\n" +
-         *bounds + "\n\n" + *constraint + "\n\n" + *oracle + "\n\nAnswer with the program and nothing else.\n";
+  return "You are step 5 of a task-generation pipeline. Write the deliberately weak program a contestant would\n"
+         "submit to earn subtask " + std::to_string(subtask.position) +
+         " and no more: it must pass every case that satisfies the\n"
+         "constraint below, and it must fail at least one case the task admits beyond it.\n\n"
+         "Do not write the strong solution. The program that solves the whole task earns every subtask and is the\n"
+         "wrong answer here: it is refused for passing a case outside this group. Write the naive, slower or more\n"
+         "limited program that only holds inside the constraint, so that its failure beyond it is a fact about the\n"
+         "program and not about the case.\n\n"
+         "Read the constraint and find the one thing that makes it narrower than the task, then assume that thing is\n"
+         "always true. If the group admits only non-negative values, adding every value and printing the total is\n"
+         "right inside the group and wrong outside it. If the group admits only small counts, the slow answer that\n"
+         "loops over every slice is right inside it and too slow outside. That assumption is the weakness asked for:\n"
+         "state it nowhere, just build the program on it.\n\n" +
+         *bounds + "\n\n" + *constraint + "\n\n" + *oracle + "\n\nAnswer with the program and nothing else: no code fence, no backtick block, no explanation before or after, just the C++ source.\n";
 }
 
 auto parse_reference_answer(std::string_view answer, const ModelCall& call) -> Result<Step5Answer> {
@@ -63,7 +73,7 @@ auto parse_reference_answer(std::string_view answer, const ModelCall& call) -> R
     return std::unexpected(refuse(std::string{REFERENCE_ANSWER} + " is not a complete program: it has no int main"));
   }
   return Step5Answer{.reference = WrittenSolution{.position = REFERENCE_POSITION,
-                                                  .source = std::string{answer},
+                                                  .source = detail::unfenced(answer),
                                                   .call = call},
                      .partials = {},
                      .reference_answer = std::string{answer}};
@@ -82,7 +92,7 @@ auto parse_partial_answer(std::string_view answer, std::int32_t position, const 
     return std::unexpected(refuse("the answer carries two solutions for subtask " + std::to_string(position)));
   }
   into.partials.push_back(
-      WrittenSolution{.position = position, .source = std::string{answer}, .call = call});
+      WrittenSolution{.position = position, .source = detail::unfenced(answer), .call = call});
   return {};
 }
 
@@ -97,24 +107,25 @@ auto write_solutions(ModelClient& client, const Specification& specification, st
   if (!reference_request) {
     return std::unexpected(reference_request.error());
   }
-  const auto reference = client.complete(*reference_request);
-  if (!reference) {
-    return std::unexpected(reference.error());
-  }
-  auto answer = parse_reference_answer(reference->text, reference->call);
-  if (!answer) {
-    return std::unexpected(answer.error());
-  }
+  auto prompts = std::vector<std::string>{*reference_request};
   for (const auto& subtask : specification.subtasks) {
     const auto request = partial_prompt(specification, subtask, oracle_source);
     if (!request) {
       return std::unexpected(request.error());
     }
-    const auto completion = client.complete(*request);
-    if (!completion) {
-      return std::unexpected(completion.error());
-    }
-    const auto added = parse_partial_answer(completion->text, subtask.position, completion->call, *answer);
+    prompts.push_back(*request);
+  }
+  const auto answers = ask_all(client, prompts);
+  if (!answers) {
+    return std::unexpected(answers.error());
+  }
+  auto answer = parse_reference_answer((*answers)[0].text, (*answers)[0].call);
+  if (!answer) {
+    return std::unexpected(answer.error());
+  }
+  for (std::size_t index = 1; index < answers->size(); ++index) {
+    const auto added = parse_partial_answer((*answers)[index].text, specification.subtasks[index - 1].position,
+                                            (*answers)[index].call, *answer);
     if (!added) {
       return std::unexpected(added.error());
     }

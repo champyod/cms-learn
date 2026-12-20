@@ -14,7 +14,6 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 CXX="${CXX:-g++}"
-python="${PYTHON:-python3}"
 include_dirs=("$repo/core/include" "$repo/db/include")
 
 # A third-party header is self-contained only with the dependency tree on the include path.
@@ -28,6 +27,19 @@ done
 extra_includes=()
 if [ -n "$vcpkg_include" ]; then
   extra_includes=(-I"$vcpkg_include")
+  # core/include/cms/testing/live_database.hpp compiles against catch2; a tree without it is an install
+  # gap, not a header defect, so it is refused by name before any header is compiled.
+  if [ ! -f "$vcpkg_include/catch2/catch_test_macros.hpp" ]; then
+    printf 'scaffold gate REFUSED: the test library is not installed — core/include/cms/testing/live_database.hpp includes <catch2/catch_test_macros.hpp> and %s has no catch2; install it with: vcpkg install catch2 --triplet x64-linux\n' "$vcpkg_include" >&2
+    exit 2
+  fi
+  # The workspace configure links the object store, so core/CMakeLists.txt calls find_package(AWSSDK): a
+  # vcpkg tree without the SDK is an install gap, not a broken workspace.
+  vcpkg_prefix="$(dirname "$vcpkg_include")"
+  if ! find "$vcpkg_prefix/share" -maxdepth 2 -name 'AWSSDKConfig.cmake' -print -quit 2>/dev/null | grep -q .; then
+    printf 'scaffold gate REFUSED: the object-store SDK is not installed — core/CMakeLists.txt calls find_package(AWSSDK) and %s has no AWSSDKConfig.cmake; install it with: vcpkg install aws-sdk-cpp --triplet x64-linux (or set VCPKG_ROOT and configure once so the manifest installs it)\n' "$vcpkg_prefix" >&2
+    exit 2
+  fi
 fi
 
 fail() { printf 'scaffold gate FAILED: %s\n' "$*" >&2; exit 1; }
@@ -51,7 +63,8 @@ header_count=0
 while IFS= read -r header; do
   if ! compile_header "$header"; then
     if [ -z "$vcpkg_include" ]; then
-      fail "$header needs a third-party header and no vcpkg tree exists; run vcpkg install --triplet x64-linux"
+      printf 'scaffold gate REFUSED: %s needs a third-party header and no vcpkg tree exists — install one with: vcpkg install --triplet x64-linux\n' "$header" >&2
+      exit 2
     fi
     fail "$header does not compile on its own"
   fi
@@ -61,50 +74,37 @@ done < <(find "${include_dirs[@]}" -name '*.hpp' | sort)
 note "$header_count headers"
 
 note "manifests and overlay ports agree"
-"$python" - "$repo" <<'PY'
-import json
-import pathlib
-import re
-import sys
-
-repo = pathlib.Path(sys.argv[1])
-for name in ("api/vcpkg.json", "api/vcpkg-configuration.json", "package.json"):
-    try:
-        json.loads((repo / name).read_text())
-    except json.JSONDecodeError as error:
-        sys.exit(f"{name} is not valid JSON: {error}")
-
-manifest = json.loads((repo / "api" / "vcpkg.json").read_text())
-declared = {entry if isinstance(entry, str) else entry["name"] for entry in manifest["dependencies"]}
-
-ports_dir = repo / "vcpkg-ports"
-ports = sorted(path for path in ports_dir.iterdir() if path.is_dir())
-if not ports:
-    sys.exit("vcpkg-configuration.json names an overlay directory with no ports")
-
-for port in ports:
-    spec_path = port / "vcpkg.json"
-    portfile_path = port / "portfile.cmake"
-    for required in (spec_path, portfile_path):
-        if not required.is_file():
-            sys.exit(f"overlay port {port.name} is missing {required.name}")
-    spec = json.loads(spec_path.read_text())
-    version = spec.get("version-semver") or spec.get("version") or spec.get("version-string")
-    if not version:
-        sys.exit(f"overlay port {port.name} declares no version")
-    digests = re.findall(r"\b[0-9a-f]{128}\b", portfile_path.read_text())
-    if not digests:
-        sys.exit(f"overlay port {port.name} has no source digest in its portfile")
-    if port.name not in declared:
-        sys.exit(f"overlay port {port.name} is not a dependency of the workspace")
-
-configuration = json.loads((repo / "api" / "vcpkg-configuration.json").read_text())
-baseline = configuration.get("default-registry", {}).get("baseline", "")
-if not re.fullmatch(r"[0-9a-f]{40}", baseline):
-    sys.exit("the default registry baseline is not a commit id")
-
-print(f"  {len(ports)} overlay port(s), baseline {baseline[:12]}")
-PY
+bun run - "$repo" <<'JS'
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+const repo = process.argv[2];
+for (const name of ["api/vcpkg.json", "api/vcpkg-configuration.json", "package.json"]) {
+  try { JSON.parse(readFileSync(join(repo, name), "utf8")); }
+  catch (error) { console.error(name + " is not valid JSON: " + error.message); process.exit(1); }
+}
+const manifest = JSON.parse(readFileSync(join(repo, "api/vcpkg.json"), "utf8"));
+const declared = new Set(manifest.dependencies.map((entry) => (typeof entry === "string" ? entry : entry.name)));
+const portsDir = join(repo, "vcpkg-ports");
+const ports = readdirSync(portsDir).filter((name) => statSync(join(portsDir, name)).isDirectory()).sort();
+if (ports.length === 0) { console.error("vcpkg-configuration.json names an overlay directory with no ports"); process.exit(1); }
+for (const port of ports) {
+  const specPath = join(portsDir, port, "vcpkg.json");
+  const portfilePath = join(portsDir, port, "portfile.cmake");
+  for (const [required, name] of [[specPath, "vcpkg.json"], [portfilePath, "portfile.cmake"]]) {
+    try { statSync(required); } catch { console.error("overlay port " + port + " is missing " + name); process.exit(1); }
+  }
+  const spec = JSON.parse(readFileSync(specPath, "utf8"));
+  const version = spec["version-semver"] || spec.version || spec["version-string"];
+  if (!version) { console.error("overlay port " + port + " declares no version"); process.exit(1); }
+  const digests = readFileSync(portfilePath, "utf8").match(/\b[0-9a-f]{128}\b/g);
+  if (!digests) { console.error("overlay port " + port + " has no source digest in its portfile"); process.exit(1); }
+  if (!declared.has(port)) { console.error("overlay port " + port + " is not a dependency of the workspace"); process.exit(1); }
+}
+const configuration = JSON.parse(readFileSync(join(repo, "api/vcpkg-configuration.json"), "utf8"));
+const baseline = (configuration["default-registry"] || {}).baseline || "";
+if (!/^[0-9a-f]{40}$/.test(baseline)) { console.error("the default registry baseline is not a commit id"); process.exit(1); }
+console.log("  " + ports.length + " overlay port(s), baseline " + baseline.slice(0, 12));
+JS
 
 note "the workspace configures"
 generator=()

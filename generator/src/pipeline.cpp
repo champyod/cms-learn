@@ -1,6 +1,11 @@
 #include <cms/generate/pipeline.hpp>
 
+#include <cms/generate/proof.hpp>
+
+#include <cms/generate/scoring.hpp>
+
 #include <algorithm>
+#include <charconv>
 #include <cstdint>
 #include <fstream>
 #include <sstream>
@@ -16,21 +21,31 @@
 #include <cms/db/connection.hpp>
 #include <cms/db/tables.hpp>
 #include <cms/db/transaction.hpp>
+#include <cms/db/settings_query.hpp>
 #include <cms/generate/planner.hpp>
 #include "json.hpp"
+#include "text.hpp"
 #include <cms/generate/sampler.hpp>
 
 namespace cms::generate {
 namespace {
 
+constexpr std::string_view SCORE_MODE_FIELD = "score_mode";
+constexpr std::string_view LANGUAGES_FIELD = "languages";
+constexpr std::string_view SCORE_MODE_BY_GROUPS = "subtasks";
 constexpr std::int16_t PLAN_STEP = 1;
 constexpr std::int16_t JUDGE_STEP = 2;
 constexpr std::int16_t SPECIFICATION_STEP = 3;
 constexpr std::int16_t SOLUTION_STEP = 5;
 constexpr std::int16_t TEST_PLAN_STEP = 6;
 constexpr std::int16_t CERTIFICATE_STEP = 7;
+/// A partial the proof refuses is asked for again, bounded: a wrong program cannot be talked into being right,
+/// so this loop only gives the step another answer to judge.
+constexpr std::size_t MAX_SOLUTION_ANSWERS = 3;
+
 constexpr std::string_view SPECIFICATION_KIND = "specification";
 constexpr std::string_view ORACLE_KIND = "oracle";
+constexpr std::string_view PROOF_KIND = "proof";
 constexpr std::string_view REFERENCE_KIND = "reference";
 constexpr std::string_view REFUSAL_KIND = "refusal";
 constexpr std::string_view AWAITING_EVIDENCE = "awaiting-evidence";
@@ -39,6 +54,28 @@ constexpr std::string_view FAILED = "failed";
 
 auto refused(std::string_view message) -> Error {
   return Error::make(ErrorCode::invalid_argument, message);
+}
+
+/// @brief The configured judge base, read once per job from the settings snapshot.
+auto read_base_time(cms::db::connection& database) -> Result<std::int64_t> {
+  const auto key = std::string{"judge.time_limit_ms"};
+  try {
+    for (const auto& row : database(cms::db::settings_snapshot_query())) {
+      if (std::string{row.key} == key) {
+        auto value = std::int64_t{0};
+        const auto text = std::string{row.valueText};
+        const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
+        if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size()) {
+          return std::unexpected(refused("setting judge.time_limit_ms holds " + text +
+                                         ", which is not a whole number of milliseconds"));
+        }
+        return value;
+      }
+    }
+  } catch (const std::exception& error) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));
+  }
+  return std::int64_t{1000};
 }
 
 /// @brief The specification step 3 recorded, with the limits it derived.
@@ -245,7 +282,56 @@ auto load_brief(cms::db::connection& database, const JobClaim& claim) -> Result<
                                    " version " + std::to_string(claim.task_version) +
                                    " declares no topic, so the brief cannot name the technique it teaches"));
   }
-  brief.technique = brief.topics.front();
+  for (const auto& row : database(sqlpp::select(cms::db::taskFieldValues.value)
+                                      .from(cms::db::taskFieldValues)
+                                      .where(cms::db::taskFieldValues.taskId == claim.task_id &&
+                                             cms::db::taskFieldValues.taskVersion ==
+                                                 static_cast<std::int64_t>(claim.task_version) &&
+                                             cms::db::taskFieldValues.fieldKey == SCORE_MODE_FIELD))) {
+    // The field's value is JSON, so a chosen value arrives quoted: unwrap it, because the score mode compares against
+    // the name the form's choices carry and not against a JSON literal.
+    auto text = std::string{row.value};
+    if (text.size() >= 2 && text.front() == '"' && text.back() == '"') {
+      text = text.substr(1, text.size() - 2);
+    }
+    brief.score_mode = text;
+  }
+  // A task that declares no score mode is not this step's to refuse: absence is caught where the score is actually
+  // written, and only a declared mode that contradicts the groups this pipeline builds is refused here.
+  if (!brief.score_mode.empty() && brief.score_mode != SCORE_MODE_BY_GROUPS) {
+    return std::unexpected(refused("task " + claim.task_id + " version " + std::to_string(claim.task_version) +
+                                   " counts its marks by " + brief.score_mode + ", and this pipeline builds a task " +
+                                   "from its groups: set the score mode to " + std::string{SCORE_MODE_BY_GROUPS} +
+                                   " to generate one"));
+  }
+
+  // The languages a draft declares are its own: a tag list on the task, so a task can be written in more than the
+  // languages its statement rows happen to be in. Each tag is resolved against the content below, which is what
+  // keeps a language's name out of this binary.
+  for (const auto& row : database(sqlpp::select(cms::db::taskFieldValues.value)
+                                      .from(cms::db::taskFieldValues)
+                                      .where(cms::db::taskFieldValues.taskId == claim.task_id &&
+                                             cms::db::taskFieldValues.taskVersion ==
+                                                 static_cast<std::int64_t>(claim.task_version) &&
+                                             cms::db::taskFieldValues.fieldKey == LANGUAGES_FIELD))) {
+    auto text = std::string{row.value};
+    if (text.size() >= 2 && text.front() == '"' && text.back() == '"') {
+      text = text.substr(1, text.size() - 2);
+    }
+    auto start = std::size_t{0};
+    while (start <= text.size()) {
+      const auto comma = text.find(',', start);
+      const auto piece = std::string{text.substr(start, comma == std::string::npos ? std::string::npos : comma - start)};
+      const auto tag = std::string{cms::generate::detail::trimmed(piece)};
+      if (!tag.empty() && std::find(brief.locales.begin(), brief.locales.end(), tag) == brief.locales.end()) {
+        brief.locales.emplace_back(tag);
+      }
+      if (comma == std::string::npos) {
+        break;
+      }
+      start = comma + 1;
+    }
+  }
 
   for (const auto& row : database(sqlpp::select(cms::db::taskStatements.locale)
                                       .from(cms::db::taskStatements)
@@ -315,8 +401,12 @@ auto run_pipeline(ModelClient& client, cms::db::connection& database, std::strin
     return std::unexpected(refuse(JUDGE_STEP, "judge", recorded_candidates.error()));
   }
   report.steps.emplace_back("judge");
+  const auto base_time = read_base_time(database);
+  if (!base_time) {
+    return std::unexpected(refuse(SPECIFICATION_STEP, "the judge base", base_time.error()));
+  }
 
-  const auto answer = specify_step3(client, chosen_of(*judged).plan);
+  auto answer = specify_step3(client, chosen_of(*judged).plan, brief->score_mode, brief->io, *base_time);
   if (!answer) {
     return std::unexpected(refuse(SPECIFICATION_STEP, "specification", answer.error()));
   }
@@ -328,11 +418,57 @@ auto run_pipeline(ModelClient& client, cms::db::connection& database, std::strin
   if (!checked) {
     return std::unexpected(refuse(SPECIFICATION_STEP, "specification", checked.error()));
   }
+  // A group is worth what its method is worth: every group names the cost class that earns it, and the pipeline
+  // spends the whole score across those classes from the weights in content. No task types its own numbers.
+  if (!answer->specification.subtasks.empty()) {
+    const auto weights = read_scoring_weights(facts.content_root);
+    if (!weights) {
+      return std::unexpected(refuse(SPECIFICATION_STEP, "the scoring weights", weights.error()));
+    }
+    auto classes = std::vector<std::string>{};
+    for (const auto& subtask : answer->specification.subtasks) {
+      // The model writes the class the way the cost vocabulary is spelled, `O(n)`; the weights are keyed by the
+      // form itself, `n`, and one normalisation serves both readers.
+      classes.push_back(cms::generate::canonical_form(subtask.method_class));
+    }
+    const auto points = derive_points(classes, *weights);
+    if (!points) {
+      return std::unexpected(refuse(SPECIFICATION_STEP, "the scoring weights", points.error()));
+    }
+    for (std::size_t index = 0; index < answer->specification.subtasks.size(); ++index) {
+      answer->specification.subtasks[index].points = (*points)[index];
+    }
+  }
+
   const auto recorded_specification = ports.specifications.record(claim.id, *answer, *checked);
   if (!recorded_specification) {
     return std::unexpected(refuse(SPECIFICATION_STEP, "specification", recorded_specification.error()));
   }
   report.steps.emplace_back("specification");
+
+  // A deployment with a prover establishes the algorithm's properties before any statement is written; one without
+  // records no proof, and the certificate it later carries says nothing about them.
+  if (ports.prover != nullptr) {
+    // The proof is asked of the stage's own model when a deployment names one: a stage that needs an argument and a
+    // stage that needs strict JSON are not always served by the same model.
+    const auto proof = write_proof(ports.proof_model != nullptr ? *ports.proof_model : client, answer->specification,
+                                   chosen_of(*judged).plan.intended_complexity, *ports.prover);
+    if (!proof) {
+      return std::unexpected(refuse(SPECIFICATION_STEP, "the proof", proof.error()));
+    }
+    const auto recorded_proof = ports.artefacts.record(
+        claim.id, {Artefact{.step = SPECIFICATION_STEP,
+                            .kind = std::string{PROOF_KIND},
+                            .locale = {},
+                            .home = ArtefactHome::row,
+                            .object_key = {},
+                            .bytes = proof->source,
+                            .call = proof->call}});
+    if (!recorded_proof) {
+      return std::unexpected(refuse(SPECIFICATION_STEP, "the proof", recorded_proof.error()));
+    }
+    report.steps.emplace_back("proof");
+  }
 
   const auto second = run_second_half(client, database, worker, claim, ports, facts);
   if (!second) {
@@ -385,7 +521,7 @@ auto run_second_half(ModelClient& client, cms::db::connection& database, std::st
   if (!chosen) {
     return std::unexpected(refuse(STATEMENT_STEP, "the plan", chosen.error()));
   }
-  const auto technique = read_technique_names(facts.content_root / "topics.json", brief->technique);
+  const auto technique = read_technique_names(facts.content_root / "topics.json", brief->topics.front());
   if (!technique) {
     return std::unexpected(refuse(STATEMENT_STEP, "the technique", technique.error()));
   }
@@ -417,6 +553,14 @@ auto run_second_half(ModelClient& client, cms::db::connection& database, std::st
   if (!trap) {
     return std::unexpected(refuse(STATEMENT_STEP, "the plan", trap.error()));
   }
+  const auto setting = setting_sentence(chosen->plan_json);
+  if (!setting) {
+    return std::unexpected(refuse(STATEMENT_STEP, "the plan", setting.error()));
+  }
+  const auto setting_names = setting_names_sentence(chosen->plan_json);
+  if (!setting_names) {
+    return std::unexpected(refuse(STATEMENT_STEP, "the plan", setting_names.error()));
+  }
   const auto request = read_statement_request(ports.client, claim.id);
   if (!request) {
     return std::unexpected(refuse(STATEMENT_STEP, "the request", request.error()));
@@ -424,7 +568,9 @@ auto run_second_half(ModelClient& client, cms::db::connection& database, std::st
   const auto statement_input = StatementInput{.specification = specification->specification,
                                               .trap = *trap,
                                               .technique = *technique,
-                                              .locales = locales};
+                                              .locales = locales,
+                                              .candidate_setting = *setting,
+                                              .candidate_setting_names = *setting_names};
   const auto written = write_statement(client, statement_input, *oracle_check);
   if (!written) {
     return std::unexpected(refuse(STATEMENT_STEP, "statement", written.error()));
@@ -453,10 +599,6 @@ auto run_second_half(ModelClient& client, cms::db::connection& database, std::st
     }
   }
 
-  const auto solutions = write_solutions(client, specification->specification, oracle->bytes);
-  if (!solutions) {
-    return std::unexpected(refuse(SOLUTION_STEP, "solution", solutions.error()));
-  }
   auto cases = std::vector<SmallCase>{};
   for (const auto& subtask : specification->specification.subtasks) {
     const auto admitted = admissible_cases(specification->specification, subtask);
@@ -465,8 +607,23 @@ auto run_second_half(ModelClient& client, cms::db::connection& database, std::st
     }
     cases.insert(cases.end(), admitted->begin(), admitted->end());
   }
-  const auto proofs = check_solutions(*solutions, specification->specification, oracle->bytes, cases,
-                                      specification->time_limit_ms);
+  // A program the proof refuses is a fault of that answer, not a verdict on the task: the same question is asked
+  // again, up to a bounded count, and the refusal is reported only once every answer failed the proof. Nothing is
+  // repaired here, so a program this records is always one the model actually wrote and the proof actually passed.
+  auto solutions = Result<Step5Answer>{std::unexpected(Error::make(ErrorCode::unavailable, "no answer yet"))};
+  auto proofs = Result<std::vector<PartialProof>>{std::unexpected(Error::make(ErrorCode::unavailable, "no answer yet"))};
+  for (std::size_t attempt = 1; attempt <= MAX_SOLUTION_ANSWERS; ++attempt) {
+    solutions = write_solutions(client, specification->specification, oracle->bytes);
+    if (!solutions) {
+      return std::unexpected(refuse(SOLUTION_STEP, "solution", solutions.error()));
+    }
+    proofs = check_solutions(*solutions, specification->specification, oracle->bytes, cases,
+                             specification->time_limit_ms);
+    if (proofs) {
+      break;
+    }
+    report.steps.emplace_back("solution attempt " + std::to_string(attempt) + " was refused again");
+  }
   if (!proofs) {
     return std::unexpected(refuse(SOLUTION_STEP, "solution", proofs.error()));
   }

@@ -1,4 +1,4 @@
-# 0065 — The visual direction comes from the decision record
+# 0075 — The visual direction comes from the decision record
 
 Status: accepted in part; supersedes §1 of 0002 where the record has decided, and leaves the rest open
 

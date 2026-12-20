@@ -16,7 +16,9 @@
 
 #include <cms/api/audit.hpp>
 #include <cms/api/authorize.hpp>
+#include <cms/api/difficulty.hpp>
 #include <cms/api/form_body.hpp>
+#include <cms/api/settings_defaults.hpp>
 #include <cms/capability.hpp>
 #include <cms/db/field_advice.hpp>
 #include <cms/db/tables.hpp>
@@ -28,13 +30,23 @@ constexpr std::string_view STATUS_DRAFT = "draft";
 constexpr std::string_view VERIFICATION_PENDING = "pending";
 constexpr std::string_view CHECKER_TOKEN = "token";
 constexpr std::string_view ORIGIN_ORIGINAL = "original";
-constexpr std::int64_t DEFAULT_TIME_LIMIT_MS = 1000;
-constexpr std::int64_t DEFAULT_MEMORY_USED_LIMIT_MB = 256;
-constexpr std::int64_t DEFAULT_MEMORY_RESERVED_LIMIT_MB = 512;
+constexpr std::string_view TIME_LIMIT_KEY = "judge.time_limit_ms";
+constexpr std::string_view MEMORY_USED_KEY = "judge.memory_bytes";
+constexpr std::string_view MEMORY_RESERVED_KEY = "judge.memory_reserved_bytes";
+constexpr std::int64_t BYTES_PER_MIB = 1024 * 1024;
 
 auto to_int(std::string_view text, std::int64_t& number) -> bool {
   const auto parsed = std::from_chars(text.begin(), text.end(), number);
   return parsed.ec == std::errc{} && parsed.ptr == text.end();
+}
+
+/// A byte setting read as the megabyte column a task row stores.
+///
+/// The settings catalogue speaks bytes, because a judge limit is a byte count; the task table speaks
+/// megabytes, because a contest limit is a round number an organiser recognises. One conversion, here, so a
+/// change to either side cannot silently become a hundredfold limit.
+auto setting_mib(const SettingsSnapshot& settings, std::string_view key) -> std::int64_t {
+  return setting_int(settings, key) / BYTES_PER_MIB;
 }
 
 /// One submitted field value: the text the form carried, and the artefact id when the field is a file.
@@ -215,8 +227,8 @@ auto read_task_types(db::connection& database) -> Result<std::vector<TaskTypeRow
   return types;
 }
 
-auto save_task_draft(db::connection& database, const Actor& actor, std::string_view body)
-    -> Result<std::string> {
+auto save_task_draft(db::connection& database, const SettingsSnapshot& settings, const Actor& actor,
+                     std::string_view body) -> Result<std::string> {
   const auto allowed = authorize(database, actor.kind, actor.id, Capability::content_write);
   if (!allowed) {
     return std::unexpected(allowed.error());
@@ -301,10 +313,13 @@ auto save_task_draft(db::connection& database, const Actor& actor, std::string_v
                                        "a draft needs both titles; the missing one is a required column"));
   }
   auto difficulty = std::int64_t{0};
-  if (!to_int(std::string{form_field(body, DIFFICULTY_KEY)}, difficulty) || difficulty < 800 ||
-      difficulty > 3500 || difficulty % 100 != 0) {
+  if (!to_int(std::string{form_field(body, DIFFICULTY_KEY)}, difficulty) ||
+      difficulty < DIFFICULTY_MINIMUM || difficulty > DIFFICULTY_MAXIMUM ||
+      difficulty % DIFFICULTY_STEP != 0) {
     return std::unexpected(Error::make(
-        ErrorCode::invalid_argument, "the difficulty must be a band edge between 800 and 3500"));
+        ErrorCode::invalid_argument,
+        "the difficulty must be a band edge between " + std::to_string(DIFFICULTY_MINIMUM) + " and " +
+            std::to_string(DIFFICULTY_MAXIMUM)));
   }
 
   auto id = slug_of(title_en);
@@ -314,9 +329,9 @@ auto save_task_draft(db::connection& database, const Actor& actor, std::string_v
         db::tasks.taskType = std::optional<std::string>{type_id},
         db::tasks.status = std::string{STATUS_DRAFT}, db::tasks.titleEn = title_en,
         db::tasks.titleTh = title_th, db::tasks.difficulty = difficulty,
-        db::tasks.timeLimitMs = DEFAULT_TIME_LIMIT_MS,
-        db::tasks.memoryUsedLimitMb = DEFAULT_MEMORY_USED_LIMIT_MB,
-        db::tasks.memoryReservedLimitMb = DEFAULT_MEMORY_RESERVED_LIMIT_MB,
+        db::tasks.timeLimitMs = setting_int(settings, TIME_LIMIT_KEY),
+        db::tasks.memoryUsedLimitMb = setting_mib(settings, MEMORY_USED_KEY),
+        db::tasks.memoryReservedLimitMb = setting_mib(settings, MEMORY_RESERVED_KEY),
         db::tasks.checker = std::string{CHECKER_TOKEN},
         db::tasks.origin = std::string{ORIGIN_ORIGINAL},
         db::tasks.verification = std::string{VERIFICATION_PENDING},

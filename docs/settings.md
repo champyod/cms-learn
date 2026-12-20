@@ -78,6 +78,27 @@ that entry carries.
 | `site.registration_domain_allowlist` | text | operator | empty | hot |
 | `site.registration_requires_approval` | bool | operator | `true` | hot |
 | `site.registration_requires_email` | bool | operator | `true` | hot |
+| `site.retention_notice` | text | public | `A learner's data is kept while the account exists, deleted with it, and a request to remove it may be made at any time.` | hot |
+
+The retention notice is the public sentence a guardian reads on the signup page and on the policy page.
+ADR 0064 decides the rule — data lives as long as the account does — and a school replaces this sentence
+in its own voice; both pages read the same setting, so they cannot say different things.
+
+`site.name` is rendered, autoescaped, in every page's title and header, and is also the name in the
+verification mail's subject line; it is capped at 120 code points with control characters refused at write
+(ADR 0072).
+
+`site.tagline` is rendered, autoescaped, under the brand in the header of every page when non-empty and
+omitted when empty; it is capped at 160 code points with control characters refused at write (ADR 0072).
+
+`site.base_url` is empty or a bare `http://` or `https://` origin; when set it supplies the verification
+mail link and the canonical page link (ADR 0072).
+
+`site.contact_email` is empty or a single bare email address; when set it renders as an escaped `mailto:`
+link in the shared footer (ADR 0072).
+
+`site.locale_default` is `th` or `en` and applies only when the request names neither `?lang=` nor an
+`Accept-Language` preference (ADR 0072).
 
 ### Brand and navigation
 
@@ -124,6 +145,14 @@ panel cannot turn a navigation entry into a link to another site.
 | `content.markdown_enabled` | bool | operator | `true` | hot |
 | `content.assets_path` | text | public | `/cdn` | hot |
 | `content.assets_cache_seconds` | int | operator | `31536000` | hot |
+| `tasks.approval_mode` | text | operator | `off` | hot |
+
+`tasks.approval_mode` decides whether a generated task (origin `ai`) must be approved before it can be
+published: `off` requires no approval; `learner` requires it only for a generated task requested by a
+learner (that request path is not built yet, so no task qualifies today); `all` requires it for every
+generated task. Any other value is refused when the setting is written, naming those three. Approval is
+recorded on the task row (`approved_by`, `approved_at`), and a generated task that still needs approval
+stays out of the published queries.
 
 `content.assets_path` is the prefix under which immutable public objects are reachable. The api owns
 that path rather than the proxy, because the value must change from the panel without a reload; the
@@ -157,11 +186,14 @@ why it is not offered as a setting.
 
 | Key | Kind | Tier | Default | Reload |
 |---|---|---|---|---|
+| `judge.cpp_standard` | text | operator | `gnu++17` | hot |
+| `judge.verdict_detail` | int | operator | `3` | hot |
 | `judge.enabled` | bool | operator | `true` | hot |
 | `judge.concurrency` | int | operator | `4` | restart |
-| `judge.time_limit_ms` | int | operator | `2000` | hot |
+| `judge.time_limit_ms` | int | operator | `1000` | hot |
 | `judge.wall_limit_ms` | int | operator | `10000` | hot |
 | `judge.memory_bytes` | int | operator | `268435456` | hot |
+| `judge.memory_reserved_bytes` | int | operator | `536870912` | hot |
 | `judge.stack_bytes` | int | operator | `67108864` | hot |
 | `judge.disk_bytes` | int | operator | `67108864` | hot |
 | `judge.process_limit` | int | operator | `32` | hot |
@@ -172,6 +204,13 @@ why it is not offered as a setting.
 
 The sandbox image digest is not here: it belongs to the release, and a judge that runs a different
 image from the one the release names is a defect, not a preference.
+
+`judge.verdict_detail` is how much of a failing case a verdict shows: `1` the verdict's word only,
+`2` the failing case named, `3` the failing case named with its runtime, and `4` the failing case with
+its input, expected output and actual output. Level `4` is the only level that hands a learner a
+hidden case's data, so `3` is the default: naming the case and its time teaches without giving the
+judging data away. A task may override it per task through the `verdict_detail` task field, and a
+value outside `1`–`4` is refused by name at the judge rather than silently defaulted.
 
 ### Sessions and access
 
@@ -238,6 +277,11 @@ image from the one the release names is a defect, not a preference.
 | `backup.offsite_access_key_id` | text | secret | empty | hot |
 | `backup.offsite_secret_access_key` | text | secret | empty | hot |
 
+The offsite URL is declared and read like any other text setting. The two credentials beside it are
+catalogued and undeclared on purpose: a declaration carries a default, and a default for a credential is
+a credential in git. `check:settings` therefore lists both as catalogued-but-unread, with that reason
+beside each key, and the offsite surface that would read them is not in this tree yet.
+
 ### Feature switches
 
 | Key | Kind | Tier | Default | Reload |
@@ -252,6 +296,11 @@ image from the one the release names is a defect, not a preference.
 A feature switch hides an entry point and refuses its routes. It does not delete data and it does not
 skip an authorization check; turning `features.forum` off must not become a way to make a permission
 disappear.
+
+`features.practice` is read by the practice list route, which answers 404 when it is off. The other five
+(`contests`, `forum`, `certificates`, `search`, `profile_editing`) name surfaces this backend does not serve
+yet: they are declared so an operator's intent can be recorded now, and a surface that ships has to read its
+switch before it is announced, because a switch no route reads is a promise nobody keeps.
 
 ## How a value travels
 
@@ -269,6 +318,20 @@ disappear.
    missed.
 5. **Audit.** The trigger writes `settings_audit` with the tier, kind and value; a `secret` value is
    replaced by `<redacted>` on both sides of the change.
+
+### A change repaints one region
+
+`POST /settings` answers one of two things. A plain form post gets a 303 to `/settings`, which is what a
+client without a fragment asks for. A request carrying `HX-Request: true` gets the group the change
+touched and nothing else: the markup `api/include/cms/api/settings_region.hpp` holds, wrapped in the
+element `id="settings-region"`, sent with the settings version it answers from in
+`x-cms-settings-version`. The same region is served by `GET /settings/region?group=<group>`, so a client
+can repaint without writing, and an unauthenticated request there answers 401 rather than a redirect,
+because a fragment cannot send the page it will replace to the sign-in page.
+
+The shell — header, navigation, footer, group tabs — is not rendered by that path: one change costs one
+partial response and one repaint. `settings_route_test.sh` holds the routes to it: the fragment answer
+carries no doctype, the page answer still does.
 
 The CLI and the panel are both thin clients of that service. Neither owns a second code path, which is
 what makes "customisable from the panel" and "customisable from the CLI" the same claim rather than

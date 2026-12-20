@@ -42,6 +42,15 @@ inline auto learner_exists(db::connection& database, std::string_view learner_id
                                .where(db::learnerAccounts.id == std::string{learner_id}));
 }
 
+inline auto learner_handle_held_by_another(db::connection& database, std::string_view handle,
+                                           std::string_view learner_id) -> bool {
+  const auto one = sqlpp::value(1);
+  return any_row(database, sqlpp::select(sqlpp::count(one).as(row_count))
+                               .from(db::learnerAccounts)
+                               .where(db::learnerAccounts.handle == std::string{handle} &&
+                                      db::learnerAccounts.id != std::string{learner_id}));
+}
+
 inline auto learner_has_email(db::connection& database, std::string_view learner_id) -> bool {
   const auto one = sqlpp::value(1);
   return any_row(database, sqlpp::select(sqlpp::count(one).as(row_count))

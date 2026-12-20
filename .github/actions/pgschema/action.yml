@@ -1,0 +1,19 @@
+# The schema tool every gate that reads deploy/plan needs.
+#
+# tools/pinned-pgschema.sh is the only place that decides which pgschema runs; it resolves the version
+# docs/dependencies.md pins and refuses anything else. This action gives it the one thing it cannot find on a
+# runner whose image ships no pgschema: a binary. The download lives in the tool's `--install` mode, so the
+# version assertion stays where the resolution already is, and every job that needs the tool includes this
+# one step instead of writing its own curl.
+name: pinned pgschema
+description: Provides the pgschema release docs/dependencies.md pins, verified against deploy/schema/Dockerfile
+runs:
+  using: composite
+  steps:
+    - name: install and assert the pin
+      shell: bash
+      run: |
+        set -euo pipefail
+        dir="$(bash "${GITHUB_WORKSPACE}/tools/pinned-pgschema.sh" --install "${RUNNER_TEMP}/pgschema-bin")"
+        printf '%s\n' "${dir}" >> "${GITHUB_PATH}"
+        "${dir}/pgschema" --version

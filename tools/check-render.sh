@@ -63,7 +63,8 @@ PGHOST="$work" PGPORT="$port" PGDATABASE="$database" PGUSER=postgres \
   || { echo "  [!!] apply-plan failed"; tail -5 "$work/apply.log"; exit 1; }
 
 export CMSLEARN_DATABASE_URL="host=$work port=$port dbname=$database user=postgres"
-"$seeder" --content "$repo/content" >"$work/seed.log" 2>&1 \
+env -u CMSLEARN_S3_ENDPOINT -u CMSLEARN_S3_REGION -u CMSLEARN_S3_BUCKET -u CMSLEARN_S3_ACCESS_KEY_ID -u CMSLEARN_S3_SECRET_ACCESS_KEY \
+  "$seeder" --content "$repo/content" >"$work/seed.log" 2>&1 \
   || { echo "  [!!] the seeder failed"; tail -5 "$work/seed.log"; exit 1; }
 
 stage_title="$(psql_db 'SELECT title_th FROM track_stages ORDER BY track_id, position LIMIT 1')"

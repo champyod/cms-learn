@@ -73,20 +73,14 @@ function Body({ mode, data }: { mode: Mode; data: GenerateFixture }) {
         {mode === "template" ? (
           <>
             {when(mode, "has_live")}
-            <p className="mt-4 text-sm opacity-70" id="generation-live" data-stream={slot(mode, "live_stream", data.live_stream)}>
+            <p
+              className="mt-4 text-sm opacity-70"
+              id="generation-live"
+              data-stream={slot(mode, "live_stream", data.live_stream)}
+            >
               {slot(mode, "live_hint", data.live_hint)}
             </p>
             {endWhen(mode)}
-          </>
-        ) : (
-          data.has_live && (
-            <p className="mt-4 text-sm opacity-70" id="generation-live" data-stream={data.live_stream}>
-              {data.live_hint}
-            </p>
-          )
-        )}
-        {mode === "template" ? (
-          <>
             {when(mode, "has_jobs")}
             <RepeatList
               mode={mode}
@@ -101,17 +95,18 @@ function Body({ mode, data }: { mode: Mode; data: GenerateFixture }) {
                 <article className="card border border-base-300 bg-base-200">
                   <div className="card-body gap-2">
                     <header className="flex items-center justify-between gap-3">
-                      <span className="font-mono text-sm">{job.task_id}</span>
-                      <span className="badge badge-outline">{job.state}</span>
+                      <span className="font-mono text-sm">{slot(mode, "job.task_id", job.task_id)}</span>
+                      <span className="badge badge-outline">{slot(mode, "job.state", job.state)}</span>
                     </header>
                     <p className="text-sm opacity-70">
-                      {job.steps_done} · <span className="font-mono">{job.steps_line}</span>
+                      {slot(mode, "job.steps_done", job.steps_done)} ·{" "}
+                      <span className="font-mono">{slot(mode, "job.steps_line", job.steps_line)}</span>
                     </p>
-                    {job.has_refusal ? (
-                      <p className="text-sm text-error">
-                        {data.refusal_label}: {job.refusal}
-                      </p>
-                    ) : null}
+                    {when(mode, "job.has_refusal")}
+                    <p className="text-sm text-error">
+                      {slot(mode, "refusal_label", data.refusal_label)}: {slot(mode, "job.refusal", job.refusal)}
+                    </p>
+                    {endWhen(mode)}
                   </div>
                 </article>
               )}
@@ -120,29 +115,38 @@ function Body({ mode, data }: { mode: Mode; data: GenerateFixture }) {
             <p className="mt-4 opacity-70">{slot(mode, "empty_label", data.empty_label)}</p>
             {endWhen(mode)}
           </>
-        ) : jobsShown && data.jobs.length > 0 ? (
-          <div className="mt-6 grid gap-4">
-            {data.jobs.map((job) => (
-              <article className="card border border-base-300 bg-base-200" key={job.id}>
-                <div className="card-body gap-2">
-                  <header className="flex items-center justify-between gap-3">
-                    <span className="font-mono text-sm">{job.task_id}</span>
-                    <span className="badge badge-outline">{job.state}</span>
-                  </header>
-                  <p className="text-sm opacity-70">
-                    {job.steps_done} · <span className="font-mono">{job.steps_line}</span>
-                  </p>
-                  {job.has_refusal ? (
-                    <p className="text-sm text-error">
-                      {data.refusal_label}: {job.refusal}
-                    </p>
-                  ) : null}
-                </div>
-              </article>
-            ))}
-          </div>
         ) : (
-          <p className="mt-4 opacity-70">{data.empty_label}</p>
+          <>
+            {data.has_live && (
+              <p className="mt-4 text-sm opacity-70" id="generation-live" data-stream={data.live_stream}>
+                {data.live_hint}
+              </p>
+            )}
+            {jobsShown && data.jobs.length > 0 ? (
+              <div className="mt-6 grid gap-4">
+                {data.jobs.map((job) => (
+                  <article className="card border border-base-300 bg-base-200" key={job.id}>
+                    <div className="card-body gap-2">
+                      <header className="flex items-center justify-between gap-3">
+                        <span className="font-mono text-sm">{job.task_id}</span>
+                        <span className="badge badge-outline">{job.state}</span>
+                      </header>
+                      <p className="text-sm opacity-70">
+                        {job.steps_done} · <span className="font-mono">{job.steps_line}</span>
+                      </p>
+                      {job.has_refusal ? (
+                        <p className="text-sm text-error">
+                          {data.refusal_label}: {job.refusal}
+                        </p>
+                      ) : null}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-4 opacity-70">{data.empty_label}</p>
+            )}
+          </>
         )}
       </section>
       {mode === "template" && <script src="/static/generation.js" defer />}

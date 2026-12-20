@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include <cms/api/actor.hpp>
+#include <cms/api/mailer.hpp>
 #include <cms/db/connection.hpp>
 #include <cms/error.hpp>
 #include <cms/settings_snapshot.hpp>
@@ -14,24 +15,45 @@ namespace cms::api {
 /// The handle of the one system account bootstrap creates; the socket resolves its caller by it.
 constexpr std::string_view BOOTSTRAP_SYSTEM_HANDLE = "system:bootstrap";
 
+/// The prefix a closed account's handle carries; `sign_up` refuses it so nobody registers a tombstone.
+constexpr std::string_view TOMBSTONE_HANDLE_PREFIX = "closed-";
+
 /// @brief What a completed signup produced.
 struct SignupOutcome {
   std::string principal_id;
   bool mail_sent{false};
 };
 
+/// @brief Builds the verification message from the stored `site.name`, matching the default when it is absent.
+///
+/// @param settings The snapshot the site name is read from.
+/// @param email The address the message goes to.
+/// @param token The verification code the learner enters.
+/// @return The message whose subject names the site and whose body carries the code.
+///
+/// The subject is "Your " + name + " verification code". A stored name that breaks the `site.name` value rule
+/// — `key_refusal("site.name", name)` is non-empty — or is empty falls back to the declared default, so a
+/// snapshot bypassing the write path cannot inject a header line.
+[[nodiscard]] MailMessage verification_mail(const SettingsSnapshot& settings,
+                                             std::string_view email, std::string_view token);
+
 /// @brief Creates a pending account, issues a verification token and mails it when mail is enabled.
 ///
 /// @param database The connection; the caller owns the transaction.
 /// @param settings The snapshot the registration policy is read from.
 /// @param email The address being registered.
-/// @param handle The account's handle, which the schema checks for shape.
+/// @param handle The account's handle, which the schema checks for shape and which may not begin with
+/// `closed-`.
 /// @return The new principal's id and whether the message went out.
 ///
 /// Emails the token when mail is enabled; when it is not — the default — the account still exists and
-/// an operator issues the link through the admin channel.
+/// an operator issues the link through the admin channel. A handle beginning with `closed-` is refused
+/// by name, because that prefix marks a closed account's tombstone.
+/// @param organisation_id The school the learner picked; empty is the external case — no row behind the
+/// account, which is a fact about the key rather than a second column.
 [[nodiscard]] Result<SignupOutcome> sign_up(db::connection& database, const SettingsSnapshot& settings,
-                                           std::string_view email, std::string_view handle);
+                                           std::string_view email, std::string_view handle,
+                                           std::string_view organisation_id = {});
 
 /// @brief Issues a fresh verification token for a pending account and returns it.
 /// @return The token to deliver, which is never stored — only its hash is.

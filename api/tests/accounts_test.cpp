@@ -1,6 +1,7 @@
 #include "live_database.hpp"
 
 #include <cms/api/accounts.hpp>
+#include <cms/api/auth.hpp>
 #include <cms/api/authorize.hpp>
 #include <cms/api/settings_defaults.hpp>
 #include <cms/db/connection.hpp>
@@ -8,9 +9,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <drogon/orm/DbClient.h>
 #include <sqlpp23/sqlpp23.h>
@@ -28,7 +32,80 @@ auto registration_settings(bool requires_approval, bool requires_email = true) -
   return snapshot;
 }
 
+auto site_name_settings(std::string_view name) -> cms::SettingsSnapshot {
+  auto snapshot = cms::SettingsSnapshot{1, {}};
+  snapshot.values.emplace("site.name", std::string{name});
+  return snapshot;
+}
+
+auto has_line_break(std::string_view text) -> bool {
+  return text.find('\r') != std::string_view::npos || text.find('\n') != std::string_view::npos;
+}
+
+auto base_url_settings(std::string_view base_url) -> cms::SettingsSnapshot {
+  auto snapshot = cms::SettingsSnapshot{1, {}};
+  snapshot.values.emplace("site.base_url", std::string{base_url});
+  return snapshot;
+}
+
 }  // namespace
+
+TEST_CASE("the verification mail names the default site when no name is stored", "[accounts][unit]") {
+  const auto snapshot = cms::SettingsSnapshot{1, {}};
+  const auto message = cms::api::verification_mail(snapshot, "student@example.org", "abc123");
+
+  CHECK(message.to == std::string{"student@example.org"});
+  CHECK(message.subject == std::string{"Your CMS Learn verification code"});
+  CHECK(message.body == std::string{"Enter this code to verify your address: abc123"});
+}
+
+TEST_CASE("the verification mail subject carries the stored site name", "[accounts][unit]") {
+  const auto message = cms::api::verification_mail(site_name_settings("Example Academy"),
+                                                  "student@example.org", "abc123");
+
+  CHECK(message.subject == std::string{"Your Example Academy verification code"});
+  CHECK(message.body.find("abc123") != std::string::npos);
+}
+
+TEST_CASE("a site name with line breaks cannot inject a mail header line", "[accounts][unit]") {
+  const auto message = cms::api::verification_mail(
+      site_name_settings("Evil\r\nBcc: victim@example.org"), "student@example.org", "abc123");
+
+  CHECK(!has_line_break(message.subject));
+  CHECK(!has_line_break(message.body));
+  CHECK(message.subject == std::string{"Your CMS Learn verification code"});
+}
+
+TEST_CASE("an empty stored site name falls back to the declared default", "[accounts][unit]") {
+  const auto message = cms::api::verification_mail(site_name_settings(""), "student@example.org", "abc123");
+
+  CHECK(message.subject == std::string{"Your CMS Learn verification code"});
+}
+
+TEST_CASE("a verification mail without a base URL carries no verification link", "[accounts][unit]") {
+  const auto message = cms::api::verification_mail(cms::SettingsSnapshot{1, {}}, "student@example.org", "abc123");
+
+  CHECK(message.body == std::string{"Enter this code to verify your address: abc123"});
+  CHECK(message.body.find("Verify:") == std::string::npos);
+}
+
+TEST_CASE("a stored base URL adds an absolute verification link beside the code", "[accounts][unit]") {
+  const auto message = cms::api::verification_mail(base_url_settings("https://school.example"),
+                                                  "student@example.org", "abc123");
+
+  CHECK(message.body.find("Enter this code to verify your address: abc123") != std::string::npos);
+  CHECK(message.body.find("\nVerify: https://school.example/verify?token=abc123") != std::string::npos);
+}
+
+TEST_CASE("an invalid stored base URL places no link in the verification mail", "[accounts][unit]") {
+  const auto message = cms::api::verification_mail(base_url_settings("https://evil.test/path\r\nX: y"),
+                                                  "student@example.org", "abc123");
+
+  CHECK(message.body == std::string{"Enter this code to verify your address: abc123"});
+  CHECK(message.body.find("Verify:") == std::string::npos);
+  CHECK(message.body.find('\r') == std::string::npos);
+  CHECK(message.body.find('\n') == std::string::npos);
+}
 
 TEST_CASE("a signup is verified, approved, and only then opens a session", "[accounts][live]") {
   if (std::getenv("CMSLEAN_TEST_DSN") == nullptr) {
@@ -143,6 +220,46 @@ TEST_CASE("with the email switch off a learner registers without an address", "[
     found = true;
   }
   CHECK(found);
+}
+
+TEST_CASE("a signup records the school it picks, and no school is the external case", "[accounts][live]") {
+  if (std::getenv("CMSLEAN_TEST_DSN") == nullptr) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+
+  auto database = cms::test::live_database();
+  const auto settings = registration_settings(false);
+  const auto organisation_id = std::string{"77777777-8888-4999-8aaa-bbbbbbbbbbbb"};
+
+  database(sqlpp::insert_into(cms::db::organisations).set(
+      cms::db::organisations.id = organisation_id,
+      cms::db::organisations.name = std::string{"Demonstration School"}));
+
+  const auto enrolled =
+      cms::api::sign_up(database, settings, "enrolled@example.org", "enrolled_one", organisation_id);
+  REQUIRE(enrolled.has_value());
+  auto picked = std::string{};
+  auto enrolled_row_found = false;
+  for (const auto& row : database(sqlpp::select(cms::db::learnerAccounts.organisationId)
+                                      .from(cms::db::learnerAccounts)
+                                      .where(cms::db::learnerAccounts.id == enrolled->principal_id))) {
+    enrolled_row_found = true;
+    REQUIRE(row.organisationId.has_value());
+    picked = std::string{*row.organisationId};
+  }
+  CHECK(enrolled_row_found);
+  CHECK(picked == organisation_id);
+
+  const auto external = cms::api::sign_up(database, settings, "external@example.org", "external_one", "");
+  REQUIRE(external.has_value());
+  auto external_row_found = false;
+  for (const auto& row : database(sqlpp::select(cms::db::learnerAccounts.organisationId)
+                                      .from(cms::db::learnerAccounts)
+                                      .where(cms::db::learnerAccounts.id == external->principal_id))) {
+    external_row_found = true;
+    CHECK(!row.organisationId.has_value());
+  }
+  CHECK(external_row_found);
 }
 
 TEST_CASE("an address outside the allowlist is refused", "[accounts][live]") {
@@ -298,4 +415,89 @@ TEST_CASE("a system account holds every capability and an unknown one holds none
       cms::api::load_capabilities(database, "admin", "99999999-0000-4000-8000-000000000000");
   REQUIRE(!missing.has_value());
   CHECK(missing.error().code == cms::ErrorCode::not_found);
+}
+
+TEST_CASE("a wrong password waits longer each time and the right one is never locked out",
+          "[accounts][live]") {
+  if (std::getenv("CMSLEAN_TEST_DSN") == nullptr) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+
+  auto database = cms::test::live_database();
+  const auto settings = registration_settings(false);
+
+  const auto learner_id = std::string{"b0000009-1111-4111-8111-000000000009"};
+  const auto learner_email = std::string{"delay-probe@example.org"};
+  const auto right_password = std::string{"correct horse battery staple"};
+  database.execute_text("DELETE FROM sign_in_failures WHERE account_id = $1::uuid", {learner_id});
+  database.execute_text("DELETE FROM learner_accounts WHERE id = $1::uuid", {learner_id});
+  database.execute_text(
+      "INSERT INTO learner_accounts (id, handle, email, status) "
+      "VALUES ($1::uuid, 'delay_probe', $2, 'active')",
+      {learner_id, learner_email});
+  const auto stored = cms::api::set_password(
+      database, settings, learner_id, right_password,
+      cms::api::Actor{.kind = std::string{"learner"}, .id = learner_id}, "api");
+  REQUIRE(stored.has_value());
+
+  auto waits = std::vector<std::int64_t>{};
+  const auto recorder = [&waits](std::int64_t seconds) { waits.push_back(seconds); };
+
+  auto refusal = std::string{};
+  for (auto attempt = 1; attempt <= 8; ++attempt) {
+    const auto rejected = cms::api::authenticate(database, learner_email, "wrong password", recorder);
+    REQUIRE(!rejected.has_value());
+    CHECK(rejected.error().code == cms::ErrorCode::permission_denied);
+    // One sentence for every count, and no number in it: the refusal must not become an enumeration aid.
+    if (attempt == 1) {
+      refusal = rejected.error().message;
+    }
+    CHECK(rejected.error().message == refusal);
+    CHECK(rejected.error().message.find(std::to_string(attempt)) == std::string::npos);
+    CHECK(waits.size() == static_cast<std::size_t>(attempt));
+  }
+  CHECK((waits == std::vector<std::int64_t>{1, 2, 4, 8, 16, 32, 60, 60}));
+
+  auto counted = std::int64_t{0};
+  for (const auto& row : database(sqlpp::select(cms::db::signInFailures.failures)
+                                      .from(cms::db::signInFailures)
+                                      .where(cms::db::signInFailures.accountId == learner_id))) {
+    counted = row.failures;
+  }
+  CHECK(counted == 8);
+
+  auto status = std::string{};
+  for (const auto& row : database(sqlpp::select(cms::db::learnerAccounts.status)
+                                      .from(cms::db::learnerAccounts)
+                                      .where(cms::db::learnerAccounts.id == learner_id))) {
+    status = std::string{row.status};
+  }
+  // Eight failures changed nothing but the wait: the account is still active, not locked.
+  CHECK(status == std::string{"active"});
+
+  // The eighth failure has made the delay sixty seconds, and the correct password still returns at once.
+  const auto signed_in = cms::api::authenticate(database, learner_email, right_password, recorder);
+  REQUIRE(signed_in.has_value());
+  CHECK(signed_in->kind == std::string{"learner"});
+  CHECK(signed_in->id == learner_id);
+  CHECK(waits.size() == 8);
+
+  auto counter_rows = std::int64_t{0};
+  for (const auto& row : database(sqlpp::select(cms::db::signInFailures.failures)
+                                      .from(cms::db::signInFailures)
+                                      .where(cms::db::signInFailures.accountId == learner_id))) {
+    static_cast<void>(row);
+    counter_rows += 1;
+  }
+  CHECK(counter_rows == 0);
+
+  // A success cleared the counter, so the next failure earns the start delay again; this call uses the real
+  // settle, and the elapsed time is the proof that a sign-in really waits rather than only recording the wait.
+  const auto started_at = std::chrono::steady_clock::now();
+  const auto rejected_again = cms::api::authenticate(database, learner_email, "wrong password");
+  const auto waited = std::chrono::steady_clock::now() - started_at;
+  REQUIRE(!rejected_again.has_value());
+  CHECK(rejected_again.error().message == refusal);
+  CHECK(waited >= std::chrono::milliseconds{900});
+  CHECK(waited < std::chrono::seconds{20});
 }

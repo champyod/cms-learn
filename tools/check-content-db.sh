@@ -50,21 +50,34 @@ psql_db() { psql -X -h "$work" -p "$port" -U postgres -d "$database" -tAc "$1" 2
 pg_cluster_prepare "$work" || { echo "  [!!] the cluster cannot be handed to the postgres user"; exit 1; }
 pg_cluster_init "$work" >"$work/initdb.log" 2>&1 || { echo "  [!!] initdb failed"; exit 1; }
 pg_cluster_start "$work" "$port" "$work/pg.log" >/dev/null 2>&1 || { echo "  [!!] pg_ctl failed"; exit 1; }
+# The plan is rendered for the deployment owner, and pgschema refuses a plan whose role is absent - which is
+# what this gate reported as "[!!] apply-plan failed" until the trace named it. check-db.sh creates the same
+# role through the same helper; this gate was the one left out, because nothing compared the two.
+pg_cluster_create_owner "$repo" "$work" "$port" \
+  || { echo "  [!!] the deployment owner role the plan is rendered for cannot be created"; exit 1; }
 psql -X -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$repo/deploy/roles.sql" >/dev/null 2>&1 \
   || { echo "  [!!] deploy/roles.sql failed"; exit 1; }
 psql -X -h "$work" -p "$port" -U postgres -q -c "CREATE DATABASE $database" >/dev/null 2>&1
-PGHOST="$work" PGPORT="$port" PGDATABASE="$database" PGUSER=postgres \
-  bash "$repo/tools/apply-plan.sh" >"$work/apply.log" 2>&1 \
-  || { echo "  [!!] apply-plan failed"; tail -5 "$work/apply.log"; exit 1; }
+if ! PGHOST="$work" PGPORT="$port" PGDATABASE="$database" PGUSER=postgres \
+     bash "$repo/tools/apply-plan.sh" >"$work/apply.log" 2>&1; then
+    echo "  [!!] apply-plan failed"
+    tail -20 "$work/apply.log"
+    # A refusal that prints nothing is what made this failure unreadable: apply-plan exits before it
+    # explains itself, so the trace is replayed to name the command that refused.
+    PGHOST="$work" PGPORT="$port" PGDATABASE="$database" PGUSER=postgres \
+      bash -x "$repo/tools/apply-plan.sh" >"$work/apply-trace.log" 2>&1 || true
+    echo "  the last commands apply-plan ran:"
+    tail -15 "$work/apply-trace.log" | sed 's/^++* //'
+    exit 1
+  fi
 
 export CMSLEARN_DATABASE_URL="host=$work port=$port dbname=$database user=postgres"
 
 expected_tasks=$(find "$repo/content/tasks" -mindepth 2 -maxdepth 2 -name task.json | wc -l)
-expected_topics=$(python3 -c "import json,sys;print(len(json.load(open(sys.argv[1]))['topics']))" \
-  "$repo/content/topics.json" 2>/dev/null)
+expected_topics=$(bun -e 'console.log(JSON.parse(await Bun.file(process.argv.at(-1)).text()).topics.length)' "$repo/content/topics.json" 2>/dev/null)
 expected_examples=$(find "$repo/content/tasks" -name '*.in' | wc -l)
 
-first="$("$seeder" --content "$repo/content" 2>&1)"
+first="$(env -u CMSLEARN_S3_ENDPOINT -u CMSLEARN_S3_REGION -u CMSLEARN_S3_BUCKET -u CMSLEARN_S3_ACCESS_KEY_ID -u CMSLEARN_S3_SECRET_ACCESS_KEY "$seeder" --content "$repo/content" 2>&1)"
 if [ $? -eq 0 ]; then ok "the first import succeeds"; else bad "the first import succeeds" "$first"; fi
 if [[ "$first" == *"(changed)"* ]]; then ok "the first import reports a change"; else bad "the first import reports a change" "$first"; fi
 
@@ -86,7 +99,7 @@ duplicates="$(psql_db 'SELECT count(*) FROM (SELECT id, version FROM tasks GROUP
 hashes="$(psql_db "SELECT count(*) FROM tasks WHERE content_hash !~ '^[0-9a-f]{64}\$'")"
 [ "$hashes" = "0" ] && ok "every task carries a sha-256 digest" || bad "every task carries a digest" "$hashes bad"
 
-second="$("$seeder" --content "$repo/content" 2>&1)"
+second="$(env -u CMSLEARN_S3_ENDPOINT -u CMSLEARN_S3_REGION -u CMSLEARN_S3_BUCKET -u CMSLEARN_S3_ACCESS_KEY_ID -u CMSLEARN_S3_SECRET_ACCESS_KEY "$seeder" --content "$repo/content" 2>&1)"
 if [[ "$second" == *"(unchanged)"* ]]; then ok "the second import of the same bank changes nothing"; \
   else bad "the second import changes nothing" "$second"; fi
 
@@ -98,16 +111,12 @@ version_after_second="$(psql_db 'SELECT version FROM content_seed')"
 [ "$(psql_db 'SELECT count(*) FROM tasks')" = "$tasks" ] \
   && ok "the second import left the task count alone" || bad "the second import left the task count alone" "it moved"
 
-third="$("$seeder" --content "$repo/content" 2>&1)"
+third="$(env -u CMSLEARN_S3_ENDPOINT -u CMSLEARN_S3_REGION -u CMSLEARN_S3_BUCKET -u CMSLEARN_S3_ACCESS_KEY_ID -u CMSLEARN_S3_SECRET_ACCESS_KEY "$seeder" --content "$repo/content" 2>&1)"
 [ "$(psql_db 'SELECT version FROM content_seed')" = "$version_after_first" ] \
   && ok "a third import still reports version $version_after_first" || bad "a third import is still a no-op" "$third"
 
-expected_tracks=$(python3 -c "import json,sys;print(len(json.load(open(sys.argv[1]))['tracks']))" \
-  "$repo/content/tracks.json" 2>/dev/null)
-expected_stages=$(python3 -c "
-import json,sys
-print(sum(len(t['stages']) for t in json.load(open(sys.argv[1]))['tracks']))" \
-  "$repo/content/tracks.json" 2>/dev/null)
+expected_tracks=$(bun -e 'console.log(JSON.parse(await Bun.file(process.argv.at(-1)).text()).tracks.length)' "$repo/content/tracks.json" 2>/dev/null)
+expected_stages=$(bun -e 'console.log(JSON.parse(await Bun.file(process.argv.at(-1)).text()).tracks.reduce((sum, t) => sum + t.stages.length, 0))' "$repo/content/tracks.json" 2>/dev/null)
 
 tracks="$(psql_db 'SELECT count(*) FROM tracks')"
 stages="$(psql_db 'SELECT count(*) FROM track_stages')"
@@ -124,40 +133,39 @@ tags="$(psql_db 'SELECT count(*) FROM stage_tags')"
 # imported without touching a line of code. Re-importing the original must remove it again, because the
 # seeder owns it.
 cp -R "$repo/content" "$work/content"
-python3 - "$work/content/tracks.json" <<'PY_ADD'
-import json, sys
-path = sys.argv[1]
-with open(path) as handle:
-    data = json.load(handle)
-data["tracks"].append({
-    "id": "t-third",
-    "title": {"en": "Third route", "th": "เส้นทางที่สาม"},
-    "description": {"en": "A route the gate added.", "th": "เส้นทางที่เกตเพิ่มเข้ามา"},
-    "stages": [{
-        "id": "st-third-start",
-        "title": {"en": "Start", "th": "เริ่ม"},
-        "difficulty": {"min": 800, "max": 1200},
-        "tags": ["io", "sorting"],
-    }],
-})
-with open(path, "w") as handle:
-    json.dump(data, handle, ensure_ascii=False, indent=2)
-PY_ADD
+bun run - "$work/content/tracks.json" <<'JS_ADD'
+import { readFileSync, writeFileSync } from "node:fs";
+const path = process.argv[2];
+const data = JSON.parse(readFileSync(path, "utf8"));
+data.tracks.push({
+  id: "t-third",
+  title: { en: "Third route", th: "เส้นทางที่สาม" },
+  description: { en: "A route the gate added.", th: "เส้นทางที่เกตเพิ่มเข้ามา" },
+  stages: [{
+    id: "st-third-start",
+    title: { en: "Start", th: "เริ่ม" },
+    difficulty: { min: 800, max: 1200 },
+    tags: ["io", "sorting"],
+  }],
+});
+writeFileSync(path, JSON.stringify(data, null, 2));
+JS_ADD
 
-if "$seeder" --content "$work/content" >/dev/null 2>&1; then
+third_route="$(env -u CMSLEARN_S3_ENDPOINT -u CMSLEARN_S3_REGION -u CMSLEARN_S3_BUCKET -u CMSLEARN_S3_ACCESS_KEY_ID -u CMSLEARN_S3_SECRET_ACCESS_KEY "$seeder" --content "$work/content" 2>&1)"
+if [ $? -eq 0 ]; then
   ok "a third route imports without a code change"
 else
-  bad "a third route imports without a code change" "the seeder refused the extra track"
+  bad "a third route imports without a code change" "$third_route"
 fi
 [ "$(psql_db 'SELECT count(*) FROM tracks')" = "$((expected_tracks + 1))" ] \
   && ok "the third route is in the database" \
   || bad "the third route is in the database" "$(psql_db 'SELECT count(*) FROM tracks') track(s)"
 
-"$seeder" --content "$repo/content" >/dev/null 2>&1
+original_again="$(env -u CMSLEARN_S3_ENDPOINT -u CMSLEARN_S3_REGION -u CMSLEARN_S3_BUCKET -u CMSLEARN_S3_ACCESS_KEY_ID -u CMSLEARN_S3_SECRET_ACCESS_KEY "$seeder" --content "$repo/content" 2>&1)"
 [ "$(psql_db 'SELECT count(*) FROM tracks')" = "$expected_tracks" ] \
   && ok "re-importing the original removes the route the data dropped" \
   || bad "re-importing the original removes the dropped route" \
-        "$(psql_db 'SELECT count(*) FROM tracks') track(s) left"
+        "$(psql_db 'SELECT count(*) FROM tracks') track(s) left; the seeder said: $original_again"
 
 printf '\n%s assertion(s) behaved, %s did not\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

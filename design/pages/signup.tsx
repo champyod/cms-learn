@@ -1,4 +1,4 @@
-import { slot, type Mode } from "../slots.ts";
+import { endWhen, loopEnd, loopStart, slot, when, type Mode } from "../slots.ts";
 import type { SignupFixture } from "../fixtures.ts";
 import { Button } from "../components/Button.tsx";
 import { PromptField } from "../components/PromptField.tsx";
@@ -6,7 +6,30 @@ import { Layout } from "./layout.tsx";
 
 // The sign-up page. Like the sign-in form it writes no value attribute, so a refused submission is shown a
 // message and never the password that was typed.
-export function Signup({ mode, data }: { mode: Mode; data: SignupFixture }) {
+export interface OrganisationOption {
+  id: string;
+  name: string;
+}
+
+// The retention sentence beside the submit control is the site's own setting, the same value the policy
+// page renders; this component holds no copy of the words.
+export interface RetentionNotice {
+  notice: string;
+  href: string;
+  link_label: string;
+}
+
+export function Signup({
+  mode,
+  data,
+  organisations,
+  retention,
+}: {
+  mode: Mode;
+  data: SignupFixture;
+  organisations: OrganisationOption[];
+  retention: RetentionNotice;
+}) {
   return (
     <Layout
       mode={mode}
@@ -40,6 +63,32 @@ export function Signup({ mode, data }: { mode: Mode; data: SignupFixture }) {
               autoComplete="username"
               isRequired
             />
+            <label className="block">
+              <span className="label-text">{slot(mode, "organisation_label", "โรงเรียน")}</span>
+              <span className="prompt-line mt-1">
+                <span className="prompt-mark" aria-hidden="true">
+                  &rsaquo;
+                </span>
+                <select name="organisation_id">
+                  <option value="">{slot(mode, "no_organisation_label", "ไม่ใช่โรงเรียนในรายการ")}</option>
+                  {mode === "template" ? (
+                    <>
+                      {loopStart(mode, "organisation", "organisations")}
+                      <option value={slot(mode, "organisation.id", "")}>
+                        {slot(mode, "organisation.name", "")}
+                      </option>
+                      {loopEnd(mode)}
+                    </>
+                  ) : (
+                    organisations.map((organisation) => (
+                      <option key={organisation.id} value={organisation.id}>
+                        {organisation.name}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </span>
+            </label>
             <PromptField
               mode={mode}
               name="password"
@@ -49,6 +98,14 @@ export function Signup({ mode, data }: { mode: Mode; data: SignupFixture }) {
               isRequired
             />
             <Button className="mt-2" size="sm">{slot(mode, "submit_label", data.submit_label)}</Button>
+            {when(mode, "has_retention_notice")}
+            <p className="mt-1 text-xs opacity-70">
+              {slot(mode, "retention_notice", retention.notice)}{" "}
+              <a className="link link-hover" href={slot(mode, "retention_href", retention.href)}>
+                {slot(mode, "retention_link_label", retention.link_label)}
+              </a>
+            </p>
+            {endWhen(mode)}
           </form>
 
           <p className="mt-6 text-sm">

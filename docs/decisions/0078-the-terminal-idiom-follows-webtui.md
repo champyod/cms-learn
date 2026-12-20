@@ -1,4 +1,4 @@
-# 0068 — The terminal idiom follows WebTUI
+# 0078 — The terminal idiom follows WebTUI
 
 Status: accepted 2026-12-11 · decision by the operator
 

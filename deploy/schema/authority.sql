@@ -12,6 +12,16 @@ CREATE TABLE admin_accounts (
   CONSTRAINT admin_accounts_revocation_shape CHECK ((status = 'revoked') = (revoked_at IS NOT NULL))
 );
 
+-- The schools an administrator owns, one row per school (ADR 0065, which supersedes ADR 0002 §2's
+-- "settings row, not a code constant"): a school is a row so an administrator can add one at runtime, and
+-- so an account can reference it by id rather than by a name re-parsed from a settings value.
+CREATE TABLE organisations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL UNIQUE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT organisations_name_shape CHECK (length(btrim(name)) > 0)
+);
+
 CREATE TABLE learner_accounts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   -- The one numeric id (ADR 0010): a task's encoded audience value carries this, not the uuid.
@@ -22,6 +32,9 @@ CREATE TABLE learner_accounts (
   password_hash text,
   status principal_status NOT NULL,
   level_id text REFERENCES levels (id),
+  -- Nullable on purpose: no organisation is the external case, so the marking is an absence rather than a
+  -- second mechanism. A school removed from the list would leave its accounts external, not orphaned.
+  organisation_id uuid REFERENCES organisations (id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT learner_accounts_handle_shape CHECK (handle ~ '^[a-z0-9][a-z0-9_.-]{2,63}$')
 );
@@ -135,3 +148,14 @@ CREATE TABLE elevations (
 
 CREATE INDEX elevations_live_idx ON elevations (admin_id, capability, expires_at)
   WHERE consumed_at IS NULL;
+
+-- One counter per account, whichever table the account lives in: learner and admin accounts are separate
+-- tables (ADR 0016) and one sign-in path serves both, so the key spans the two rather than restating the rule
+-- per kind. There is no locked status and no unlock path: a row only makes the next rejection slower.
+CREATE TABLE sign_in_failures (
+  account_kind account_kind NOT NULL,
+  account_id uuid NOT NULL,
+  failures integer NOT NULL CHECK (failures > 0),
+  last_failed_at timestamptz NOT NULL,
+  PRIMARY KEY (account_kind, account_id)
+);

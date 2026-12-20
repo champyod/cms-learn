@@ -64,10 +64,15 @@ auto perform_panel_action(db::connection& database, const SettingsSnapshot& sett
                           CreateAdminRequest{.handle = form_field(body, "handle"),
                                              .role_ids = role_ids_of(form_field(body, "roles")),
                                              .password = form_field(body, "password")});
+    case PanelAction::create_organisation:
+      return create_organisation(database, actor,
+                                 CreateOrganisationRequest{.name = form_field(body, "name")});
     case PanelAction::approve:
       return approve_learner(database, actor, form_field(body, "learner_id"));
     case PanelAction::revoke_admin:
       return revoke_admin(database, actor, form_field(body, "admin_id"));
+    case PanelAction::close_account:
+      return close_account(database, actor, form_field(body, "learner_id"));
     case PanelAction::grant_role:
       return grant_role(database, actor, GrantRoleRequest{.admin_id = form_field(body, "admin_id"),
                                                           .role_id = form_field(body, "role_id")});
@@ -77,8 +82,17 @@ auto perform_panel_action(db::connection& database, const SettingsSnapshot& sett
           CreateGenerationJobRequest{.task_id = form_field(body, "task_id"),
                                      .task_version = integer_field(body, "task_version"),
                                      .brief = form_field(body, "brief")});
+    case PanelAction::publish_task:
+      return publish_task(database, settings, actor,
+                          PublishTaskRequest{.task_id = form_field(body, "task_id"),
+                                             .task_version = integer_field(body, "task_version"),
+                                             .job_id = integer_field(body, "job_id")});
+    case PanelAction::approve_task:
+      return approve_task(database, actor,
+                          ApproveTaskRequest{.task_id = form_field(body, "task_id"),
+                                             .task_version = integer_field(body, "task_version")});
     case PanelAction::save_task_draft: {
-      const auto saved = save_task_draft(database, actor, body);
+      const auto saved = save_task_draft(database, settings, actor, body);
       if (!saved) {
         return std::unexpected(saved.error());
       }

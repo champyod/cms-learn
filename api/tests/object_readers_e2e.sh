@@ -18,18 +18,19 @@ seeder="${2:-$(cd "$(dirname "$binary")/.." && pwd)/bank/cms_seed_content}"
 . "$repo/tools/postgres-cluster.sh"
 
 pg_cluster_binaries
-for tool in initdb pg_ctl createdb psql curl docker; do
+for tool in initdb pg_ctl createdb psql curl; do
   command -v "$tool" >/dev/null 2>&1 || { echo "  skipped: $tool is not installed"; exit 77; }
 done
+# A lane that runs the gate in a container reaches a store the host started, and gives this case its address.
+# Only a run without one starts the store itself, and only that run needs docker.
+if [ -z "${CMSLEARN_S3_ENDPOINT:-}" ]; then
+  command -v docker >/dev/null 2>&1 || { echo "  skipped: docker is not installed"; exit 77; }
+fi
 [ -x "$seeder" ] || { echo "  skipped: this tree has no cms_seed_content"; exit 77; }
 # A host with no docker cannot run the proof, and says so. A host WITH docker that lacks the image is a
 # different matter: that is a broken environment, not a missing capability, and it must not turn into a silent
 # skip — the case that proves both readers is the only one that proves them.
-if ! command -v docker >/dev/null 2>&1; then
-  echo "  skipped: docker is not installed"
-  exit 77
-fi
-if ! docker image inspect chrislusf/seaweedfs:4.51 >/dev/null 2>&1; then
+if [ -z "${CMSLEARN_S3_ENDPOINT:-}" ] && ! docker image inspect chrislusf/seaweedfs:4.51 >/dev/null 2>&1; then
   echo "  [!!] docker is installed but chrislusf/seaweedfs:4.51 is not present" >&2
   echo "  [!!] the store proof needs that image; pull it or run this case where the stack's images are" >&2
   exit 1
@@ -67,20 +68,25 @@ seed_cluster() {
 }
 seed_cluster
 
-docker run -d --rm --name "$container" -p "127.0.0.1:$s3_port:8333" \
-  chrislusf/seaweedfs:4.51 server -s3 -dir=/data >/dev/null 2>&1
-for _ in $(seq 1 80); do
-  sleep 0.5
-  curl -sf -o /dev/null --max-time 2 "http://127.0.0.1:$s3_port/status" && break
-  curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$s3_port/" && break
-done
+if [ -n "${CMSLEARN_S3_ENDPOINT:-}" ]; then
+  endpoint="${CMSLEARN_S3_ENDPOINT%/}"
+else
+  docker run -d --rm --name "$container" -p "127.0.0.1:$s3_port:8333" \
+    chrislusf/seaweedfs:4.51 server -s3 -dir=/data >/dev/null 2>&1
+  for _ in $(seq 1 80); do
+    sleep 0.5
+    curl -sf -o /dev/null --max-time 2 "http://127.0.0.1:$s3_port/status" && break
+    curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$s3_port/" && break
+  done
+  endpoint="http://127.0.0.1:$s3_port"
+fi
 bucket="cms-learn"
-curl -s -o /dev/null -X PUT "http://127.0.0.1:$s3_port/$bucket"
+curl -s -o /dev/null -X PUT "$endpoint/$bucket"
 printf 'อ่านจำนวนเต็มแล้วบวกกัน' >"$work/statement.txt"
 curl -s -o /dev/null -X PUT --data-binary @"$work/statement.txt" \
-  "http://127.0.0.1:$s3_port/$bucket/tasks/probe/statement.txt"
+  "$endpoint/$bucket/tasks/probe/statement.txt"
 
-export CMSLEARN_S3_ENDPOINT="http://127.0.0.1:$s3_port"
+export CMSLEARN_S3_ENDPOINT="$endpoint"
 export CMSLEARN_S3_REGION="us-east-1"
 export CMSLEARN_S3_BUCKET="$bucket"
 export CMSLEARN_S3_ACCESS_KEY_ID="probe-access-key"
@@ -121,7 +127,7 @@ after="$(psql_db "SELECT version FROM content_seed LIMIT 1")"
 
 printf 'int main() {}' >"$work/solution.cpp"
 curl -s -o /dev/null -X PUT --data-binary @"$work/solution.cpp" \
-  "http://127.0.0.1:$s3_port/$bucket/tasks/probe/absent.cpp"
+  "$endpoint/$bucket/tasks/probe/absent.cpp"
 # The object is there now and the field still holds a key: a seeder that read the column as a key would import.
 CMSLEARN_DATABASE_URL="host=$work port=$port dbname=objectprobe user=postgres" \
   "$seeder" --content "$repo/content" >"$work/seed3.log" 2>&1
@@ -163,7 +169,7 @@ printf '%s' "$refusal" | grep -q "artefact 999999 is not a stored object the fie
 psql_db "UPDATE task_field_values SET value = to_jsonb($artefact::bigint) WHERE task_id = 'probe-object' AND field_key = 'solution'" >/dev/null
 
 # An object removed under the row that names it is the same refusal: the field, the id, and nothing written.
-curl -s -o /dev/null -X DELETE "http://127.0.0.1:$s3_port/$bucket/tasks/probe/absent.cpp"
+curl -s -o /dev/null -X DELETE "$endpoint/$bucket/tasks/probe/absent.cpp"
 before="$(psql_db "SELECT version FROM content_seed LIMIT 1")"
 CMSLEARN_DATABASE_URL="host=$work port=$port dbname=objectprobe user=postgres" \
   "$seeder" --content "$repo/content" >"$work/seed5.log" 2>&1
@@ -175,7 +181,7 @@ after="$(psql_db "SELECT version FROM content_seed LIMIT 1")"
   || bad "the seeder refuses an artefact whose object is gone, naming the field and the id, and writes nothing" \
       "exit $status, version $before -> $after, $(tail -1 "$work/seed5.log")"
 curl -s -o /dev/null -X PUT --data-binary @"$work/solution.cpp" \
-  "http://127.0.0.1:$s3_port/$bucket/tasks/probe/absent.cpp"
+  "$endpoint/$bucket/tasks/probe/absent.cpp"
 
 # ── the api: serves the bytes, and names the key when the object is gone ──
 cat > "$work/host.env" <<ENV
@@ -219,7 +225,7 @@ code="$(serve_field solution)"
   && ok "the api resolves an artefact id to the object and serves its bytes" \
   || bad "the api resolves an artefact id to the object and serves its bytes" "HTTP $code"
 
-curl -s -o /dev/null -X DELETE "http://127.0.0.1:$s3_port/$bucket/tasks/probe/absent.cpp"
+curl -s -o /dev/null -X DELETE "$endpoint/$bucket/tasks/probe/absent.cpp"
 code="$(serve_field solution)"
 [ "$code" = "502" ] && grep -q "tasks/probe/absent.cpp" "$work/body" \
   && ok "a missing object is a 502 naming the key, never empty content" \
@@ -227,7 +233,7 @@ code="$(serve_field solution)"
 
 printf 'int main() { return 1; }' >"$work/tampered.cpp"
 curl -s -o /dev/null -X PUT --data-binary @"$work/tampered.cpp" \
-  "http://127.0.0.1:$s3_port/$bucket/tasks/probe/absent.cpp"
+  "$endpoint/$bucket/tasks/probe/absent.cpp"
 code="$(serve_field solution)"
 [ "$code" = "502" ] && grep -q "does not match the digest" "$work/body" \
   && ok "an object replaced under its row is refused, not served by the api" \

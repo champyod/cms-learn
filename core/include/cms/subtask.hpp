@@ -40,7 +40,8 @@ struct SubtaskBounds {
                     .value_max = bounds.value_max.value_or(task.value_max)};
 }
 
-/// @brief Refuses a narrowing that names nothing, leaves the task's interval, or admits no case.
+/// @brief Refuses a narrowing that names nothing, names only the task's own bounds, leaves the task's interval,
+/// or admits no case.
 ///
 /// @param bounds The subtask's typed constraint.
 /// @param task The task's own bounds.
@@ -68,6 +69,13 @@ struct SubtaskBounds {
   if (bounds.value_max.has_value() && *bounds.value_max > task.value_max) {
     fault("value_max " + std::to_string(*bounds.value_max) + " is above the task's " +
           std::to_string(task.value_max));
+  }
+  const auto narrows = (bounds.min_n.has_value() && *bounds.min_n > task.min_n) ||
+                       (bounds.max_n.has_value() && *bounds.max_n < task.max_n) ||
+                       (bounds.value_min.has_value() && *bounds.value_min > task.value_min) ||
+                       (bounds.value_max.has_value() && *bounds.value_max < task.value_max);
+  if (!narrows) {
+    fault("no bound narrows the task: every bound it names is the task's own, so the group admits every case");
   }
   if (!faults.empty()) {
     return faults;

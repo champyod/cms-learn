@@ -4,7 +4,13 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
 import { dirname, join, relative } from "node:path";
 
 import type { FalsifyCase, Gate, GateCommand } from "./contract.ts";
-import { gateById, GATES } from "./cases.ts";
+import { GATES } from "./cases.ts";
+import { CONTENT_DB_GATE } from "./cases/content_db.ts";
+import { GATE_REACH_GATE } from "./cases/gate_reach.ts";
+import { PUBLISH_GATE } from "./cases/publish.ts";
+import { RENDER_GATE } from "./cases/render.ts";
+import { UNSEEN_GATE } from "./cases/unseen.ts";
+import { GATE_NEEDS_CHECK_GATE } from "../check-gate-needs.ts";
 import { applyPlant } from "./plants.ts";
 import { summaryLine, verdictFor, type CommandResult, type Outcome } from "./report.ts";
 import { openCaseRoot, openScratch } from "./scratch.ts";
@@ -40,7 +46,21 @@ function hashTree(root: string): string {
 
 const stagedSource = (entry: string): string => {
   const source = join(REPO, entry);
-  if (!existsSync(source)) throw new Error(`staged entry ${entry} is not in the repository`);
+  if (!existsSync(source)) {
+    throw new Error(`staged entry "${entry}" is not in the repository — the gate's stage list expects it; check the case that declares it`);
+  }
+  return source;
+};
+
+/** Why a linked entry is absent: build state comes from the build the presets run, a package directory from bun. */
+const linkedRefusal = (gateId: string, entry: string): string =>
+  entry.startsWith("build/")
+    ? `build state is not installed — the "${gateId}" gate links "${entry}" and it is absent, so install the vcpkg packages the build tree holds: set VCPKG_ROOT and run \`cmake --preset safety\` (CMakePresets.json), or install the ports with vcpkg`
+    : `dependencies are not installed — the "${gateId}" gate links "${entry}" and it is absent, so run \`bun install\` in the repository first`;
+
+const linkedSource = (gateId: string, entry: string): string => {
+  const source = join(REPO, entry);
+  if (!existsSync(source)) throw new Error(linkedRefusal(gateId, entry));
   return source;
 };
 
@@ -48,8 +68,35 @@ function stageTree(gate: Gate, root: string): void {
   for (const entry of gate.stage) cpSync(stagedSource(entry), join(root, entry), { recursive: true });
   for (const entry of gate.link ?? []) {
     mkdirSync(dirname(join(root, entry)), { recursive: true });
-    symlinkSync(stagedSource(entry), join(root, entry), "dir");
+    symlinkSync(linkedSource(gate.id, entry), join(root, entry), "dir");
   }
+}
+
+const onPath = (command: string): boolean => {
+  const path = process.env.PATH ?? "";
+  return path.split(":").some((directory) => directory !== "" && existsSync(join(directory, command)));
+};
+
+/** One refusal for the run when the tree cannot stage the gate at all — before any case is judged. */
+function preflight(gate: Gate): string | null {
+  const missingCommands = (gate.requires ?? []).filter((requirement) => !onPath(requirement.command));
+  if (missingCommands.length > 0) {
+    const provide = [...new Set(missingCommands.map((requirement) => requirement.provide))].join("; ");
+    return `the "${gate.id}" gate needs ${missingCommands.map((requirement) => requirement.command).join(", ")} — ${provide}`;
+  }
+  const missingNeeds = (gate.needs ?? []).filter((entry) => !existsSync(join(REPO, entry)));
+  if (missingNeeds.length > 0) {
+    return `the "${gate.id}" gate needs a build that is missing — ${missingNeeds.join(", ")}; build it with \`cmake --preset safety\` then \`cmake --build --preset safety\` (CMakePresets.json)`;
+  }
+  for (const entry of gate.stage) {
+    if (!existsSync(join(REPO, entry))) {
+      return `staged entry "${entry}" is not in the repository — the "${gate.id}" gate's stage list expects it; check the case that declares it`;
+    }
+  }
+  for (const entry of gate.link ?? []) {
+    if (!existsSync(join(REPO, entry))) return linkedRefusal(gate.id, entry);
+  }
+  return null;
 }
 
 function caseEnv(command: GateCommand, root: string): NodeJS.ProcessEnv {
@@ -115,6 +162,8 @@ function runCase(testCase: FalsifyCase, gate: Gate): CaseResult {
 
 /** Runs every case in its own staged tree, collecting verdicts; a run-level failure is returned, never thrown. */
 export function evaluateGate(gate: Gate): GateEvaluation {
+  const refusal = preflight(gate);
+  if (refusal !== null) return { outcomes: [], failure: refusal };
   const outcomes: Outcome[] = [];
   let failure: string | null = null;
   let release: (() => void) | null = null;
@@ -142,16 +191,35 @@ export function evaluateGate(gate: Gate): GateEvaluation {
   return { outcomes, failure };
 }
 
+const ALL_GATES: readonly Gate[] = [
+  ...GATES,
+  GATE_REACH_GATE,
+  PUBLISH_GATE,
+  RENDER_GATE,
+  UNSEEN_GATE,
+  CONTENT_DB_GATE,
+  GATE_NEEDS_CHECK_GATE,
+];
+
 const printCases = (gate: Gate): void => {
   for (const item of gate.cases) console.log(`${gate.id}\t${item.name}`);
 };
 
 function gateByIdOrExit(id: string): Gate | null {
-  try { return gateById(id); } catch (error) { console.error(reason(error)); return null; }
+  const gate = ALL_GATES.find((candidate) => candidate.id === id);
+  if (gate === undefined) {
+    console.error(`no gate named "${id}"; known gates: ${ALL_GATES.map((candidate) => candidate.id).join(", ")}`);
+    return null;
+  }
+  return gate;
 }
 
 function runGate(gate: Gate): number {
   const evaluation = evaluateGate(gate);
+  if (evaluation.outcomes.length === 0 && evaluation.failure !== null) {
+    console.error(`falsification refused: ${evaluation.failure}`);
+    return 2;
+  }
   evaluation.outcomes.forEach((outcome) => console.log(outcome.line));
   if (evaluation.failure !== null) console.error(`falsification run failed: ${evaluation.failure}`);
   const behaved = evaluation.outcomes.filter((outcome) => outcome.ok).length;
@@ -168,7 +236,7 @@ function main(argv: readonly string[]): number {
     return 2;
   }
   if (isList && ids.length === 0) {
-    GATES.forEach(printCases);
+    ALL_GATES.forEach(printCases);
     return 0;
   }
   const gate = gateByIdOrExit(ids[0]);

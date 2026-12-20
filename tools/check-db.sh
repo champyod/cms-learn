@@ -40,6 +40,12 @@ pg_cluster_init "$work" >"$work/initdb.log" 2>&1 \
 pg_cluster_start "$work" "$port" "$work/server.log" >/dev/null 2>&1 \
   || die "the scratch cluster did not start; see $work/server.log"
 
+# The deployment owns its database as POSTGRES_USER, which is the role deploy/plan is rendered for; without
+# it pgschema refuses the plan before the header is compared, and this gate reports an owner it never
+# created as drift. check-live builds the same role through this helper; check-schema creates it inline.
+pg_cluster_create_owner "$repo" "$work" "$port" \
+  || die "the deployment owner role the plan is rendered for cannot be created"
+
 psql -X -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$repo/deploy/roles.sql" >/dev/null \
   || die "deploy/roles.sql failed"
 createdb -h "$work" -p "$port" -U postgres "$database" || die "could not create $database"

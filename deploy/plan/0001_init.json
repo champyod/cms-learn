@@ -39,6 +39,12 @@
           "path": "public.capability"
         },
         {
+          "sql": "CREATE TYPE classroom_role AS ENUM (\n    'owner',\n    'teacher',\n    'learner'\n);",
+          "type": "type",
+          "operation": "create",
+          "path": "public.classroom_role"
+        },
+        {
           "sql": "CREATE TYPE generation_state AS ENUM (\n    'queued',\n    'running',\n    'failed',\n    'awaiting-evidence',\n    'done'\n);",
           "type": "type",
           "operation": "create",
@@ -135,6 +141,12 @@
           "path": "public.admin_accounts"
         },
         {
+          "sql": "CREATE TABLE IF NOT EXISTS classrooms (\n    id uuid DEFAULT gen_random_uuid(),\n    name text NOT NULL,\n    created_by uuid NOT NULL,\n    created_at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT classrooms_pkey PRIMARY KEY (id),\n    CONSTRAINT classrooms_name_per_creator UNIQUE (created_by, name),\n    CONSTRAINT classrooms_created_by_fkey FOREIGN KEY (created_by) REFERENCES admin_accounts (id) ON DELETE RESTRICT,\n    CONSTRAINT classrooms_name_check CHECK (length(btrim(name)) > 0)\n);",
+          "type": "table",
+          "operation": "create",
+          "path": "public.classrooms"
+        },
+        {
           "sql": "CREATE TABLE IF NOT EXISTS content_seed (\n    singleton boolean DEFAULT true,\n    version bigint DEFAULT 0 NOT NULL,\n    content_hash text DEFAULT '' NOT NULL,\n    seeded_at timestamptz,\n    CONSTRAINT content_seed_pkey PRIMARY KEY (singleton),\n    CONSTRAINT content_seed_single_row CHECK (singleton)\n);",
           "type": "table",
           "operation": "create",
@@ -153,10 +165,52 @@
           "path": "public.levels.levels_order_idx"
         },
         {
-          "sql": "CREATE TABLE IF NOT EXISTS learner_accounts (\n    id uuid DEFAULT gen_random_uuid(),\n    serial_id bigint GENERATED ALWAYS AS IDENTITY,\n    handle text NOT NULL,\n    email text,\n    email_verified_at timestamptz,\n    password_hash text,\n    status principal_status NOT NULL,\n    level_id text,\n    created_at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT learner_accounts_pkey PRIMARY KEY (id),\n    CONSTRAINT learner_accounts_email_key UNIQUE (email),\n    CONSTRAINT learner_accounts_handle_key UNIQUE (handle),\n    CONSTRAINT learner_accounts_serial_id_key UNIQUE (serial_id),\n    CONSTRAINT learner_accounts_level_id_fkey FOREIGN KEY (level_id) REFERENCES levels (id),\n    CONSTRAINT learner_accounts_handle_shape CHECK (handle ~ '^[a-z0-9][a-z0-9_.-]{2,63}$'::text)\n);",
+          "sql": "CREATE TABLE IF NOT EXISTS level_titles (\n    level_id text,\n    language text,\n    title text NOT NULL,\n    CONSTRAINT level_titles_pkey PRIMARY KEY (level_id, language),\n    CONSTRAINT level_titles_level_id_fkey FOREIGN KEY (level_id) REFERENCES levels (id) ON DELETE CASCADE,\n    CONSTRAINT level_titles_language_shape CHECK (language ~ '^[a-z]{2}(-[A-Za-z0-9]{2,8})*$'::text),\n    CONSTRAINT level_titles_title_check CHECK (length(btrim(title)) > 0)\n);",
+          "type": "table",
+          "operation": "create",
+          "path": "public.level_titles"
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS models_audit (\n    id bigint GENERATED ALWAYS AS IDENTITY,\n    model_id uuid NOT NULL,\n    name text NOT NULL,\n    old_enabled boolean,\n    new_enabled boolean,\n    old_is_default boolean,\n    new_is_default boolean,\n    old_sealed_key text,\n    new_sealed_key text,\n    actor_kind account_kind NOT NULL,\n    actor_id uuid,\n    at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT models_audit_pkey PRIMARY KEY (id),\n    CONSTRAINT models_audit_key_sealed CHECK ((old_sealed_key IS NULL OR old_sealed_key LIKE 'sealed:v1:%') AND (new_sealed_key IS NULL OR new_sealed_key LIKE 'sealed:v1:%'))\n);",
+          "type": "table",
+          "operation": "create",
+          "path": "public.models_audit"
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS organisations (\n    id uuid DEFAULT gen_random_uuid(),\n    name text NOT NULL,\n    created_at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT organisations_pkey PRIMARY KEY (id),\n    CONSTRAINT organisations_name_key UNIQUE (name),\n    CONSTRAINT organisations_name_shape CHECK (length(btrim(name)) > 0)\n);",
+          "type": "table",
+          "operation": "create",
+          "path": "public.organisations"
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS learner_accounts (\n    id uuid DEFAULT gen_random_uuid(),\n    serial_id bigint GENERATED ALWAYS AS IDENTITY,\n    handle text NOT NULL,\n    email text,\n    email_verified_at timestamptz,\n    password_hash text,\n    status principal_status NOT NULL,\n    level_id text,\n    organisation_id uuid,\n    created_at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT learner_accounts_pkey PRIMARY KEY (id),\n    CONSTRAINT learner_accounts_email_key UNIQUE (email),\n    CONSTRAINT learner_accounts_handle_key UNIQUE (handle),\n    CONSTRAINT learner_accounts_serial_id_key UNIQUE (serial_id),\n    CONSTRAINT learner_accounts_level_id_fkey FOREIGN KEY (level_id) REFERENCES levels (id),\n    CONSTRAINT learner_accounts_organisation_id_fkey FOREIGN KEY (organisation_id) REFERENCES organisations (id) ON DELETE SET NULL,\n    CONSTRAINT learner_accounts_handle_shape CHECK (handle ~ '^[a-z0-9][a-z0-9_.-]{2,63}$'::text)\n);",
           "type": "table",
           "operation": "create",
           "path": "public.learner_accounts"
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS classroom_members (\n    classroom_id uuid NOT NULL,\n    learner_id uuid,\n    admin_id uuid,\n    role classroom_role NOT NULL,\n    joined_at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT classroom_members_admin_id_fkey FOREIGN KEY (admin_id) REFERENCES admin_accounts (id) ON DELETE CASCADE,\n    CONSTRAINT classroom_members_classroom_id_fkey FOREIGN KEY (classroom_id) REFERENCES classrooms (id) ON DELETE CASCADE,\n    CONSTRAINT classroom_members_learner_id_fkey FOREIGN KEY (learner_id) REFERENCES learner_accounts (id) ON DELETE CASCADE,\n    CONSTRAINT classroom_members_one_actor CHECK ((learner_id IS NULL) <> (admin_id IS NULL))\n);",
+          "type": "table",
+          "operation": "create",
+          "path": "public.classroom_members"
+        },
+        {
+          "sql": "CREATE UNIQUE INDEX IF NOT EXISTS classroom_members_admin_idx ON classroom_members (classroom_id, admin_id) WHERE (admin_id IS NOT NULL);",
+          "type": "table.index",
+          "operation": "create",
+          "path": "public.classroom_members.classroom_members_admin_idx"
+        },
+        {
+          "sql": "CREATE UNIQUE INDEX IF NOT EXISTS classroom_members_learner_idx ON classroom_members (classroom_id, learner_id) WHERE (learner_id IS NOT NULL);",
+          "type": "table.index",
+          "operation": "create",
+          "path": "public.classroom_members.classroom_members_learner_idx"
+        },
+        {
+          "sql": "CREATE INDEX IF NOT EXISTS classroom_members_learner_lookup ON classroom_members (learner_id) WHERE (learner_id IS NOT NULL);",
+          "type": "table.index",
+          "operation": "create",
+          "path": "public.classroom_members.classroom_members_learner_lookup"
         },
         {
           "sql": "CREATE TABLE IF NOT EXISTS learner_tokens (\n    id uuid DEFAULT gen_random_uuid(),\n    learner_id uuid NOT NULL,\n    purpose token_purpose NOT NULL,\n    token_hash text NOT NULL,\n    created_at timestamptz DEFAULT now() NOT NULL,\n    expires_at timestamptz NOT NULL,\n    used_at timestamptz,\n    CONSTRAINT learner_tokens_pkey PRIMARY KEY (id),\n    CONSTRAINT learner_tokens_learner_id_fkey FOREIGN KEY (learner_id) REFERENCES learner_accounts (id) ON DELETE CASCADE,\n    CONSTRAINT learner_tokens_expiry_after_creation CHECK (expires_at > created_at),\n    CONSTRAINT learner_tokens_hash_shape CHECK (token_hash ~ '^[0-9a-f]{64}$'::text)\n);",
@@ -175,18 +229,6 @@
           "type": "table.index",
           "operation": "create",
           "path": "public.learner_tokens.learner_tokens_live_idx"
-        },
-        {
-          "sql": "CREATE TABLE IF NOT EXISTS level_titles (\n    level_id text,\n    language text,\n    title text NOT NULL,\n    CONSTRAINT level_titles_pkey PRIMARY KEY (level_id, language),\n    CONSTRAINT level_titles_level_id_fkey FOREIGN KEY (level_id) REFERENCES levels (id) ON DELETE CASCADE,\n    CONSTRAINT level_titles_language_shape CHECK (language ~ '^[a-z]{2}(-[A-Za-z0-9]{2,8})*$'::text),\n    CONSTRAINT level_titles_title_check CHECK (length(btrim(title)) > 0)\n);",
-          "type": "table",
-          "operation": "create",
-          "path": "public.level_titles"
-        },
-        {
-          "sql": "CREATE TABLE IF NOT EXISTS models_audit (\n    id bigint GENERATED ALWAYS AS IDENTITY,\n    model_id uuid NOT NULL,\n    name text NOT NULL,\n    old_enabled boolean,\n    new_enabled boolean,\n    old_is_default boolean,\n    new_is_default boolean,\n    old_sealed_key text,\n    new_sealed_key text,\n    actor_kind account_kind NOT NULL,\n    actor_id uuid,\n    at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT models_audit_pkey PRIMARY KEY (id),\n    CONSTRAINT models_audit_key_sealed CHECK ((old_sealed_key IS NULL OR old_sealed_key LIKE 'sealed:v1:%') AND (new_sealed_key IS NULL OR new_sealed_key LIKE 'sealed:v1:%'))\n);",
-          "type": "table",
-          "operation": "create",
-          "path": "public.models_audit"
         },
         {
           "sql": "CREATE TABLE IF NOT EXISTS roles (\n    id uuid DEFAULT gen_random_uuid(),\n    name text NOT NULL,\n    description text DEFAULT '' NOT NULL,\n    created_at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT roles_pkey PRIMARY KEY (id),\n    CONSTRAINT roles_name_key UNIQUE (name),\n    CONSTRAINT roles_name_check CHECK (name ~ '^[a-z][a-z0-9_]{1,62}$'::text)\n);",
@@ -223,6 +265,12 @@
           "type": "table",
           "operation": "create",
           "path": "public.settings_meta"
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS sign_in_failures (\n    account_kind account_kind,\n    account_id uuid,\n    failures integer NOT NULL,\n    last_failed_at timestamptz NOT NULL,\n    CONSTRAINT sign_in_failures_pkey PRIMARY KEY (account_kind, account_id),\n    CONSTRAINT sign_in_failures_failures_check CHECK (failures > 0)\n);",
+          "type": "table",
+          "operation": "create",
+          "path": "public.sign_in_failures"
         },
         {
           "sql": "CREATE TABLE IF NOT EXISTS system_accounts (\n    id uuid DEFAULT gen_random_uuid(),\n    handle text NOT NULL,\n    created_at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT system_accounts_pkey PRIMARY KEY (id),\n    CONSTRAINT system_accounts_handle_key UNIQUE (handle),\n    CONSTRAINT system_accounts_handle_shape CHECK (handle ~ '^system:[a-z][a-z0-9_-]{1,62}$'::text)\n);",
@@ -339,7 +387,7 @@
           "path": "public.task_visibility"
         },
         {
-          "sql": "CREATE TABLE IF NOT EXISTS tasks (\n    id text,\n    version integer,\n    task_type text,\n    status task_status NOT NULL,\n    title_en text NOT NULL,\n    title_th text NOT NULL,\n    difficulty integer NOT NULL,\n    time_limit_ms integer NOT NULL,\n    memory_used_limit_mb integer NOT NULL,\n    memory_reserved_limit_mb integer NOT NULL,\n    points integer DEFAULT 100 NOT NULL,\n    checker task_checker_kind NOT NULL,\n    checker_path text DEFAULT '' NOT NULL,\n    origin task_origin_kind NOT NULL,\n    verification task_verification_status NOT NULL,\n    solution text NOT NULL,\n    content_hash text NOT NULL,\n    seeded boolean DEFAULT true NOT NULL,\n    seeded_at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT tasks_pkey PRIMARY KEY (id, version),\n    CONSTRAINT tasks_checker_path CHECK ((checker = 'testlib'::task_checker_kind) = (length(checker_path) > 0)),\n    CONSTRAINT tasks_difficulty_band CHECK (difficulty >= 800 AND difficulty <= 3500 AND (difficulty % 100) = 0),\n    CONSTRAINT tasks_memory_limits_ordered CHECK (memory_used_limit_mb <= memory_reserved_limit_mb),\n    CONSTRAINT tasks_memory_reserved_limit CHECK (memory_reserved_limit_mb >= 16 AND memory_reserved_limit_mb <= 1024),\n    CONSTRAINT tasks_memory_used_limit CHECK (memory_used_limit_mb >= 16 AND memory_used_limit_mb <= 1024),\n    CONSTRAINT tasks_points_check CHECK (points >= 1 AND points <= 1000),\n    CONSTRAINT tasks_time_limit CHECK (time_limit_ms >= 100 AND time_limit_ms <= 20000),\n    CONSTRAINT tasks_title_en_check CHECK (length(btrim(title_en)) > 0),\n    CONSTRAINT tasks_title_th_check CHECK (length(btrim(title_th)) > 0)\n);",
+          "sql": "CREATE TABLE IF NOT EXISTS tasks (\n    id text,\n    version integer,\n    task_type text,\n    status task_status NOT NULL,\n    title_en text NOT NULL,\n    title_th text NOT NULL,\n    difficulty integer NOT NULL,\n    time_limit_ms integer NOT NULL,\n    memory_used_limit_mb integer NOT NULL,\n    memory_reserved_limit_mb integer NOT NULL,\n    points integer DEFAULT 100 NOT NULL,\n    checker task_checker_kind NOT NULL,\n    checker_path text DEFAULT '' NOT NULL,\n    origin task_origin_kind NOT NULL,\n    verification task_verification_status NOT NULL,\n    solution text NOT NULL,\n    content_hash text NOT NULL,\n    seeded boolean DEFAULT true NOT NULL,\n    seeded_at timestamptz DEFAULT now() NOT NULL,\n    approved_by uuid,\n    approved_at timestamptz,\n    CONSTRAINT tasks_pkey PRIMARY KEY (id, version),\n    CONSTRAINT tasks_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES admin_accounts (id),\n    CONSTRAINT tasks_approval_complete CHECK ((approved_by IS NULL) = (approved_at IS NULL)),\n    CONSTRAINT tasks_checker_path CHECK ((checker = 'testlib'::task_checker_kind) = (length(checker_path) > 0)),\n    CONSTRAINT tasks_difficulty_band CHECK (difficulty >= 800 AND difficulty <= 3500 AND (difficulty % 100) = 0),\n    CONSTRAINT tasks_memory_limits_ordered CHECK (memory_used_limit_mb <= memory_reserved_limit_mb),\n    CONSTRAINT tasks_memory_reserved_limit CHECK (memory_reserved_limit_mb >= 16 AND memory_reserved_limit_mb <= 1024),\n    CONSTRAINT tasks_memory_used_limit CHECK (memory_used_limit_mb >= 16 AND memory_used_limit_mb <= 1024),\n    CONSTRAINT tasks_points_check CHECK (points >= 1 AND points <= 1000),\n    CONSTRAINT tasks_time_limit CHECK (time_limit_ms >= 100 AND time_limit_ms <= 20000),\n    CONSTRAINT tasks_title_en_check CHECK (length(btrim(title_en)) > 0),\n    CONSTRAINT tasks_title_th_check CHECK (length(btrim(title_th)) > 0)\n);",
           "type": "table",
           "operation": "create",
           "path": "public.tasks"
@@ -451,6 +499,24 @@
           "type": "table.index",
           "operation": "create",
           "path": "public.submissions.submissions_unjudged_idx"
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS submission_comparisons (\n    id uuid DEFAULT gen_random_uuid(),\n    classroom_id uuid NOT NULL,\n    task_id text NOT NULL,\n    task_version integer NOT NULL,\n    left_submission uuid NOT NULL,\n    right_submission uuid NOT NULL,\n    token_window integer NOT NULL,\n    shared integer NOT NULL,\n    smaller integer NOT NULL,\n    computed_at timestamptz DEFAULT now() NOT NULL,\n    CONSTRAINT submission_comparisons_pkey PRIMARY KEY (id),\n    CONSTRAINT submission_comparisons_classroom_id_fkey FOREIGN KEY (classroom_id) REFERENCES classrooms (id) ON DELETE CASCADE,\n    CONSTRAINT submission_comparisons_left_submission_fkey FOREIGN KEY (left_submission) REFERENCES submissions (id) ON DELETE CASCADE,\n    CONSTRAINT submission_comparisons_right_submission_fkey FOREIGN KEY (right_submission) REFERENCES submissions (id) ON DELETE CASCADE,\n    CONSTRAINT submission_comparisons_task_fkey FOREIGN KEY (task_id, task_version) REFERENCES tasks (id, version) ON DELETE CASCADE,\n    CONSTRAINT submission_comparisons_check CHECK (smaller >= 0 AND shared <= smaller),\n    CONSTRAINT submission_comparisons_shared_check CHECK (shared >= 0),\n    CONSTRAINT submission_comparisons_token_window_check CHECK (token_window > 0),\n    CONSTRAINT submission_comparisons_two_programs CHECK (left_submission <> right_submission)\n);",
+          "type": "table",
+          "operation": "create",
+          "path": "public.submission_comparisons"
+        },
+        {
+          "sql": "CREATE UNIQUE INDEX IF NOT EXISTS submission_comparisons_pair_idx ON submission_comparisons (left_submission, right_submission, token_window);",
+          "type": "table.index",
+          "operation": "create",
+          "path": "public.submission_comparisons.submission_comparisons_pair_idx"
+        },
+        {
+          "sql": "CREATE INDEX IF NOT EXISTS submission_comparisons_review_idx ON submission_comparisons (classroom_id, task_id, task_version);",
+          "type": "table.index",
+          "operation": "create",
+          "path": "public.submission_comparisons.submission_comparisons_review_idx"
         },
         {
           "sql": "CREATE TABLE IF NOT EXISTS task_examples (\n    task_id text,\n    task_version integer,\n    ordinal integer,\n    input text NOT NULL,\n    expected_output text NOT NULL,\n    CONSTRAINT task_examples_pkey PRIMARY KEY (task_id, task_version, ordinal),\n    CONSTRAINT task_examples_task_fkey FOREIGN KEY (task_id, task_version) REFERENCES tasks (id, version) ON DELETE CASCADE,\n    CONSTRAINT task_examples_ordinal_check CHECK (ordinal >= 1)\n);",
@@ -945,6 +1011,18 @@
           "path": "privileges.TABLE.audit_events.cmslearn_app"
         },
         {
+          "sql": "GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE classroom_members TO cmslearn_app;",
+          "type": "privilege",
+          "operation": "create",
+          "path": "privileges.TABLE.classroom_members.cmslearn_app"
+        },
+        {
+          "sql": "GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE classrooms TO cmslearn_app;",
+          "type": "privilege",
+          "operation": "create",
+          "path": "privileges.TABLE.classrooms.cmslearn_app"
+        },
+        {
           "sql": "GRANT INSERT, SELECT, UPDATE ON TABLE content_seed TO cmslearn_app;",
           "type": "privilege",
           "operation": "create",
@@ -1065,6 +1143,12 @@
           "path": "privileges.TABLE.levels.cmslearn_app"
         },
         {
+          "sql": "GRANT INSERT, SELECT, UPDATE ON TABLE organisations TO cmslearn_app;",
+          "type": "privilege",
+          "operation": "create",
+          "path": "privileges.TABLE.organisations.cmslearn_app"
+        },
+        {
           "sql": "GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE progress TO cmslearn_app;",
           "type": "privilege",
           "operation": "create",
@@ -1131,10 +1215,22 @@
           "path": "privileges.TABLE.settings_plans.cmslearn_app"
         },
         {
+          "sql": "GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE sign_in_failures TO cmslearn_app;",
+          "type": "privilege",
+          "operation": "create",
+          "path": "privileges.TABLE.sign_in_failures.cmslearn_app"
+        },
+        {
           "sql": "GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE stage_tags TO cmslearn_app;",
           "type": "privilege",
           "operation": "create",
           "path": "privileges.TABLE.stage_tags.cmslearn_app"
+        },
+        {
+          "sql": "GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE submission_comparisons TO cmslearn_app;",
+          "type": "privilege",
+          "operation": "create",
+          "path": "privileges.TABLE.submission_comparisons.cmslearn_app"
         },
         {
           "sql": "GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE submissions TO cmslearn_app;",
@@ -1273,6 +1369,12 @@
           "type": "privilege",
           "operation": "create",
           "path": "privileges.TABLE.tracks.cmslearn_app"
+        },
+        {
+          "sql": "GRANT USAGE ON TYPE classroom_role TO cmslearn_app;",
+          "type": "privilege",
+          "operation": "create",
+          "path": "privileges.TYPE.classroom_role.cmslearn_app"
         },
         {
           "sql": "GRANT USAGE ON TYPE task_field_kind TO cmslearn_app;",

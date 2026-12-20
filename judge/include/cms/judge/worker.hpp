@@ -29,6 +29,29 @@ struct ClaimedSubmission {
   std::string source;
 };
 
+/// @brief The site's C++ standard: the value of `judge.cpp_standard`, or the shared declared default.
+[[nodiscard]] auto site_cpp_standard(db::connection& database) -> Result<std::string>;
+
+/// @brief The standard the task's own optional `cpp_standard` field names, when it names one.
+///
+/// @param database The connection the row is read on.
+/// @param task_id The task the submission was written for.
+/// @param task_version The version the submission names, because a task's fields are versioned with it.
+[[nodiscard]] auto task_cpp_standard(db::connection& database, std::string_view task_id,
+                                     std::int64_t task_version) -> Result<std::optional<std::string>>;
+
+/// @brief The site's verdict detail: the value of `judge.verdict_detail`, or the shared declared default.
+[[nodiscard]] auto site_verdict_detail(db::connection& database) -> Result<std::string>;
+
+/// @brief The level the task's own optional `verdict_detail` field names, when it names one.
+///
+/// @param database The connection the row is read on.
+/// @param task_id The task the submission was written for.
+/// @param task_version The version the submission names, because a task's fields are versioned with it.
+[[nodiscard]] auto task_verdict_detail(db::connection& database, std::string_view task_id,
+                                       std::int64_t task_version)
+    -> Result<std::optional<std::string>>;
+
 /// @brief Claims the oldest unjudged submission no live worker holds.
 ///
 /// @param database The connection the claim runs on.

@@ -1,14 +1,22 @@
 import type { Gate } from "./contract.ts";
 import { ALGO_LEAK_GATE } from "./cases/algo_leak.ts";
 import { BRIEF_LEAK_GATE } from "./cases/brief_leak.ts";
+import { ADR_LINKS_GATE } from "./cases/adr_links.ts";
+import { SCHEMA_DOC_GATE } from "./cases/schema_doc.ts";
+import { CI_DISK_GATE } from "./cases/ci_disk.ts";
+import { CI_PARITY_GATE } from "./cases/ci_parity.ts";
+import { CLAIM_GATE } from "./cases/claim.ts";
 import { CONTENT_GATE } from "./cases/content.ts";
 import { DEPLOY_GATE } from "./cases/deploy.ts";
+import { DOC_COUNTS_GATE } from "./cases/doc_counts.ts";
+import { FEATURE_GATES_GATE } from "./cases/feature_gates.ts";
 import { OBJECTS_GATE } from "./cases/objects.ts";
 import { PIPELINE_GATE } from "./cases/pipeline.ts";
 import { ISOLATION_GATE } from "./cases/isolation.ts";
 import { JUDGE_GATE } from "./cases/judge.ts";
 import { LIVE_GATE } from "./cases/live.ts";
 import { PM_GATE } from "./cases/pm.ts";
+import { RESTORE_GATE } from "./cases/restore.ts";
 import { REFERENCES_GATE } from "./cases/references.ts";
 import { REGISTRY_GATE } from "./cases/registry.ts";
 import { SCHEMA_GATE } from "./cases/schema.ts";
@@ -22,8 +30,11 @@ export const GATES: readonly Gate[] = [
   PM_GATE,
   BRIEF_LEAK_GATE,
   ALGO_LEAK_GATE,
+  RESTORE_GATE,
   REFERENCES_GATE,
   REGISTRY_GATE,
+  DOC_COUNTS_GATE,
+  FEATURE_GATES_GATE,
   SCHEMA_GATE,
   STACK_GATE,
   DEPLOY_GATE,
@@ -31,6 +42,11 @@ export const GATES: readonly Gate[] = [
   PIPELINE_GATE,
   UPGRADE_GATE,
   SECURITY_GATE,
+  ADR_LINKS_GATE,
+  SCHEMA_DOC_GATE,
+  CI_DISK_GATE,
+  CI_PARITY_GATE,
+  CLAIM_GATE,
   CONTENT_GATE,
   VISIBILITY_GATE,
   JUDGE_GATE,

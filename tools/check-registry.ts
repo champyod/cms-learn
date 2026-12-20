@@ -8,6 +8,8 @@
 //   2. every ADR reference — `ADR 0046`, `ADR 0035, 0037`, or a `docs/decisions/NNNN...` citation — has a
 //      written decision
 //   3. the counts line says what the rows say, and a shipped or partial row cites evidence
+//   4. no feature id is declared twice: an id that is not an identity cannot be cited, so a duplicate fails
+//      by name rather than hiding one of the two rows
 //
 // Usage: bun run tools/check-registry.ts [--root DIR] [--features FILE]
 //   --root      directory the cited paths are resolved against (default: the working directory; the falsify
@@ -103,6 +105,7 @@ function main(): void {
   const adrs: Citation[] = [];
   const violations: string[] = [];
   const rows: string[][] = [];
+  const idsAt = new Map<string, number>();
   let countsAt = 0;
   let declared: { shipped: number; partial: number; planned: number; total: number } | undefined;
 
@@ -143,6 +146,13 @@ function main(): void {
         continue;
       }
       rows.push(cells);
+      const id = cells[0] ?? "";
+      const firstAt = idsAt.get(id);
+      if (firstAt !== undefined) {
+        violations.push(`FEATURES.md:${at}: ${id} is declared twice; the first declaration is at line ${firstAt}`);
+      } else {
+        idsAt.set(id, at);
+      }
       const state = cells[3] ?? "";
       if (!["●", "◐", "○"].includes(state)) {
         violations.push(`FEATURES.md:${at}: ${cells[0]} has state "${state}", not ●, ◐ or ○`);

@@ -94,7 +94,7 @@ auto answer_json(std::string_view input_shape = "n_then_values", std::int64_t mi
   return "{\"input\": \"n, then n integers\", \"output\": \"their sum\", \"input_shape\": \"" +
          std::string{input_shape} + "\", \"bounds\": {\"min_n\": " + std::to_string(min_n) +
          ", \"max_n\": " + std::to_string(max_n) + ", \"value_min\": -1000000000, \"value_max\": 1000000000}, "
-         "\"subtasks\": [{\"position\": 1, \"max_n\": 100}], \"oracle\": " +
+         "\"subtasks\": [{\"position\": 1, \"method_class\": \"n\", \"max_n\": 100}], \"oracle\": " +
          json_string(oracle) + "}";
 }
 
@@ -102,6 +102,10 @@ auto chosen(std::string_view complexity = "O(n log n)") -> cms::generate::Candid
   return cms::generate::CandidatePlan{.approach = "prefix sums",
                                       .intended_complexity = std::string{complexity},
                                       .fits_bounds = true,
+                                      .technique_concept = "positions are objects",
+                                      .setting = "a market stall",
+                                      .setting_names = "stall, price",
+                                      .why_distinct = "positions as objects",
                                       .plan_json = "{\"approach\": \"prefix sums\", \"n_max\": 200000}",
                                       .call = ModelCall{.model_id = "planner", .prompt_version = "v1", .seed = 7,
                                                         .call_index = 0}};
@@ -124,6 +128,29 @@ TEST_CASE("a limit is derived from the complexity at the bound, and says so", "[
   CHECK(limit->derivation.find("O(n log n) at n = 200000") != std::string::npos);
   CHECK(limit->derivation.find("operations per millisecond") != std::string::npos);
   CHECK(limit->derivation.find("inside 100..20000 ms") != std::string::npos);
+}
+
+TEST_CASE("a different judge base scales the computed milliseconds and states it", "[generate]") {
+  // n is capped so the derived memory stays inside the 1024 MB ceiling: at 2e8 this bound needed 3052 MB before the
+  // time was ever computed, which is the refusal that rule exists for. 2e7 at O(n) yields 306 MB used and 612 MB
+  // reserved, so the three bases below differ only by the base.
+  const auto bounds = Bounds{.min_n = 1, .max_n = 20000000, .value_min = -1000, .value_max = 1000};
+  const auto base = cms::generate::derive_limit("O(n)", bounds, 1000);
+  const auto doubled = cms::generate::derive_limit("O(n)", bounds, 2000);
+  const auto halved = cms::generate::derive_limit("O(n)", bounds, 500);
+
+  REQUIRE(base.has_value());
+  REQUIRE(doubled.has_value());
+  REQUIRE(halved.has_value());
+  CHECK(base->time_limit_ms == 200);
+  CHECK(doubled->time_limit_ms == 400);
+  CHECK(halved->time_limit_ms == 100);
+  CHECK(doubled->derivation.find("at a judge base of 2000 ms (scaled by base/1000)") != std::string::npos);
+  CHECK(doubled->derivation.find("inside 100..20000 ms") != std::string::npos);
+
+  const auto refused = cms::generate::derive_limit("O(n)", bounds, 0);
+  REQUIRE(!refused.has_value());
+  CHECK(refused.error().message.find("configured time base is 0") != std::string::npos);
 }
 
 TEST_CASE("a derivation outside the band is refused by name, never clamped", "[generate]") {
@@ -186,7 +213,7 @@ TEST_CASE("a subtask bound that is not an integer is refused by name, never read
   const auto answer = cms::generate::parse_specification_answer(
       R"({"input": "n, then n integers", "output": "their sum", "input_shape": "n_then_values",)"
       R"("bounds": {"min_n": 1, "max_n": 200000, "value_min": -1000000000, "value_max": 1000000000},)"
-      R"("subtasks": [{"position": 1, "max_n": "200000"}], "oracle": "int main() { return 0; }"})",
+      R"("subtasks": [{"position": 1, "method_class": "n", "max_n": "200000"}], "oracle": "int main() { return 0; }"})",
       call());
 
   REQUIRE(!answer.has_value());
@@ -206,6 +233,28 @@ TEST_CASE("the smallest case comes from the bounds, and a shape this step cannot
   CHECK(refused.error().message.find("at least one value") != std::string::npos);
 }
 
+TEST_CASE("groups are refused for a task that does not score by them", "[generate]") {
+  const auto answer = cms::generate::parse_specification_answer(answer_json(), call(), "per_case");
+
+  REQUIRE(!answer.has_value());
+  CHECK(answer.error().message.find("per_case") != std::string::npos);
+  CHECK(answer.error().message.find("subtasks") != std::string::npos);
+}
+
+TEST_CASE("a group carries the method class that earns it, and no typed points", "[generate]") {
+  const auto answer = cms::generate::parse_specification_answer(
+      R"({"input": "n, then n integers", "output": "their sum", "input_shape": "n_then_values",)"
+      R"("bounds": {"min_n": 1, "max_n": 200000, "value_min": -1000000000, "value_max": 1000000000},)"
+      R"("subtasks": [{"position": 1, "method_class": "n", "points": 60, "max_n": 100}],)"
+      R"("oracle": "int main() { return 0; }"})",
+      call());
+
+  REQUIRE(answer.has_value());
+  CHECK(answer->specification.subtasks[0].method_class == "n");
+  // The number the plan typed is ignored: the pipeline derives it from the class and the weights.
+  CHECK(answer->specification.subtasks[0].points == 0);
+}
+
 TEST_CASE("one model call produces the specification, the derived limit and the oracle", "[generate]") {
   auto client = cms::generate::RecordedClient{"proof", "spec-v1", 11, {answer_json()}};
 
@@ -215,11 +264,40 @@ TEST_CASE("one model call produces the specification, the derived limit and the 
   CHECK(answer->specification.input == "n, then n integers");
   CHECK(answer->specification.subtasks.size() == 1);
   CHECK(answer->specification.subtasks[0].bounds.max_n == 100);
+  CHECK(answer->specification.subtasks[0].method_class == "n");
+  // Derived by the pipeline, not typed by the model: nothing to read here yet.
+  CHECK(answer->specification.subtasks[0].points == 0);
   CHECK(answer->limit.time_limit_ms == 100);
   CHECK(answer->oracle_source.find("int main") != std::string::npos);
   CHECK(answer->call.prompt_version == "spec-v1");
   CHECK(client.prompts().size() == 1);
   CHECK(client.prompts()[0].find("the chosen plan") != std::string::npos);
+}
+
+TEST_CASE("the step-3 prompt works one narrowing pair and names the restated bound as refused", "[generate]") {
+  const auto prompt = cms::generate::specification_prompt(chosen());
+
+  REQUIRE(prompt.has_value());
+  CHECK(prompt->find("\"max_n\": 1000} stands") != std::string::npos);
+  CHECK(prompt->find("restates the task's own max_n 200000 is refused") != std::string::npos);
+  CHECK(prompt->find("give every group its own max_n below the task's max_n") != std::string::npos);
+}
+
+TEST_CASE("an answer that restates the task's bounds is asked again with the refusal", "[generate]") {
+  auto repeated = answer_json();
+  const auto spot = repeated.find("\"max_n\": 100");
+  REQUIRE(spot != std::string::npos);
+  repeated.replace(spot, std::string{"\"max_n\": 100"}.size(), "\"max_n\": 200000");
+  auto client = cms::generate::RecordedClient{"proof", "spec-v1", 11, {repeated, answer_json()}};
+
+  const auto answer = cms::generate::specify_step3(client, chosen());
+
+  REQUIRE(answer.has_value());
+  REQUIRE(client.prompts().size() == 2);
+  CHECK(client.prompts()[0].find("Your previous answer was refused") == std::string::npos);
+  CHECK(client.prompts()[1].find("Your previous answer was refused") != std::string::npos);
+  CHECK(client.prompts()[1].find("no bound narrows the task") != std::string::npos);
+  CHECK(answer->call.call_index == 1);
 }
 
 TEST_CASE("an answer with no oracle, or an input shape this step cannot sample, is refused by name", "[generate]") {

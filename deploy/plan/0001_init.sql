@@ -36,6 +36,12 @@ CREATE TYPE capability AS ENUM (
     'generation:write'
 );
 
+CREATE TYPE classroom_role AS ENUM (
+    'owner',
+    'teacher',
+    'learner'
+);
+
 CREATE TYPE generation_state AS ENUM (
     'queued',
     'running',
@@ -141,6 +147,17 @@ CREATE TABLE IF NOT EXISTS admin_accounts (
     CONSTRAINT admin_accounts_revocation_shape CHECK ((status = 'revoked'::admin_status) = (revoked_at IS NOT NULL))
 );
 
+CREATE TABLE IF NOT EXISTS classrooms (
+    id uuid DEFAULT gen_random_uuid(),
+    name text NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamptz DEFAULT now() NOT NULL,
+    CONSTRAINT classrooms_pkey PRIMARY KEY (id),
+    CONSTRAINT classrooms_name_per_creator UNIQUE (created_by, name),
+    CONSTRAINT classrooms_created_by_fkey FOREIGN KEY (created_by) REFERENCES admin_accounts (id) ON DELETE RESTRICT,
+    CONSTRAINT classrooms_name_check CHECK (length(btrim(name)) > 0)
+);
+
 CREATE TABLE IF NOT EXISTS content_seed (
     singleton boolean DEFAULT true,
     version bigint DEFAULT 0 NOT NULL,
@@ -166,42 +183,6 @@ CREATE TABLE IF NOT EXISTS levels (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS levels_order_idx ON levels (difficulty_min, difficulty_max);
-
-CREATE TABLE IF NOT EXISTS learner_accounts (
-    id uuid DEFAULT gen_random_uuid(),
-    serial_id bigint GENERATED ALWAYS AS IDENTITY,
-    handle text NOT NULL,
-    email text,
-    email_verified_at timestamptz,
-    password_hash text,
-    status principal_status NOT NULL,
-    level_id text,
-    created_at timestamptz DEFAULT now() NOT NULL,
-    CONSTRAINT learner_accounts_pkey PRIMARY KEY (id),
-    CONSTRAINT learner_accounts_email_key UNIQUE (email),
-    CONSTRAINT learner_accounts_handle_key UNIQUE (handle),
-    CONSTRAINT learner_accounts_serial_id_key UNIQUE (serial_id),
-    CONSTRAINT learner_accounts_level_id_fkey FOREIGN KEY (level_id) REFERENCES levels (id),
-    CONSTRAINT learner_accounts_handle_shape CHECK (handle ~ '^[a-z0-9][a-z0-9_.-]{2,63}$'::text)
-);
-
-CREATE TABLE IF NOT EXISTS learner_tokens (
-    id uuid DEFAULT gen_random_uuid(),
-    learner_id uuid NOT NULL,
-    purpose token_purpose NOT NULL,
-    token_hash text NOT NULL,
-    created_at timestamptz DEFAULT now() NOT NULL,
-    expires_at timestamptz NOT NULL,
-    used_at timestamptz,
-    CONSTRAINT learner_tokens_pkey PRIMARY KEY (id),
-    CONSTRAINT learner_tokens_learner_id_fkey FOREIGN KEY (learner_id) REFERENCES learner_accounts (id) ON DELETE CASCADE,
-    CONSTRAINT learner_tokens_expiry_after_creation CHECK (expires_at > created_at),
-    CONSTRAINT learner_tokens_hash_shape CHECK (token_hash ~ '^[0-9a-f]{64}$'::text)
-);
-
-CREATE UNIQUE INDEX IF NOT EXISTS learner_tokens_hash_idx ON learner_tokens (token_hash);
-
-CREATE INDEX IF NOT EXISTS learner_tokens_live_idx ON learner_tokens (learner_id) WHERE (used_at IS NULL);
 
 CREATE TABLE IF NOT EXISTS level_titles (
     level_id text,
@@ -229,6 +210,71 @@ CREATE TABLE IF NOT EXISTS models_audit (
     CONSTRAINT models_audit_pkey PRIMARY KEY (id),
     CONSTRAINT models_audit_key_sealed CHECK ((old_sealed_key IS NULL OR old_sealed_key LIKE 'sealed:v1:%') AND (new_sealed_key IS NULL OR new_sealed_key LIKE 'sealed:v1:%'))
 );
+
+CREATE TABLE IF NOT EXISTS organisations (
+    id uuid DEFAULT gen_random_uuid(),
+    name text NOT NULL,
+    created_at timestamptz DEFAULT now() NOT NULL,
+    CONSTRAINT organisations_pkey PRIMARY KEY (id),
+    CONSTRAINT organisations_name_key UNIQUE (name),
+    CONSTRAINT organisations_name_shape CHECK (length(btrim(name)) > 0)
+);
+
+CREATE TABLE IF NOT EXISTS learner_accounts (
+    id uuid DEFAULT gen_random_uuid(),
+    serial_id bigint GENERATED ALWAYS AS IDENTITY,
+    handle text NOT NULL,
+    email text,
+    email_verified_at timestamptz,
+    password_hash text,
+    status principal_status NOT NULL,
+    level_id text,
+    organisation_id uuid,
+    created_at timestamptz DEFAULT now() NOT NULL,
+    CONSTRAINT learner_accounts_pkey PRIMARY KEY (id),
+    CONSTRAINT learner_accounts_email_key UNIQUE (email),
+    CONSTRAINT learner_accounts_handle_key UNIQUE (handle),
+    CONSTRAINT learner_accounts_serial_id_key UNIQUE (serial_id),
+    CONSTRAINT learner_accounts_level_id_fkey FOREIGN KEY (level_id) REFERENCES levels (id),
+    CONSTRAINT learner_accounts_organisation_id_fkey FOREIGN KEY (organisation_id) REFERENCES organisations (id) ON DELETE SET NULL,
+    CONSTRAINT learner_accounts_handle_shape CHECK (handle ~ '^[a-z0-9][a-z0-9_.-]{2,63}$'::text)
+);
+
+CREATE TABLE IF NOT EXISTS classroom_members (
+    classroom_id uuid NOT NULL,
+    learner_id uuid,
+    admin_id uuid,
+    role classroom_role NOT NULL,
+    joined_at timestamptz DEFAULT now() NOT NULL,
+    CONSTRAINT classroom_members_admin_id_fkey FOREIGN KEY (admin_id) REFERENCES admin_accounts (id) ON DELETE CASCADE,
+    CONSTRAINT classroom_members_classroom_id_fkey FOREIGN KEY (classroom_id) REFERENCES classrooms (id) ON DELETE CASCADE,
+    CONSTRAINT classroom_members_learner_id_fkey FOREIGN KEY (learner_id) REFERENCES learner_accounts (id) ON DELETE CASCADE,
+    CONSTRAINT classroom_members_one_actor CHECK ((learner_id IS NULL) <> (admin_id IS NULL))
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS classroom_members_admin_idx ON classroom_members (classroom_id, admin_id) WHERE (admin_id IS NOT NULL);
+
+CREATE UNIQUE INDEX IF NOT EXISTS classroom_members_learner_idx ON classroom_members (classroom_id, learner_id) WHERE (learner_id IS NOT NULL);
+
+CREATE INDEX IF NOT EXISTS classroom_members_learner_lookup ON classroom_members (learner_id) WHERE (learner_id IS NOT NULL);
+
+CREATE TABLE IF NOT EXISTS learner_tokens (
+    id uuid DEFAULT gen_random_uuid(),
+    learner_id uuid NOT NULL,
+    purpose token_purpose NOT NULL,
+    token_hash text NOT NULL,
+    created_at timestamptz DEFAULT now() NOT NULL,
+    expires_at timestamptz NOT NULL,
+    used_at timestamptz,
+    CONSTRAINT learner_tokens_pkey PRIMARY KEY (id),
+    CONSTRAINT learner_tokens_learner_id_fkey FOREIGN KEY (learner_id) REFERENCES learner_accounts (id) ON DELETE CASCADE,
+    CONSTRAINT learner_tokens_expiry_after_creation CHECK (expires_at > created_at),
+    CONSTRAINT learner_tokens_hash_shape CHECK (token_hash ~ '^[0-9a-f]{64}$'::text)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS learner_tokens_hash_idx ON learner_tokens (token_hash);
+
+CREATE INDEX IF NOT EXISTS learner_tokens_live_idx ON learner_tokens (learner_id) WHERE (used_at IS NULL);
 
 CREATE TABLE IF NOT EXISTS roles (
     id uuid DEFAULT gen_random_uuid(),
@@ -284,6 +330,15 @@ CREATE TABLE IF NOT EXISTS settings_meta (
     updated_at timestamptz DEFAULT now() NOT NULL,
     CONSTRAINT settings_meta_pkey PRIMARY KEY (singleton),
     CONSTRAINT settings_meta_single_row CHECK (singleton)
+);
+
+CREATE TABLE IF NOT EXISTS sign_in_failures (
+    account_kind account_kind,
+    account_id uuid,
+    failures integer NOT NULL,
+    last_failed_at timestamptz NOT NULL,
+    CONSTRAINT sign_in_failures_pkey PRIMARY KEY (account_kind, account_id),
+    CONSTRAINT sign_in_failures_failures_check CHECK (failures > 0)
 );
 
 CREATE TABLE IF NOT EXISTS system_accounts (
@@ -526,7 +581,11 @@ CREATE TABLE IF NOT EXISTS tasks (
     content_hash text NOT NULL,
     seeded boolean DEFAULT true NOT NULL,
     seeded_at timestamptz DEFAULT now() NOT NULL,
+    approved_by uuid,
+    approved_at timestamptz,
     CONSTRAINT tasks_pkey PRIMARY KEY (id, version),
+    CONSTRAINT tasks_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES admin_accounts (id),
+    CONSTRAINT tasks_approval_complete CHECK ((approved_by IS NULL) = (approved_at IS NULL)),
     CONSTRAINT tasks_checker_path CHECK ((checker = 'testlib'::task_checker_kind) = (length(checker_path) > 0)),
     CONSTRAINT tasks_difficulty_band CHECK (difficulty >= 800 AND difficulty <= 3500 AND (difficulty % 100) = 0),
     CONSTRAINT tasks_memory_limits_ordered CHECK (memory_used_limit_mb <= memory_reserved_limit_mb),
@@ -732,6 +791,32 @@ CREATE TABLE IF NOT EXISTS submissions (
 CREATE INDEX IF NOT EXISTS submissions_account_idx ON submissions (account_id, submitted_at DESC);
 
 CREATE INDEX IF NOT EXISTS submissions_unjudged_idx ON submissions (submitted_at) WHERE (verdict IS NULL);
+
+CREATE TABLE IF NOT EXISTS submission_comparisons (
+    id uuid DEFAULT gen_random_uuid(),
+    classroom_id uuid NOT NULL,
+    task_id text NOT NULL,
+    task_version integer NOT NULL,
+    left_submission uuid NOT NULL,
+    right_submission uuid NOT NULL,
+    token_window integer NOT NULL,
+    shared integer NOT NULL,
+    smaller integer NOT NULL,
+    computed_at timestamptz DEFAULT now() NOT NULL,
+    CONSTRAINT submission_comparisons_pkey PRIMARY KEY (id),
+    CONSTRAINT submission_comparisons_classroom_id_fkey FOREIGN KEY (classroom_id) REFERENCES classrooms (id) ON DELETE CASCADE,
+    CONSTRAINT submission_comparisons_left_submission_fkey FOREIGN KEY (left_submission) REFERENCES submissions (id) ON DELETE CASCADE,
+    CONSTRAINT submission_comparisons_right_submission_fkey FOREIGN KEY (right_submission) REFERENCES submissions (id) ON DELETE CASCADE,
+    CONSTRAINT submission_comparisons_task_fkey FOREIGN KEY (task_id, task_version) REFERENCES tasks (id, version) ON DELETE CASCADE,
+    CONSTRAINT submission_comparisons_check CHECK (smaller >= 0 AND shared <= smaller),
+    CONSTRAINT submission_comparisons_shared_check CHECK (shared >= 0),
+    CONSTRAINT submission_comparisons_token_window_check CHECK (token_window > 0),
+    CONSTRAINT submission_comparisons_two_programs CHECK (left_submission <> right_submission)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS submission_comparisons_pair_idx ON submission_comparisons (left_submission, right_submission, token_window);
+
+CREATE INDEX IF NOT EXISTS submission_comparisons_review_idx ON submission_comparisons (classroom_id, task_id, task_version);
 
 CREATE TABLE IF NOT EXISTS task_examples (
     task_id text,
@@ -1708,6 +1793,10 @@ GRANT DELETE, INSERT, SELECT ON TABLE admin_roles TO cmslearn_app;
 
 GRANT INSERT, SELECT ON TABLE audit_events TO cmslearn_app;
 
+GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE classroom_members TO cmslearn_app;
+
+GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE classrooms TO cmslearn_app;
+
 GRANT INSERT, SELECT, UPDATE ON TABLE content_seed TO cmslearn_app;
 
 GRANT INSERT, SELECT, UPDATE ON TABLE elevations TO cmslearn_app;
@@ -1748,6 +1837,8 @@ GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE level_titles TO cmslearn_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE levels TO cmslearn_app;
 
+GRANT INSERT, SELECT, UPDATE ON TABLE organisations TO cmslearn_app;
+
 GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE progress TO cmslearn_app;
 
 GRANT INSERT, SELECT, UPDATE ON TABLE progress TO cmslearn_judge;
@@ -1770,7 +1861,11 @@ GRANT SELECT ON TABLE settings_meta TO cmslearn_judge;
 
 GRANT INSERT, SELECT, UPDATE ON TABLE settings_plans TO cmslearn_app;
 
+GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE sign_in_failures TO cmslearn_app;
+
 GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE stage_tags TO cmslearn_app;
+
+GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE submission_comparisons TO cmslearn_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE submissions TO cmslearn_app;
 
@@ -1817,6 +1912,8 @@ GRANT SELECT ON TABLE topics TO cmslearn_generator;
 GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE track_stages TO cmslearn_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE tracks TO cmslearn_app;
+
+GRANT USAGE ON TYPE classroom_role TO cmslearn_app;
 
 GRANT USAGE ON TYPE task_field_kind TO cmslearn_app;
 
