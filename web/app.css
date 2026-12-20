@@ -870,6 +870,51 @@ details > ul {
   gap: 1lh;
 }
 
+.auth-solo {
+  width: 100%;
+  max-width: 44ch;
+  padding: 0 2ch 2lh;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 1lh;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  line-height: 1.7;
+}
+
+.auth-solo-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5lh;
+  text-align: center;
+}
+
+.auth-solo-head h1 {
+  margin: 0;
+  font-size: 2em;
+  font-weight: 700;
+  line-height: 1.7;
+  color: var(--text);
+}
+
+.auth-solo-head p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.auth-solo form {
+  display: grid;
+  gap: 1lh;
+}
+
+.auth-alt {
+  margin: 0;
+  text-align: center;
+  color: var(--muted);
+}
+
 .auth-aside h1 {
   margin: 0;
   font-size: 2em;

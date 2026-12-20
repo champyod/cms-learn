@@ -641,6 +641,8 @@ export interface SignupFixture {
   email_label: string;
   email_placeholder: string;
   handle_label: string;
+  organisation_label: string;
+  no_organisation_label: string;
   password_label: string;
   submit_label: string;
   signin_label: string;
@@ -680,6 +682,8 @@ export const signupFixture: Record<Locale, SignupFixture> = {
     email_label: "อีเมล",
     email_placeholder: "you@example.com",
     handle_label: "ชื่อผู้ใช้",
+    organisation_label: "โรงเรียน",
+    no_organisation_label: "ไม่ใช่โรงเรียนในรายการ",
     password_label: "รหัสผ่าน",
     submit_label: "สมัครสมาชิก",
     signin_label: "มีบัญชีอยู่แล้ว? เข้าสู่ระบบ",
@@ -692,10 +696,32 @@ export const signupFixture: Record<Locale, SignupFixture> = {
     email_label: "Email",
     email_placeholder: "you@example.com",
     handle_label: "Username",
+    organisation_label: "School",
+    no_organisation_label: "None of these",
     password_label: "Password",
     submit_label: "Sign up",
     signin_label: "Already have an account? Sign in",
     message: "",
+  },
+};
+
+export interface SignupRetentionFixture {
+  notice: string;
+  href: string;
+  link_label: string;
+}
+
+export const signupRetentionFixture: Record<Locale, SignupRetentionFixture> = {
+  th: {
+    notice: "ข้อมูลของผู้เรียนจะถูกเก็บไว้ตราบเท่าที่บัญชียังอยู่ ลบเมื่อบัญชีถูกลบ และขอลบได้ทุกเมื่อ",
+    href: "/policy",
+    link_label: "นโยบายความเป็นส่วนตัว",
+  },
+  en: {
+    notice:
+      "A learner's data is kept while the account exists, deleted with it, and a request to remove it may be made at any time.",
+    href: "/policy",
+    link_label: "Privacy policy",
   },
 };
 

@@ -1,6 +1,7 @@
 import { loopEnd, loopStart, slot, type Mode } from "../slots.ts";
 import { FluidBox } from "../components/FluidBox.tsx";
 import { Layout } from "./layout.tsx";
+import type { Locale } from "../locale.tsx";
 
 // The administrator's list of schools (ADR 0065). One row per school, added here and offered to the signup
 // form on its next render, so a new school never needs a rebuild. An account with no row is external, and
@@ -24,19 +25,35 @@ export interface OrganisationsFixture {
   organisations: OrganisationRow[];
 }
 
-export const orgsFixture: OrganisationsFixture = {
-  site_name: "CMS Learn",
-  heading: "โรงเรียน",
-  lede: "รายชื่อโรงเรียนที่ผู้ดูแลเพิ่มไว้ ผู้สมัครเลือกจากรายการนี้",
-  list_heading: "รายชื่อที่ใช้อยู่",
-  empty_label: "ยังไม่มีโรงเรียนในรายการ",
-  name_label: "ชื่อโรงเรียน",
-  submit_label: "เพิ่มโรงเรียน",
-  action: "/admin/orgs",
-  csrf_token: "csrf",
-  organisations: [
-    { id: "a0000001-1111-4111-8111-0000000000aa", name: "MWIT" },
-  ],
+export const orgsFixture: Record<Locale, OrganisationsFixture> = {
+  th: {
+    site_name: "CMS Learn",
+    heading: "โรงเรียน",
+    lede: "รายชื่อโรงเรียนที่ผู้ดูแลเพิ่มไว้ ผู้สมัครเลือกจากรายการนี้",
+    list_heading: "รายชื่อที่ใช้อยู่",
+    empty_label: "ยังไม่มีโรงเรียนในรายการ",
+    name_label: "ชื่อโรงเรียน",
+    submit_label: "เพิ่มโรงเรียน",
+    action: "/admin/orgs",
+    csrf_token: "csrf",
+    organisations: [
+      { id: "a0000001-1111-4111-8111-0000000000aa", name: "MWIT" },
+    ],
+  },
+  en: {
+    site_name: "CMS Learn",
+    heading: "Schools",
+    lede: "The schools an administrator added; the signup form offers them.",
+    list_heading: "Schools in use",
+    empty_label: "No school in the list yet",
+    name_label: "School name",
+    submit_label: "Add school",
+    action: "/admin/orgs",
+    csrf_token: "csrf",
+    organisations: [
+      { id: "a0000001-1111-4111-8111-0000000000aa", name: "MWIT" },
+    ],
+  },
 };
 
 export function AdminOrgs({ mode, data }: { mode: Mode; data: OrganisationsFixture }) {

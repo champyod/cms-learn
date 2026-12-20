@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { settingsFixture } from "./catalogue.ts";
 import { taskFormFixture } from "./pages/admin_task_form.tsx";
-import { adminFixture, generateFixture, homeFixture, landingFixture, modelsFixture, signinFixture, signupFixture, taskFixture, taskListFixture } from "./fixtures.ts";
+import { adminFixture, generateFixture, homeFixture, landingFixture, modelsFixture, signinFixture, signupFixture, signupRetentionFixture, taskFixture, taskListFixture } from "./fixtures.ts";
 import { progressFixture } from "./pages/progress.tsx";
 import { AdminHome } from "./pages/admin_home.tsx";
 import { AdminGenerate } from "./pages/admin_generate.tsx";
@@ -31,14 +31,14 @@ const dataOf = (locale: Locale) => ({
   admin: adminFixture[locale],
   generate: generateFixture[locale],
   models: modelsFixture[locale],
-  taskForm: taskFormFixture,
+  taskForm: taskFormFixture[locale],
   home: homeFixture[locale],
   landing: landingFixture[locale],
   level: levelFixture[locale],
-  orgs: orgsFixture,
-  policy: policyFixture,
+  orgs: orgsFixture[locale],
+  policy: policyFixture[locale],
   progress: progressFixture[locale],
-  settings: settingsFixture,
+  settings: settingsFixture[locale],
   signin: signinFixture[locale],
   signup: signupFixture[locale],
   task: taskFixture[locale],
@@ -78,11 +78,7 @@ export const renderPage = (name: string, mode: Mode, locale: Locale): React.Reac
           mode={mode}
           data={data.signup}
           organisations={[{ id: "a0000001-1111-4111-8111-0000000000aa", name: "MWIT" }]}
-          retention={{
-            notice: "ข้อมูลของผู้เรียนจะถูกเก็บไว้ตราบเท่าที่บัญชียังอยู่ ลบเมื่อบัญชีถูกลบ และขอลบได้ทุกเมื่อ",
-            href: "/policy",
-            link_label: "นโยบายความเป็นส่วนตัว",
-          }}
+          retention={signupRetentionFixture[locale]}
         />
       );
     case "task":

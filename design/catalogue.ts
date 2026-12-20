@@ -1,4 +1,5 @@
 import settingsCatalogue from "../deploy/catalogue/settings.json";
+import type { Locale } from "./locale.tsx";
 
 // The settings catalogue is the source of the form: the page renders whatever this file declares, so a key
 // enters the UI only by being in the catalogue, and a tier is enforced by the same declaration.
@@ -93,11 +94,21 @@ export function settingLabel(key: string, locale: "th" | "en"): string {
 
 const catalogue: SettingsCatalogue = settingsCatalogue;
 
-export const settingsFixture: SettingsFixture = {
-  site_name: "CMS Learn",
-  title: "ตั้งค่า",
-  lede: "ค่าที่ระบบอ่านจริง แต่ละรายการมีชั้นการเข้าถึงกำกับ",
-  submit_label: "บันทึก",
-  group: groupOf(catalogue.settings[0]?.key ?? ""),
-  settings: catalogue.settings,
+export const settingsFixture: Record<Locale, SettingsFixture> = {
+  th: {
+    site_name: "CMS Learn",
+    title: "ตั้งค่า",
+    lede: "ค่าที่ระบบอ่านจริง แต่ละรายการมีชั้นการเข้าถึงกำกับ",
+    submit_label: "บันทึก",
+    group: groupOf(catalogue.settings[0]?.key ?? ""),
+    settings: catalogue.settings,
+  },
+  en: {
+    site_name: "CMS Learn",
+    title: "Settings",
+    lede: "The values the system reads, each with its access tier.",
+    submit_label: "Save",
+    group: groupOf(catalogue.settings[0]?.key ?? ""),
+    settings: catalogue.settings,
+  },
 };

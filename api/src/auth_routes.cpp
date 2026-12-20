@@ -95,8 +95,8 @@ auto render_signup(const std::string& template_root, const Locale& locale,
   auto model =
       signup_model(locale, site_name, message, site_tagline, site_base_url, site_contact_email);
   model["organisations"] = organisations;
-  model["organisation_label"] = "โรงเรียน";
-  model["no_organisation_label"] = "ไม่ใช่โรงเรียนในรายการ";
+  model["organisation_label"] = label(locale, "School", "โรงเรียน");
+  model["no_organisation_label"] = label(locale, "None of these", "ไม่ใช่โรงเรียนในรายการ");
   model["retention_notice"] = std::string{retention_notice};
   model["has_retention_notice"] = !retention_notice.empty();
   model["retention_href"] = std::string{POLICY_PATH};
