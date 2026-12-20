@@ -26,6 +26,7 @@
 #include <cms/api/progress_routes.hpp>
 #include <cms/api/request_metrics.hpp>
 #include <cms/api/route_text.hpp>
+#include <cms/api/settings_page.hpp>
 #include <cms/api/settings_region.hpp>
 #include <cms/api/settings_region_route.hpp>
 #include <cms/api/settings_route.hpp>
@@ -226,7 +227,8 @@ auto register_routes(const std::shared_ptr<cms::SettingsStore>& store,
         // reader's screen, so answering with it again would cost a page and repaint everything.
         if (cms::api::is_region_request(request->getHeader("hx-request"))) {
           const auto locale = cms::api::choose_locale(request->getParameter("lang"),
-                                                      request->getHeader("accept-language"));
+                                                      request->getHeader("accept-language"),
+                                                      cms::api::site_locale_default_of(*store));
           callback(cms::api::settings_region_response(*store, *view, locale,
                                                       cms::api::touched_group(changes)));
           return;
@@ -325,7 +327,7 @@ auto run() -> int {
     cms::api::register_admin_routes(database_config, store, config->template_root, panel_port,
                                     store_config);
   }
-  cms::api::register_verdict_route(store, database_config, config->database_url);
+  cms::api::register_verdict_route(database_config, config->database_url, store);
   register_asset_route(config->static_root);
 
   auto watcher = cms::api::SettingsWatcher{database, store, config->database_url,

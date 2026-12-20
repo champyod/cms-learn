@@ -88,6 +88,18 @@ in its own voice; both pages read the same setting, so they cannot say different
 verification mail's subject line; it is capped at 120 code points with control characters refused at write
 (ADR 0072).
 
+`site.tagline` is rendered, autoescaped, under the brand in the header of every page when non-empty and
+omitted when empty; it is capped at 160 code points with control characters refused at write (ADR 0072).
+
+`site.base_url` is empty or a bare `http://` or `https://` origin; when set it supplies the verification
+mail link and the canonical page link (ADR 0072).
+
+`site.contact_email` is empty or a single bare email address; when set it renders as an escaped `mailto:`
+link in the shared footer (ADR 0072).
+
+`site.locale_default` is `th` or `en` and applies only when the request names neither `?lang=` nor an
+`Accept-Language` preference (ADR 0072).
+
 ### Brand and navigation
 
 | Key | Kind | Tier | Default | Reload |

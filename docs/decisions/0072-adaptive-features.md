@@ -140,3 +140,137 @@ chose **A: keep escaped text**, rejecting B (a sanitizer dependency plus its own
 risk) and C (raw HTML from a public setting is stored XSS on every page). No code changes: the existing
 escaping in `api/src/web.cpp` and the profile of `site.name` in ADR 0072 already implement A; a logo
 belongs in `brand.logo_light` / `brand.logo_dark`.
+
+
+## Amendment, 2026-12-19 — AF-site.tagline-1: the site tagline renders under the brand
+
+The operator accepted **AF-site.tagline-1** as recommended: enable. The catalogue ships `site.tagline`
+(text, public, hot, default empty) and the settings service already writes it, yet no page read the value:
+the layout had no place for a one-line description, and the setting was catalogued and unread.
+
+### Decision
+
+1. **One reader, one shell field.** `site_tagline_of(store)` in `api/include/cms/api/settings_page.hpp`
+   and `api/src/settings_page.cpp` reads `site.tagline` the way `site_name_of` reads `site.name` (an empty
+   store answers the empty string). `shell_model` in `api/src/web.cpp` takes a trailing
+   `site_tagline = {}` and sets `tagline` to the value and `has_tagline` to whether it is non-empty.
+   Every model builder that reaches the shell takes the same trailing parameter with the empty default,
+   so existing callers and tests keep compiling; every page route — home, policy, task, tasks, progress,
+   settings, sign in, sign up, the panel home, task form, generation screen, models and schools — passes
+   `site_tagline_of(*store)`.
+2. **The layout renders under the brand only when there is a tagline.**
+   `design/pages/layout.tsx` wraps the brand link and `<span className="text-xs opacity-70">{{
+   site_tagline }}</span>` in a column, the span inside `{% if has_tagline %}` / `{% endif %}`. The
+   generated `api/templates/*.html` carry the same block; the design fixture shows the sample text
+   `Learn competitive programming`. An empty tagline renders no element at all.
+3. **Escaped like every other value.** `render_page` sets `set_html_autoescape(true)`, so a tagline
+   carrying markup reaches the page as text: `<script>tag(1)</script>` renders as
+   `&lt;script&gt;tag(1)&lt;/script&gt;` and never as a script (OWASP XSS Prevention Cheat Sheet,
+   "Output Encoding", accessed 2026-12-18:
+   https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html).
+4. **The write is bounded by the same rule.** `key_refusal` in `api/src/settings_write.cpp` now takes a
+   cap per key: `site.name` stays 120 code points (`SITE_NAME_MAX_CODE_POINTS`) and `site.tagline` is
+   160 (`TAGLINE_MAX_CODE_POINTS`, declared in `api/include/cms/api/settings_write.hpp`); both refuse
+   invalid UTF-8 and C0 U+0000-U+001F, U+007F and C1 U+0080-U+009F control characters, naming the key and
+   the cap. `apply_settings`, `plan_setting` and `apply_inside` already call it, so the write, plan
+   and apply paths refuse the same tagline values with the same message; every existing `site.name`
+   message and test is unchanged and no other key is constrained.
+
+### Evidence
+
+- **External:** OWASP XSS Prevention Cheat Sheet — https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html (accessed 2026-12-18): untrusted values are HTML-entity encoded on output, and the application never inserts untrusted data into HTML syntax it does not control.
+- **Repo:** `api/include/cms/api/settings_write.hpp` and `api/src/settings_write.cpp` (`TAGLINE_MAX_CODE_POINTS`, `check_text_value`, `key_refusal`); `api/include/cms/api/settings_page.hpp` and `api/src/settings_page.cpp` (`site_tagline_of`); `api/src/web.cpp` (`shell_model` sets `site_tagline` and `has_tagline`); the page model builders in `api/include/cms/api/web.hpp`, `api/include/cms/api/auth_view.hpp`, `api/include/cms/api/admin_routes.hpp`, `api/include/cms/api/generation_page.hpp`, `api/include/cms/api/page_routes.hpp` and their routes; `design/pages/layout.tsx` (the brand column); `api/templates/*.html` (generated).
+- **Tests:** `api/tests/auth_pages_test.cpp` asserts a non-empty tagline renders on the sign-in page, an empty one renders no sample text, and markup is escaped as text and never raw script; `api/tests/settings_write_test.cpp` asserts the accepted tagline shapes (English, Thai, 160 code points) and the refusals (161 code points naming `site.tagline` and `160`, newline and other control characters, invalid UTF-8); `api/tests/settings_route_test.sh` asserts a written tagline renders on `/signin?lang=en`, a stored markup tagline is escaped and never raw script, a control-character tagline is 400 leaving the row unchanged, and an empty tagline is 303 and clears the header.
+
+### Rejected
+
+- **Meta description only.** A `<meta name="description">` is invisible to every reader on the page: the
+  operator would change the setting and see nothing, and the card's intended path — a one-line site
+  description appears — would not be met.
+- **Leave `site.tagline` unread.** A public setting the settings service writes and no surface reads is a
+  promise the catalogue cannot keep; ADR 0054 §5 records unread keys rather than offering a field whose
+  edit changes nothing, and reading it is what closes the gap.
+
+### Consequences
+
+- Every page with the shared layout now shows the operator's tagline under the brand when the setting is
+  non-empty, and shows no tagline element when the row is empty or absent; the design fixture shows the
+  sample text.
+- `site.tagline` is capped at 160 code points with control characters refused and invalid UTF-8 refused
+  on every write, plan and apply path; a value over the cap is a named `invalid_argument` refusal, not a
+  silent truncation.
+- `docs/settings.md` states the rendering and the cap beside `site.name`'s sentence, the catalogue table
+  is unchanged, `FEATURES.md` gains F-044 (class C) for the behaviour, and `docs/adaptive-features.md`
+  records the decision in its card and ledger.
+
+
+## Amendment, 2026-12-19 — AF-site.tagline-2: the tagline stays escaped text
+
+The operator compared keeping the tagline escaped (A) against rendering it as an unescaped HTML banner (B).
+Evidence: OWASP XSS Prevention Cheat Sheet (accessed 2026-12-18,
+https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html) — untrusted
+values are output-encoded, and no sanitizer exists in the tree. The operator chose **A: keep escaped text**;
+B would turn the public `site.tagline` value into stored XSS for every visitor. No code change: the existing
+Inja autoescape in `api/src/web.cpp` and the layout slot implement A.
+
+## Amendment, 2026-12-19 — AF-site.base_url-1: a validated origin supplies mail and canonical links
+
+The operator compared using `site.base_url` for absolute verification links and page canonical URLs (A)
+against leaving the setting unread (B), and chose **A**. Evidence: OWASP Unvalidated Redirects and Forwards
+Cheat Sheet — https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html
+(accessed 2026-12-19) — an untrusted destination turns a link into a phishing open redirect; RFC 3986
+https://datatracker.ietf.org/doc/html/rfc3986 defines the scheme and authority an origin consists of.
+
+Decision: `key_refusal` accepts `site.base_url` only when empty or a bare `http://` or `https://` origin
+(non-empty host, optional 1..65535 port, no path/query/fragment/userinfo, at most 255 bytes). When set,
+`verification_mail` appends `Verify: <origin>/verify?token=<token>` to the body only if the stored value
+still passes the same rule, and every page model gets `canonical_href = <origin><path>` plus `has_canonical`
+(`render_page` emits `<link rel="canonical">` when `has_canonical` is true). Empty value adds no link and no canonical tag. Rejected: B (leave
+unread — a dead setting); string concatenation without validation (open redirect/phishing and header
+injection). The setting is read by code, so `implemented_settings` offers it on the settings page.
+
+
+## Amendment, 2026-12-19 — AF-site.base_url-2: redirects stay fixed relative paths
+
+The operator compared never redirecting from `site.base_url` (A) against redirecting to `site.base_url` plus a
+path (B), and chose **A**. Evidence: OWASP Unvalidated Redirects and Forwards Cheat Sheet (accessed
+2026-12-19, https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html)
+— a setting-controlled redirect is a phishing/open-redirect path and a stolen admin session can change it.
+No code change: every redirect in the service uses a fixed relative path; `site.base_url` feeds only the
+verification mail link and canonical page link.
+
+## Amendment, 2026-12-19 — AF-site.contact_email-1: a validated contact address renders as a mailto link
+
+The operator accepted **AF-site.contact_email-1** against leaving the setting unread: render the stored
+contact address as an escaped `mailto:` link in the shared footer (policy, sign-in, sign-up and every
+page with the shell) when it is set, and nothing when empty. Evidence: RFC 6068, The 'mailto' URI Scheme —
+https://www.rfc-editor.org/info/rfc6068 (accessed 2026-12-19) — the address is a URI authority component;
+OWASP XSS Prevention Cheat Sheet (accessed 2026-12-18) — untrusted values are output-encoded. Decision:
+`key_refusal` accepts `site.contact_email` only when empty or a single bare address (local 1..64 bytes,
+domain labels 1..63, total <= 254, ASCII letters/digits/`. _ % + -` with no leading/trailing/consecutive
+dot; reject control chars, whitespace, `< > ? # & " : ; , / \`, non-ASCII). The shell model exposes
+`contact_email`, `contact_href` (`mailto:` + address) and `has_contact_email`; the layout footer renders an
+escaped anchor inside `when(mode, "has_contact_email")`. The setting is read by code, so
+`implemented_settings` offers it. Rejected: leave unread; raw text without a link.
+
+
+## Amendment, 2026-12-19 — AF-site.contact_email-2: the contact email stays escaped text
+
+The operator chose **A: escaped text link** over raw HTML markup for `site.contact_email`. Evidence: OWASP XSS
+Prevention Cheat Sheet (accessed 2026-12-18,
+https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html). Raw HTML
+would parse every stored byte as page markup; any sanitizer bypass would run script for every visitor. No
+code change: the footer anchor in `design/pages/layout.tsx` and Inja autoescape already render the address as
+an escaped mailto link.
+
+## Amendment, 2026-12-19 — AF-site.locale_default-1: the default locale serves requests with no preference
+
+The operator chose **A: configured default, browser still wins**. Evidence: `docs/settings.md` declares
+`site.locale_default` (text, public, hot, default `th`); RFC 9110 §12.5.4 Accept-Language —
+https://www.rfc-editor.org/rfc/rfc9110.html#field.accept-language (accessed 2026-12-19). Decision:
+`key_refusal` accepts only `th` or `en` for `site.locale_default` and refuses empty/other values by name;
+`choose_locale` takes a trailing `default_locale = "th"` used only when neither `?lang=` nor
+`Accept-Language` names a language, while those two keep priority. Every route that selects a locale reads
+`site_locale_default_of(*store)`; `register_verdict_route` takes the settings store so the verdict fragment
+uses the same rule. The setting is read by code, so `implemented_settings` offers it. Rejected: hardcoded
+Thai (dead setting); configured default overriding the browser (ignores the visitor's own language choice).

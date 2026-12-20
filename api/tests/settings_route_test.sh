@@ -182,6 +182,215 @@ stored="$(psql_db -c "SELECT value_text FROM settings WHERE key = 'site.name'")"
 [ "$stored" = "<script>alert(1)</script>" ] && ok "the refused site name leaves the row unchanged" \
   || bad "the refused site name leaves the row unchanged" "stored: ${stored:-nothing}"
 
+# The stored site tagline renders under the brand on every page, and an empty tagline renders no element.
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.tagline=Learn competitive programming" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "a site tagline is accepted from a live session" \
+  || bad "a site tagline is accepted from a live session" "HTTP $status: $body"
+signin_tagline="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin?lang=en")"
+case "$signin_tagline" in
+  *'Learn competitive programming'*) ok "every page renders the stored tagline in the header" ;;
+  *) bad "every page renders the stored tagline in the header" "the sign-in page does not carry the written tagline" ;;
+esac
+
+# Markup in the stored tagline is text, never script: the write accepts it and the page escapes it.
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.tagline=<script>tag(1)</script>" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "a tagline carrying markup is stored as text" \
+  || bad "a tagline carrying markup is stored as text" "HTTP $status: $body"
+stored="$(psql_db -c "SELECT value_text FROM settings WHERE key = 'site.tagline'")"
+[ "$stored" = "<script>tag(1)</script>" ] && ok "the stored tagline keeps the markup as bytes" \
+  || bad "the stored tagline keeps the markup as bytes" "stored: ${stored:-nothing}"
+signin_tagline_markup="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin?lang=en")"
+case "$signin_tagline_markup" in
+  *'&lt;script&gt;tag(1)&lt;/script&gt;'*) ok "every page escapes stored tagline markup as text" ;;
+  *) bad "every page escapes stored tagline markup as text" "the sign-in page does not carry the escaped tagline" ;;
+esac
+case "$signin_tagline_markup" in
+  *'<script>tag(1)</script>'*) bad "a stored markup tagline never runs as script" "the page carries a raw script tag" ;;
+  *) ok "a stored markup tagline never runs as script" ;;
+esac
+
+# Control characters are refused at the write, and the row keeps the value it already held.
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.tagline=Line"$'\n'"Break" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "400" ] && ok "a tagline carrying a control character is refused" \
+  || bad "a tagline carrying a control character is refused" "HTTP $status: $body"
+case "$body" in
+  *site.tagline*) ok "the refusal names the tagline field" ;;
+  *) bad "the refusal names the tagline field" "got: ${body:-nothing}" ;;
+esac
+stored="$(psql_db -c "SELECT value_text FROM settings WHERE key = 'site.tagline'")"
+[ "$stored" = "<script>tag(1)</script>" ] && ok "the refused tagline leaves the row unchanged" \
+  || bad "the refused tagline leaves the row unchanged" "stored: ${stored:-nothing}"
+
+# An empty tagline clears the row and the header no longer carries a tagline element.
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.tagline=" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "an empty tagline is accepted" \
+  || bad "an empty tagline is accepted" "HTTP $status: $body"
+stored="$(psql_db -c "SELECT value_text FROM settings WHERE key = 'site.tagline'")"
+[ -z "$stored" ] && ok "an empty tagline empties the row" \
+  || bad "an empty tagline empties the row" "stored: ${stored:-nothing}"
+signin_cleared="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin?lang=en")"
+case "$signin_cleared" in
+  *'tag(1)'*) bad "an empty tagline removes the tagline element" "the page still carries the old tagline" ;;
+  *) ok "an empty tagline removes the tagline element" ;;
+esac
+
+# A bare http(s) base origin supplies the canonical link on the page; an invalid origin is refused.
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.base_url=https://school.example" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "a bare https origin is accepted as the base URL" \
+  || bad "a bare https origin is accepted as the base URL" "HTTP $status: $body"
+signin_base="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin?lang=en")"
+case "$signin_base" in
+  *'rel="canonical" href="https://school.example/signin"'*) ok "the page carries the canonical link from the base URL" ;;
+  *) bad "the page carries the canonical link from the base URL" "the sign-in page has no matching canonical link" ;;
+esac
+
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.base_url=https://school.example/path" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "400" ] && ok "a base URL carrying a path is refused" \
+  || bad "a base URL carrying a path is refused" "HTTP $status: $body"
+case "$body" in
+  *site.base_url*) ok "the refusal names the base URL field" ;;
+  *) bad "the refusal names the base URL field" "got: ${body:-nothing}" ;;
+esac
+stored="$(psql_db -c "SELECT value_text FROM settings WHERE key = 'site.base_url'")"
+[ "$stored" = "https://school.example" ] && ok "the refused base URL leaves the row unchanged" \
+  || bad "the refused base URL leaves the row unchanged" "stored: ${stored:-nothing}"
+
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.base_url=" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "an empty base URL is accepted" \
+  || bad "an empty base URL is accepted" "HTTP $status: $body"
+signin_no_base="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin?lang=en")"
+case "$signin_no_base" in
+  *'rel="canonical"'*) bad "an empty base URL removes the canonical link" "the page still carries a canonical link" ;;
+  *) ok "an empty base URL removes the canonical link" ;;
+esac
+# A stored contact address renders as an escaped mailto link; an invalid address is refused.
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.contact_email=school@example.org" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "a bare email address is accepted as the contact" \
+  || bad "a bare email address is accepted as the contact" "HTTP $status: $body"
+signin_contact="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin?lang=en")"
+case "$signin_contact" in
+  *'href="mailto:school@example.org"'*) ok "the footer carries the contact mailto link" ;;
+  *) bad "the footer carries the contact mailto link" "the sign-in footer has no mailto link" ;;
+esac
+
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.contact_email=school@example.org?bcc=evil@example.org" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "400" ] && ok "a contact address carrying mailto parameters is refused" \
+  || bad "a contact address carrying mailto parameters is refused" "HTTP $status: $body"
+case "$body" in
+  *site.contact_email*) ok "the refusal names the contact email field" ;;
+  *) bad "the refusal names the contact email field" "got: ${body:-nothing}" ;;
+esac
+stored="$(psql_db -c "SELECT value_text FROM settings WHERE key = 'site.contact_email'")"
+[ "$stored" = "school@example.org" ] && ok "the refused contact leaves the row unchanged" \
+  || bad "the refused contact leaves the row unchanged" "stored: ${stored:-nothing}"
+
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.contact_email=" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "an empty contact email is accepted" \
+  || bad "an empty contact email is accepted" "HTTP $status: $body"
+signin_no_contact="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin?lang=en")"
+case "$signin_no_contact" in
+  *'mailto:'*) bad "an empty contact email removes the mailto link" "the footer still carries a mailto link" ;;
+  *) ok "an empty contact email removes the mailto link" ;;
+esac
+# The default locale serves requests that name no language; an unsupported locale is refused.
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.locale_default=en" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "an implemented locale is accepted as the default" \
+  || bad "an implemented locale is accepted as the default" "HTTP $status: $body"
+signin_default_locale="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin")"
+case "$signin_default_locale" in
+  *'<html lang="en"'*) ok "a request with no language preference gets the configured default locale" ;;
+  *) bad "a request with no language preference gets the configured default locale" "the sign-in page is not English by default" ;;
+esac
+signin_explicit_locale="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin?lang=th")"
+case "$signin_explicit_locale" in
+  *'<html lang="th"'*) ok "an explicit lang query still wins over the default locale" ;;
+  *) bad "an explicit lang query still wins over the default locale" "?lang=th did not render Thai" ;;
+esac
+signin_browser_locale="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" -H "Accept-Language: th-TH,th;q=0.9" "http://127.0.0.1:$listen_port/signin")"
+case "$signin_browser_locale" in
+  *'<html lang="th"'*) ok "a browser language preference still wins over the default locale" ;;
+  *) bad "a browser language preference still wins over the default locale" "Accept-Language: th did not render Thai" ;;
+esac
+
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.locale_default=fr" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "400" ] && ok "an unsupported default locale is refused" \
+  || bad "an unsupported default locale is refused" "HTTP $status: $body"
+case "$body" in
+  *site.locale_default*) ok "the refusal names the default locale field" ;;
+  *) bad "the refusal names the default locale field" "got: ${body:-nothing}" ;;
+esac
+stored="$(psql_db -c "SELECT value_text FROM settings WHERE key = 'site.locale_default'")"
+[ "$stored" = "en" ] && ok "the refused default locale leaves the row unchanged" \
+  || bad "the refused default locale leaves the row unchanged" "stored: ${stored:-nothing}"
+
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.locale_default=th" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "the default locale is restored" \
+  || bad "the default locale is restored" "HTTP $status: $body"
 # The page a person lands on says a secret is stored and that it is sealed; it never renders the value.
 # The page needs settings:read, which the writing session's role now holds, and it shows one group at a time: fetch the
 # mail group, where the secret is rendered.
@@ -202,7 +411,23 @@ case "$page_site" in
   *) bad "a setting a service reads is offered" "site.name is missing" ;;
 esac
 case "$page_site" in
-  *'name="site.tagline"'*) bad "a catalogued-but-unread setting is not offered" "site.tagline is on the page" ;;
+  *'name="site.tagline"'*) ok "a setting a service reads is offered" ;;
+  *) bad "a setting a service reads is offered" "site.tagline is missing" ;;
+esac
+case "$page_site" in
+  *'name="site.base_url"'*) ok "a setting a service reads is offered" ;;
+  *) bad "a setting a service reads is offered" "site.base_url is missing" ;;
+esac
+case "$page_site" in
+  *'name="site.contact_email"'*) ok "a setting a service reads is offered" ;;
+  *) bad "a setting a service reads is offered" "site.contact_email is missing" ;;
+esac
+case "$page_site" in
+  *'name="site.locale_default"'*) ok "a setting a service reads is offered" ;;
+  *) bad "a setting a service reads is offered" "site.locale_default is missing" ;;
+esac
+case "$page_site" in
+  *'name="site.maintenance_mode"'*) bad "a catalogued-but-unread setting is not offered" "site.maintenance_mode is on the page" ;;
   *) ok "a catalogued-but-unread setting is not offered" ;;
 esac
 missing="$(printf '%s' "$page_site" | python3 -c '
