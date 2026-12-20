@@ -42,6 +42,12 @@ auto has_line_break(std::string_view text) -> bool {
   return text.find('\r') != std::string_view::npos || text.find('\n') != std::string_view::npos;
 }
 
+auto base_url_settings(std::string_view base_url) -> cms::SettingsSnapshot {
+  auto snapshot = cms::SettingsSnapshot{1, {}};
+  snapshot.values.emplace("site.base_url", std::string{base_url});
+  return snapshot;
+}
+
 }  // namespace
 
 TEST_CASE("the verification mail names the default site when no name is stored", "[accounts][unit]") {
@@ -74,6 +80,31 @@ TEST_CASE("an empty stored site name falls back to the declared default", "[acco
   const auto message = cms::api::verification_mail(site_name_settings(""), "student@example.org", "abc123");
 
   CHECK(message.subject == std::string{"Your CMS Learn verification code"});
+}
+
+TEST_CASE("a verification mail without a base URL carries no verification link", "[accounts][unit]") {
+  const auto message = cms::api::verification_mail(cms::SettingsSnapshot{1, {}}, "student@example.org", "abc123");
+
+  CHECK(message.body == std::string{"Enter this code to verify your address: abc123"});
+  CHECK(message.body.find("Verify:") == std::string::npos);
+}
+
+TEST_CASE("a stored base URL adds an absolute verification link beside the code", "[accounts][unit]") {
+  const auto message = cms::api::verification_mail(base_url_settings("https://school.example"),
+                                                  "student@example.org", "abc123");
+
+  CHECK(message.body.find("Enter this code to verify your address: abc123") != std::string::npos);
+  CHECK(message.body.find("\nVerify: https://school.example/verify?token=abc123") != std::string::npos);
+}
+
+TEST_CASE("an invalid stored base URL places no link in the verification mail", "[accounts][unit]") {
+  const auto message = cms::api::verification_mail(base_url_settings("https://evil.test/path\r\nX: y"),
+                                                  "student@example.org", "abc123");
+
+  CHECK(message.body == std::string{"Enter this code to verify your address: abc123"});
+  CHECK(message.body.find("Verify:") == std::string::npos);
+  CHECK(message.body.find('\r') == std::string::npos);
+  CHECK(message.body.find('\n') == std::string::npos);
 }
 
 TEST_CASE("a signup is verified, approved, and only then opens a session", "[accounts][live]") {

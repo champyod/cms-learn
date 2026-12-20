@@ -145,6 +145,110 @@ TEST_CASE("the site name accepts its own alphabet and refuses what would break a
   CHECK(invalid_utf8.find("UTF-8") != std::string::npos);
 }
 
+TEST_CASE("the site tagline accepts its own alphabet and refuses what would break a page",
+          "[settings][write][unit]") {
+  CHECK(cms::api::key_refusal("site.tagline", "Learn competitive programming").empty());
+  // Thai consonants, vowels and marks: each code point is a multi-byte UTF-8 sequence, so a rule that
+  // counted bytes rather than code points would refuse a tagline this short.
+  CHECK(cms::api::key_refusal("site.tagline",
+                              "\xE0\xB8\xA3\xE0\xB8\xB1\xE0\xB8\x9A"
+                              "\xE0\xB8\xAA\xE0\xB8\xA1\xE0\xB8\xB1"
+                              "\xE0\xB8\x84\xE0\xB8\xA3")
+            .empty());
+  CHECK(cms::api::key_refusal("site.tagline", "").empty());
+  CHECK(cms::api::key_refusal("site.tagline", std::string(cms::api::TAGLINE_MAX_CODE_POINTS, 'a'))
+            .empty());
+  // Longer than a site name may be, still within the tagline's own cap.
+  CHECK(cms::api::SITE_NAME_MAX_CODE_POINTS < cms::api::TAGLINE_MAX_CODE_POINTS);
+
+  const auto too_long = cms::api::key_refusal(
+      "site.tagline", std::string(cms::api::TAGLINE_MAX_CODE_POINTS + 1, 'a'));
+  CHECK(too_long.find("site.tagline") != std::string::npos);
+  CHECK(too_long.find("160") != std::string::npos);
+
+  const auto newline = cms::api::key_refusal("site.tagline", "Line\nBreak");
+  CHECK(newline.find("site.tagline") != std::string::npos);
+  CHECK(newline.find("control") != std::string::npos);
+
+  const auto remove = cms::api::key_refusal("site.tagline", "Tag\x7F" "line");
+  CHECK(remove.find("site.tagline") != std::string::npos);
+  CHECK(remove.find("control") != std::string::npos);
+
+  const auto invalid_utf8 = cms::api::key_refusal("site.tagline", "bad \xC3");
+  CHECK(invalid_utf8.find("site.tagline") != std::string::npos);
+  CHECK(invalid_utf8.find("UTF-8") != std::string::npos);
+}
+
+TEST_CASE("a site base URL accepts one bare origin and refuses anything else",
+          "[settings][write][unit]") {
+  CHECK(cms::api::key_refusal("site.base_url", "").empty());
+  CHECK(cms::api::key_refusal("site.base_url", "https://school.example").empty());
+  CHECK(cms::api::key_refusal("site.base_url", "http://localhost:8080").empty());
+  CHECK(cms::api::key_refusal("site.base_url", std::string{"https://"} + std::string(247, 'a')).empty());
+
+  CHECK(cms::api::key_refusal("site.base_url", "https://").find("site.base_url") != std::string::npos);
+  CHECK(cms::api::key_refusal("site.base_url", "HTTPS://school.example").find("site.base_url") != std::string::npos);
+  CHECK(cms::api::key_refusal("site.base_url", "https://school.example:0").find("site.base_url") != std::string::npos);
+  CHECK(cms::api::key_refusal("site.base_url", "https://.").find("site.base_url") != std::string::npos);
+  CHECK(cms::api::key_refusal("site.base_url", "https://foo..bar").find("site.base_url") != std::string::npos);
+  CHECK(cms::api::key_refusal("site.base_url", std::string{"https://"} + std::string(248, 'a')).find("site.base_url") != std::string::npos);
+
+  const auto refused = std::vector<std::string>{
+      "javascript:alert(1)",
+      "https://school.example/path",
+      "https://user@school.example",
+      "https://school.example?q=1",
+      "https://school.example#f",
+      "https://school.example:99999",
+      "ftp://school.example",
+      "https://school.example\n",
+  };
+  for (const auto& value : refused) {
+    const auto refusal = cms::api::key_refusal("site.base_url", value);
+    CHECK_FALSE(refusal.empty());
+    CHECK(refusal.find("site.base_url") != std::string::npos);
+  }
+}
+
+TEST_CASE("a site contact email accepts one bare address and refuses anything else",
+          "[settings][write][unit]") {
+  CHECK(cms::api::key_refusal("site.contact_email", "").empty());
+  CHECK(cms::api::key_refusal("site.contact_email", "school@example.org").empty());
+  CHECK(cms::api::key_refusal("site.contact_email", "admin+tag@sub.example.org").empty());
+
+  const auto refused = std::vector<std::string>{
+      "not-an-email",
+      "a@b?x=1",
+      "a b@c.d",
+      "<a@b.c>",
+      "a@b..c",
+      "a@b.c.",
+      "@b.c",
+      "a@",
+      "a@@b.c",
+      std::string(64, 'a') + "@" + std::string(188, 'b') + ".c",
+      "school@example.org\n",
+  };
+  for (const auto& value : refused) {
+    const auto refusal = cms::api::key_refusal("site.contact_email", value);
+    CHECK_FALSE(refusal.empty());
+    CHECK(refusal.find("site.contact_email") != std::string::npos);
+  }
+}
+
+TEST_CASE("the site locale defaults to an implemented dictionary locale",
+          "[settings][write][unit]") {
+  CHECK(cms::api::key_refusal("site.locale_default", "th").empty());
+  CHECK(cms::api::key_refusal("site.locale_default", "en").empty());
+
+  const auto refused = std::vector<std::string>{"", "fr", "TH", "en ", "english", "th,en"};
+  for (const auto& value : refused) {
+    const auto refusal = cms::api::key_refusal("site.locale_default", value);
+    CHECK_FALSE(refusal.empty());
+    CHECK(refusal.find("site.locale_default") != std::string::npos);
+  }
+}
+
 TEST_CASE("a catalogued setting is written and read back", "[settings][write][live]") {
   if (!has_live_database()) {
     SKIP("CMSLEAN_TEST_DSN is not set");

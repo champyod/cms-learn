@@ -140,9 +140,13 @@ auto render_home(const std::shared_ptr<Panel>& panel, db::connection& database,
                               .roles = *roles,
                               .administrators = *administrators};
   const auto locale = choose_locale(request->getParameter("lang"),
-                                    request->getHeader("accept-language"));
+                                    request->getHeader("accept-language"),
+                                    site_locale_default_of(*panel->store));
   const auto page = render_page(panel->template_root, "admin_home.html",
-                                panel_model(locale, site_name_of(*panel->store), home));
+                                panel_model(locale, site_name_of(*panel->store), home,
+                                            site_tagline_of(*panel->store),
+                                            site_base_url_of(*panel->store),
+                                            site_contact_email_of(*panel->store)));
   if (!page) {
     return text_response(std::string{INTERNAL_ERROR_BODY}, drogon::k500InternalServerError);
   }
@@ -215,7 +219,8 @@ auto handle_task_form(const std::shared_ptr<Panel>& panel, const drogon::HttpReq
     return;
   }
   const auto locale = choose_locale(request->getParameter("lang"),
-                                    request->getHeader("accept-language"));
+                                    request->getHeader("accept-language"),
+                                    site_locale_default_of(*panel->store));
   const auto page = render_page(
       panel->template_root, "admin_task_form.html",
       task_form_model(locale, site_name_of(*panel->store),
@@ -223,7 +228,9 @@ auto handle_task_form(const std::shared_ptr<Panel>& panel, const drogon::HttpReq
                                .notice = request->getParameter("done"),
                                .message = {},
                                .types = *types,
-                               .selected_type = request->getParameter("type_id")}));
+                               .selected_type = request->getParameter("type_id")},
+                      site_tagline_of(*panel->store), site_base_url_of(*panel->store),
+                      site_contact_email_of(*panel->store)));
   if (!page) {
     callback(text_response(std::string{INTERNAL_ERROR_BODY}, drogon::k500InternalServerError));
     return;
@@ -502,8 +509,14 @@ auto write_model(const std::shared_ptr<const db::connection_config>& config, std
 }
 
 auto models_model(const Locale& locale, std::string_view site_name, const std::vector<ModelRow>& rows,
-                  std::string_view csrf_token, std::string_view notice) -> nlohmann::json {
-  auto data = shell_model(locale, site_name, LevelView{});
+                  std::string_view csrf_token, std::string_view notice,
+                  std::string_view site_tagline, std::string_view site_base_url,
+                  std::string_view site_contact_email) -> nlohmann::json {
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url,
+                          site_contact_email);
+  data["canonical_href"] = site_base_url.empty() ? std::string{}
+                                                 : std::string{site_base_url} + "/admin/models";
+  data["has_canonical"] = !site_base_url.empty();
   data["title"] = "Models";
   data["lede"] = "The model the worker calls: one record is the enabled default.";
   data["list_title"] = "Records";
@@ -611,11 +624,15 @@ auto handle_generation(const std::shared_ptr<Panel>& panel, const drogon::HttpRe
     callback(text_response(permitted.error().message, status_of(permitted.error().code)));
     return;
   }
-  const auto locale = choose_locale(request->getParameter("lang"), request->getHeader("accept-language"));
+  const auto locale = choose_locale(request->getParameter("lang"), request->getHeader("accept-language"),
+                                    site_locale_default_of(*panel->store));
   const auto page = render_page(panel->template_root, "admin_generate.html",
                                 generation_model(locale, site_name_of(*panel->store),
                                                  read_generation_jobs(database, 20),
-                                                 panel->tokens->token_for(session_id)));
+                                                 panel->tokens->token_for(session_id),
+                                                 site_tagline_of(*panel->store),
+                                                 site_base_url_of(*panel->store),
+                                                 site_contact_email_of(*panel->store)));
   if (!page) {
     callback(text_response(std::string{INTERNAL_ERROR_BODY}, drogon::k500InternalServerError));
     return;
@@ -649,11 +666,15 @@ auto handle_models(const std::shared_ptr<Panel>& panel, const drogon::HttpReques
     callback(text_response(permitted.error().message, status_of(permitted.error().code)));
     return;
   }
-  const auto locale = choose_locale(request->getParameter("lang"), request->getHeader("accept-language"));
+  const auto locale = choose_locale(request->getParameter("lang"), request->getHeader("accept-language"),
+                                    site_locale_default_of(*panel->store));
   const auto page = render_page(panel->template_root, "admin_models.html",
                                 models_model(locale, site_name_of(*panel->store), read_models(database),
                                              panel->tokens->token_for(session_id),
-                                             request->getParameter(std::string{DONE_PARAMETER})));
+                                             request->getParameter(std::string{DONE_PARAMETER}),
+                                             site_tagline_of(*panel->store),
+                                             site_base_url_of(*panel->store),
+                                             site_contact_email_of(*panel->store)));
   if (!page) {
     callback(text_response(std::string{INTERNAL_ERROR_BODY}, drogon::k500InternalServerError));
     return;
@@ -728,10 +749,14 @@ auto handle_organisations(const std::shared_ptr<Panel>& panel, const drogon::Htt
     callback(text_response(organisations.error().message, drogon::k500InternalServerError));
     return;
   }
-  const auto locale = choose_locale(request->getParameter("lang"), request->getHeader("accept-language"));
+  const auto locale = choose_locale(request->getParameter("lang"), request->getHeader("accept-language"),
+                                    site_locale_default_of(*panel->store));
   const auto page = render_page(panel->template_root, "admin_orgs.html",
                                 organisations_model(locale, site_name_of(*panel->store), *organisations,
-                                                    panel->tokens->token_for(session_id)));
+                                                    panel->tokens->token_for(session_id),
+                                                    site_tagline_of(*panel->store),
+                                                    site_base_url_of(*panel->store),
+                                                    site_contact_email_of(*panel->store)));
   if (!page) {
     callback(text_response(std::string{INTERNAL_ERROR_BODY}, drogon::k500InternalServerError));
     return;

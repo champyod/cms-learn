@@ -58,32 +58,32 @@ for the exploit/misuse path named in the card.
 | AF-site.name-2 | Put `site.name` in outbound mail subject and body (verification mail currently hardcodes "Your CMS Learn verification code", `api/src/accounts.cpp`) | A: format subject/body from the setting at send time — pro: consistent identity, no code change; con: subject header injection if the value contains CR/LF, so strip/refuse control chars. B: leave hardcoded — con: second name in the product | intended: rename applies to mail too; exploit: CRLF header injection or phishing-like name — refuse control chars, RFC 9110 (E9) field-value rule | S | **ON** · accepted 2026-12-19 (ADR 0072) |
 | AF-site.name-3 | Allow raw HTML/markup in `site.name` (e.g. logo combined with the name) | A: escaped text only (see AF-1) — pro: no script execution; B: raw markup — con: public tier + stored XSS, the operator account becomes a script injection vector | exploit: `<script>` or event handler in a public setting runs for every visitor and can steal sessions; no sanitizer exists in the tree | S | **OFF** · decided 2026-12-19: keep escaped text (ADR 0072) |
 
-### `site.tagline` — text · public · hot — current: unread
+### `site.tagline` — text · public · hot — current: read and rendered under the brand (AF-site.tagline-1, 2026-12-19)
 
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
-| AF-site.tagline-1 | Render the tagline under the brand on every page when non-empty; omit the element when empty | A: one shell-model field + empty check in the layout — pro: default empty costs nothing; con: needs a length cap and escaping. B: meta description only — pro: SEO; con: invisible to users | intended: a one-line site description appears; exploit: markup/overlong text — autoescape, cap ~160, reject control chars | S | **ON** |
-| AF-site.tagline-2 | Use the tagline as an unescaped HTML banner | A: escaped text (AF-1) — safe; B: raw HTML — con: public-tier stored XSS | exploit: script in tagline executes for every anonymous visitor | S | **OFF** |
+| AF-site.tagline-1 | Render the tagline under the brand on every page when non-empty; omit the element when empty | A: one shell-model field + empty check in the layout — pro: default empty costs nothing; con: needs a length cap and escaping. B: meta description only — pro: SEO; con: invisible to users | intended: a one-line site description appears; exploit: markup/overlong text — autoescape, cap ~160, reject control chars | S | **ON** · accepted 2026-12-19 (ADR 0072) |
+| AF-site.tagline-2 | Use the tagline as an unescaped HTML banner | A: escaped text (AF-1) — safe; B: raw HTML — con: public-tier stored XSS | exploit: script in tagline executes for every anonymous visitor | S | **OFF** · decided 2026-12-19: keep escaped text (ADR 0072) |
 
-### `site.base_url` — text · operator · hot — current: unread
-
-| ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
-|---|---|---|---|---|---|
-| AF-site.base_url-1 | Use the base URL for absolute links in verification mail and canonical metadata; validate it is a bare http(s) origin (no path/query/userinfo) or refuse | A: parse with an RFC 3986/9110 origin check and append fixed paths — pro: mail links work behind a proxy; con: needs an origin parser test. B: string concat — con: open-redirect/CRLF risk | intended: verification links point at the public site; exploit: `javascript:` or attacker host in the setting turns mail links and redirects into phishing — allowlist scheme http/https, refuse userinfo/fragment, refuse value on invalid write | S | **ON** |
-| AF-site.base_url-2 | Use `site.base_url` as the post-signin/post-action redirect target | A: never redirect to a setting-derived absolute URL (use fixed relative paths) — safe; B: redirect to base_url + path — con: one typo/compromise redirects every login to another origin (E9 3xx) | exploit: operator-controlled open redirect; a stolen admin session changes base_url and harvests credentials | S | **OFF** |
-
-### `site.contact_email` — text · public · hot — current: unread
+### `site.base_url` — text · operator · hot — current: read for mail and canonical links (AF-site.base_url-1, 2026-12-19)
 
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
-| AF-site.contact_email-1 | Render a contact mailto link on the policy/signin/signup pages and footer when the value is a syntactically valid address; refuse an invalid value at write | A: strict address shape check + escaped `mailto:` link — pro: one text field; con: simple parser limits (no full RFC 5322). B: raw text — con: broken links | intended: parents/learners see a real contact; exploit: CRLF/mailto parameter injection or markup — validate shape, escape attribute, reject control chars | S | **ON** |
-| AF-site.contact_email-2 | Render the value as raw HTML | A: escaped text; B: raw — con: public-tier XSS | exploit: script for every visitor | S | **OFF** |
+| AF-site.base_url-1 | Use the base URL for absolute links in verification mail and canonical metadata; validate it is a bare http(s) origin (no path/query/userinfo) or refuse | A: parse with an RFC 3986/9110 origin check and append fixed paths — pro: mail links work behind a proxy; con: needs an origin parser test. B: string concat — con: open-redirect/CRLF risk | intended: verification links point at the public site; exploit: `javascript:` or attacker host in the setting turns mail links and redirects into phishing — allowlist scheme http/https, refuse userinfo/fragment, refuse value on invalid write | S | **ON** · accepted 2026-12-19 (ADR 0072) |
+| AF-site.base_url-2 | Use `site.base_url` as the post-signin/post-action redirect target | A: never redirect to a setting-derived absolute URL (use fixed relative paths) — safe; B: redirect to base_url + path — con: one typo/compromise redirects every login to another origin (E9 3xx) | exploit: operator-controlled open redirect; a stolen admin session changes base_url and harvests credentials | S | **OFF** · decided 2026-12-19: fixed relative redirects only (ADR 0072) |
 
-### `site.locale_default` — text · public · hot — current: `choose_locale` defaults to Thai when no query/header preference (`api/src/web.cpp`)
+### `site.contact_email` — text · public · hot — current: read and rendered in the footer (AF-site.contact_email-1, 2026-12-19)
 
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
-| AF-site.locale_default-1 | Make the default locale read from the setting when the request names none; reject a locale that is not in `site.locales` and not in the dictionary | A: pass the setting into `choose_locale` and validate against the supported pair (th,en) — pro: operators can default to English; con: dictionary coverage must gate it. B: keep hardcoded Thai — con: setting unused | intended: anonymous visitor with no preference sees the operator's default; exploit: unknown locale string produces empty dictionary fallback or broken pages — validate at write and at read, fall back to th with a named refusal at write | S | **ON** |
+| AF-site.contact_email-1 | Render a contact mailto link on the policy/signin/signup pages and footer when the value is a syntactically valid address; refuse an invalid value at write | A: strict address shape check + escaped `mailto:` link — pro: one text field; con: simple parser limits (no full RFC 5322). B: raw text — con: broken links | intended: parents/learners see a real contact; exploit: CRLF/mailto parameter injection or markup — validate shape, escape attribute, reject control chars | S | **ON** · accepted 2026-12-19 (ADR 0072) |
+| AF-site.contact_email-2 | Render the value as raw HTML | A: escaped text; B: raw — con: public-tier XSS | exploit: script for every visitor | S | **OFF** · decided 2026-12-19: keep escaped text (ADR 0072) |
+
+### `site.locale_default` — text · public · hot — current: read by every locale choice since AF-site.locale_default-1 (2026-12-19)
+
+| ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
+|---|---|---|---|---|---|
+| AF-site.locale_default-1 | Make the default locale read from the setting when the request names none; reject a locale that is not in `site.locales` and not in the dictionary | A: pass the setting into `choose_locale` and validate against the supported pair (th,en) — pro: operators can default to English; con: dictionary coverage must gate it. B: keep hardcoded Thai — con: setting unused | intended: anonymous visitor with no preference sees the operator's default; exploit: unknown locale string produces empty dictionary fallback or broken pages — validate at write and at read, fall back to th with a named refusal at write | S | **ON** · accepted 2026-12-19 (ADR 0072) |
 | AF-site.locale_default-2 | Accept any locale tag and serve whatever dictionary exists | A: validate against supported locales; B: pass through — con: arbitrary tags become a route surface and broken copy | exploit: lock every anonymous page into an unsupported language (availability/UX); no security boundary crossed | S | **OFF** |
 
 ### `site.locales` — text · public · hot — current: unread; dictionary is th+en only
@@ -835,3 +835,10 @@ Accepted decisions are appended here and in `docs/decisions/0072-adaptive-featur
 | AF-site.name-1 | accepted: enable | 2026-12-18 | docs/decisions/0072-adaptive-features.md |
 | AF-site.name-2 | accepted: enable | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
 | AF-site.name-3 | decided: disable raw HTML; keep escaped text (sanitized and raw options rejected) | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
+| AF-site.tagline-1 | accepted: enable | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
+| AF-site.tagline-2 | decided: disable raw HTML; keep escaped text | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
+| AF-site.base_url-1 | accepted: enable | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
+| AF-site.base_url-2 | decided: no setting-derived redirects; fixed relative paths | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
+| AF-site.contact_email-1 | accepted: enable | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
+| AF-site.contact_email-2 | decided: disable raw HTML; keep escaped text link | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
+| AF-site.locale_default-1 | accepted: enable | 2026-12-19 | docs/decisions/0072-adaptive-features.md |

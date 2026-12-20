@@ -37,8 +37,14 @@ struct GenerationJobView {
 [[nodiscard]] auto generation_stream_payload(const GenerationJobView& job) -> std::string;
 
 /// @brief The template model for the generation screen.
+/// @param site_tagline The installation's own tagline; empty renders no tagline in the header.
+/// @param site_base_url The site's public origin; empty renders no canonical link.
+/// @param site_contact_email The address the footer shows; empty renders no contact link.
 [[nodiscard]] auto generation_model(const Locale& locale, std::string_view site_name,
-                                    const std::vector<GenerationJobView>& jobs, std::string_view csrf_token)
-    -> nlohmann::json;
+                                    const std::vector<GenerationJobView>& jobs,
+                                    std::string_view csrf_token,
+                                    std::string_view site_tagline = {},
+                                    std::string_view site_base_url = {},
+                                    std::string_view site_contact_email = {}) -> nlohmann::json;
 
 }  // namespace cms::api

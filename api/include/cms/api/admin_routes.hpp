@@ -65,9 +65,15 @@ struct OrganisationRow {
 inline constexpr std::string_view ORGANISATIONS_PATH = "/admin/orgs";
 
 /// @brief Builds the model `admin_orgs.html` renders from.
+/// @param site_tagline The installation's own tagline; empty renders no tagline in the header.
+/// @param site_base_url The site's public origin; empty renders no canonical link.
+/// @param site_contact_email The address the footer shows; empty renders no contact link.
 [[nodiscard]] nlohmann::json organisations_model(const Locale& locale, std::string_view site_name,
                                                  const std::vector<OrganisationRow>& organisations,
-                                                 std::string_view csrf_token);
+                                                 std::string_view csrf_token,
+                                                 std::string_view site_tagline = {},
+                                                 std::string_view site_base_url = {},
+                                                 std::string_view site_contact_email = {});
 
 struct PanelHome {
   std::string admin_handle;
@@ -80,8 +86,14 @@ struct PanelHome {
 };
 
 /// @brief Builds the model `admin_home.html` renders from.
+/// @param site_tagline The installation's own tagline; empty renders no tagline in the header.
+/// @param site_base_url The site's public origin; empty renders no canonical link.
+/// @param site_contact_email The address the footer shows; empty renders no contact link.
 [[nodiscard]] nlohmann::json panel_model(const Locale& locale, std::string_view site_name,
-                                         const PanelHome& home);
+                                         const PanelHome& home,
+                                         std::string_view site_tagline = {},
+                                         std::string_view site_base_url = {},
+                                         std::string_view site_contact_email = {});
 
 /// @brief The actions the panel's forms can post.
 enum class PanelAction : std::uint8_t {
@@ -118,8 +130,14 @@ struct TaskForm {
 };
 
 /// @brief Builds the model `admin_task_form.html` renders from. Every key the template reads is set here.
+/// @param site_tagline The installation's own tagline; empty renders no tagline in the header.
+/// @param site_base_url The site's public origin; empty renders no canonical link.
+/// @param site_contact_email The address the footer shows; empty renders no contact link.
 [[nodiscard]] nlohmann::json task_form_model(const Locale& locale, std::string_view site_name,
-                                             const TaskForm& form);
+                                             const TaskForm& form,
+                                             std::string_view site_tagline = {},
+                                             std::string_view site_base_url = {},
+                                             std::string_view site_contact_email = {});
 
 /// @brief Registers the administrator panel: the home page and the actions it posts.
 ///
