@@ -220,7 +220,8 @@ auto register_routes(const std::shared_ptr<cms::SettingsStore>& store,
         if (cms::api::is_region_request(request->getHeader("hx-request"))) {
           const auto locale = cms::api::choose_locale(request->getParameter("lang"),
                                                       request->getHeader("accept-language"),
-                                                      cms::api::site_locale_default_of(*store));
+                                                      cms::api::site_locale_default_of(*store),
+                                                      cms::api::site_locales_of(*store));
           callback(cms::api::settings_region_response(*store, *view, locale,
                                                       cms::api::touched_group(changes)));
           return;

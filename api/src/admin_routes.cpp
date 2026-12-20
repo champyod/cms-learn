@@ -139,7 +139,8 @@ auto render_home(const std::shared_ptr<Panel>& panel, db::connection& database,
                               .administrators = *administrators};
   const auto locale = choose_locale(request->getParameter("lang"),
                                     request->getHeader("accept-language"),
-                                    site_locale_default_of(*panel->store));
+                                    site_locale_default_of(*panel->store),
+                                    site_locales_of(*panel->store));
   const auto page = render_page(panel->template_root, "admin_home.html",
                                 panel_model(locale, site_name_of(*panel->store), home,
                                             site_tagline_of(*panel->store),
@@ -218,7 +219,8 @@ auto handle_task_form(const std::shared_ptr<Panel>& panel, const drogon::HttpReq
   }
   const auto locale = choose_locale(request->getParameter("lang"),
                                     request->getHeader("accept-language"),
-                                    site_locale_default_of(*panel->store));
+                                    site_locale_default_of(*panel->store),
+                                    site_locales_of(*panel->store));
   const auto page = render_page(
       panel->template_root, "admin_task_form.html",
       task_form_model(locale, site_name_of(*panel->store),
@@ -623,7 +625,8 @@ auto handle_generation(const std::shared_ptr<Panel>& panel, const drogon::HttpRe
     return;
   }
   const auto locale = choose_locale(request->getParameter("lang"), request->getHeader("accept-language"),
-                                    site_locale_default_of(*panel->store));
+                                    site_locale_default_of(*panel->store),
+                                    site_locales_of(*panel->store));
   const auto page = render_page(panel->template_root, "admin_generate.html",
                                 generation_model(locale, site_name_of(*panel->store),
                                                  read_generation_jobs(database, 20),
@@ -665,7 +668,8 @@ auto handle_models(const std::shared_ptr<Panel>& panel, const drogon::HttpReques
     return;
   }
   const auto locale = choose_locale(request->getParameter("lang"), request->getHeader("accept-language"),
-                                    site_locale_default_of(*panel->store));
+                                    site_locale_default_of(*panel->store),
+                                    site_locales_of(*panel->store));
   const auto page = render_page(panel->template_root, "admin_models.html",
                                 models_model(locale, site_name_of(*panel->store), read_models(database),
                                              panel->tokens->token_for(session_id),
@@ -748,7 +752,8 @@ auto handle_organisations(const std::shared_ptr<Panel>& panel, const drogon::Htt
     return;
   }
   const auto locale = choose_locale(request->getParameter("lang"), request->getHeader("accept-language"),
-                                    site_locale_default_of(*panel->store));
+                                    site_locale_default_of(*panel->store),
+                                    site_locales_of(*panel->store));
   const auto page = render_page(panel->template_root, "admin_orgs.html",
                                 organisations_model(locale, site_name_of(*panel->store), *organisations,
                                                     panel->tokens->token_for(session_id),

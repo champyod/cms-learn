@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -43,19 +45,26 @@ struct PathWords {
 };
 
 /// @brief The words this page adds, in the locale the reader asked for.
+///
+/// English is the base; every other language is a dictionary entry keyed by its tag.
 [[nodiscard]] inline auto path_words(std::string_view locale_code) -> PathWords {
-  if (locale_code == "en") {
-    return PathWords{.done = "done",
-                     .next = "Next task",
-                     .finished = "Nothing left in this stage",
-                     .no_next = "Nothing new to offer in this stage right now",
-                     .empty_stage = "This stage has no tasks yet"};
+  static const auto dictionaries = std::map<std::string_view, PathWords, std::less<>>{
+      {"th",
+       PathWords{.done = "ทำแล้ว",
+                 .next = "แบบฝึกหัดถัดไป",
+                 .finished = "ขั้นนี้ทำครบแล้ว",
+                 .no_next = "ยังไม่มีแบบฝึกหัดใหม่ในขั้นนี้ตอนนี้",
+                 .empty_stage = "ขั้นนี้ยังไม่มีแบบฝึกหัด"}},
+  };
+  const auto found = dictionaries.find(locale_code);
+  if (found != dictionaries.end()) {
+    return found->second;
   }
-  return PathWords{.done = "ทำแล้ว",
-                   .next = "แบบฝึกหัดถัดไป",
-                   .finished = "ขั้นนี้ทำครบแล้ว",
-                   .no_next = "ยังไม่มีแบบฝึกหัดใหม่ในขั้นนี้ตอนนี้",
-                   .empty_stage = "ขั้นนี้ยังไม่มีแบบฝึกหัด"};
+  return PathWords{.done = "done",
+                   .next = "Next task",
+                   .finished = "Nothing left in this stage",
+                   .no_next = "Nothing new to offer in this stage right now",
+                   .empty_stage = "This stage has no tasks yet"};
 }
 
 /// @brief Whether a stage may offer the task the bank returned as its next one.

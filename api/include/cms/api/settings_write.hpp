@@ -47,6 +47,20 @@ inline constexpr std::size_t TAGLINE_MAX_CODE_POINTS = 160;
 /// @return The sentence to refuse with; empty when the value breaks no rule for that key.
 [[nodiscard]] std::string key_refusal(std::string_view key, std::string_view value);
 
+/// @brief The refusal when @p locale_default is not one of the tags listed in @p locales.
+///
+/// Both values go through the same tag grammar as `key_refusal`: `locales` is a comma-separated list of
+/// lowercase BCP-47-style tags with spaces or tabs allowed around each entry, and `locale_default` is one tag.
+/// A malformed list or tag is refused with the same message `key_refusal` gives that key.
+/// The write path and the plan path compute the effective pair (the incoming value, else the stored row,
+/// else the declared default) and refuse the change with this message, so a default the site does not
+/// declare can never be stored.
+///
+/// @param locales The comma-separated `site.locales` list.
+/// @param locale_default The `site.locale_default` tag that must appear in @p locales.
+/// @return The sentence to refuse with; empty when the default is one of the listed tags.
+[[nodiscard]] std::string locale_pair_refusal(std::string_view locales, std::string_view locale_default);
+
 /// @brief Applies catalogued changes to the settings table.
 ///
 /// @param database The connection; the caller owns the transaction.

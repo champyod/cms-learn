@@ -43,7 +43,7 @@ constexpr SettingsWords ENGLISH_SETTINGS{.title = "Settings",
 
 
 auto pick(const Locale& locale, std::string_view english, std::string_view thai) -> std::string {
-  return label(locale, english, thai);
+  return label(locale, english, {{"th", thai}});
 }
 
 }  // namespace
@@ -81,6 +81,13 @@ auto site_locale_default_of(const SettingsStore& store) -> std::string {
   const auto snapshot =
       settings == nullptr ? std::make_shared<const SettingsSnapshot>() : settings;
   return cms::setting_text(*snapshot, "site.locale_default");
+}
+
+auto site_locales_of(const SettingsStore& store) -> std::string {
+  const auto settings = store.load();
+  const auto snapshot =
+      settings == nullptr ? std::make_shared<const SettingsSnapshot>() : settings;
+  return cms::setting_text(*snapshot, "site.locales");
 }
 
 auto retention_notice_of(const SettingsStore& store) -> std::string {
@@ -126,7 +133,7 @@ auto settings_model(const Locale& locale, std::string_view site_name,
     data["groups"].push_back({{"key", group}});
   }
 
-  // Only a setting a service reads is offered (ADR 0054 §5): the catalogue lists 109 and the platform reads 17, and a
+  // Only a setting a service reads is offered (ADR 0054 §5): the catalogue lists 113 keys and the platform reads 25 of them, and a
   // field whose edit changes nothing is a promise the platform cannot keep. The unread ones are recorded in the record, not
   // shown with a warning: a warning still offers them.
   auto offered = std::vector<VisibleSetting>{};

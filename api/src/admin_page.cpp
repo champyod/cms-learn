@@ -100,13 +100,13 @@ constexpr std::array<PanelNotice, 6> NOTICES{{
 }};
 
 auto pick(const Locale& locale, std::string_view english, std::string_view thai) -> std::string {
-  return label(locale, english, thai);
+  return label(locale, english, {{"th", thai}});
 }
 
 auto notice_sentence(const Locale& locale, std::string_view code) -> std::string {
   for (const auto& notice : NOTICES) {
     if (notice.code == code) {
-      return label(locale, notice.english, notice.thai);
+      return label(locale, notice.english, {{"th", notice.thai}});
     }
   }
   return {};
@@ -223,37 +223,37 @@ auto task_form_model(const Locale& locale, std::string_view site_name, const Tas
   data["canonical_href"] = site_base_url.empty() ? std::string{}
                                                  : std::string{site_base_url} + "/admin/tasks/new";
   data["has_canonical"] = !site_base_url.empty();
-  const auto english = locale.code == "en";
   data["csrf_token"] = form.csrf_token;
-  const auto notice = [&form, &english]() -> std::string {
+  const auto notice = [&form, &locale]() -> std::string {
     if (form.notice == "draft-saved") {
-      return english ? "Saved the draft." : "บันทึกฉบับร่างแล้ว";
+      return pick(locale, "Saved the draft.", "บันทึกฉบับร่างแล้ว");
     }
     return form.notice.empty() ? std::string{}
-                               : (english ? "The form was refused." : "แบบฟอร์มถูกปฏิเสธ");
+                               : pick(locale, "The form was refused.", "แบบฟอร์มถูกปฏิเสธ");
   }();
   data["notice"] = notice;
   data["has_notice"] = !notice.empty();
   data["message"] = form.message;
   data["has_message"] = !form.message.empty();
-  data["heading"] = english ? "New task draft" : "แบบฝึกหัดใหม่";
-  data["lede"] = english
-                     ? "The fields below are the ones this task type defines; a field the database does not "
-                       "define is not on this page."
-                     : "ช่องด้านล่างคือช่องที่ชนิดแบบฝึกหัดนี้ประกาศไว้ ช่องที่ฐานข้อมูลไม่ได้ประกาศจะไม่ปรากฏ";
-  data["types_label"] = english ? "Task type" : "ชนิดแบบฝึกหัด";
-  data["no_types_label"] = english ? "No task type is defined yet" : "ยังไม่มีชนิดแบบฝึกหัด";
-  data["no_fields_label"] = english ? "This type declares no field yet" : "ชนิดนี้ยังไม่ประกาศช่องใด";
-  data["title_en_label"] = english ? "Title (English)" : "ชื่อ (อังกฤษ)";
-  data["title_th_label"] = english ? "Title (Thai)" : "ชื่อ (ไทย)";
-  data["difficulty_label"] = english ? "Difficulty" : "ระดับความยาก";
-  data["submit_label"] = english ? "Save draft" : "บันทึกฉบับร่าง";
-  data["required_label"] = english ? "required" : "จำเป็น";
+  data["heading"] = pick(locale, "New task draft", "แบบฝึกหัดใหม่");
+  data["lede"] = pick(
+      locale,
+      "The fields below are the ones this task type defines; a field the database does not "
+      "define is not on this page.",
+      "ช่องด้านล่างคือช่องที่ชนิดแบบฝึกหัดนี้ประกาศไว้ ช่องที่ฐานข้อมูลไม่ได้ประกาศจะไม่ปรากฏ");
+  data["types_label"] = pick(locale, "Task type", "ชนิดแบบฝึกหัด");
+  data["no_types_label"] = pick(locale, "No task type is defined yet", "ยังไม่มีชนิดแบบฝึกหัด");
+  data["no_fields_label"] = pick(locale, "This type declares no field yet", "ชนิดนี้ยังไม่ประกาศช่องใด");
+  data["title_en_label"] = pick(locale, "Title (English)", "ชื่อ (อังกฤษ)");
+  data["title_th_label"] = pick(locale, "Title (Thai)", "ชื่อ (ไทย)");
+  data["difficulty_label"] = pick(locale, "Difficulty", "ระดับความยาก");
+  data["submit_label"] = pick(locale, "Save draft", "บันทึกฉบับร่าง");
+  data["required_label"] = pick(locale, "required", "จำเป็น");
 
   data["types"] = nlohmann::json::array();
   for (const auto& type : form.types) {
     data["types"].push_back({{"id", type.id},
-                             {"title", english ? type.title_en : type.title_th},
+                             {"title", pick(locale, type.title_en, type.title_th)},
                              {"is_selected", type.id == form.selected_type}});
   }
   data["has_types"] = !form.types.empty();
@@ -266,11 +266,11 @@ auto task_form_model(const Locale& locale, std::string_view site_name, const Tas
     }
     data["has_selected"] = true;
     data["selected_id"] = type.id;
-    data["selected_title"] = english ? type.title_en : type.title_th;
+    data["selected_title"] = pick(locale, type.title_en, type.title_th);
     for (const auto& field : type.fields) {
       data["fields"].push_back(
           {{"key", field.key},
-           {"label", english ? field.label_en : field.label_th},
+           {"label", pick(locale, field.label_en, field.label_th)},
            {"kind", field.kind},
            {"is_required", field.is_required},
            {"is_text", field.kind == "text" || field.kind == "file"},
@@ -336,13 +336,13 @@ auto organisations_model(const Locale& locale, std::string_view site_name,
   data["canonical_href"] = site_base_url.empty() ? std::string{}
                                                  : std::string{site_base_url} + "/admin/orgs";
   data["has_canonical"] = !site_base_url.empty();
-  data["heading"] = label(locale, "Schools", "โรงเรียน");
+  data["heading"] = label(locale, "Schools", {{"th", "โรงเรียน"}});
   data["lede"] = label(locale, "The schools an administrator added; the signup form offers them.",
-                       "รายชื่อโรงเรียนที่ผู้ดูแลเพิ่มไว้ ผู้สมัครเลือกจากรายการนี้");
-  data["list_heading"] = label(locale, "Schools in use", "รายชื่อที่ใช้อยู่");
-  data["empty_label"] = label(locale, "No school in the list yet", "ยังไม่มีโรงเรียนในรายการ");
-  data["name_label"] = label(locale, "School name", "ชื่อโรงเรียน");
-  data["submit_label"] = label(locale, "Add school", "เพิ่มโรงเรียน");
+                       {{"th", "รายชื่อโรงเรียนที่ผู้ดูแลเพิ่มไว้ ผู้สมัครเลือกจากรายการนี้"}});
+  data["list_heading"] = label(locale, "Schools in use", {{"th", "รายชื่อที่ใช้อยู่"}});
+  data["empty_label"] = label(locale, "No school in the list yet", {{"th", "ยังไม่มีโรงเรียนในรายการ"}});
+  data["name_label"] = label(locale, "School name", {{"th", "ชื่อโรงเรียน"}});
+  data["submit_label"] = label(locale, "Add school", {{"th", "เพิ่มโรงเรียน"}});
   data["action"] = std::string{ORGANISATIONS_PATH};
   data["csrf_token"] = std::string{csrf_token};
   data["organisations"] = nlohmann::json::array();

@@ -13,6 +13,7 @@
 #include <cms/api/uuid.hpp>
 #include <cms/db/tables.hpp>
 #include <cms/db/transaction.hpp>
+#include <cms/settings_defaults.hpp>
 
 namespace cms::api {
 
@@ -49,6 +50,19 @@ auto plan_setting(db::connection& database, const std::vector<CatalogueEntry>& c
   }
 
   const auto stored = stored_value(database, key);
+  auto effective = [&](std::string_view wanted, bool is_planned) -> std::string {
+    if (is_planned) {
+      return std::string{value};
+    }
+    const auto row = stored_value(database, wanted);
+    return row.is_present ? row.text : std::string{setting_default_of(wanted)};
+  };
+  const auto pair_refusal = locale_pair_refusal(
+      effective("site.locales", entry->key == "site.locales"),
+      effective("site.locale_default", entry->key == "site.locale_default"));
+  if (!pair_refusal.empty()) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument, pair_refusal));
+  }
   const auto id = uuid_v4();
   auto expires_at = cms::db::timestamp{};
   try {

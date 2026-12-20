@@ -84,7 +84,7 @@ for the exploit/misuse path named in the card.
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
 | AF-site.locale_default-1 | Make the default locale read from the setting when the request names none; reject a locale that is not in `site.locales` and not in the dictionary | A: pass the setting into `choose_locale` and validate against the supported pair (th,en) — pro: operators can default to English; con: dictionary coverage must gate it. B: keep hardcoded Thai — con: setting unused | intended: anonymous visitor with no preference sees the operator's default; exploit: unknown locale string produces empty dictionary fallback or broken pages — validate at write and at read, fall back to th with a named refusal at write | S | **ON** · accepted 2026-12-19 (ADR 0072) |
-| AF-site.locale_default-2 | Accept any locale tag and serve whatever dictionary exists | A: validate against supported locales; B: pass through — con: arbitrary tags become a route surface and broken copy | exploit: lock every anonymous page into an unsupported language (availability/UX); no security boundary crossed | S | **OFF** |
+| AF-site.locale_default-2 | Accept any locale tag and serve whatever dictionary exists | A: validate against supported locales; B: pass through — con: arbitrary tags become a route surface and broken copy | exploit: lock every anonymous page into an unsupported language (availability/UX); no security boundary crossed | S | **ON** with declared `site.locales` + English base · accepted 2026-12-20 (ADR 0072) |
 
 ### `site.locales` — text · public · hot — current: unread; dictionary is th+en only
 
@@ -842,3 +842,5 @@ Accepted decisions are appended here and in `docs/decisions/0072-adaptive-featur
 | AF-site.contact_email-1 | accepted: enable | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
 | AF-site.contact_email-2 | decided: disable raw HTML; keep escaped text link | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
 | AF-site.locale_default-1 | accepted: enable | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
+| AF-site.locale_default-2 | accepted: declared site.locales + English base; Thai is one dictionary | 2026-12-20 | docs/decisions/0072-adaptive-features.md |
+| AF-site.locales-1 | accepted: enable the declared locale list for policy A | 2026-12-20 | docs/decisions/0072-adaptive-features.md |

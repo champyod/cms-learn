@@ -222,17 +222,67 @@ TEST_CASE("a site contact email accepts one bare address and refuses anything el
   }
 }
 
-TEST_CASE("the site locale defaults to an implemented dictionary locale",
+TEST_CASE("the site declares a comma-separated list of locale tags",
           "[settings][write][unit]") {
+  CHECK(cms::api::key_refusal("site.locales", "th,en").empty());
+  CHECK(cms::api::key_refusal("site.locales", "en,th").empty());
+  CHECK(cms::api::key_refusal("site.locales", "en,th,ja").empty());
+  CHECK(cms::api::key_refusal("site.locales", "zh-hant,en").empty());
+  CHECK(cms::api::key_refusal("site.locales", " en , th ").empty());
+
+  const auto refused = std::vector<std::string>{
+      "",
+      "th,,en",
+      "th,th",
+      "EN",
+      "th en",
+      "en,th,",
+      std::string(256, 'a'),
+  };
+  for (const auto& value : refused) {
+    const auto refusal = cms::api::key_refusal("site.locales", value);
+    CHECK_FALSE(refusal.empty());
+    CHECK(refusal.find("site.locales") != std::string::npos);
+  }
+
+  const auto no_english = cms::api::key_refusal("site.locales", "th,ja");
+  CHECK_FALSE(no_english.empty());
+  CHECK(no_english.find("site.locales") != std::string::npos);
+  CHECK(no_english.find("en") != std::string::npos);
+}
+
+TEST_CASE("the site locale default is one locale tag", "[settings][write][unit]") {
   CHECK(cms::api::key_refusal("site.locale_default", "th").empty());
   CHECK(cms::api::key_refusal("site.locale_default", "en").empty());
+  CHECK(cms::api::key_refusal("site.locale_default", "ja").empty());
+  CHECK(cms::api::key_refusal("site.locale_default", "zh-hant").empty());
 
-  const auto refused = std::vector<std::string>{"", "fr", "TH", "en ", "english", "th,en"};
+  const auto refused = std::vector<std::string>{
+      "", "TH", "en_US", "x", "english", "th,en", "en ", "en\n", "en\t",
+  };
   for (const auto& value : refused) {
     const auto refusal = cms::api::key_refusal("site.locale_default", value);
     CHECK_FALSE(refusal.empty());
     CHECK(refusal.find("site.locale_default") != std::string::npos);
   }
+}
+
+TEST_CASE("the default locale must be one of the declared locales", "[settings][write][unit]") {
+  CHECK(cms::api::locale_pair_refusal("en,th,ja", "ja").empty());
+  CHECK(cms::api::locale_pair_refusal("en,th,ja", "th").empty());
+
+  const auto mismatch = cms::api::locale_pair_refusal("th,en", "fr");
+  CHECK_FALSE(mismatch.empty());
+  CHECK(mismatch.find("site.locale_default") != std::string::npos);
+  CHECK(mismatch.find("site.locales") != std::string::npos);
+
+  const auto empty_list = cms::api::locale_pair_refusal("", "en");
+  CHECK_FALSE(empty_list.empty());
+  CHECK(empty_list.find("site.locales") != std::string::npos);
+
+  const auto empty_default = cms::api::locale_pair_refusal("th,en", "");
+  CHECK_FALSE(empty_default.empty());
+  CHECK(empty_default.find("site.locale_default") != std::string::npos);
 }
 
 TEST_CASE("a catalogued setting is written and read back", "[settings][write][live]") {
@@ -292,6 +342,53 @@ TEST_CASE("a key outside the catalogue is refused", "[settings][write][live]") {
       admin(OPERATOR));
   REQUIRE(!refused.has_value());
   CHECK(refused.error().code == cms::ErrorCode::invalid_argument);
+}
+
+TEST_CASE("a locale write must keep the default inside the declared locales",
+          "[settings][write][live]") {
+  if (!has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  given_operator();
+
+  auto database = live_database();
+  const auto apply = [&](const std::vector<cms::api::SettingChange>& changes) {
+    return cms::api::apply_settings(database, shared_catalogue(), changes, admin(OPERATOR));
+  };
+  const auto stored_text = [&](std::string_view key) -> std::string {
+    const auto snapshot = stored_settings();
+    const auto found = snapshot.values.find(key);
+    if (found == snapshot.values.end()) {
+      return {};
+    }
+    const auto* text = std::get_if<std::string>(&found->second);
+    return text == nullptr ? std::string{} : *text;
+  };
+  // Earlier cases in this binary may have left other values behind, so the pair is set to a known start.
+  REQUIRE(apply({cms::api::SettingChange{.key = "site.locales", .value = "en,th"}}).has_value());
+  REQUIRE(apply({cms::api::SettingChange{.key = "site.locale_default", .value = "en"}}).has_value());
+
+  const auto declared = apply({cms::api::SettingChange{.key = "site.locales", .value = "en,th,ja"}});
+  REQUIRE(declared.has_value());
+  CHECK(stored_text("site.locales") == "en,th,ja");
+
+  const auto outside = apply({cms::api::SettingChange{.key = "site.locale_default", .value = "fr"}});
+  REQUIRE(!outside.has_value());
+  CHECK(outside.error().code == cms::ErrorCode::invalid_argument);
+  CHECK(outside.error().message.find("site.locale_default") != std::string::npos);
+  // The refused default wrote no row.
+  CHECK(stored_text("site.locale_default") == "en");
+
+  const auto inside = apply({cms::api::SettingChange{.key = "site.locale_default", .value = "ja"}});
+  REQUIRE(inside.has_value());
+  CHECK(stored_text("site.locale_default") == "ja");
+
+  // Dropping the stored default from the list is refused: the default would leave the declared set.
+  const auto dropped = apply({cms::api::SettingChange{.key = "site.locales", .value = "en,th"}});
+  REQUIRE(!dropped.has_value());
+  CHECK(dropped.error().code == cms::ErrorCode::invalid_argument);
+  CHECK(dropped.error().message.find("site.locales") != std::string::npos);
+  CHECK(stored_text("site.locales") == "en,th,ja");
 }
 
 TEST_CASE("a value that does not match its kind is refused before anything is written",

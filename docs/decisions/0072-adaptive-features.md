@@ -274,3 +274,19 @@ https://www.rfc-editor.org/rfc/rfc9110.html#field.accept-language (accessed 2026
 `site_locale_default_of(*store)`; `register_verdict_route` takes the settings store so the verdict fragment
 uses the same rule. The setting is read by code, so `implemented_settings` offers it. Rejected: hardcoded
 Thai (dead setting); configured default overriding the browser (ignores the visitor's own language choice).
+
+## Amendment, 2026-12-20 — locale policy: declared locales and the English base
+
+The operator corrected the premise: ADR 0039 makes English the main language and every other language an
+added one; ADR 0056 makes locales content. The operator chose **A: declared locales + English base**. The
+declared runtime list is `site.locales` (comma-separated tags, default `th,en`; the same tags
+`content/locales.json` carries for task statements, and the setting the catalogue already declares for a
+site's languages). `site.locale_default` must be one of those tags; `key_refusal` accepts BCP-47-shaped
+tags (`^[a-z]{2,3}(-[a-z0-9]{2,8})*$`) and `locale_pair_refusal` enforces membership on write and plan.
+`site.locales` must include `en`, the base language. `choose_locale` serves only declared locales (query
+tag or primary-prefix match, else the first matching tag in Accept-Language order, else the declared
+default, else `en` when declared, else the first declared), selects another declared tag for the language
+switch whose label is the language name from a tag-keyed dictionary, and treats only `th` as the Thai
+dictionary; every other code uses the English base copy. `localized_title` and the admin panel use the same rule. This
+supersedes the th/en-only validation in AF-site.locale_default-1. Evidence: ADR 0039, ADR 0056,
+`content/locales.json` (now lists 486 world languages, English first and Thai second, so statement generation can declare any of them without waiting for an interface dictionary), `docs/settings.md`.

@@ -14,24 +14,24 @@ constexpr std::string_view FINISHED_FRAGMENT =
 /// The stored verdict is a closed enum; an unrecognised value is reported as judged rather than echoed.
 auto verdict_label(const Locale& locale, std::string_view verdict) -> std::string {
   if (verdict == "ok") {
-    return label(locale, "Accepted", "ผ่าน");
+    return label(locale, "Accepted", {{"th", "ผ่าน"}});
   }
   if (verdict == "wrong_answer") {
-    return label(locale, "Wrong answer", "คำตอบไม่ถูก");
+    return label(locale, "Wrong answer", {{"th", "คำตอบไม่ถูก"}});
   }
   if (verdict == "wrong_format") {
-    return label(locale, "Wrong output format", "รูปแบบผลลัพธ์ไม่ถูก");
+    return label(locale, "Wrong output format", {{"th", "รูปแบบผลลัพธ์ไม่ถูก"}});
   }
   if (verdict == "partially_correct") {
-    return label(locale, "Partially correct", "ถูกบางส่วน");
+    return label(locale, "Partially correct", {{"th", "ถูกบางส่วน"}});
   }
   if (verdict == "failed") {
-    return label(locale, "Failed", "ไม่ผ่าน");
+    return label(locale, "Failed", {{"th", "ไม่ผ่าน"}});
   }
   if (verdict == "check_failed") {
-    return label(locale, "Checker failed", "ตัวตรวจสอบล้มเหลว");
+    return label(locale, "Checker failed", {{"th", "ตัวตรวจสอบล้มเหลว"}});
   }
-  return label(locale, "Judged", "ตรวจแล้ว");
+  return label(locale, "Judged", {{"th", "ตรวจแล้ว"}});
 }
 
 }  // namespace

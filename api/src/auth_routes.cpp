@@ -95,12 +95,12 @@ auto render_signup(const std::string& template_root, const Locale& locale,
   auto model =
       signup_model(locale, site_name, message, site_tagline, site_base_url, site_contact_email);
   model["organisations"] = organisations;
-  model["organisation_label"] = "โรงเรียน";
-  model["no_organisation_label"] = "ไม่ใช่โรงเรียนในรายการ";
+  model["organisation_label"] = label(locale, "School", {{"th", "โรงเรียน"}});
+  model["no_organisation_label"] = label(locale, "None of these", {{"th", "ไม่ใช่โรงเรียนในรายการ"}});
   model["retention_notice"] = std::string{retention_notice};
   model["has_retention_notice"] = !retention_notice.empty();
   model["retention_href"] = std::string{POLICY_PATH};
-  model["retention_link_label"] = label(locale, "Privacy policy", "นโยบายความเป็นส่วนตัว");
+  model["retention_link_label"] = label(locale, "Privacy policy", {{"th", "นโยบายความเป็นส่วนตัว"}});
   const auto page = render_page(template_root, "signup.html", model);
   if (!page) {
     return text_response(std::string{INTERNAL_ERROR_BODY}, drogon::k500InternalServerError);
@@ -154,7 +154,8 @@ auto register_auth_routes(const std::shared_ptr<SettingsStore>& store,
           std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         const auto locale = choose_locale(request->getParameter("lang"),
                                           request->getHeader("accept-language"),
-                                          site_locale_default_of(*store));
+                                          site_locale_default_of(*store),
+                                          site_locales_of(*store));
         callback(render_signin(template_root, locale, site_name_of(*store),
                                site_tagline_of(*store), site_base_url_of(*store),
                                site_contact_email_of(*store),
@@ -171,7 +172,8 @@ auto register_auth_routes(const std::shared_ptr<SettingsStore>& store,
         auto database = db::connection{database_config};
         const auto locale = choose_locale(request->getParameter("lang"),
                                           request->getHeader("accept-language"),
-                                          site_locale_default_of(*store));
+                                          site_locale_default_of(*store),
+                                          site_locales_of(*store));
         const auto principal = authenticate(database, form_field(request->body(), "identifier"),
                                             form_field(request->body(), "password"));
         if (!principal) {
@@ -214,7 +216,8 @@ auto register_auth_routes(const std::shared_ptr<SettingsStore>& store,
           std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         const auto locale = choose_locale(request->getParameter("lang"),
                                           request->getHeader("accept-language"),
-                                          site_locale_default_of(*store));
+                                          site_locale_default_of(*store),
+                                          site_locales_of(*store));
         auto database = db::connection{database_config};
         const auto organisations = organisations_model(database);
         callback(
@@ -232,7 +235,8 @@ auto register_auth_routes(const std::shared_ptr<SettingsStore>& store,
         auto database = db::connection{database_config};
         const auto locale = choose_locale(request->getParameter("lang"),
                                           request->getHeader("accept-language"),
-                                          site_locale_default_of(*store));
+                                          site_locale_default_of(*store),
+                                          site_locales_of(*store));
         const auto settings = store->load();
         if (settings == nullptr) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},

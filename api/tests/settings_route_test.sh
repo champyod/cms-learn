@@ -391,6 +391,86 @@ status="$(printf '%s' "$reply" | tail -1)"
 body="$(printf '%s' "$reply" | head -n -1)"
 [ "$status" = "303" ] && ok "the default locale is restored" \
   || bad "the default locale is restored" "HTTP $status: $body"
+# Declared locales are configurable: a new language is added to site.locales and English is the base copy.
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.locales=en,th,ja" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "a comma-separated locale list is accepted" \
+  || bad "a comma-separated locale list is accepted" "HTTP $status: $body"
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.locale_default=ja" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "a locale listed in site.locales is accepted as the default" \
+  || bad "a locale listed in site.locales is accepted as the default" "HTTP $status: $body"
+signin_ja="$(curl -s --max-time 20 -H "Cookie: cms_session=$writer_session" "http://127.0.0.1:$listen_port/signin")"
+case "$signin_ja" in
+  *'<html lang="ja"'*) ok "a no-preference visitor gets the declared default language" ;;
+  *) bad "a no-preference visitor gets the declared default language" "the page is not lang=ja" ;;
+esac
+case "$signin_ja" in
+  *'Sign in'*) ok "a locale without its own dictionary uses the English base copy" ;;
+  *) bad "a locale without its own dictionary uses the English base copy" "the page has no English base label" ;;
+esac
+
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.locales=en,th" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "400" ] && ok "a locale list that drops the default locale is refused" \
+  || bad "a locale list that drops the default locale is refused" "HTTP $status: $body"
+case "$body" in
+  *site.locale_default*) ok "the refusal names the default locale field" ;;
+  *) bad "the refusal names the default locale field" "got: ${body:-nothing}" ;;
+esac
+stored="$(psql_db -c "SELECT value_text FROM settings WHERE key = 'site.locales'")"
+[ "$stored" = "en,th,ja" ] && ok "the refused locale list leaves the row unchanged" \
+  || bad "the refused locale list leaves the row unchanged" "stored: ${stored:-nothing}"
+
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.locales=th,th" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "400" ] && ok "a duplicate locale in the list is refused" \
+  || bad "a duplicate locale in the list is refused" "HTTP $status: $body"
+case "$body" in
+  *site.locales*) ok "the refusal names the locales field" ;;
+  *) bad "the refusal names the locales field" "got: ${body:-nothing}" ;;
+esac
+
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.locales=th,en" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "400" ] && ok "the default locale must be changed before its locale is removed" \
+  || bad "the default locale must be changed before its locale is removed" "HTTP $status: $body"
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.locale_default=th" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "the default locale returns to Thai" \
+  || bad "the default locale returns to Thai" "HTTP $status: $body"
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.locales=th,en" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "the locale list returns to th,en" \
+  || bad "the locale list returns to th,en" "HTTP $status: $body"
 # The page a person lands on says a secret is stored and that it is sealed; it never renders the value.
 # The page needs settings:read, which the writing session's role now holds, and it shows one group at a time: fetch the
 # mail group, where the secret is rendered.
@@ -425,6 +505,10 @@ esac
 case "$page_site" in
   *'name="site.locale_default"'*) ok "a setting a service reads is offered" ;;
   *) bad "a setting a service reads is offered" "site.locale_default is missing" ;;
+esac
+case "$page_site" in
+  *'name="site.locales"'*) ok "a setting a service reads is offered" ;;
+  *) bad "a setting a service reads is offered" "site.locales is missing" ;;
 esac
 case "$page_site" in
   *'name="site.maintenance_mode"'*) bad "a catalogued-but-unread setting is not offered" "site.maintenance_mode is on the page" ;;
