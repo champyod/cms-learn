@@ -89,7 +89,10 @@ export function Level({ mode, data }: { mode: Mode; data: LevelFixture }) {
           </div>
 
           <div className="split-asymmetric">
-            <div className="auth-aside">
+            <div
+              className="auth-aside"
+              style={{ alignItems: "center", justifyContent: "center", alignSelf: "stretch", textAlign: "center" }}
+            >
               <p className="m-0 opacity-70">{slot(mode, "current_label", data.current_label)}</p>
               <p className="m-0 text-xl font-bold">
                 {mode === "template" ? (
@@ -146,17 +149,21 @@ export function Level({ mode, data }: { mode: Mode; data: LevelFixture }) {
                         {mode === "template" ? (
                           <>
                             {when(mode, "rung.is_current")}
-                            <span className="tag-chip is-selected">{slot(mode, "current_label", data.current_label)}</span>
+                            <Button variant="primary" type="button" style={{ minWidth: "21ch" }}>
+                              {slot(mode, "current_label", data.current_label)}
+                            </Button>
                             {otherwise(mode)}
-                            <Button size="sm" variant="outline">
+                            <Button variant="outline" style={{ minWidth: "21ch" }}>
                               {slot(mode, "submit_label", data.submit_label)}
                             </Button>
                             {endWhen(mode)}
                           </>
                         ) : isCurrent ? (
-                          <span className="tag-chip is-selected">{data.current_label}</span>
+                          <Button variant="primary" type="button" style={{ minWidth: "21ch" }}>
+                            {data.current_label}
+                          </Button>
                         ) : (
-                          <Button size="sm" variant="outline">
+                          <Button variant="outline" style={{ minWidth: "21ch" }}>
                             {data.submit_label}
                           </Button>
                         )}

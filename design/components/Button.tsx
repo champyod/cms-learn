@@ -4,10 +4,11 @@ export interface ButtonProps {
   type?: "button" | "submit";
   href?: string;
   className?: string;
+  style?: React.CSSProperties;
   children: React.ReactNode;
 }
 
-export function Button({ variant = "primary", size, type = "submit", href, className = "", children }: ButtonProps) {
+export function Button({ variant = "primary", size, type = "submit", href, className = "", style, children }: ButtonProps) {
   const classes =
     variant === "link"
       ? "link link-hover text-sm"
@@ -17,13 +18,13 @@ export function Button({ variant = "primary", size, type = "submit", href, class
   const all = className === "" ? classes : `${classes} ${className}`;
   if (href !== undefined) {
     return (
-      <a className={all} href={href}>
+      <a className={all} href={href} style={style}>
         {children}
       </a>
     );
   }
   return (
-    <button className={all} type={type}>
+    <button className={all} type={type} style={style}>
       {children}
     </button>
   );
