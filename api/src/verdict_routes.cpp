@@ -1,5 +1,7 @@
 #include <cms/api/verdict_routes.hpp>
 
+#include <cms/api/approval.hpp>
+
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -89,7 +91,10 @@ auto resolve_target(db::connection& database, const drogon::HttpRequestPtr& requ
   if (!permitted && permitted.error().code != ErrorCode::permission_denied) {
     return std::unexpected(permitted.error());
   }
-  const auto version = servable_version(database, task_id, viewer->audience, permitted.has_value());
+  const auto loaded = store.load();
+  const auto snapshot = loaded == nullptr ? std::make_shared<const SettingsSnapshot>() : loaded;
+  const auto version = servable_version(database, task_id, viewer->audience, permitted.has_value(),
+                                        generated_task_needs_approval(*snapshot));
   if (!version) {
     return std::unexpected(version.error());
   }

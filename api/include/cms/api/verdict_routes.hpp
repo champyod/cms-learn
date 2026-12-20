@@ -3,6 +3,7 @@
 #include <memory>
 #include <string>
 
+#include <cms/api/settings_view.hpp>
 #include <cms/db/connection.hpp>
 #include <cms/settings_snapshot.hpp>
 

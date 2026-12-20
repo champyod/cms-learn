@@ -311,6 +311,13 @@
       "reload": "hot"
     },
     {
+      "key": "tasks.approval_mode",
+      "kind": "text",
+      "tier": "operator",
+      "default": "off",
+      "reload": "hot"
+    },
+    {
       "key": "storage.endpoint",
       "kind": "text",
       "tier": "operator",

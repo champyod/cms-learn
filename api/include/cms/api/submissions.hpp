@@ -30,10 +30,12 @@ struct Submission {
 /// could submit as anyone. A session that is absent, expired or revoked is refused here rather than by a
 /// check the handler might forget. A task is writable only when it is published and a visibility row
 /// matches @p audience, so a hidden or unpublished task cannot be submitted to.
+/// @param approval_needed True when a generated task needs an administrator's approval to be served (ADR 0073).
 [[nodiscard]] Result<Submission> submit_solution(db::connection& database, std::string_view session_id,
                                                  std::string_view task_id,
                                                  std::string_view source,
-                                                 std::span<const std::int64_t> audience);
+                                                 std::span<const std::int64_t> audience,
+                                                 bool approval_needed);
 
 /// @brief The judge's backlog, as two numbers an operator can alert on.
 struct JudgeQueue {

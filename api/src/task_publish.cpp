@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <simdjson.h>
@@ -11,6 +12,7 @@
 
 #include <cms/api/authorize.hpp>
 #include <cms/db/tables.hpp>
+#include <cms/db/task_predicate.hpp>
 
 namespace cms::api {
 namespace {
@@ -254,13 +256,43 @@ void write_groups(db::connection& database, std::string_view task_id, std::int64
   }
 }
 
+/// @return The task's origin and whether an approver is recorded on it; the pair the publish gate asks for.
+auto read_origin_and_approval(db::connection& database, std::string_view task_id,
+                              std::int64_t task_version)
+    -> Result<std::pair<std::string, bool>> {
+  try {
+    for (const auto& row : database(sqlpp::select(db::tasks.origin, db::tasks.approvedBy)
+                                        .from(db::tasks)
+                                        .where(db::tasks.id == std::string{task_id} &&
+                                               db::tasks.version == task_version))) {
+      return std::pair{std::string{row.origin}, row.approvedBy.has_value()};
+    }
+  } catch (const std::exception& error) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));
+  }
+  return std::unexpected(Error::make(ErrorCode::not_found,
+                                     "no task " + std::string{task_id} + " version " +
+                                         std::to_string(task_version)));
+}
+
 }  // namespace
 
 auto publish_generated_task(db::connection& database, const Actor& actor, std::string_view task_id,
-                            std::int64_t task_version, std::int64_t job_id) -> Result<void> {
+                            std::int64_t task_version, std::int64_t job_id, bool approval_needed)
+    -> Result<void> {
   const auto allowed = authorize(database, actor.kind, actor.id, Capability::content_publish);
   if (!allowed) {
     return allowed;
+  }
+  if (approval_needed) {
+    const auto task = read_origin_and_approval(database, task_id, task_version);
+    if (!task) {
+      return std::unexpected(task.error());
+    }
+    if (task->first == cms::db::GENERATED_ORIGIN && !task->second) {
+      return refusal("task " + std::string{task_id} + " version " + std::to_string(task_version) +
+                     " is a generated task that needs an administrator's approval before it can be published");
+    }
   }
   const auto mode = score_mode_of(database, task_id, task_version);
   if (!mode) {

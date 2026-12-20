@@ -356,3 +356,68 @@ TEST_CASE("the seeder imports the task types and writes them once", "[fields][li
   transaction.commit();
   CHECK(fields_of("batch") == declared_fields);
 }
+
+TEST_CASE("a generated task needs an approver while the stored mode requires approval", "[serve][live]") {
+  if (!has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  auto database = live_database();
+  ensure_seeded();
+
+  constexpr std::string_view ADMIN_ID = "a0000009-1111-4111-8111-000000000009";
+  constexpr std::string_view ACCOUNT = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee9";
+  database.execute_text(
+      "INSERT INTO topics (id, label_en, label_th) VALUES ('approval-probe', 'Approval probe', 'probe') "
+      "ON CONFLICT (id) DO NOTHING", {});
+  database.execute_text(
+      "INSERT INTO learner_accounts (id, handle, email, status) "
+      "VALUES ($1, 'serve_nine', 'serve_nine@example.org', 'active') ON CONFLICT (id) DO NOTHING",
+      {std::string{ACCOUNT}});
+  database.execute_text("DELETE FROM tasks WHERE id = 'probe-approval'", {});
+  given_task(database, "probe-approval", 800, "approval-probe");
+  database.execute_text("UPDATE tasks SET origin = 'ai' WHERE id = 'probe-approval'", {});
+
+  const auto mode_transaction = [&database, ADMIN_ID](std::string_view mode) {
+    auto transaction = cms::db::Transaction{*live_client()};
+    auto& connection = transaction.connection();
+    connection.execute_text(
+        "INSERT INTO admin_accounts (id, handle, status) VALUES ($1, 'serve_approver', 'active') "
+        "ON CONFLICT (id) DO NOTHING", {std::string{ADMIN_ID}});
+    connection.execute_text("SELECT set_config('cms.actor_kind', 'admin', true), "
+                            "set_config('cms.actor_id', $1, true)",
+                            {std::string{ADMIN_ID}});
+    connection.execute_text(
+        "INSERT INTO settings (key, kind, value_text, tier) "
+        "VALUES ('tasks.approval_mode', 'text', $1, 'operator') "
+        "ON CONFLICT (key) DO UPDATE SET value_text = excluded.value_text",
+        {std::string{mode}});
+    transaction.commit();
+  };
+
+  const auto band = stage(800, 800, {"approval-probe"});
+  const auto audience = viewer_audience();
+  mode_transaction("all");
+  const auto blocked = cms::bank::next_unseen_task(database, ACCOUNT, band, audience);
+  REQUIRE(blocked.has_value());
+  CHECK(!blocked->has_value());
+
+  database.execute_text(
+      "UPDATE tasks SET approved_by = $1::uuid, approved_at = now() WHERE id = 'probe-approval' AND version = 1",
+      {std::string{ADMIN_ID}});
+  const auto served = cms::bank::next_unseen_task(database, ACCOUNT, band, audience);
+  REQUIRE(served.has_value());
+  REQUIRE(served->has_value());
+  CHECK((*served)->id == "probe-approval");
+
+  database.execute_text("UPDATE tasks SET approved_by = NULL, approved_at = NULL WHERE id = 'probe-approval'", {});
+  const auto blocked_again = cms::bank::next_unseen_task(database, ACCOUNT, band, audience);
+  REQUIRE(blocked_again.has_value());
+  CHECK(!blocked_again->has_value());
+
+  mode_transaction("off");
+  const auto served_without_approval = cms::bank::next_unseen_task(database, ACCOUNT, band, audience);
+  REQUIRE(served_without_approval.has_value());
+  REQUIRE(served_without_approval->has_value());
+  CHECK((*served_without_approval)->id == "probe-approval");
+}
+

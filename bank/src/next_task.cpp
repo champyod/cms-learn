@@ -10,7 +10,9 @@
 
 #include <sqlpp23/sqlpp23.h>
 
+#include <cms/approval_mode.hpp>
 #include <cms/db/tables.hpp>
+#include <cms/db/task_predicate.hpp>
 
 namespace cms::bank {
 namespace {
@@ -33,6 +35,17 @@ auto is_visible_to(const std::vector<std::int64_t>& principals) {
                  db::taskVisibility.principalId.in(principals)));
 }
 
+/// Whether a generated task needs an administrator's approval before it may be served under the stored settings
+/// (ADR 0073): the rule is `cms::approval_mode_requires_approval`'s, and an absent row is the default `off`.
+auto approval_required(db::connection& database) -> bool {
+  for (const auto& row : database(sqlpp::select(db::settings.valueText)
+                                      .from(db::settings)
+                                      .where(db::settings.key == std::string{"tasks.approval_mode"}))) {
+    return cms::approval_mode_requires_approval(std::string_view{row.valueText});
+  }
+  return false;
+}
+
 /// One candidate: published, visible to one of the audience's principals, carries a topic of the stage,
 /// inside the band, and not yet attempted by the account. Written as anti-joins so the planner can use
 /// progress's index for the last one.
@@ -42,6 +55,7 @@ auto find_in_band(db::connection& database, std::string_view account_id, const S
   const auto principals = std::vector<std::int64_t>(audience.begin(), audience.end());
 
   const auto is_visible = is_visible_to(principals);
+  const auto approval_needed = approval_required(database);
 
   const auto carries_stage_topic = sqlpp::exists(
       sqlpp::select(db::taskTopics.taskId)
@@ -65,7 +79,8 @@ auto find_in_band(db::connection& database, std::string_view account_id, const S
                     .where(db::tasks.status == std::string{"published"} &&
                            db::tasks.verification == std::string{"verified"} &&
                            db::tasks.difficulty >= minimum && db::tasks.difficulty <= maximum &&
-                           is_visible && carries_stage_topic && !is_attempted)
+                           is_visible && carries_stage_topic && !is_attempted &&
+                           db::approval_satisfied(approval_needed))
                     .order_by(db::tasks.difficulty.asc(), db::tasks.id.asc())
                     .limit(1))) {
     return NextTask{.id = std::string{row.id},
@@ -82,6 +97,7 @@ auto count_stage_tasks(db::connection& database, const Stage& stage,
                        const std::optional<std::string_view>& solved_by) -> std::int64_t {
   const auto principals = std::vector<std::int64_t>(audience.begin(), audience.end());
   const auto is_visible = is_visible_to(principals);
+  const auto approval_needed = approval_required(database);
   const auto carries_stage_topic = sqlpp::exists(
       sqlpp::select(db::taskTopics.taskId)
           .from(db::taskTopics)
@@ -104,7 +120,8 @@ auto count_stage_tasks(db::connection& database, const Stage& stage,
                                         .where(db::tasks.status == std::string{"published"} &&
                                                db::tasks.difficulty >= stage.difficulty_min &&
                                                db::tasks.difficulty <= stage.difficulty_max &&
-                                               is_visible && carries_stage_topic && is_solved))) {
+                                               is_visible && carries_stage_topic && is_solved &&
+                                               db::approval_satisfied(approval_needed)))) {
       count = static_cast<std::int64_t>(row.row_count);
     }
     return count;
@@ -114,7 +131,8 @@ auto count_stage_tasks(db::connection& database, const Stage& stage,
                                       .where(db::tasks.status == std::string{"published"} &&
                                              db::tasks.difficulty >= stage.difficulty_min &&
                                              db::tasks.difficulty <= stage.difficulty_max &&
-                                             is_visible && carries_stage_topic))) {
+                                             is_visible && carries_stage_topic &&
+                                             db::approval_satisfied(approval_needed)))) {
     count = static_cast<std::int64_t>(row.row_count);
   }
   return count;
