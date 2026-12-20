@@ -514,6 +514,9 @@ UPDATE learner_accounts
       return std::unexpected(Error::make(ErrorCode::invalid_argument,
                                          "the learner account is already closed: " + learner));
     }
+    // Closing is the erasure (ADR 0064, ADR 0074): the programs go with the identity, and a comparison row
+    // that names one of them cascades from the submission foreign key.
+    database.execute_text("DELETE FROM submissions WHERE account_id = $1::uuid", {learner});
     record_audit(database, actor.kind, actor.id, INVOKED_BY, ACTION_CLOSE_ACCOUNT, learner);
   } catch (const std::exception& error) {
     return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));

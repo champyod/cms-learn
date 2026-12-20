@@ -90,6 +90,9 @@ closed_email="$(sed -n 's/.*closed accounts with an email: \([0-9][0-9]*\)/\1/p'
 [ -n "$rows" ] && [ "$rows" -gt 0 ] || fail "the api role read no settings row after the restore (${rows:-none})"
 [ -n "$closed_email" ] || fail "the drill logged no closed-account email count — the closed-account redaction assertion did not run"
 [ "$closed_email" = "0" ] || fail "${closed_email} closed account(s) still hold an email in the restored archive"
+closed_submissions="$(sed -n 's/.*submissions of closed accounts: \([0-9][0-9]*\)/\1/p' "$log_file" | tail -1)"
+[ -n "$closed_submissions" ] || fail "the drill logged no closed-account submission count — the submission erasure assertion did not run"
+[ "$closed_submissions" = "0" ] || fail "${closed_submissions} submission(s) of closed account(s) survive in the restored archive"
 
 dropped="$(psql -X -A -t "$admin_url" -c "SELECT count(*) FROM pg_database WHERE datname='${scratch}'" 2>/dev/null)"
 [ "$dropped" = "0" ] || fail "the scratch database ${scratch} still exists after the drill"
