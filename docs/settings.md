@@ -97,6 +97,8 @@ mail link and the canonical page link (ADR 0072).
 `site.contact_email` is empty or a single bare email address; when set it renders as an escaped `mailto:`
 link in the shared footer (ADR 0072).
 
+`site.timezone` is a validated IANA zone name read at process start; displayed progress dates are formatted in it.
+
 `site.locales` is the comma-separated list of declared locale tags (default `th,en`) and must include `en`;
 `site.locale_default` must be one of them and applies only when the request names neither `?lang=` nor an
 `Accept-Language` preference (the header's list is walked in order for the first declared match). English is

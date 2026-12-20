@@ -33,6 +33,7 @@
 #include <cms/api/settings_source.hpp>
 #include <cms/api/settings_view.hpp>
 #include <cms/api/settings_watcher.hpp>
+#include <cms/api/settings_write.hpp>
 #include <cms/api/submissions.hpp>
 #include <cms/api/approval.hpp>
 #include <cms/api/task_view.hpp>
@@ -40,6 +41,7 @@
 #include <cms/api/web.hpp>
 #include <cms/capability.hpp>
 #include <cms/db/connection.hpp>
+#include <cms/settings_read.hpp>
 #include <cms/settings_snapshot.hpp>
 
 namespace {
@@ -277,6 +279,14 @@ auto run() -> int {
     return fail(snapshot.error().message);
   }
 
+  // The zone is the restart class this key declares: read once here, validated against the tz database, and
+  // refused at startup by name rather than left to fail inside the first page that formats a date.
+  const auto timezone = cms::setting_text(**snapshot, "site.timezone");
+  const auto refusal = cms::api::key_refusal("site.timezone", timezone);
+  if (!refusal.empty()) {
+    return fail(refusal);
+  }
+
   const auto catalogue = cms::api::load_catalogue(CMS_CATALOGUE_FILE);
   if (!catalogue) {
     return fail(catalogue.error().message);
@@ -309,7 +319,7 @@ auto run() -> int {
   cms::api::register_task_route(store, database_config, config->template_root);
   cms::api::register_task_list_route(store, database_config, config->template_root);
   cms::api::register_level_route(database_config);
-  cms::api::register_progress_route(store, database_config, config->template_root);
+  cms::api::register_progress_route(store, database_config, config->template_root, timezone);
   cms::api::register_settings_route(store, database_config, settings_view, config->template_root);
   cms::api::register_settings_region_route(store, database_config, settings_view);
   cms::api::register_auth_routes(store, database_config, config->template_root, config->tls_mode);

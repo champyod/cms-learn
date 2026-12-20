@@ -281,6 +281,28 @@ TEST_CASE("the site locale default is one locale tag", "[settings][write][unit]"
   }
 }
 
+TEST_CASE("a site timezone is one name from the system IANA database", "[settings][write][unit]") {
+  CHECK(cms::api::key_refusal("site.timezone", "Asia/Bangkok").empty());
+  CHECK(cms::api::key_refusal("site.timezone", "UTC").empty());
+  CHECK(cms::api::key_refusal("site.timezone", "Europe/London").empty());
+  CHECK(cms::api::key_refusal("site.timezone", "America/New_York").empty());
+
+  const auto refused = std::vector<std::string>{
+      "",
+      "Mars/Olympus",
+      "../etc/passwd",
+      "/etc/passwd",
+      "Asia/Bangkok\n",
+      "Invalid/Zone",
+      "UTC ",
+  };
+  for (const auto& value : refused) {
+    const auto refusal = cms::api::key_refusal("site.timezone", value);
+    CHECK_FALSE(refusal.empty());
+    CHECK(refusal.find("site.timezone") != std::string::npos);
+  }
+}
+
 TEST_CASE("the default locale must be one of the declared locales", "[settings][write][unit]") {
   CHECK(cms::api::locale_pair_refusal("en,th,ja", "ja").empty());
   CHECK(cms::api::locale_pair_refusal("en,th,ja", "th").empty());

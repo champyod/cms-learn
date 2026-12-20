@@ -291,3 +291,16 @@ switch whose label is the language name from a tag-keyed dictionary, and treats 
 dictionary; every other code uses the English base copy. `localized_title` and the admin panel use the same rule. This
 supersedes the th/en-only validation in AF-site.locale_default-1. Evidence: ADR 0039, ADR 0056,
 `content/locales.json` (now lists 486 world languages, English first and Thai second, so statement generation can declare any of them without waiting for an interface dictionary), `docs/settings.md`.
+
+## Amendment, 2026-12-20 — AF-site.timezone-1: displayed dates use the configured zone
+
+The operator chose **A: apply at startup** over leaving `site.timezone` unread. Evidence:
+`docs/settings.md` declares `site.timezone` (operator, restart, default `Asia/Bangkok`); IANA Time Zone
+Database — https://www.iana.org/time-zones (accessed 2026-12-20). Decision: `key_refusal` validates
+`site.timezone` against `/usr/share/zoneinfo` (safe path, regular file inside the zoneinfo root, no
+traversal, <= 64 bytes); the API reads the value at startup and fails loudly naming the key if the stored
+value is invalid; the validated zone is captured for the progress route and passed to `read_progress`,
+whose SQL formats `attempted_at`/`solved_at` with `AT TIME ZONE` in that zone. The API runtime image
+installs `tzdata` so the database is present. The setting is read by code, so `implemented_settings`
+offers it. Rejected: leave unread (every date UTC); hot per-request change (contradicts the catalogue's
+restart class).

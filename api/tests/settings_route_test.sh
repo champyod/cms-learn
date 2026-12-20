@@ -471,6 +471,38 @@ status="$(printf '%s' "$reply" | tail -1)"
 body="$(printf '%s' "$reply" | head -n -1)"
 [ "$status" = "303" ] && ok "the locale list returns to th,en" \
   || bad "the locale list returns to th,en" "HTTP $status: $body"
+# The site timezone is validated as an IANA zone and stored for startup use.
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.timezone=UTC" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "a known IANA timezone is accepted" \
+  || bad "a known IANA timezone is accepted" "HTTP $status: $body"
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.timezone=Mars/Olympus" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "400" ] && ok "an unknown IANA timezone is refused" \
+  || bad "an unknown IANA timezone is refused" "HTTP $status: $body"
+case "$body" in
+  *site.timezone*) ok "the refusal names the timezone field" ;;
+  *) bad "the refusal names the timezone field" "got: ${body:-nothing}" ;;
+esac
+stored="$(psql_db -c "SELECT value_text FROM settings WHERE key = 'site.timezone'")"
+[ "$stored" = "UTC" ] && ok "the refused timezone leaves the row unchanged" \
+  || bad "the refused timezone leaves the row unchanged" "stored: ${stored:-nothing}"
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.timezone=Asia/Bangkok" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "the timezone is restored" \
+  || bad "the timezone is restored" "HTTP $status: $body"
 # The page a person lands on says a secret is stored and that it is sealed; it never renders the value.
 # The page needs settings:read, which the writing session's role now holds, and it shows one group at a time: fetch the
 # mail group, where the secret is rendered.
@@ -509,6 +541,10 @@ esac
 case "$page_site" in
   *'name="site.locales"'*) ok "a setting a service reads is offered" ;;
   *) bad "a setting a service reads is offered" "site.locales is missing" ;;
+esac
+case "$page_site" in
+  *'name="site.timezone"'*) ok "a setting a service reads is offered" ;;
+  *) bad "a setting a service reads is offered" "site.timezone is missing" ;;
 esac
 case "$page_site" in
   *'name="site.maintenance_mode"'*) bad "a catalogued-but-unread setting is not offered" "site.maintenance_mode is on the page" ;;

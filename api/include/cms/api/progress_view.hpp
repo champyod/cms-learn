@@ -39,10 +39,12 @@ struct ProgressView {
 ///
 /// @param database The connection to read through.
 /// @param learner_id The learner whose UUID names the rows; a request never passes anyone else's.
+/// @param timezone The IANA zone `site.timezone` names at startup; the two day strings are formatted in it.
 /// @return The view, or the reason the read failed.
 ///
 /// A topic with no rows reads as zero and zero, which the page shows as untried: there is no threshold in
 /// the schema, so nothing here can call a topic weak, and this function does not invent one.
-[[nodiscard]] Result<ProgressView> read_progress(db::connection& database, std::string_view learner_id);
+[[nodiscard]] Result<ProgressView> read_progress(db::connection& database, std::string_view learner_id,
+                                                 std::string_view timezone);
 
 }  // namespace cms::api

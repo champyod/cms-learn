@@ -25,10 +25,11 @@ constexpr std::string_view LEARNER_KIND = "learner";
 
 auto register_progress_route(const std::shared_ptr<SettingsStore>& store,
                              const std::shared_ptr<const db::connection_config>& database_config,
-                             std::string_view template_root) -> void {
+                             std::string_view template_root, std::string_view site_timezone) -> void {
   drogon::app().registerHandler(
       "/progress",
-      [store, database_config, template_root = std::string{template_root}](
+      [store, database_config, template_root = std::string{template_root},
+       site_timezone = std::string{site_timezone}](
           const drogon::HttpRequestPtr& request,
           std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         auto database = db::connection{database_config};
@@ -47,7 +48,7 @@ auto register_progress_route(const std::shared_ptr<SettingsStore>& store,
           return;
         }
 
-        const auto view = read_progress(database, account->id);
+        const auto view = read_progress(database, account->id, site_timezone);
         if (!view) {
           callback(text_response(std::string{INTERNAL_ERROR_BODY},
                                  drogon::k500InternalServerError));

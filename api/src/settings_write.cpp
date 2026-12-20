@@ -9,9 +9,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #include <sqlpp23/sqlpp23.h>
@@ -32,6 +34,9 @@ constexpr std::size_t SITE_BASE_URL_MAX_BYTES = 255;
 constexpr std::string_view SITE_CONTACT_EMAIL_KEY = "site.contact_email";
 constexpr std::string_view SITE_LOCALES_KEY = "site.locales";
 constexpr std::string_view SITE_LOCALE_DEFAULT_KEY = "site.locale_default";
+constexpr std::string_view SITE_TIMEZONE_KEY = "site.timezone";
+constexpr std::string_view ZONEINFO_ROOT = "/usr/share/zoneinfo";
+constexpr std::size_t SITE_TIMEZONE_MAX_BYTES = 64;
 constexpr std::size_t SITE_LOCALES_MAX_BYTES = 255;
 constexpr std::size_t EMAIL_MAX_BYTES = 254;
 constexpr std::size_t EMAIL_LOCAL_MAX_BYTES = 64;
@@ -312,6 +317,72 @@ auto locale_tag_refusal(std::string_view value) -> std::string {
   return {};
 }
 
+auto is_inside(const std::filesystem::path& root, const std::filesystem::path& candidate) -> bool {
+  if (candidate == root) {
+    return false;
+  }
+  auto root_part = root.begin();
+  auto candidate_part = candidate.begin();
+  for (; root_part != root.end(); ++root_part, ++candidate_part) {
+    if (candidate_part == candidate.end() || *candidate_part != *root_part) {
+      return false;
+    }
+  }
+  return candidate_part != candidate.end();
+}
+
+/// Whether @p value is one name in the system IANA time-zone database: non-empty, at most 64 bytes, not
+/// starting with '/', no '..' path component, no backslash, no control character or whitespace, and the
+/// path below `/usr/share/zoneinfo` resolving to a regular file that stays inside the root once symlinks
+/// are followed.
+auto is_iana_time_zone(std::string_view value) -> bool {
+  if (value.empty() || value.size() > SITE_TIMEZONE_MAX_BYTES || value.front() == '/') {
+    return false;
+  }
+  if (value.find('\\') != std::string_view::npos) {
+    return false;
+  }
+  for (const auto character : value) {
+    if (is_control(static_cast<unsigned char>(character)) ||
+        std::isspace(static_cast<unsigned char>(character)) != 0) {
+      return false;
+    }
+  }
+  for (auto at = std::size_t{0}; at <= value.size();) {
+    const auto slash = value.find('/', at);
+    const auto end = slash == std::string_view::npos ? value.size() : slash;
+    if (value.substr(at, end - at) == "..") {
+      return false;
+    }
+    at = end + 1;
+  }
+  auto error = std::error_code{};
+  const auto root = std::filesystem::weakly_canonical(std::filesystem::path{ZONEINFO_ROOT}, error);
+  if (error) {
+    return false;
+  }
+  const auto candidate =
+      std::filesystem::weakly_canonical(root / std::filesystem::path{value}, error);
+  if (error || !is_inside(root, candidate)) {
+    return false;
+  }
+  return std::filesystem::is_regular_file(candidate, error) && !error;
+}
+
+auto timezone_refusal(std::string_view value) -> std::string {
+  const auto name = std::string{SITE_TIMEZONE_KEY};
+  if (value.empty()) {
+    return name + " must not be empty";
+  }
+  if (value.size() > SITE_TIMEZONE_MAX_BYTES) {
+    return name + " is longer than " + std::to_string(SITE_TIMEZONE_MAX_BYTES) + " bytes";
+  }
+  if (!is_iana_time_zone(value)) {
+    return name + " is not a known IANA time zone";
+  }
+  return {};
+}
+
 auto is_integer(std::string_view text) -> bool {
   if (text.empty()) {
     return false;
@@ -423,6 +494,9 @@ auto key_refusal(std::string_view key, std::string_view value) -> std::string {
   }
   if (key == SITE_LOCALE_DEFAULT_KEY) {
     return locale_tag_refusal(value);
+  }
+  if (key == SITE_TIMEZONE_KEY) {
+    return timezone_refusal(value);
   }
   auto cap = std::size_t{0};
   if (key == SITE_NAME_KEY) {

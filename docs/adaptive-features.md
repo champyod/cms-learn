@@ -91,13 +91,13 @@ for the exploit/misuse path named in the card.
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
 | AF-site.locales-1 | Restrict the offered language switch and `?lang=` handling to the listed locales, requiring `locale_default` to be inside the list; reject unknown locales at write | A: parse comma list against the supported set {th,en}, dedupe, fail write on unknown/empty — pro: one authority for offered languages (R1); con: adding a language still needs content | intended: an operator can hide English or Thai; exploit: listing a locale with no dictionary yields placeholder/empty copy — only supported pairs accepted | S | **ON** |
-| AF-site.locales-2 | Allow listing arbitrary locale codes and generate fallback copy | A: closed set (AF-1); B: open set — con: violates "no fallback content" invariant and ships a placeholder UI | exploit: operator lists `xx` and every label silently renders another language or empty | M | **OFF** |
+| AF-site.locales-2 | Allow listing arbitrary locale codes and generate fallback copy | A: closed set (AF-1); B: open set — con: violates "no fallback content" invariant and ships a placeholder UI | exploit: operator lists `xx` and every label silently renders another language or empty | M | **ON** with English base + declared list (locale policy A) · accepted 2026-12-20 (ADR 0072) |
 
 ### `site.timezone` — text · operator · restart — current: unread
 
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
-| AF-site.timezone-1 | Read the timezone at process start (restart class) and format displayed timestamps (progress, verdict/audit views) in it; validate the name against the tz database | A: pass a validated zone to the date formatter at startup, refuse an unknown name loudly — pro: matches reload class, one startup read; con: needs a tz library already present or `tzset`. Evidence E13 | intended: displayed dates follow the school's zone; exploit: invalid zone crashes startup or silently falls back — fail at startup naming the key; no user input reaches it | S | **ON** |
+| AF-site.timezone-1 | Read the timezone at process start (restart class) and format displayed timestamps (progress, verdict/audit views) in it; validate the name against the tz database | A: pass a validated zone to the date formatter at startup, refuse an unknown name loudly — pro: matches reload class, one startup read; con: needs a tz library already present or `tzset`. Evidence E13 | intended: displayed dates follow the school's zone; exploit: invalid zone crashes startup or silently falls back — fail at startup naming the key; no user input reaches it | S | **ON** · accepted 2026-12-20 (ADR 0072) |
 | AF-site.timezone-2 | Apply the timezone per request from the setting snapshot without restart | A: startup-only (AF-1); B: hot read — con: contradicts the catalogue's `restart` class and requires thread-safe tz state | exploit: none beyond reload-class drift; con: settings page says restart but it changes live | S | **OFF** |
 
 ### `site.maintenance_mode` — bool · operator · hot — current: unread
@@ -844,3 +844,5 @@ Accepted decisions are appended here and in `docs/decisions/0072-adaptive-featur
 | AF-site.locale_default-1 | accepted: enable | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
 | AF-site.locale_default-2 | accepted: declared site.locales + English base; Thai is one dictionary | 2026-12-20 | docs/decisions/0072-adaptive-features.md |
 | AF-site.locales-1 | accepted: enable the declared locale list for policy A | 2026-12-20 | docs/decisions/0072-adaptive-features.md |
+| AF-site.locales-2 | accepted: any declared tag allowed with English base copy | 2026-12-20 | docs/decisions/0072-adaptive-features.md |
+| AF-site.timezone-1 | accepted: enable | 2026-12-20 | docs/decisions/0072-adaptive-features.md |

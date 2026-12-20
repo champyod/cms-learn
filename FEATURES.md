@@ -21,7 +21,7 @@ rows now carry `F-078`, `F-077` and `F-079`, and `F-069`, `F-070` and `F-071` st
 exposure contract, the WAF and the encrypted offsite backups that already held them. A duplicate id is
 a gate failure (`tools/check-registry.ts`), so it cannot recur silently.
 
-Counts at last update: **70 shipped · 1 partial · 4 planned** (75 features).
+Counts at last update: **71 shipped · 1 partial · 4 planned** (76 features).
 
 ---
 
@@ -92,6 +92,8 @@ Counts at last update: **70 shipped · 1 partial · 4 planned** (75 features).
 | F-047 | The default locale is a setting: `site.locale_default` must be a tag declared in `site.locales` and applies only when a request names neither `?lang=` nor `Accept-Language`; invalid or undeclared values are refused at write and plan | C | ● | ADR 0072; `api/src/settings_write.cpp` (`key_refusal` accepts a BCP-47 tag; `locale_pair_refusal` requires membership in `site.locales`), `api/src/settings_plan.cpp` (plan-time membership), `api/src/settings_page.cpp` (`site_locale_default_of`), `api/src/web.cpp` (`choose_locale` only declared locales, English base), `api/src/verdict_routes.cpp` (store threaded to the verdict fragment), `api/tests/settings_write_test.cpp`, `api/tests/auth_pages_test.cpp`, `api/tests/settings_route_test.sh` — gate: `check:cpp` |
 
 | F-048 | `site.locales` declares the site's languages: a comma-separated tag list, validated at write; requests are served only a declared locale, the language switch chooses another declared tag, and every locale without its own dictionary uses the English base copy | C | ● | ADR 0072; `api/src/settings_write.cpp` (`key_refusal` locale list grammar, must include `en`), `api/src/settings_page.cpp` (`site_locales_of`), `api/src/web.cpp` (`choose_locale` declared-only matching and English base), `api/src/page_routes.cpp` (`localized_title` Thai only for `th`), `api/src/admin_page.cpp` (English base for non-Thai codes), `api/tests/settings_write_test.cpp`, `api/tests/auth_pages_test.cpp`, `api/tests/settings_route_test.sh` — gate: `check:cpp` |
+
+| F-049 | `site.timezone` is a validated IANA zone read at process start; displayed progress dates render in that zone; unknown zones are refused at write and fail startup by name | C | ● | ADR 0072; `api/src/settings_write.cpp` (`key_refusal` validates against `/usr/share/zoneinfo`), `api/src/main.cpp` (startup read/validation and fail loudly), `api/src/progress_view.cpp` (`AT TIME ZONE` in the totals query), `api/src/progress_routes.cpp` (route captures the startup zone), `api/Dockerfile` (`tzdata`), `api/tests/settings_write_test.cpp`, `api/tests/settings_route_test.sh`, `api/tests/progress_route_e2e.sh` — gate: `check:cpp` |
 
 ## Accounts and security
 
