@@ -1,5 +1,6 @@
 import { endWhen, otherwise, slot, when, type Mode } from "../slots.ts";
 import { RepeatList } from "../repeat.tsx";
+import { FluidBox } from "../components/FluidBox.tsx";
 import { Layout } from "./layout.tsx";
 import type { Locale } from "../locale.tsx";
 
@@ -101,7 +102,11 @@ export function Progress({ mode, data }: { mode: Mode; data: ProgressFixture }) 
       mode={mode}
       site_name={data.site_name}
       heading={data.heading}
-      body={<Body mode={mode} data={data} />}
+      body={
+        <div className="page-shell">
+          <Body mode={mode} data={data} />
+        </div>
+      }
     />
   );
 }
@@ -109,31 +114,33 @@ export function Progress({ mode, data }: { mode: Mode; data: ProgressFixture }) 
 function Body({ mode, data }: { mode: Mode; data: ProgressFixture }) {
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight">{slot(mode, "heading", data.heading)}</h1>
-      <p className="mt-1 opacity-70">{slot(mode, "lede", data.lede)}</p>
+      <div className="page-head">
+        <h1>{slot(mode, "heading", data.heading)}</h1>
+        <p>{slot(mode, "lede", data.lede)}</p>
+      </div>
 
       {mode === "template" ? (
         <>
           {when(mode, "has_activity")}
-          <dl className="mt-6 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
-            <div className="card border border-base-300 bg-base-200 p-4">
-              <dt className="opacity-70">{slot(mode, "attempted_label", data.attempted_label)}</dt>
-              <dd className="text-xl font-semibold">{slot(mode, "attempted", String(data.attempted))}</dd>
+          <dl className="kpi-strip m-0">
+            <div className="kpi-cell">
+              <dt>{slot(mode, "attempted_label", data.attempted_label)}</dt>
+              <dd>{slot(mode, "attempted", String(data.attempted))}</dd>
             </div>
-            <div className="card border border-base-300 bg-base-200 p-4">
-              <dt className="opacity-70">{slot(mode, "solved_label", data.solved_label)}</dt>
-              <dd className="text-xl font-semibold">{slot(mode, "solved", String(data.solved))}</dd>
+            <div className="kpi-cell">
+              <dt>{slot(mode, "solved_label", data.solved_label)}</dt>
+              <dd>{slot(mode, "solved", String(data.solved))}</dd>
             </div>
-            <div className="card border border-base-300 bg-base-200 p-4">
-              <dt className="opacity-70">{slot(mode, "latest_label", data.latest_label)}</dt>
-              <dd className="text-sm">{slot(mode, "last_attempted_on", data.last_attempted_on)}</dd>
+            <div className="kpi-cell is-date">
+              <dt>{slot(mode, "latest_label", data.latest_label)}</dt>
+              <dd>{slot(mode, "last_attempted_on", data.last_attempted_on)}</dd>
             </div>
-            <div className="card border border-base-300 bg-base-200 p-4">
-              <dt className="opacity-70">
+            <div className="kpi-cell is-date">
+              <dt>
                 {slot(mode, "solved_label", data.solved_label)}{" "}
                 {slot(mode, "latest_label", data.latest_label)}
               </dt>
-              <dd className="text-sm">{slot(mode, "last_solved_on", data.last_solved_on)}</dd>
+              <dd>{slot(mode, "last_solved_on", data.last_solved_on)}</dd>
             </div>
           </dl>
           {otherwise(mode)}
@@ -141,25 +148,25 @@ function Body({ mode, data }: { mode: Mode; data: ProgressFixture }) {
           {endWhen(mode)}
         </>
       ) : data.has_activity ? (
-        <dl className="mt-6 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
-          <div className="card border border-base-300 bg-base-200 p-4">
-            <dt className="opacity-70">{slot(mode, "attempted_label", data.attempted_label)}</dt>
-            <dd className="text-xl font-semibold">{slot(mode, "attempted", String(data.attempted))}</dd>
+        <dl className="kpi-strip m-0">
+          <div className="kpi-cell">
+            <dt>{slot(mode, "attempted_label", data.attempted_label)}</dt>
+            <dd>{slot(mode, "attempted", String(data.attempted))}</dd>
           </div>
-          <div className="card border border-base-300 bg-base-200 p-4">
-            <dt className="opacity-70">{slot(mode, "solved_label", data.solved_label)}</dt>
-            <dd className="text-xl font-semibold">{slot(mode, "solved", String(data.solved))}</dd>
+          <div className="kpi-cell">
+            <dt>{slot(mode, "solved_label", data.solved_label)}</dt>
+            <dd>{slot(mode, "solved", String(data.solved))}</dd>
           </div>
-          <div className="card border border-base-300 bg-base-200 p-4">
-            <dt className="opacity-70">{slot(mode, "latest_label", data.latest_label)}</dt>
-            <dd className="text-sm">{slot(mode, "last_attempted_on", data.last_attempted_on)}</dd>
+          <div className="kpi-cell is-date">
+            <dt>{slot(mode, "latest_label", data.latest_label)}</dt>
+            <dd>{slot(mode, "last_attempted_on", data.last_attempted_on)}</dd>
           </div>
-          <div className="card border border-base-300 bg-base-200 p-4">
-            <dt className="opacity-70">
+          <div className="kpi-cell is-date">
+            <dt>
               {slot(mode, "solved_label", data.solved_label)}{" "}
               {slot(mode, "latest_label", data.latest_label)}
             </dt>
-            <dd className="text-sm">{slot(mode, "last_solved_on", data.last_solved_on)}</dd>
+            <dd>{slot(mode, "last_solved_on", data.last_solved_on)}</dd>
           </div>
         </dl>
       ) : (
@@ -169,14 +176,54 @@ function Body({ mode, data }: { mode: Mode; data: ProgressFixture }) {
       {mode === "template" ? (
         <>
           {when(mode, "has_topics")}
-          <section className="mt-10">
-            <h2 className="text-xl font-semibold">{slot(mode, "topic_heading", data.topic_heading)}</h2>
-            <table className="table mt-4">
+          <div className="mt-8">
+            <FluidBox label={slot(mode, "topic_heading", data.topic_heading)}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>{slot(mode, "topic_heading", data.topic_heading)}</th>
+                    <th className="num">{slot(mode, "attempted_label", data.attempted_label)}</th>
+                    <th className="num">{slot(mode, "solved_label", data.solved_label)}</th>
+                  </tr>
+                </thead>
+                <RepeatList
+                  mode={mode}
+                  tag="tbody"
+                  alias="topic"
+                  collection="topics"
+                  items={data.topics}
+                  placeholder={placeholderTopic}
+                >
+                  {(topic) => (
+                    <tr>
+                      <td>{slot(mode, "topic.label", topic.label)}</td>
+                      <td className="num">{slot(mode, "topic.attempted", String(topic.attempted))}</td>
+                      <td className="num">
+                        {when(mode, "topic.is_untried")}
+                        <span className="tag-chip">
+                          {slot(mode, "untried_label", data.untried_label)}
+                        </span>
+                        {otherwise(mode)}
+                        {slot(mode, "topic.solved", String(topic.solved))}
+                        {endWhen(mode)}
+                      </td>
+                    </tr>
+                  )}
+                </RepeatList>
+              </table>
+            </FluidBox>
+          </div>
+          {endWhen(mode)}
+        </>
+      ) : data.has_topics ? (
+        <div className="mt-8">
+          <FluidBox label={slot(mode, "topic_heading", data.topic_heading)}>
+            <table className="data-table">
               <thead>
                 <tr>
                   <th>{slot(mode, "topic_heading", data.topic_heading)}</th>
-                  <th>{slot(mode, "attempted_label", data.attempted_label)}</th>
-                  <th>{slot(mode, "solved_label", data.solved_label)}</th>
+                  <th className="num">{slot(mode, "attempted_label", data.attempted_label)}</th>
+                  <th className="num">{slot(mode, "solved_label", data.solved_label)}</th>
                 </tr>
               </thead>
               <RepeatList
@@ -190,63 +237,25 @@ function Body({ mode, data }: { mode: Mode; data: ProgressFixture }) {
                 {(topic) => (
                   <tr>
                     <td>{slot(mode, "topic.label", topic.label)}</td>
-                    <td>{slot(mode, "topic.attempted", String(topic.attempted))}</td>
-                    <td>
-                      {when(mode, "topic.is_untried")}
-                      <span className="badge badge-sm badge-ghost">
-                        {slot(mode, "untried_label", data.untried_label)}
-                      </span>
-                      {otherwise(mode)}
-                      {slot(mode, "topic.solved", String(topic.solved))}
-                      {endWhen(mode)}
+                    <td className="num">{slot(mode, "topic.attempted", String(topic.attempted))}</td>
+                    <td className="num">
+                      {topic.is_untried ? (
+                        <span className="tag-chip">
+                          {slot(mode, "untried_label", data.untried_label)}
+                        </span>
+                      ) : (
+                        slot(mode, "topic.solved", String(topic.solved))
+                      )}
                     </td>
                   </tr>
                 )}
               </RepeatList>
             </table>
-          </section>
-          {endWhen(mode)}
-        </>
-      ) : data.has_topics ? (
-        <section className="mt-10">
-          <h2 className="text-xl font-semibold">{slot(mode, "topic_heading", data.topic_heading)}</h2>
-          <table className="table mt-4">
-            <thead>
-              <tr>
-                <th>{slot(mode, "topic_heading", data.topic_heading)}</th>
-                <th>{slot(mode, "attempted_label", data.attempted_label)}</th>
-                <th>{slot(mode, "solved_label", data.solved_label)}</th>
-              </tr>
-            </thead>
-            <RepeatList
-              mode={mode}
-              tag="tbody"
-              alias="topic"
-              collection="topics"
-              items={data.topics}
-              placeholder={placeholderTopic}
-            >
-              {(topic) => (
-                <tr>
-                  <td>{slot(mode, "topic.label", topic.label)}</td>
-                  <td>{slot(mode, "topic.attempted", String(topic.attempted))}</td>
-                  <td>
-                    {topic.is_untried ? (
-                      <span className="badge badge-sm badge-ghost">
-                        {slot(mode, "untried_label", data.untried_label)}
-                      </span>
-                    ) : (
-                      slot(mode, "topic.solved", String(topic.solved))
-                    )}
-                  </td>
-                </tr>
-              )}
-            </RepeatList>
-          </table>
-        </section>
+          </FluidBox>
+        </div>
       ) : null}
 
-      <p className="mt-8 text-sm opacity-70">{slot(mode, "no_threshold", data.no_threshold)}</p>
+      <p className="status-strip">{slot(mode, "no_threshold", data.no_threshold)}</p>
     </>
   );
 }

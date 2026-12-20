@@ -35,9 +35,9 @@ function HeroBox({ mode, data }: { mode: Mode; data: LandingFixture }) {
         <div is-="separator" className="accent-separator" />
 
         <p className="intro-prose">
-          {slot(mode, "prose_lead", data.prose_lead)}{" "}
-          <mark className="accent-mark">{slot(mode, "prose_languages", data.prose_languages)}</mark>{" "}
-          {slot(mode, "prose_after_languages", data.prose_after_languages)}{" "}
+          {slot(mode, "prose_lead", data.prose_lead)}
+          <mark className="accent-mark">{slot(mode, "prose_languages", data.prose_languages)}</mark>
+          {slot(mode, "prose_after_languages", data.prose_after_languages)}
           <RepeatList
             mode={mode}
             tag="span"
@@ -61,7 +61,8 @@ function HeroBox({ mode, data }: { mode: Mode; data: LandingFixture }) {
                 </span>
               </>
             )}
-          </RepeatList>{" "}
+          </RepeatList>
+          {slot(mode, "prose_before_judge", data.prose_before_judge)}
           <mark
             className="accent-mark"
             data-feature={slot(mode, "judge_feature", String(data.judge_feature))}

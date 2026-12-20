@@ -32,17 +32,13 @@ export const pick = (locale: Locale, en: string, th: string): string =>
   locale === "en" && en ? en : th;
 
 export function LocaleProvider({ children }: { children: React.ReactNode }) {
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const raw = params.get("lang");
   const locale: Locale = isLocale(raw) ? raw : "en";
   const setLocale = (next: Locale) => {
-    const nextParams = new URLSearchParams(params);
-    if (next === "en") {
-      nextParams.set("lang", "en");
-    } else {
-      nextParams.set("lang", next);
-    }
-    setParams(nextParams);
+    const url = new URL(window.location.href);
+    url.searchParams.set("lang", next);
+    window.location.assign(url.toString());
   };
   return <LOCALE_CONTEXT.Provider value={{ locale, setLocale }}>{children}</LOCALE_CONTEXT.Provider>;
 }

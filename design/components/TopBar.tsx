@@ -116,27 +116,34 @@ export function TopBar({ mode, site_name }: TopBarProps) {
                 )}
               </span>
             </summary>
-            <RepeatList
-              mode={mode}
-              tag="ul"
-              className="tb-camp-menu"
-              alias="rung"
-              collection="levels"
-              items={meterRungs}
-              placeholder={placeholderRung}
-            >
-              {(rung) => (
-                <li>
-                  <form method="post" action="/level">
-                    <input type="hidden" name="level" value={slot(mode, "rung.id", rung.id)} />
-                    <button type="submit" className="tb-camp-option">
-                      <span>{slot(mode, "rung.title", rung.title)}</span>
-                      <span className="digits">{slot(mode, "rung.band", rung.band)}</span>
-                    </button>
-                  </form>
-                </li>
-              )}
-            </RepeatList>
+            <ul className="tb-camp-menu">
+              <RepeatList
+                mode={mode}
+                tag="span"
+                className="contents"
+                alias="rung"
+                collection="levels"
+                items={meterRungs}
+                placeholder={placeholderRung}
+              >
+                {(rung) => (
+                  <li>
+                    <form method="post" action="/level">
+                      <input type="hidden" name="level" value={slot(mode, "rung.id", rung.id)} />
+                      <button type="submit" className="tb-camp-option">
+                        <span>{slot(mode, "rung.title", rung.title)}</span>
+                        <span className="digits">{slot(mode, "rung.band", rung.band)}</span>
+                      </button>
+                    </form>
+                  </li>
+                )}
+              </RepeatList>
+              <li className="tb-camp-link">
+                <a className="tb-camp-option" href="/level">
+                  <span>{slot(mode, "nav.level", ui.nav_level)}</span>
+                </a>
+              </li>
+            </ul>
           </details>
           {endWhen(mode)}
 

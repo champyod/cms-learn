@@ -705,4 +705,55 @@ auto register_level_route(const std::shared_ptr<const db::connection_config>& da
       {drogon::Post});
 }
 
+auto register_level_page_route(const std::shared_ptr<SettingsStore>& store,
+                               const std::shared_ptr<const db::connection_config>& database_config,
+                               std::string_view template_root) -> void {
+  const auto root = std::string{template_root};
+  drogon::app().registerHandler(
+      "/level",
+      [store, database_config, root](const drogon::HttpRequestPtr& request,
+                                     std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+        auto database = db::connection{database_config};
+        const auto session_id = request->getCookie("cms_session");
+        if (!has_uuid_shape(session_id)) {
+          callback(redirect(SIGN_IN_PATH));
+          return;
+        }
+        const auto account = account_of_session(database, session_id);
+        if (!account) {
+          callback(text_response(std::string{INTERNAL_ERROR_BODY},
+                                 drogon::k500InternalServerError));
+          return;
+        }
+        if (account->empty()) {
+          callback(redirect(SIGN_IN_PATH));
+          return;
+        }
+        if (account->kind != "learner") {
+          callback(text_response("only a learner account carries a rung\n", drogon::k403Forbidden));
+          return;
+        }
+        const auto levels = level_view(database, session_id);
+        if (!levels) {
+          callback(text_response(std::string{INTERNAL_ERROR_BODY},
+                                 drogon::k500InternalServerError));
+          return;
+        }
+        const auto locale = choose_locale(request->getParameter("lang"),
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store));
+        const auto rendered = render_page(
+            root, "level.html",
+            level_model(locale, site_name_of(*store), *levels, site_tagline_of(*store),
+                        site_base_url_of(*store), site_contact_email_of(*store)));
+        if (!rendered) {
+          callback(text_response(std::string{INTERNAL_ERROR_BODY},
+                                 drogon::k500InternalServerError));
+          return;
+        }
+        callback(html_response(*rendered));
+      },
+      {drogon::Get});
+}
+
 }  // namespace cms::api

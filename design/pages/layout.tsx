@@ -32,6 +32,7 @@ export function Layout({ mode, site_name, heading, body }: LayoutProps) {
         {/* The face toggle is on every page; the watercolor engine is the landing's. Both scripts are
             progressive: without them the pages render, read and post exactly the same. */}
         {mode === "template" && <script src="/static/theme.js" defer />}
+        {mode === "template" && <script src="/static/fluid-box.js" defer />}
         {mode === "template" && <script src="/static/landing.js" defer />}
       </head>
       <body className="min-h-dvh bg-bg text-ink">

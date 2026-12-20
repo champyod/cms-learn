@@ -23,19 +23,13 @@
     scrollX: 0,
   };
 
-  let themeColors = {
-    bg: [20, 18, 16],
-    surface3: [38, 33, 25],
-    text: [236, 229, 218],
-    muted: [173, 163, 149],
-    accent: [16, 185, 129],
-    accentInk: [4, 18, 12],
-    heroBorderIdle: [50, 44, 37],
-    blockIdleBorder: [26, 59, 46],
-    watercolorPalette: [],
-    wallPalette: [],
-    isLight: false,
-  };
+  if (window.CMSFluid === undefined) {
+    console.error("landing.js requires fluid-box.js");
+    return;
+  }
+
+  const themeColors = window.CMSFluid.colors;
+  const { smoothstep, paperGrain, fluidColor, fluidWarp } = window.CMSFluid;
 
   const pageBox = document.querySelector(".page-box");
   const marqueeViewport = document.querySelector(".marquee-viewport");
@@ -82,29 +76,6 @@
 
   let activeTargetKey = null;
   let seekAnim = null;
-
-  function parseColor(str, fallback) {
-    if (!str) return fallback;
-    const m = str.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-    if (m) return [Number(m[1]), Number(m[2]), Number(m[3])];
-    const hex = str.trim();
-    if (/^#[0-9a-f]{6}$/i.test(hex)) {
-      return [
-        parseInt(hex.slice(1, 3), 16),
-        parseInt(hex.slice(3, 5), 16),
-        parseInt(hex.slice(5, 7), 16),
-      ];
-    }
-    return fallback;
-  }
-
-  function mixRgb(a, b, t) {
-    return [
-      Math.round(a[0] + (b[0] - a[0]) * t),
-      Math.round(a[1] + (b[1] - a[1]) * t),
-      Math.round(a[2] + (b[2] - a[2]) * t),
-    ];
-  }
 
   function tokenizeNode(node, parentEl, isTitle, charItems) {
     if (node.nodeType === Node.TEXT_NODE) {
@@ -181,48 +152,7 @@
   }
 
   function refreshThemeColors() {
-    const cs = getComputedStyle(document.documentElement);
-    const isLight = cs.getPropertyValue("--bg").trim().toLowerCase() === "#f7f8f3";
-
-    const bg = parseColor(cs.getPropertyValue("--bg"), isLight ? [247, 248, 243] : [20, 18, 16]);
-    const surface3 = parseColor(
-      cs.getPropertyValue("--surface-3"),
-      isLight ? [229, 231, 221] : [38, 33, 25],
-    );
-    const text = parseColor(cs.getPropertyValue("--text"), isLight ? [22, 26, 18] : [236, 229, 218]);
-    const muted = parseColor(
-      cs.getPropertyValue("--muted"),
-      isLight ? [79, 70, 57] : [173, 163, 149],
-    );
-    const accent = parseColor(cs.getPropertyValue("--accent"), isLight ? [8, 96, 67] : [16, 185, 129]);
-
-    const washDeep = mixRgb(surface3, accent, 0.45);
-    const washMid = mixRgb(muted, accent, 0.58);
-    const washSoft = mixRgb(text, accent, 0.65);
-    const wallGlowBright = mixRgb(accent, text, isLight ? 0.15 : 0.35);
-
-    themeColors = {
-      bg,
-      surface3,
-      text,
-      muted,
-      accent,
-      accentInk: parseColor(
-        cs.getPropertyValue("--accent-ink"),
-        isLight ? [255, 255, 255] : [4, 18, 12],
-      ),
-      heroBorderIdle: parseColor(
-        cs.getPropertyValue("--hero-border-idle"),
-        isLight ? [220, 222, 210] : [50, 44, 37],
-      ),
-      blockIdleBorder: parseColor(
-        cs.getPropertyValue("--block-idle-border"),
-        isLight ? [184, 205, 196] : [26, 59, 46],
-      ),
-      watercolorPalette: [washDeep, washMid, washSoft],
-      wallPalette: [washMid, accent, wallGlowBright],
-      isLight,
-    };
+    window.CMSFluid.refresh();
 
     for (let b = 0; b < controls.length; b++) {
       const items = controls[b].charItems;
@@ -547,57 +477,6 @@
     },
     { passive: false },
   );
-
-  function paperGrain(c, sr) {
-    const n = Math.sin(c * 12.9898 + sr * 78.233) * 43758.5453;
-    const frac = n - Math.floor(n);
-    return 0.84 + frac * 0.3;
-  }
-
-  function samplePalette(u, pal) {
-    const ping = 0.5 - 0.5 * Math.cos(u * Math.PI);
-    const scaled = ping * (pal.length - 1);
-    const i0 = Math.floor(scaled);
-    const i1 = Math.min(pal.length - 1, i0 + 1);
-    const f = scaled - i0;
-    const s = f * f * (3 - 2 * f);
-
-    const c0 = pal[i0];
-    const c1 = pal[i1];
-    return [
-      Math.round(c0[0] + (c1[0] - c0[0]) * s),
-      Math.round(c0[1] + (c1[1] - c0[1]) * s),
-      Math.round(c0[2] + (c1[2] - c0[2]) * s),
-    ];
-  }
-
-  function fluidColor(x, y, t, cx, cy, vx, vy, pal, phaseShift) {
-    const nx = (x - cx) * 0.005;
-    const ny = (y - cy) * 0.005;
-
-    const flowX = x * 0.0045 - vx * 0.008 + Math.sin(y * 0.008 + t * 0.55 + phaseShift) * 1.35;
-    const flowY = y * 0.0045 - vy * 0.008 + Math.cos(x * 0.0075 - t * 0.48 + phaseShift) * 1.35;
-
-    const wave =
-      0.52 * Math.sin(flowX + Math.cos(flowY - t * 0.45)) +
-      0.3 * Math.cos(flowY * 1.15 - Math.sin(flowX + t * 0.38)) +
-      0.18 * Math.sin((nx + ny) * 1.2 - t * 0.65);
-
-    const u = wave * 0.65 + t * 0.16 + (nx + ny) * 0.22 + phaseShift * 0.35;
-    return samplePalette(u, pal);
-  }
-
-  function fluidWarp(x, y, t) {
-    return (
-      Math.sin(x * 0.019 + t * 0.9) * Math.cos(y * 0.021 - t * 0.75) +
-      0.5 * Math.sin((x - y) * 0.015 + t * 1.05)
-    );
-  }
-
-  function smoothstep(edge0, edge1, x) {
-    const k = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-    return k * k * (3 - 2 * k);
-  }
 
   function buildActiveWaveSources(ctrl, now, cellW, subH) {
     const { edges, ripples } = ctrl;
@@ -958,12 +837,43 @@
             cellB[idx] += (tb - cellB[idx]) * colorBlend;
           }
 
-          ctx.fillStyle = `rgba(${Math.round(cellR[idx])}, ${Math.round(cellG[idx])}, ${Math.round(
-            cellB[idx],
-          )}, ${curA})`;
-          ctx.fillRect(x0, y0, cw, sh);
+          if (curC > 0.004) {
+            ctx.fillStyle = `rgba(${Math.round(cellR[idx])}, ${Math.round(cellG[idx])}, ${Math.round(
+              cellB[idx],
+            )}, ${curC})`;
+            ctx.fillRect(x0, y0, cw, sh);
+          }
         }
       }
+    }
+
+    for (let s = 0; s < waveSources.length; s++) {
+      const ws = waveSources[s];
+      const ringAlpha = Math.min(0.68, ws.amp * 0.68);
+      if (ringAlpha <= 0.01) continue;
+
+      const ringInner = Math.max(0, ws.radiusPx - ringHalfWidth);
+      const ringOuter = ws.radiusPx + ringHalfWidth;
+      const [rs, rgs, rbs] = fluidColor(
+        ws.x,
+        ws.y,
+        t,
+        pointer.x,
+        pointer.y,
+        pointer.vx,
+        pointer.vy,
+        wallPal,
+        phaseShift,
+      );
+
+      const ringGrad = ctx.createRadialGradient(ws.x, ws.y, ringInner, ws.x, ws.y, ringOuter);
+      ringGrad.addColorStop(0, `rgba(${rs}, ${rgs}, ${rbs}, 0)`);
+      ringGrad.addColorStop(0.3, `rgba(${rs}, ${rgs}, ${rbs}, ${ringAlpha})`);
+      ringGrad.addColorStop(0.5, `rgba(${rs}, ${rgs}, ${rbs}, ${ringAlpha})`);
+      ringGrad.addColorStop(0.7, `rgba(${rs}, ${rgs}, ${rbs}, ${ringAlpha})`);
+      ringGrad.addColorStop(1, `rgba(${rs}, ${rgs}, ${rbs}, 0)`);
+      ctx.fillStyle = ringGrad;
+      ctx.fillRect(ws.x - ringOuter, ws.y - ringOuter, ringOuter * 2, ringOuter * 2);
     }
 
     ctx.restore();

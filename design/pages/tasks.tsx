@@ -14,6 +14,7 @@ import type {
   TopicTag,
 } from "../fixtures.ts";
 import { Button } from "../components/Button.tsx";
+import { FluidBox } from "../components/FluidBox.tsx";
 import { RepeatList } from "../repeat.tsx";
 import { Layout } from "./layout.tsx";
 
@@ -151,7 +152,7 @@ function TopicTags({ mode, task }: { mode: Mode; task: TaskListRow }) {
       placeholder={placeholderTag}
     >
       {(tag) => (
-        <li className="badge badge-sm badge-outline">{slot(mode, "tag.label", tag.label)}</li>
+        <li className="tag-chip">{slot(mode, "tag.label", tag.label)}</li>
       )}
     </RepeatList>
   );
@@ -163,7 +164,11 @@ export function Tasks({ mode, data }: { mode: Mode; data: TaskListFixture }) {
       mode={mode}
       site_name={data.site_name}
       heading={data.heading}
-      body={<Body mode={mode} data={data} />}
+      body={
+        <div className="page-shell">
+          <Body mode={mode} data={data} />
+        </div>
+      }
     />
   );
 }
@@ -198,248 +203,251 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight">{slot(mode, "heading", data.heading)}</h1>
-      <p className="mt-1 opacity-70">{slot(mode, "lede", data.lede)}</p>
+      <div className="page-head">
+        <h1>{slot(mode, "heading", data.heading)}</h1>
+        <p>{slot(mode, "lede", data.lede)}</p>
+      </div>
 
       {showStage && (
-        <p className="mt-4 text-sm opacity-70">{slot(mode, "stage_note", data.stage_note)}</p>
+        <p className="mb-4 text-sm opacity-70">{slot(mode, "stage_note", data.stage_note)}</p>
       )}
 
-      <form className="mt-6 grid gap-6" action="/tasks" method="get" onSubmit={mode === "template" ? undefined : (event) => event.preventDefault()}>
-        {showStage && (
-          <>
-            <input type="hidden" name="track" value={slot(mode, "stage_track", "t")} />
-            <input type="hidden" name="stage" value={slot(mode, "stage_id", "s")} />
-          </>
-        )}
+      <div className="tasks-shell">
+        <form className="grid gap-5 border-b lg:border-b-0 lg:border-r border-[var(--border)] pb-6 lg:pb-0 lg:pr-6" action="/tasks" method="get" onSubmit={mode === "template" ? undefined : (event) => event.preventDefault()}>
+          {showStage && (
+            <>
+              <input type="hidden" name="track" value={slot(mode, "stage_track", "t")} />
+              <input type="hidden" name="stage" value={slot(mode, "stage_id", "s")} />
+            </>
+          )}
 
-        <fieldset className="grid gap-2">
-          <legend className="text-sm font-semibold">{slot(mode, "level_label", data.level_label)}</legend>
-          <RepeatList
-            mode={mode}
-            tag="ul"
-            className="flex flex-wrap gap-3 text-sm"
-            alias="rung"
-            collection="levels"
-            items={data.levels}
-            placeholder={placeholderRung}
-          >
-            {(rung) => (
-              <li>
-                <label className="flex items-center gap-1">
-                  <input
-                    type="radio"
-                    name="level"
-                    value={slot(mode, "rung.value", rung.value)}
-                    checked={mode === "template" ? undefined : rung.is_chosen}
-                    onChange={mode === "template" ? undefined : () => setLevel(rung.is_chosen ? "" : rung.value)}
-                  />
-                  {slot(mode, "rung.title", rung.title)} ({slot(mode, "rung.band", rung.band)})
-                </label>
-              </li>
-            )}
-          </RepeatList>
-          <label className="flex items-center gap-1">
-            <input
-              type="radio"
-              name="level"
-              value=""
-              checked={mode === "template" ? undefined : level === ""}
-              onChange={mode === "template" ? undefined : () => setLevel("")}
-            />
-            {slot(mode, "any_level_label", data.any_level_label)}
-          </label>
-        </fieldset>
-
-        <fieldset className="grid gap-2">
-          <legend className="text-sm font-semibold">{slot(mode, "topics_label", data.topics_label)}</legend>
-          <RepeatList
-            mode={mode}
-            tag="ul"
-            className="flex min-h-8 flex-wrap gap-2 text-sm"
-            alias="token"
-            collection="chosen_topics"
-            items={data.topics.filter((topic) => topic.is_chosen)}
-            placeholder={placeholderTopic}
-          >
-            {(topic) => (
-              <li>
-                <a
-                  className="badge badge-sm badge-primary gap-1"
-                  href={slot(mode, "token.href", "/tasks")}
-                  onClick={
-                    mode === "design"
-                      ? (event) => {
-                          event.preventDefault();
-                          toggleTopic(topic.id);
-                        }
-                      : undefined
-                  }
-                >
-                  {slot(mode, "token.label", topic.label)}
-                  <span aria-hidden="true">&times;</span>
-                </a>
-              </li>
-            )}
-          </RepeatList>
-          <RepeatList
-            mode={mode}
-            tag="ul"
-            className="flex flex-wrap gap-3 text-sm"
-            alias="topic"
-            collection="unchosen_topics"
-            items={data.topics.filter((topic) => !topic.is_chosen)}
-            placeholder={placeholderTopic}
-          >
-            {(topic) => (
-              <li>
-                <label className="flex items-center gap-1">
-                  <input
-                    type="checkbox"
-                    name={"topic:" + slot(mode, "topic.id", topic.id)}
-                    value="on"
-                    checked={mode === "template" ? undefined : chosenTopics.includes(topic.id)}
-                    onChange={mode === "template" ? undefined : () => toggleTopic(topic.id)}
-                  />
-                  {slot(mode, "topic.label", topic.label)}
-                </label>
-              </li>
-            )}
-          </RepeatList>
-        </fieldset>
-
-        <Button className="justify-self-start" size="sm">
-          {slot(mode, "apply_label", data.apply_label)}
-        </Button>
-      </form>
-
-      <p className="mt-6 text-sm opacity-70">
-        {slot(mode, "current_label", data.current_label)}:{" "}
-        {slot(mode, "filter_level_name", data.filter_level_name)} &middot;{" "}
-        {slot(mode, "topics_line", data.topics_line)}
-      </p>
-
-      {mode === "template" ? (
-        <>
-          {when(mode, "has_tasks")}
-          <table className="table table-sm mt-6 w-full">
-            <thead>
-              <tr>
-                <th scope="col" className="sticky top-0 z-10 border-b border-base-300 bg-base-100 text-left font-semibold">
-                  {slot(mode, "task_label", data.heading)}
-                </th>
-                <th scope="col" className="sticky top-0 z-10 w-28 border-b border-base-300 bg-base-100 text-right font-semibold">
-                  {slot(mode, "difficulty_label", data.difficulty_label)}
-                </th>
-              </tr>
-            </thead>
+          <fieldset className="grid gap-2">
+            <legend className="text-sm font-semibold">{slot(mode, "level_label", data.level_label)}</legend>
             <RepeatList
               mode={mode}
-              tag="tbody"
-              alias="task"
-              collection="tasks"
-              items={data.tasks}
-              placeholder={placeholderTask}
+              tag="ul"
+              className="grid gap-1.5 text-sm list-none p-0 m-0"
+              alias="rung"
+              collection="levels"
+              items={data.levels}
+              placeholder={placeholderRung}
             >
-              {(task) => (
-                <tr className="border-b border-base-300">
-                  <td>
-                    <a className="link link-hover font-medium" href={"/tasks/" + slot(mode, "task.id", task.id)}>
-                      {slot(mode, "task.title", task.title)}
-                    </a>
-                    <RowState mode={mode} task={task} data={data} />
-                    <TopicTags mode={mode} task={task} />
-                  </td>
-                  <td className="text-right">
-                    <span className="flex items-center justify-end gap-2">
-                      <span className="digits opacity-70">
-                        {slot(mode, "task.difficulty", String(task.difficulty))}
-                      </span>
-                      <RepeatList
-                        mode={mode}
-                        tag="span"
-                        className="flex items-end gap-0.5"
-                        alias="square"
-                        collection="task.difficulty_squares"
-                        items={task.difficulty_squares}
-                        placeholder={placeholderSquare}
-                      >
-                        {(square) => (
-                          <span className="h-2 w-2 rounded-sm border border-base-content/25">
-                            {mode === "template" ? (
-                              <>
-                                {when(mode, "square.is_filled")}
-                                <span className="block h-full w-full rounded-sm bg-primary" />
-                                {endWhen(mode)}
-                              </>
-                            ) : (
-                              square.is_filled && (
-                                <span className="block h-full w-full rounded-sm bg-primary" />
-                              )
-                            )}
-                          </span>
-                        )}
-                      </RepeatList>
-                    </span>
-                  </td>
-                </tr>
+              {(rung) => (
+                <li>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="level"
+                      value={slot(mode, "rung.value", rung.value)}
+                      checked={mode === "template" ? undefined : rung.is_chosen}
+                      onChange={mode === "template" ? undefined : () => setLevel(rung.is_chosen ? "" : rung.value)}
+                    />
+                    <span>{slot(mode, "rung.title", rung.title)} <span className="digits opacity-60">({slot(mode, "rung.band", rung.band)})</span></span>
+                  </label>
+                </li>
               )}
             </RepeatList>
-          </table>
-          {when(mode, "has_pager")}
-          <Pager mode={mode} data={data} />
-          {endWhen(mode)}
-          {otherwise(mode)}
-          <EmptyResult mode={mode} data={data} />
-          {endWhen(mode)}
-        </>
-      ) : tasks.length > 0 ? (
-        <table className="table table-sm mt-6 w-full">
-          <thead>
-            <tr>
-              <th scope="col" className="sticky top-0 z-10 border-b border-base-300 bg-base-100 text-left font-semibold">
-                {slot(mode, "task_label", data.heading)}
-              </th>
-              <th scope="col" className="sticky top-0 z-10 w-28 border-b border-base-300 bg-base-100 text-right font-semibold">
-                {slot(mode, "difficulty_label", data.difficulty_label)}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {tasks.map((task) => (
-              <tr key={task.id} className="border-b border-base-300">
-                <td>
-                  <a className="link link-hover font-medium" href={"/tasks/" + task.id}>
-                    {task.title}
+            <label className="flex items-center gap-2 text-sm cursor-pointer">
+              <input
+                type="radio"
+                name="level"
+                value=""
+                checked={mode === "template" ? undefined : level === ""}
+                onChange={mode === "template" ? undefined : () => setLevel("")}
+              />
+              {slot(mode, "any_level_label", data.any_level_label)}
+            </label>
+          </fieldset>
+
+          <fieldset className="grid gap-2">
+            <legend className="text-sm font-semibold">{slot(mode, "topics_label", data.topics_label)}</legend>
+            <RepeatList
+              mode={mode}
+              tag="ul"
+              className="flex flex-wrap gap-1.5 text-sm list-none p-0 m-0"
+              alias="token"
+              collection="chosen_topics"
+              items={data.topics.filter((topic) => topic.is_chosen)}
+              placeholder={placeholderTopic}
+            >
+              {(topic) => (
+                <li>
+                  <a
+                    className="tag-chip is-selected"
+                    href={slot(mode, "token.href", "/tasks")}
+                    onClick={
+                      mode === "design"
+                        ? (event) => {
+                            event.preventDefault();
+                            toggleTopic(topic.id);
+                          }
+                        : undefined
+                    }
+                  >
+                    {slot(mode, "token.label", topic.label)}
+                    <span aria-hidden="true">&times;</span>
                   </a>
-                  <RowState mode={mode} task={task} data={data} />
-                  <TopicTags mode={mode} task={task} />
-                </td>
-                <td className="text-right">
-                  <span className="flex items-center justify-end gap-2">
-                    <span className="digits opacity-70">{task.difficulty}</span>
-                    <span className="flex items-end gap-0.5">
-                      {task.difficulty_squares.map((square) => (
-                        <span
-                          key={square.id}
-                          className="h-2 w-2 rounded-sm border border-base-content/25"
-                        >
-                          {square.is_filled && (
-                            <span className="block h-full w-full rounded-sm bg-primary" />
-                          )}
+                </li>
+              )}
+            </RepeatList>
+            <RepeatList
+              mode={mode}
+              tag="ul"
+              className="grid gap-1.5 text-sm list-none p-0 m-0"
+              alias="topic"
+              collection="unchosen_topics"
+              items={data.topics.filter((topic) => !topic.is_chosen)}
+              placeholder={placeholderTopic}
+            >
+              {(topic) => (
+                <li>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      is-="checkbox"
+                      name={"topic:" + slot(mode, "topic.id", topic.id)}
+                      value="on"
+                      checked={mode === "template" ? undefined : chosenTopics.includes(topic.id)}
+                      onChange={mode === "template" ? undefined : () => toggleTopic(topic.id)}
+                    />
+                    {slot(mode, "topic.label", topic.label)}
+                  </label>
+                </li>
+              )}
+            </RepeatList>
+          </fieldset>
+
+          <Button className="justify-self-start" size="sm">
+            {slot(mode, "apply_label", data.apply_label)}
+          </Button>
+        </form>
+
+        <div>
+          <p className="mb-4 text-sm opacity-70">
+            {slot(mode, "current_label", data.current_label)}:{" "}
+            {slot(mode, "filter_level_name", data.filter_level_name)} &middot;{" "}
+            {slot(mode, "topics_line", data.topics_line)}
+          </p>
+
+          {mode === "template" ? (
+            <>
+              {when(mode, "has_tasks")}
+              <FluidBox label={slot(mode, "heading", data.heading)}>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">{slot(mode, "task_label", data.heading)}</th>
+                      <th scope="col" className="num w-36">{slot(mode, "difficulty_label", data.difficulty_label)}</th>
+                    </tr>
+                  </thead>
+                  <RepeatList
+                    mode={mode}
+                    tag="tbody"
+                    alias="task"
+                    collection="tasks"
+                    items={data.tasks}
+                    placeholder={placeholderTask}
+                  >
+                    {(task) => (
+                      <tr>
+                        <td>
+                          <a className="link link-hover font-medium" href={"/tasks/" + slot(mode, "task.id", task.id)}>
+                            {slot(mode, "task.title", task.title)}
+                          </a>{" "}
+                          <RowState mode={mode} task={task} data={data} />
+                          <TopicTags mode={mode} task={task} />
+                        </td>
+                        <td className="num">
+                          <span className="flex items-center justify-end gap-2">
+                            <span className="digits opacity-75">
+                              {slot(mode, "task.difficulty", String(task.difficulty))}
+                            </span>
+                            <RepeatList
+                              mode={mode}
+                              tag="span"
+                              className="flex items-end gap-0.5"
+                              alias="square"
+                              collection="task.difficulty_squares"
+                              items={task.difficulty_squares}
+                              placeholder={placeholderSquare}
+                            >
+                              {(square) => (
+                                <span className="h-2 w-2 rounded-sm border border-base-content/25">
+                                  {mode === "template" ? (
+                                    <>
+                                      {when(mode, "square.is_filled")}
+                                      <span className="block h-full w-full rounded-sm bg-primary" />
+                                      {endWhen(mode)}
+                                    </>
+                                  ) : (
+                                    square.is_filled && (
+                                      <span className="block h-full w-full rounded-sm bg-primary" />
+                                    )
+                                  )}
+                                </span>
+                              )}
+                            </RepeatList>
+                          </span>
+                        </td>
+                      </tr>
+                    )}
+                  </RepeatList>
+                </table>
+              </FluidBox>
+              {when(mode, "has_pager")}
+              <Pager mode={mode} data={data} />
+              {endWhen(mode)}
+              {otherwise(mode)}
+              <EmptyResult mode={mode} data={data} />
+              {endWhen(mode)}
+            </>
+          ) : tasks.length > 0 ? (
+            <FluidBox label={slot(mode, "heading", data.heading)}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{slot(mode, "task_label", data.heading)}</th>
+                    <th scope="col" className="num w-36">{slot(mode, "difficulty_label", data.difficulty_label)}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tasks.map((task) => (
+                    <tr key={task.id}>
+                      <td>
+                        <a className="link link-hover font-medium" href={"/tasks/" + task.id}>
+                          {task.title}
+                        </a>{" "}
+                        <RowState mode={mode} task={task} data={data} />
+                        <TopicTags mode={mode} task={task} />
+                      </td>
+                      <td className="num">
+                        <span className="flex items-center justify-end gap-2">
+                          <span className="digits opacity-75">{task.difficulty}</span>
+                          <span className="flex items-end gap-0.5">
+                            {task.difficulty_squares.map((square) => (
+                              <span
+                                key={square.id}
+                                className="h-2 w-2 rounded-sm border border-base-content/25"
+                              >
+                                {square.is_filled && (
+                                  <span className="block h-full w-full rounded-sm bg-primary" />
+                                )}
+                              </span>
+                            ))}
+                          </span>
                         </span>
-                      ))}
-                    </span>
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        <EmptyResult mode={mode} data={data} />
-      )}
-      {mode === "design" && data.has_pager && <Pager mode={mode} data={data} />}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </FluidBox>
+          ) : (
+            <EmptyResult mode={mode} data={data} />
+          )}
+          {mode === "design" && data.has_pager && <Pager mode={mode} data={data} />}
+        </div>
+      </div>
     </>
   );
 }

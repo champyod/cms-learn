@@ -309,6 +309,7 @@ auto run() -> int {
   cms::api::register_task_route(store, database_config, config->template_root);
   cms::api::register_task_list_route(store, database_config, config->template_root);
   cms::api::register_level_route(database_config);
+  cms::api::register_level_page_route(store, database_config, config->template_root);
   cms::api::register_progress_route(store, database_config, config->template_root);
   cms::api::register_settings_route(store, database_config, settings_view, config->template_root);
   cms::api::register_settings_region_route(store, database_config, settings_view);

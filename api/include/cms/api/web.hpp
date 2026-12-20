@@ -123,6 +123,12 @@ struct LevelView {
 [[nodiscard]] nlohmann::json landing_model(const Locale& locale, std::string_view site_name,
                                            const LevelView& levels);
 
+[[nodiscard]] nlohmann::json level_model(const Locale& locale, std::string_view site_name,
+                                         const LevelView& levels,
+                                         std::string_view site_tagline = {},
+                                         std::string_view site_base_url = {},
+                                         std::string_view site_contact_email = {});
+
 /// @brief One task as its page reads it: metadata, both statement locales and the first example.
 ///
 /// The reference solution is deliberately absent: the page never carries it, so no model builder can leak

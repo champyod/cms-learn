@@ -227,6 +227,10 @@ auto register_task_list_route(const std::shared_ptr<SettingsStore>& store,
 /// the column is a learner's working level, and no other surface offers it.
 auto register_level_route(const std::shared_ptr<const db::connection_config>& database_config) -> void;
 
+auto register_level_page_route(const std::shared_ptr<SettingsStore>& store,
+                               const std::shared_ptr<const db::connection_config>& database_config,
+                               std::string_view template_root) -> void;
+
 /// @brief Registers `GET /settings`, the admin settings page.
 ///
 /// @param store The settings the page shell and the rendered values are read from.

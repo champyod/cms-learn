@@ -1,4 +1,5 @@
 import { slot, type Mode } from "../slots.ts";
+import { FluidBox } from "../components/FluidBox.tsx";
 import { Layout } from "./layout.tsx";
 
 // The public retention page. ADR 0064 decides the rule; the sentence itself is a public setting, so the
@@ -24,11 +25,17 @@ export function Policy({ mode, data }: { mode: Mode; data: PolicyFixture }) {
       site_name={data.site_name}
       heading={data.heading}
       body={
-        <>
-          <h1 className="text-2xl font-semibold tracking-tight">{slot(mode, "heading", data.heading)}</h1>
-          <p className="mt-1 opacity-70">{slot(mode, "lede", data.lede)}</p>
-          <p className="mt-6">{slot(mode, "notice", data.notice)}</p>
-        </>
+        <div className="page-shell">
+          <div className="policy-grid">
+            <div className="auth-aside">
+              <h1>{slot(mode, "heading", data.heading)}</h1>
+              <p>{slot(mode, "lede", data.lede)}</p>
+            </div>
+            <FluidBox label={slot(mode, "heading", data.heading)}>
+              <p className="m-0 max-w-prose">{slot(mode, "notice", data.notice)}</p>
+            </FluidBox>
+          </div>
+        </div>
       }
     />
   );

@@ -11,7 +11,9 @@ export function Button({ variant = "primary", size, type = "submit", href, class
   const classes =
     variant === "link"
       ? "link link-hover text-sm"
-      : ["btn", size, `btn-${variant}`].filter((part) => part !== undefined).join(" ");
+      : ["tui-btn", `tui-btn-${variant}`, size === "xs" ? "text-xs" : size === "sm" ? "text-sm" : undefined]
+          .filter((part) => part !== undefined)
+          .join(" ");
   const all = className === "" ? classes : `${classes} ${className}`;
   if (href !== undefined) {
     return (

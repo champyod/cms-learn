@@ -8,6 +8,7 @@ import { LocaleProvider, useLocale } from "./locale.tsx";
 import "../web/app.css";
 
 const themeScript = new URL("../web/public/theme.js", import.meta.url).href;
+const fluidScript = new URL("../web/public/fluid-box.js", import.meta.url).href;
 const landingScript = new URL("../web/public/landing.js", import.meta.url).href;
 
 // The two scripts are written once the router has rendered, because both are IIFEs that query the DOM
@@ -22,12 +23,20 @@ function PreviewScripts() {
     theme.src = themeScript;
     theme.setAttribute("data-preview-script", "theme");
 
+    const fluid = document.createElement("script");
+    fluid.type = "module";
+    fluid.src = fluidScript;
+    fluid.setAttribute("data-preview-script", "fluid");
+
     const landing = document.createElement("script");
     landing.type = "module";
     landing.src = landingScript;
     landing.setAttribute("data-preview-script", "landing");
 
-    document.body.append(theme, landing);
+    fluid.addEventListener("load", () => document.body.append(landing));
+    fluid.addEventListener("error", () => document.body.append(landing));
+
+    document.body.append(theme, fluid);
   }, []);
   return null;
 }

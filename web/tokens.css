@@ -106,13 +106,13 @@
   --font-display: "Trirong", "Prompt", Georgia, serif;
   --font-mono: "Arundina Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --font-size: 16px;
-  --font-size-sm: 12px;
-  --font-size-xs: 12px;
+  --font-size-sm: 16px;
+  --font-size-xs: 16px;
   --font-size-lg: 21.3px;
-  --font-size-xl: 37.9px;
-  --lh: 1.7;          /* body — room for stacked Thai marks */
-  --lh-tight: 1.5;    /* headings, labels */
-  --tracking-label: 0.08em; /* Latin labels only; Thai text is never tracked */
+  --font-size-xl: 32px;
+  --lh: 1.7;
+  --lh-tight: 1.7;
+  --tracking-label: 0;
 
   /* space — one scale, 4px base */
   --s-1: 4px;
@@ -137,7 +137,7 @@
 }
 
 body {
-  font-family: var(--font-sans);
+  font-family: var(--font-mono);
   background-image: var(--texture);
   background-repeat: repeat;
   background-attachment: fixed;
@@ -207,14 +207,13 @@ body {
 h1,
 h2,
 h3 {
-  font-family: var(--font-display);
-  line-height: var(--lh-tight);
+  font-family: var(--font-mono);
+  line-height: 1.7;
 }
 
-/* Thai paragraphs own their own line-height: never inherit a Latin-tuned compact value. */
 :lang(th) {
-  font-family: var(--font-thai);
-  line-height: var(--lh);
+  font-family: var(--font-mono);
+  line-height: 1.7;
 }
 
 code,

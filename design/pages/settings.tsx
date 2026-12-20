@@ -9,6 +9,7 @@ import {
 } from "../catalogue.ts";
 import { RepeatList } from "../repeat.tsx";
 import { Button } from "../components/Button.tsx";
+import { FluidBox } from "../components/FluidBox.tsx";
 import { Layout } from "./layout.tsx";
 import { useLocale } from "../locale.tsx";
 import { uiStrings } from "../strings.ts";
@@ -57,33 +58,41 @@ export function Settings({ mode, data }: { mode: Mode; data: SettingsFixture }) 
       site_name={data.site_name}
       heading={data.title}
       body={
-        <>
-          <h1 className="text-2xl font-semibold tracking-tight">{slot(mode, "title", data.title)}</h1>
-          <p className="mt-1 opacity-70">{slot(mode, "lede", data.lede)}</p>
-          <p className="mt-1 text-sm opacity-60">{slot(mode, "unread_note", ui.unread_note)}</p>
+        <div className="page-shell">
+          <div className="page-head">
+            <h1>{slot(mode, "title", data.title)}</h1>
+            <p>{slot(mode, "lede", data.lede)}</p>
+          </div>
+          <p className="mb-4 text-sm opacity-65">{slot(mode, "unread_note", ui.unread_note)}</p>
 
-          <GroupNav mode={mode} groups={groups} active={active?.key ?? ""} />
+          <div className="settings-shell">
+            <GroupNav mode={mode} groups={groups} active={active?.key ?? ""} />
 
-          <form
-            className="mt-8 grid gap-4"
-            method="post"
-            action={slot(mode, "action", "/settings")}
-            onSubmit={mode === "template" ? undefined : (event) => event.preventDefault()}
-          >
-            <RepeatList
-              mode={mode}
-              tag="ul"
-              className="contents"
-              alias="setting"
-              collection="settings"
-              items={active === undefined ? [] : active.settings}
-              placeholder={placeholderSetting}
-            >
-              {(setting) => <Field mode={mode} setting={setting} />}
-            </RepeatList>
-            <Button className="mt-2">{slot(mode, "submit_label", data.submit_label)}</Button>
-          </form>
-        </>
+            <FluidBox label={mode === "template" ? slot(mode, "active_group", "") : active === undefined ? slot(mode, "title", data.title) : groupLabel(active.key, locale)}>
+              <form
+                className="settings-rows"
+                method="post"
+                action={slot(mode, "action", "/settings")}
+                onSubmit={mode === "template" ? undefined : (event) => event.preventDefault()}
+              >
+                <RepeatList
+                  mode={mode}
+                  tag="div"
+                  className="contents"
+                  alias="setting"
+                  collection="settings"
+                  items={active === undefined ? [] : active.settings}
+                  placeholder={placeholderSetting}
+                >
+                  {(setting) => <Field mode={mode} setting={setting} />}
+                </RepeatList>
+                <div className="pt-4">
+                  <Button>{slot(mode, "submit_label", data.submit_label)}</Button>
+                </div>
+              </form>
+            </FluidBox>
+          </div>
+        </div>
       }
     />
   );
@@ -94,14 +103,14 @@ export function Settings({ mode, data }: { mode: Mode; data: SettingsFixture }) 
 function GroupNav({ mode, groups, active }: { mode: Mode; groups: SettingsGroup[]; active: string }) {
   const locale = useLocale();
   if (mode === "template") {
-    return <nav className="tabs tabs-box mt-6" dangerouslySetInnerHTML={{ __html: templateNav(locale) }} />;
+    return <nav className="settings-rail" dangerouslySetInnerHTML={{ __html: templateNav(locale) }} />;
   }
   return (
-    <nav className="tabs tabs-box mt-6">
+    <nav className="settings-rail">
       {groups.map((group) => (
         <a
           key={group.key}
-          className={group.key === active ? "tab tab-active" : "tab"}
+          className={group.key === active ? "is-active" : undefined}
           href={`?group=${group.key}`}
         >
           {groupLabel(group.key, locale)}
@@ -111,13 +120,11 @@ function GroupNav({ mode, groups, active }: { mode: Mode; groups: SettingsGroup[
   );
 }
 
-/// The nav as Inja: `groups` is the list of first segments, `active_group` the one this request renders.
-/// The tab names the group in the reader's language; the query keeps the raw prefix the route resolves.
 function templateNav(locale: "th" | "en"): string {
   const mode: Mode = "template";
   const link = (isActive: boolean): string =>
     renderToStaticMarkup(
-      <a className={isActive ? "tab tab-active" : "tab"} href="?group={{ group.key }}">
+      <a className={isActive ? "is-active" : undefined} href="?group={{ group.key }}">
         {slot(mode, "group.label", groupLabel("", locale))}
       </a>,
     );
@@ -163,10 +170,10 @@ function Field({ mode, setting }: { mode: Mode; setting: SettingEntry }) {
   const effect = setting.reload === "hot" ? ui.effect_hot : ui.effect_cold;
 
   if (mode === "template") {
-    return <div className="form-control" dangerouslySetInnerHTML={{ __html: templateRow() }} />;
+    return <div className="settings-row form-control" dangerouslySetInnerHTML={{ __html: templateRow() }} />;
   }
   return (
-    <div className="form-control">
+    <div className="settings-row form-control">
       <Label id={id} entry={setting} />
       <Facts entry={setting} effect={effect} sealed={ui.stored_sealed} />
       {setting.tier === "secret" ? <SecretInput id={id} hint={ui.secret_hint} /> : <PlainInput id={id} setting={setting} />}

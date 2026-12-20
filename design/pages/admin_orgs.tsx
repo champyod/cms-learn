@@ -1,4 +1,5 @@
 import { loopEnd, loopStart, slot, type Mode } from "../slots.ts";
+import { FluidBox } from "../components/FluidBox.tsx";
 import { Layout } from "./layout.tsx";
 
 // The administrator's list of schools (ADR 0065). One row per school, added here and offered to the signup
@@ -45,50 +46,58 @@ export function AdminOrgs({ mode, data }: { mode: Mode; data: OrganisationsFixtu
       site_name={data.site_name}
       heading={data.heading}
       body={
-        <>
-          <h1 className="text-2xl font-semibold tracking-tight">{slot(mode, "heading", data.heading)}</h1>
-          <p className="mt-1 opacity-70">{slot(mode, "lede", data.lede)}</p>
+        <div className="page-shell">
+          <div className="page-head">
+            <h1>{slot(mode, "heading", data.heading)}</h1>
+            <p>{slot(mode, "lede", data.lede)}</p>
+          </div>
 
-          <form className="mt-6 flex max-w-sm gap-3" method="post" action={slot(mode, "action", data.action)}>
-            <input type="hidden" name="csrf_token" value={slot(mode, "csrf_token", data.csrf_token)} />
-            <label className="form-control flex-1">
-              <span className="label-text">{slot(mode, "name_label", data.name_label)}</span>
-              <input
-                className="input input-bordered w-full"
-                type="text"
-                name="name"
-                maxLength={120}
-                required
-              />
-            </label>
-            <button className="btn btn-primary self-end" type="submit">
-              {slot(mode, "submit_label", data.submit_label)}
-            </button>
-          </form>
+          <div className="split-asymmetric">
+            <FluidBox label={slot(mode, "submit_label", data.submit_label)}>
+              <form className="grid gap-4" method="post" action={slot(mode, "action", data.action)}>
+                <input type="hidden" name="csrf_token" value={slot(mode, "csrf_token", data.csrf_token)} />
+                <label className="grid gap-1">
+                  <span className="label-text">{slot(mode, "name_label", data.name_label)}</span>
+                  <input
+                    className="input input-bordered w-full"
+                    type="text"
+                    name="name"
+                    maxLength={120}
+                    required
+                  />
+                </label>
+                <button className="tui-btn tui-btn-primary w-fit" type="submit">
+                  {slot(mode, "submit_label", data.submit_label)}
+                </button>
+              </form>
+            </FluidBox>
 
-          <h2 className="mt-8 text-lg font-semibold">{slot(mode, "list_heading", data.list_heading)}</h2>
-          {mode === "template" ? (
-            <>
-              {loopStart(mode, "organisation", "organisations")}
-              <div className="mt-2 flex items-baseline justify-between border-b border-base-300 py-1">
-                <span>{slot(mode, "organisation.name", "")}</span>
-                <span className="text-xs opacity-60">{slot(mode, "organisation.id", "")}</span>
-              </div>
-              {loopEnd(mode)}
-            </>
-          ) : null}
-          {mode === "design"
-            ? data.organisations.map((organisation) => (
-                <div
-                  key={organisation.id}
-                  className="mt-2 flex items-baseline justify-between border-b border-base-300 py-1"
-                >
-                  <span>{organisation.name}</span>
-                  <span className="text-xs opacity-60">{organisation.id}</span>
-                </div>
-              ))
-            : null}
-        </>
+            <FluidBox label={slot(mode, "list_heading", data.list_heading)}>
+              <table className="data-table">
+                <tbody>
+                  {mode === "template" ? (
+                    <>
+                      {loopStart(mode, "organisation", "organisations")}
+                      <tr>
+                        <td>{slot(mode, "organisation.name", "")}</td>
+                        <td className="num opacity-65">{slot(mode, "organisation.id", "")}</td>
+                      </tr>
+                      {loopEnd(mode)}
+                    </>
+                  ) : null}
+                  {mode === "design"
+                    ? data.organisations.map((organisation) => (
+                        <tr key={organisation.id}>
+                          <td>{organisation.name}</td>
+                          <td className="num opacity-65">{organisation.id}</td>
+                        </tr>
+                      ))
+                    : null}
+                </tbody>
+              </table>
+            </FluidBox>
+          </div>
+        </div>
       }
     />
   );

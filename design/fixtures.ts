@@ -283,6 +283,7 @@ export interface LandingFixture {
   prose_lead: string;
   prose_languages: string;
   prose_after_languages: string;
+  prose_before_judge: string;
   prose_judge: string;
   prose_tail: string;
   judge_feature: number;
@@ -299,14 +300,15 @@ export const landingFixture: Record<Locale, LandingFixture> = {
     prose_lead: "CMS Learn คือแพลตฟอร์มฝึกเขียนโปรแกรมแข่งขันใน",
     prose_languages: "ภาษาไทยและอังกฤษ",
     prose_after_languages: "สำหรับเดสก์ท็อปและมือถือ ปรับจังหวะการเรียนรู้ได้เองทั้ง",
+    prose_before_judge: "พร้อม",
     prose_judge: "ผลตรวจทันใจ",
     prose_tail: "",
     judge_feature: 3,
     prose_readouts: [
       { before: "", label: "สาย USACO", feature: "0", is_first: true },
-      { before: "และ", label: "สาย IOI", feature: "0", is_first: false },
-      { before: "ค้นหาจาก", label: "คลังโจทย์", feature: "1", is_first: false },
-      { before: "และสร้างโจทย์ใหม่", label: "ได้ทันที", feature: "2", is_first: false },
+      { before: " และ", label: "สาย IOI", feature: "0", is_first: false },
+      { before: " ค้นหาจาก", label: "คลังโจทย์", feature: "1", is_first: false },
+      { before: " และสร้างโจทย์ใหม่", label: "ได้ทันที", feature: "2", is_first: false },
     ],
     landing_features: [
       {
@@ -347,17 +349,18 @@ export const landingFixture: Record<Locale, LandingFixture> = {
     hero_badge: "CMS-Learn",
     hero_title: "CMS Learn",
     marquee_label: "Core Features",
-    prose_lead: "CMS Learn is a competitive programming learning platform in",
+    prose_lead: "CMS Learn is a competitive programming learning platform in ",
     prose_languages: "Thai and English",
-    prose_after_languages: "for desktop and mobile. Tailor your own learning pace across the",
+    prose_after_languages: " for desktop and mobile. Tailor your own learning pace across the ",
+    prose_before_judge: " with ",
     prose_judge: "instant judging",
     prose_tail: ".",
     judge_feature: 3,
     prose_readouts: [
       { before: "", label: "USACO ladder", feature: "0", is_first: true },
-      { before: "and the", label: "IOI path", feature: "0", is_first: false },
-      { before: ", browse the", label: "problem library", feature: "1", is_first: false },
-      { before: ", and generate fresh problems", label: "on-the-fly", feature: "2", is_first: false },
+      { before: " and the ", label: "IOI path", feature: "0", is_first: false },
+      { before: ", browse the ", label: "problem library", feature: "1", is_first: false },
+      { before: ", and generate fresh problems ", label: "on-the-fly", feature: "2", is_first: false },
     ],
     landing_features: [
       {

@@ -94,10 +94,14 @@ struct Words {
   std::string_view prose_lead;
   std::string_view prose_languages;
   std::string_view prose_after_languages;
+  std::string_view prose_before_judge;
   std::string_view prose_judge;
   std::string_view prose_tail;
   std::string_view nav_search;
   std::string_view nav_search_label;
+  std::string_view level_lede;
+  std::string_view level_current_label;
+  std::string_view level_submit_label;
 };
 
 constexpr Words THAI_WORDS{.curriculum = "หลักสูตร",
@@ -159,10 +163,14 @@ constexpr Words THAI_WORDS{.curriculum = "หลักสูตร",
                            .prose_languages = "ภาษาไทยและอังกฤษ",
                            .prose_after_languages =
                                "สำหรับเดสก์ท็อปและมือถือ ปรับจังหวะการเรียนรู้ได้เองทั้ง",
+                           .prose_before_judge = "พร้อม",
                            .prose_judge = "ผลตรวจทันใจ",
                            .prose_tail = "",
                            .nav_search = "ค้นหาโจทย์",
-                           .nav_search_label = "ค้นหาโจทย์"};
+                           .nav_search_label = "ค้นหาโจทย์",
+                           .level_lede = "เลือกระดับที่คุณต้องการฝึกบนมาตรวัดความยากเดียวกัน",
+                           .level_current_label = "ระดับปัจจุบัน",
+                           .level_submit_label = "เลือกระดับนี้"};
 
 constexpr Words ENGLISH_WORDS{.curriculum = "Curriculum",
                               .tasks = "All tasks",
@@ -219,14 +227,19 @@ constexpr Words ENGLISH_WORDS{.curriculum = "Curriculum",
                               .hero_badge = "CMS-Learn",
                               .hero_title = "CMS Learn",
                               .marquee_label = "Core Features",
-                              .prose_lead = "CMS Learn is a competitive programming learning platform in",
+                              .prose_lead = "CMS Learn is a competitive programming learning platform in ",
                               .prose_languages = "Thai and English",
                               .prose_after_languages =
-                                  "for desktop and mobile. Tailor your own learning pace across the",
+                                  " for desktop and mobile. Tailor your own learning pace across the ",
+                              .prose_before_judge = " with ",
                               .prose_judge = "instant judging",
                               .prose_tail = ".",
                               .nav_search = "Search tasks",
-                              .nav_search_label = "Search tasks"};
+                              .nav_search_label = "Search tasks",
+                              .level_lede =
+                                  "Pick the rung you want to work at across the single difficulty scale.",
+                              .level_current_label = "Current level",
+                              .level_submit_label = "Select level"};
 
 auto lower(std::string_view text) -> std::string {
   auto result = std::string{};
@@ -383,16 +396,16 @@ auto landing_readouts(const Locale& locale) -> std::vector<LandingReadout> {
   if (locale.code == THAI) {
     return std::vector<LandingReadout>{
         {"", "สาย USACO", 0},
-        {"และ", "สาย IOI", 0},
-        {"ค้นหาจาก", "คลังโจทย์", 1},
-        {"และสร้างโจทย์ใหม่", "ได้ทันที", 2},
+        {" และ", "สาย IOI", 0},
+        {" ค้นหาจาก", "คลังโจทย์", 1},
+        {" และสร้างโจทย์ใหม่", "ได้ทันที", 2},
     };
   }
   return std::vector<LandingReadout>{
       {"", "USACO ladder", 0},
-      {"and the", "IOI path", 0},
-      {", browse the", "problem library", 1},
-      {", and generate fresh problems", "on-the-fly", 2},
+      {" and the ", "IOI path", 0},
+      {", browse the ", "problem library", 1},
+      {", and generate fresh problems ", "on-the-fly", 2},
   };
 }
 
@@ -447,6 +460,7 @@ auto landing_model(const Locale& locale, std::string_view site_name, const Level
   data["prose_lead"] = std::string{words.prose_lead};
   data["prose_languages"] = std::string{words.prose_languages};
   data["prose_after_languages"] = std::string{words.prose_after_languages};
+  data["prose_before_judge"] = std::string{words.prose_before_judge};
   data["prose_judge"] = std::string{words.prose_judge};
   data["prose_tail"] = std::string{words.prose_tail};
   data["judge_feature"] = 3;
@@ -473,6 +487,21 @@ auto landing_model(const Locale& locale, std::string_view site_name, const Level
                                         {"buttons", std::move(buttons)},
                                         {"has_buttons", !feature.buttons.empty()}});
   }
+  return data;
+}
+
+auto level_model(const Locale& locale, std::string_view site_name, const LevelView& levels,
+                 std::string_view site_tagline, std::string_view site_base_url,
+                 std::string_view site_contact_email) -> nlohmann::json {
+  const auto& words = words_for(locale);
+  auto data = with_canonical(
+      shell_model(locale, site_name, levels, site_tagline, site_base_url, site_contact_email),
+      site_base_url, "/level");
+  data["heading"] = std::string{words.level};
+  data["lede"] = std::string{words.level_lede};
+  data["current_label"] = std::string{words.level_current_label};
+  data["submit_label"] = std::string{words.level_submit_label};
+  data["band_label"] = std::string{words.band};
   return data;
 }
 

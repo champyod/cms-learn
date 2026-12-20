@@ -10,6 +10,7 @@ import { AdminOrgs, orgsFixture } from "./pages/admin_orgs.tsx";
 import { AdminTaskForm } from "./pages/admin_task_form.tsx";
 import { Home } from "./pages/home.tsx";
 import { Curriculum } from "./pages/curriculum.tsx";
+import { Level, levelFixture } from "./pages/level.tsx";
 import { Policy, policyFixture } from "./pages/policy.tsx";
 import { Progress } from "./pages/progress.tsx";
 import { Settings } from "./pages/settings.tsx";
@@ -33,6 +34,7 @@ const dataOf = (locale: Locale) => ({
   taskForm: taskFormFixture,
   home: homeFixture[locale],
   landing: landingFixture[locale],
+  level: levelFixture[locale],
   orgs: orgsFixture,
   policy: policyFixture,
   progress: progressFixture[locale],
@@ -60,6 +62,8 @@ export const renderPage = (name: string, mode: Mode, locale: Locale): React.Reac
       return <Home mode={mode} data={data.landing} />;
     case "curriculum":
       return <Curriculum mode={mode} data={data.home} />;
+    case "level":
+      return <Level mode={mode} data={data.level} />;
     case "policy":
       return <Policy mode={mode} data={data.policy} />;
     case "progress":
@@ -98,6 +102,7 @@ export const pages: Record<string, PageComponent> = {
   admin_task_form: (mode, locale) => renderPage("admin_task_form", mode, locale),
   home: (mode, locale) => renderPage("home", mode, locale),
   curriculum: (mode, locale) => renderPage("curriculum", mode, locale),
+  level: (mode, locale) => renderPage("level", mode, locale),
   policy: (mode, locale) => renderPage("policy", mode, locale),
   progress: (mode, locale) => renderPage("progress", mode, locale),
   settings: (mode, locale) => renderPage("settings", mode, locale),
