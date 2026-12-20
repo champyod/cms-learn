@@ -352,8 +352,15 @@ TEST_CASE("a locale write must keep the default inside the declared locales",
   given_operator();
 
   auto database = live_database();
-  const auto apply = [&](const std::vector<cms::api::SettingChange>& changes) {
-    return cms::api::apply_settings(database, shared_catalogue(), changes, admin(OPERATOR));
+  const auto apply = [&](const std::vector<cms::api::SettingChange>& changes)
+      -> cms::Result<void> {
+    auto transaction = cms::db::Transaction{*live_client()};
+    auto result = cms::api::apply_settings(transaction.connection(), shared_catalogue(), changes,
+                                           admin(OPERATOR));
+    if (result) {
+      transaction.commit();
+    }
+    return result;
   };
   const auto stored_text = [&](std::string_view key) -> std::string {
     const auto snapshot = stored_settings();

@@ -278,8 +278,9 @@ Thai (dead setting); configured default overriding the browser (ignores the visi
 ## Amendment, 2026-12-20 — locale policy: declared locales and the English base
 
 The operator corrected the premise: ADR 0039 makes English the main language and every other language an
-added one; ADR 0056 makes locales content. The operator chose **A: declared locales + English base**. The
-declared runtime list is `site.locales` (comma-separated tags, default `th,en`; the same tags
+added one; ADR 0056 makes locales content. The operator chose **A: declared locales + English base**, and
+on 2026-12-20 confirmed the declared runtime list is the `site.locales` setting rather than the API
+reading `content/locales.json` directly. It is a comma-separated tag list, default `th,en`; the same tags
 `content/locales.json` carries for task statements, and the setting the catalogue already declares for a
 site's languages). `site.locale_default` must be one of those tags; `key_refusal` accepts BCP-47-shaped
 tags (`^[a-z]{2,3}(-[a-z0-9]{2,8})*$`) and `locale_pair_refusal` enforces membership on write and plan.
