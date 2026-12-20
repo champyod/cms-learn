@@ -35,6 +35,8 @@ constexpr std::string_view SITE_CONTACT_EMAIL_KEY = "site.contact_email";
 constexpr std::string_view SITE_LOCALES_KEY = "site.locales";
 constexpr std::string_view SITE_LOCALE_DEFAULT_KEY = "site.locale_default";
 constexpr std::string_view SITE_TIMEZONE_KEY = "site.timezone";
+constexpr std::string_view SITE_MAINTENANCE_MESSAGE_KEY = "site.maintenance_message";
+constexpr std::size_t MAINTENANCE_MESSAGE_MAX_CODE_POINTS = 500;
 constexpr std::string_view ZONEINFO_ROOT = "/usr/share/zoneinfo";
 constexpr std::size_t SITE_TIMEZONE_MAX_BYTES = 64;
 constexpr std::size_t SITE_LOCALES_MAX_BYTES = 255;
@@ -503,6 +505,8 @@ auto key_refusal(std::string_view key, std::string_view value) -> std::string {
     cap = SITE_NAME_MAX_CODE_POINTS;
   } else if (key == SITE_TAGLINE_KEY) {
     cap = TAGLINE_MAX_CODE_POINTS;
+  } else if (key == SITE_MAINTENANCE_MESSAGE_KEY) {
+    cap = MAINTENANCE_MESSAGE_MAX_CODE_POINTS;
   } else {
     return {};
   }

@@ -547,6 +547,16 @@ auto policy_model(const Locale& locale, std::string_view site_name, std::string_
   return data;
 }
 
+auto maintenance_model(const Locale& locale, std::string_view site_name, std::string_view message)
+    -> nlohmann::json {
+  auto data = nlohmann::json{};
+  data["locale"] = locale.code;
+  data["site_name"] = std::string{site_name};
+  data["heading"] = label(locale, "Under maintenance", {{"th", "ปิดปรับปรุงชั่วคราว"}});
+  data["message"] = std::string{message};
+  return data;
+}
+
 auto render_page(const std::string& template_root, std::string_view page,
                  const nlohmann::json& model) -> Result<std::string> {
   try {

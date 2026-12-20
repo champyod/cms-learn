@@ -21,6 +21,7 @@ done
 work="$(mktemp -d)"
 port=$((57600 + (RANDOM % 400)))
 listen_port=$((19600 + (RANDOM % 400)))
+panel_port=$((listen_port + 500))
 database=cmslearn_settings_route_probe
 writer="aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee11"
 writer_session="aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee12"
@@ -75,6 +76,8 @@ SQL
 cat >"$work/host.env" <<ENV
 CMSLEARN_LISTEN_ADDRESS=127.0.0.1
 CMSLEARN_LISTEN_PORT=$listen_port
+CMSLEARN_PANEL_LISTEN_ADDRESS=127.0.0.1
+CMSLEARN_PANEL_LISTEN_PORT=$panel_port
 CMSLEARN_DATABASE_URL=host=$work port=$port dbname=$database user=postgres
 CMSLEARN_SEAL_KEY=0123456789abcdef0123456789abcdef
 CMSLEARN_BOOTSTRAP_ADMIN=operator@example.org
@@ -503,6 +506,69 @@ status="$(printf '%s' "$reply" | tail -1)"
 body="$(printf '%s' "$reply" | head -n -1)"
 [ "$status" = "303" ] && ok "the timezone is restored" \
   || bad "the timezone is restored" "HTTP $status: $body"
+# Maintenance mode pauses public pages with 503 while health, metrics, static and the admin listener stay up.
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.maintenance_message=Scheduled <script>m(1)</script>" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "a maintenance message is accepted" \
+  || bad "a maintenance message is accepted" "HTTP $status: $body"
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.maintenance_message=Line"$'\n'"Break" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "400" ] && ok "a maintenance message carrying a control character is refused" \
+  || bad "a maintenance message carrying a control character is refused" "HTTP $status: $body"
+case "$body" in
+  *site.maintenance_message*) ok "the refusal names the maintenance message field" ;;
+  *) bad "the refusal names the maintenance message field" "got: ${body:-nothing}" ;;
+esac
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$listen_port/settings" \
+  --data-urlencode "site.maintenance_mode=true" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "maintenance mode is switched on" \
+  || bad "maintenance mode is switched on" "HTTP $status: $body"
+status="$(curl -s --max-time 20 -o "$work/maint.body" -D "$work/maint.headers" -w '%{http_code}' \
+  "http://127.0.0.1:$listen_port/signin?lang=en")"
+[ "$status" = "503" ] && ok "a public page answers 503 while maintenance is on" \
+  || bad "a public page answers 503 while maintenance is on" "HTTP $status"
+if grep -qi '^retry-after: 300' "$work/maint.headers"; then
+  ok "the maintenance answer carries Retry-After"
+else
+  bad "the maintenance answer carries Retry-After" "$(grep -i '^retry-after:' "$work/maint.headers" || echo 'header missing')"
+fi
+case "$(cat "$work/maint.body")" in
+  *'&lt;script&gt;m(1)&lt;/script&gt;'*) ok "the maintenance page renders the message escaped" ;;
+  *) bad "the maintenance page renders the message escaped" "the message is missing or unescaped" ;;
+esac
+case "$(cat "$work/maint.body")" in
+  *'<script>m(1)</script>'*) bad "the maintenance page never runs stored markup" "a raw script tag is present" ;;
+  *) ok "the maintenance page never runs stored markup" ;;
+esac
+status="$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$listen_port/healthz")"
+[ "$status" = "200" ] && ok "healthz stays available during maintenance" \
+  || bad "healthz stays available during maintenance" "HTTP $status"
+status="$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$listen_port/metrics")"
+[ "$status" = "200" ] && ok "metrics stays available during maintenance" \
+  || bad "metrics stays available during maintenance" "HTTP $status"
+reply="$(curl -s --max-time 20 -w '\n%{http_code}' \
+  -X POST "http://127.0.0.1:$panel_port/settings" \
+  --data-urlencode "site.maintenance_mode=false" \
+  -H "Cookie: cms_session=$writer_session")"
+status="$(printf '%s' "$reply" | tail -1)"
+body="$(printf '%s' "$reply" | head -n -1)"
+[ "$status" = "303" ] && ok "the admin listener can switch maintenance mode off" \
+  || bad "the admin listener can switch maintenance mode off" "HTTP $status: $body"
+status="$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$listen_port/signin")"
+[ "$status" = "200" ] && ok "public pages return after maintenance is switched off" \
+  || bad "public pages return after maintenance is switched off" "HTTP $status"
 # The page a person lands on says a secret is stored and that it is sealed; it never renders the value.
 # The page needs settings:read, which the writing session's role now holds, and it shows one group at a time: fetch the
 # mail group, where the secret is rendered.
@@ -547,7 +613,15 @@ case "$page_site" in
   *) bad "a setting a service reads is offered" "site.timezone is missing" ;;
 esac
 case "$page_site" in
-  *'name="site.maintenance_mode"'*) bad "a catalogued-but-unread setting is not offered" "site.maintenance_mode is on the page" ;;
+  *'name="site.maintenance_mode"'*) ok "a setting a service reads is offered" ;;
+  *) bad "a setting a service reads is offered" "site.maintenance_mode is missing" ;;
+esac
+case "$page_site" in
+  *'name="site.maintenance_message"'*) ok "a setting a service reads is offered" ;;
+  *) bad "a setting a service reads is offered" "site.maintenance_message is missing" ;;
+esac
+case "$page_site" in
+  *'name="site.announcement"'*) bad "a catalogued-but-unread setting is not offered" "site.announcement is on the page" ;;
   *) ok "a catalogued-but-unread setting is not offered" ;;
 esac
 missing="$(printf '%s' "$page_site" | python3 -c '

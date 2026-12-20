@@ -304,3 +304,22 @@ whose SQL formats `attempted_at`/`solved_at` with `AT TIME ZONE` in that zone. T
 installs `tzdata` so the database is present. The setting is read by code, so `implemented_settings`
 offers it. Rejected: leave unread (every date UTC); hot per-request change (contradicts the catalogue's
 restart class).
+
+## Amendment, 2026-12-20 — AF-site.timezone-2: the zone applies at startup only
+
+The operator chose **A: startup only** over applying `site.timezone` per request. The catalogue declares the
+key `restart` and the settings page tells operators a restart is required; applying it live would make that
+sentence false and require thread-safe timezone state across request threads. No code change: the validated
+zone is captured once at startup and passed to the progress route.
+
+## Amendment, 2026-12-20 — maintenance mode answers public pages with 503 and an escaped page
+
+The operator chose **A: 503 maintenance page** over 302 redirect or leaving the switch unread. Evidence: RFC
+9110 §15.6.4 `503 Service Unavailable` — https://www.rfc-editor.org/rfc/rfc9110.html#status.503 (accessed
+2026-12-20); `docs/settings.md`. Decision: a synchronous advice checks `site.maintenance_mode` from the
+snapshot; while true it answers public requests with HTTP 503, `Retry-After: 300`, and the rendered
+`maintenance.html` page, exempting `/healthz`, `/metrics`, `/csp-report`, `/static/*` and requests whose
+local port is the admin panel listener. The page carries `site.name` and the escaped
+`site.maintenance_message` (valid UTF-8, no control characters, max 500 code points; empty allowed); a
+render failure is a 500, never a placeholder. Both keys are read by code, so `implemented_settings` offers
+them. Rejected: 302 redirect (crawlers cache it and monitors see success); no switch (dead setting).

@@ -366,6 +366,45 @@ auto run() -> int {
                 : std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         metrics->observe(seconds, static_cast<int>(response->statusCode()));
       });
+  // Maintenance mode answers every public request before any handler runs; the health, metrics,
+  // report and asset paths and the admin listener stay reachable so the switch can be turned off.
+  app.registerSyncAdvice(
+      [store, template_root = config->template_root, panel_port](
+          const drogon::HttpRequestPtr& request) -> drogon::HttpResponsePtr {
+        const auto current = store->load();
+        if (current == nullptr) {
+          return nullptr;
+        }
+        if (!cms::setting_flag(*current, "site.maintenance_mode")) {
+          return nullptr;
+        }
+        if (panel_port != 0 && request->localAddr().toPort() == panel_port) {
+          return nullptr;
+        }
+        const auto path = request->path();
+        if (path == "/healthz" || path == "/metrics" || path == "/csp-report" ||
+            path.starts_with("/static/")) {
+          return nullptr;
+        }
+        const auto locale = cms::api::choose_locale(
+            request->getParameter("lang"), request->getHeader("accept-language"),
+            cms::setting_text(*current, "site.locale_default"),
+            cms::setting_text(*current, "site.locales"));
+        const auto page = cms::api::render_page(
+            template_root, "maintenance.html",
+            cms::api::maintenance_model(locale, cms::api::site_name_of(*store),
+                                        cms::setting_text(*current, "site.maintenance_message")));
+        if (!page) {
+          return text_response(std::string{cms::api::INTERNAL_ERROR_BODY},
+                               drogon::k500InternalServerError);
+        }
+        auto response = drogon::HttpResponse::newHttpResponse();
+        response->setStatusCode(drogon::k503ServiceUnavailable);
+        response->addHeader("Retry-After", "300");
+        response->setContentTypeCode(drogon::CT_TEXT_HTML);
+        response->setBody(*page);
+        return response;
+      });
   app.addListener(config->listen_address,
                   static_cast<std::uint16_t>(std::stoi(config->listen_port)));
   if (panel_port != 0) {

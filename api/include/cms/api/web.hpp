@@ -230,6 +230,16 @@ struct TaskListPage {
                                           std::string_view site_base_url = {},
                                           std::string_view site_contact_email = {});
 
+/// @brief Builds the model `maintenance.html` renders from while the site answers 503.
+///
+/// @param locale The locale to render in.
+/// @param site_name The installation's own name.
+/// @param message The operator's own sentence; empty still renders the page with the heading alone.
+/// @return The model. The message is escaped text, never markup, so an operator cannot put a script on the
+/// page every visitor sees during a window.
+[[nodiscard]] nlohmann::json maintenance_model(const Locale& locale, std::string_view site_name,
+                                               std::string_view message);
+
 /// @brief Renders one template of @p template_root against @p model.
 ///
 /// @param template_root The directory holding the templates and their partials.

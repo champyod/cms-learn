@@ -98,20 +98,20 @@ for the exploit/misuse path named in the card.
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
 | AF-site.timezone-1 | Read the timezone at process start (restart class) and format displayed timestamps (progress, verdict/audit views) in it; validate the name against the tz database | A: pass a validated zone to the date formatter at startup, refuse an unknown name loudly — pro: matches reload class, one startup read; con: needs a tz library already present or `tzset`. Evidence E13 | intended: displayed dates follow the school's zone; exploit: invalid zone crashes startup or silently falls back — fail at startup naming the key; no user input reaches it | S | **ON** · accepted 2026-12-20 (ADR 0072) |
-| AF-site.timezone-2 | Apply the timezone per request from the setting snapshot without restart | A: startup-only (AF-1); B: hot read — con: contradicts the catalogue's `restart` class and requires thread-safe tz state | exploit: none beyond reload-class drift; con: settings page says restart but it changes live | S | **OFF** |
+| AF-site.timezone-2 | Apply the timezone per request from the setting snapshot without restart | A: startup-only (AF-1); B: hot read — con: contradicts the catalogue's `restart` class and requires thread-safe tz state | exploit: none beyond reload-class drift; con: settings page says restart but it changes live | S | **OFF** · decided 2026-12-20: startup only (ADR 0072) |
 
 ### `site.maintenance_mode` — bool · operator · hot — current: unread
 
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
-| AF-site.maintenance_mode-1 | While true, answer public routes with 503 + `Retry-After` and a plain maintenance page, while `/healthz`, `/metrics` and the admin listener keep serving | A: pre-routing advice that exempts health/metrics and leaves the admin listener separate — pro: operators can still work, monitors stay honest (E9 503); con: must avoid trapping sessions; B: stop the service — con: health checks fail and admin is locked out | intended: learners see "maintenance" instead of errors during a migration; exploit: an unauthenticated bypass header or query param could skip it — no bypass; only the separate admin listener is exempt | M | **ON** |
+| AF-site.maintenance_mode-1 | While true, answer public routes with 503 + `Retry-After` and a plain maintenance page, while `/healthz`, `/metrics` and the admin listener keep serving | A: pre-routing advice that exempts health/metrics and leaves the admin listener separate — pro: operators can still work, monitors stay honest (E9 503); con: must avoid trapping sessions; B: stop the service — con: health checks fail and admin is locked out | intended: learners see "maintenance" instead of errors during a migration; exploit: an unauthenticated bypass header or query param could skip it — no bypass; only the separate admin listener is exempt | M | **ON** · accepted 2026-12-20 (ADR 0072) |
 | AF-site.maintenance_mode-2 | Return 302 to a maintenance page or refuse only writes | A: 503 for reads+writes (AF-1); B: 302 — con: crawlers cache the redirect and clients treat it as success; C: writes-only — con: stale reads during migration | exploit: none; con: misleading status codes (E9) | S | **OFF** |
 
 ### `site.maintenance_message` — text · public · hot — current: unread
 
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
-| AF-site.maintenance_message-1 | Render the message as escaped text on the 503 maintenance page when `maintenance_mode` is on | A: escaped text with default fallback sentence when empty — pro: safe; con: none; B: raw HTML — con: public-tier XSS | intended: operator explains the window; exploit: script/HTML in a public setting — autoescape, cap length | S | **ON** |
+| AF-site.maintenance_message-1 | Render the message as escaped text on the 503 maintenance page when `maintenance_mode` is on | A: escaped text with default fallback sentence when empty — pro: safe; con: none; B: raw HTML — con: public-tier XSS | intended: operator explains the window; exploit: script/HTML in a public setting — autoescape, cap length | S | **ON** · accepted 2026-12-20 (ADR 0072) |
 | AF-site.maintenance_message-2 | Raw HTML message on the maintenance page | A: escaped; B: raw — con: any visitor executes operator-supplied markup | exploit: stored XSS during maintenance | S | **OFF** |
 
 ### `site.announcement` — text · public · hot — current: unread
@@ -846,3 +846,6 @@ Accepted decisions are appended here and in `docs/decisions/0072-adaptive-featur
 | AF-site.locales-1 | accepted: enable the declared locale list for policy A | 2026-12-20 | docs/decisions/0072-adaptive-features.md |
 | AF-site.locales-2 | accepted: any declared tag allowed with English base copy | 2026-12-20 | docs/decisions/0072-adaptive-features.md |
 | AF-site.timezone-1 | accepted: enable | 2026-12-20 | docs/decisions/0072-adaptive-features.md |
+| AF-site.timezone-2 | decided: startup only; no hot timezone change | 2026-12-20 | docs/decisions/0072-adaptive-features.md |
+| AF-site.maintenance_mode-1 | accepted: 503 maintenance page | 2026-12-20 | docs/decisions/0072-adaptive-features.md |
+| AF-site.maintenance_message-1 | accepted: escaped message on the maintenance page | 2026-12-20 | docs/decisions/0072-adaptive-features.md |

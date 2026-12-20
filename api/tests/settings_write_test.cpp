@@ -179,6 +179,41 @@ TEST_CASE("the site tagline accepts its own alphabet and refuses what would brea
   CHECK(invalid_utf8.find("UTF-8") != std::string::npos);
 }
 
+TEST_CASE("the maintenance message accepts its own alphabet and refuses what would break a page",
+          "[settings][write][unit]") {
+  const auto key = std::string{"site.maintenance_message"};
+  CHECK(cms::api::key_refusal(key, "Back at 10:00").empty());
+  // Thai consonants, vowels and marks: each code point is a multi-byte UTF-8 sequence, so a rule that
+  // counted bytes rather than code points would refuse a message this short.
+  CHECK(cms::api::key_refusal(key,
+                              "\xE0\xB8\xA3\xE0\xB8\xB1\xE0\xB8\x9A"
+                              "\xE0\xB8\xAA\xE0\xB8\xA1\xE0\xB8\xB1"
+                              "\xE0\xB8\x84\xE0\xB8\xA3")
+            .empty());
+  CHECK(cms::api::key_refusal(key, "").empty());
+  CHECK(cms::api::key_refusal(key, std::string(500, 'a')).empty());
+
+  const auto too_long = cms::api::key_refusal(key, std::string(501, 'a'));
+  CHECK(too_long.find(key) != std::string::npos);
+  CHECK(too_long.find("500") != std::string::npos);
+
+  const auto newline = cms::api::key_refusal(key, "Line\nBreak");
+  CHECK(newline.find(key) != std::string::npos);
+  CHECK(newline.find("control") != std::string::npos);
+
+  const auto tab = cms::api::key_refusal(key, "Scheduled\tbreak");
+  CHECK(tab.find(key) != std::string::npos);
+  CHECK(tab.find("control") != std::string::npos);
+
+  const auto remove = cms::api::key_refusal(key, "Back\x7F" "Soon");
+  CHECK(remove.find(key) != std::string::npos);
+  CHECK(remove.find("control") != std::string::npos);
+
+  const auto invalid_utf8 = cms::api::key_refusal(key, "bad \xC3");
+  CHECK(invalid_utf8.find(key) != std::string::npos);
+  CHECK(invalid_utf8.find("UTF-8") != std::string::npos);
+}
+
 TEST_CASE("a site base URL accepts one bare origin and refuses anything else",
           "[settings][write][unit]") {
   CHECK(cms::api::key_refusal("site.base_url", "").empty());

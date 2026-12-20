@@ -7,6 +7,7 @@ import { AdminModels } from "./pages/admin_models.tsx";
 import { AdminOrgs, orgsFixture } from "./pages/admin_orgs.tsx";
 import { AdminTaskForm, taskFormFixture } from "./pages/admin_task_form.tsx";
 import { Home } from "./pages/home.tsx";
+import { Maintenance, maintenanceFixture } from "./pages/maintenance.tsx";
 import { Policy, policyFixture } from "./pages/policy.tsx";
 import { Progress, progressFixture } from "./pages/progress.tsx";
 import { Settings } from "./pages/settings.tsx";
@@ -25,6 +26,7 @@ export const pages: Record<string, (mode: Mode) => React.ReactElement> = {
   admin_orgs: (mode) => <AdminOrgs mode={mode} data={orgsFixture} />,
   admin_task_form: (mode) => <AdminTaskForm mode={mode} data={taskFormFixture} />,
   home: (mode) => <Home mode={mode} data={homeFixture} />,
+  maintenance: (mode) => <Maintenance mode={mode} data={maintenanceFixture} />,
   policy: (mode) => <Policy mode={mode} data={policyFixture} />,
   progress: (mode) => <Progress mode={mode} data={progressFixture} />,
   settings: (mode) => <Settings mode={mode} data={settingsFixture} />,

@@ -40,7 +40,7 @@ auto sample_settings() -> std::vector<cms::api::VisibleSetting> {
   return {
       {.key = "site.name", .kind = "text", .tier = "public", .value = "CMS Learn", .reload = "hot"},
       // Catalogued and read by nothing, so the page must not offer it (ADR 0054 §6).
-      {.key = "site.maintenance_mode", .kind = "bool", .tier = "operator", .value = "false", .reload = "hot"},
+      {.key = "site.announcement", .kind = "text", .tier = "public", .value = "", .reload = "hot"},
       {.key = "mail.host", .kind = "text", .tier = "operator", .value = "smtp.example.org", .reload = "hot"},
       {.key = "mail.password", .kind = "text", .tier = "secret", .value = "<redacted>", .reload = "restart"},
   };
@@ -252,7 +252,7 @@ TEST_CASE("the settings model renders one group and marks every secret value sea
   REQUIRE(model["groups"].size() == 2);
   CHECK(model["groups"][0]["key"] == "site");
   CHECK(model["groups"][1]["key"] == "mail");
-  // Only the offered ones: site.maintenance_mode is catalogued and unread, so it is not in this group.
+  // Only the offered ones: site.announcement is catalogued and unread, so it is not in this group.
   REQUIRE(model["settings"].size() == 1);
   CHECK(model["settings"][0]["key"] == "site.name");
 
@@ -268,7 +268,7 @@ TEST_CASE("the settings model renders one group and marks every secret value sea
 TEST_CASE("the settings model offers only what a service reads, and states what a change costs", "[web][unit]") {
   const auto locale = cms::api::choose_locale("en", "");
   const auto model = cms::api::settings_model(locale, "CMS Learn", sample_settings(), "site");
-  // site.name is read by the page itself; site.maintenance_mode is catalogued and read by nothing, so it is not offered (ADR 0054 §6).
+  // site.name is read by the page itself; site.announcement is catalogued and read by nothing, so it is not offered (ADR 0054 §6).
   REQUIRE(model["settings"].size() == 1);
   CHECK(model["settings"][0]["key"] == "site.name");
   CHECK(model["settings"][0]["scope"] == "site");
@@ -290,6 +290,19 @@ TEST_CASE("an unknown group falls back to the first group", "[web][unit]") {
   const auto model = cms::api::settings_model(cms::api::choose_locale("en", ""), "CMS Learn",
                                               sample_settings(), "nope");
   CHECK(model["active_group"] == "site");
+}
+
+TEST_CASE("the maintenance page escapes the operator's message", "[web][unit]") {
+  const auto page = render(
+      "maintenance.html",
+      cms::api::maintenance_model(cms::api::choose_locale("en", ""), "Example Academy",
+                                  "<script>m(1)</script>"));
+  REQUIRE(page.has_value());
+  CHECK(contains(*page, "<html lang=\"en\""));
+  CHECK(contains(*page, "Example Academy"));
+  CHECK(contains(*page, "Under maintenance"));
+  CHECK(contains(*page, "&lt;script&gt;m(1)&lt;/script&gt;"));
+  CHECK_FALSE(contains(*page, "<script>m(1)</script>"));
 }
 
 TEST_CASE("the settings page renders a secret as an empty password field", "[web][unit]") {
