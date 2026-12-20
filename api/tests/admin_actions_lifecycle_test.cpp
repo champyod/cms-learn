@@ -292,7 +292,7 @@ TEST_CASE("a role is granted only by an account that holds user:write", "[admin_
   CHECK(again->detail.find("already") != std::string::npos);
 }
 
-TEST_CASE("closing an account removes what identifies it and keeps the submissions",
+TEST_CASE("closing an account removes what identifies it and deletes its submissions",
           "[admin_actions][live]") {
   skip_without_database();
   auto database = cms::test::live_database();
@@ -370,7 +370,7 @@ TEST_CASE("closing an account removes what identifies it and keeps the submissio
   CHECK(count_rows(database, sqlpp::select(sqlpp::count(one).as(row_count))
                                  .from(cms::db::submissions)
                                  .where(cms::db::submissions.accountId ==
-                                        std::string{CLOSED_LEARNER_ID})) == 1);
+                                        std::string{CLOSED_LEARNER_ID})) == 0);
 
   const auto again =
       cms::api::close_account(database, acting("admin", WRITER_ID), CLOSED_LEARNER_ID);
@@ -431,3 +431,67 @@ TEST_CASE("a tombstone handle is refused at sign-up and by name at close",
                                         cms::db::learnerAccounts.email.is_not_null() &&
                                         cms::db::learnerAccounts.status == std::string{"active"})) == 1);
 }
+
+TEST_CASE("approving a generated task writes the approver and refuses the unauthorized and the already approved",
+          "[admin_actions][live]") {
+  skip_without_database();
+  auto database = cms::test::live_database();
+  prepare_writer(database);
+  prepare_approver(database);
+
+  constexpr std::string_view GENERATED_TASK = "actions-approve-generated";
+  constexpr std::string_view PLAIN_TASK = "actions-approve-plain";
+  database.execute_text("DELETE FROM tasks WHERE id IN ($1, $2)",
+                        {std::string{GENERATED_TASK}, std::string{PLAIN_TASK}});
+  database.execute_text(
+      "INSERT INTO tasks (id, version, status, title_en, title_th, difficulty, time_limit_ms, "
+      "memory_used_limit_mb, memory_reserved_limit_mb, checker, origin, verification, solution, content_hash) "
+      "VALUES ($1, 1, 'draft', 'Approve probe', 'probe', 900, 1000, 256, 512, 'token', 'ai', 'pending', '', '')",
+      {std::string{GENERATED_TASK}});
+  database.execute_text(
+      "INSERT INTO tasks (id, version, status, title_en, title_th, difficulty, time_limit_ms, "
+      "memory_used_limit_mb, memory_reserved_limit_mb, checker, origin, verification, solution, content_hash) "
+      "VALUES ($1, 1, 'draft', 'Plain probe', 'probe', 900, 1000, 256, 512, 'token', 'original', 'pending', '', '')",
+      {std::string{PLAIN_TASK}});
+
+  const auto unauthorized = cms::api::approve_task(
+      database, acting("admin", WRITER_ID),
+      cms::api::ApproveTaskRequest{.task_id = std::string{GENERATED_TASK}, .task_version = 1});
+  REQUIRE(!unauthorized.has_value());
+  CHECK(unauthorized.error().code == cms::ErrorCode::permission_denied);
+  CHECK(unauthorized.error().message.find("user:approve") != std::string::npos);
+
+  const auto plain = cms::api::approve_task(
+      database, acting("admin", APPROVER_ID),
+      cms::api::ApproveTaskRequest{.task_id = std::string{PLAIN_TASK}, .task_version = 1});
+  REQUIRE(!plain.has_value());
+  CHECK(plain.error().code == cms::ErrorCode::invalid_argument);
+  CHECK(plain.error().message.find("not a generated task") != std::string::npos);
+
+  const auto missing = cms::api::approve_task(
+      database, acting("admin", APPROVER_ID),
+      cms::api::ApproveTaskRequest{.task_id = std::string{"actions-approve-absent"}, .task_version = 1});
+  REQUIRE(!missing.has_value());
+  CHECK(missing.error().code == cms::ErrorCode::not_found);
+
+  const auto approved = cms::api::approve_task(
+      database, acting("admin", APPROVER_ID),
+      cms::api::ApproveTaskRequest{.task_id = std::string{GENERATED_TASK}, .task_version = 1});
+  REQUIRE(approved.has_value());
+  CHECK(audit_rows(database, GENERATED_TASK, "generation.approve", INVOKED_BY) == 1);
+
+  const auto one = sqlpp::value(1);
+  CHECK(count_rows(database, sqlpp::select(sqlpp::count(one).as(row_count))
+                                 .from(cms::db::tasks)
+                                 .where(cms::db::tasks.id == std::string{GENERATED_TASK} &&
+                                        cms::db::tasks.approvedBy == std::string{APPROVER_ID} &&
+                                        cms::db::tasks.approvedAt.is_not_null())) == 1);
+
+  const auto again = cms::api::approve_task(
+      database, acting("admin", APPROVER_ID),
+      cms::api::ApproveTaskRequest{.task_id = std::string{GENERATED_TASK}, .task_version = 1});
+  REQUIRE(!again.has_value());
+  CHECK(again.error().code == cms::ErrorCode::invalid_argument);
+  CHECK(again.error().message.find("already approved") != std::string::npos);
+}
+

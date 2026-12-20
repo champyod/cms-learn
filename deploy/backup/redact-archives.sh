@@ -2,10 +2,11 @@
 # Redact closed learner accounts from the backup archives that were written before the close.
 #
 # close_account (api/src/admin_actions.cpp) NULLs a closed learner's email and email_verified_at on the
-# live row; an archive taken before the close still holds them. This step rewrites every archive in
-# BACKUP_DIR: decrypt into a scratch database, blank those columns for every closed account, dump the
-# scratch database again with the same options run.sh uses, validate the age header, and replace the
-# archive. A second run over an already-redacted archive logs unchanged and leaves the archive as is.
+# live row and deletes its submissions; an archive taken before the close still holds them. This step
+# rewrites every archive in BACKUP_DIR: decrypt into a scratch database, blank the identifying columns
+# for every closed account, delete those accounts' submissions, dump the scratch database again with the
+# same options run.sh uses, validate the age header, and replace the archive. A second run over an
+# already-redacted archive logs unchanged and leaves the archive as is.
 set -euo pipefail
 
 : "${DATABASE_URL:?DATABASE_URL is required}"
@@ -72,16 +73,26 @@ for archive in "${archives[@]}"; do
     "SELECT count(*) FROM learner_accounts WHERE status = 'closed' AND (email IS NOT NULL OR email_verified_at IS NOT NULL);")"
   psql -X -q -v ON_ERROR_STOP=1 "$url" -c \
     "UPDATE learner_accounts SET email = NULL, email_verified_at = NULL WHERE status = 'closed' AND (email IS NOT NULL OR email_verified_at IS NOT NULL);" >/dev/null
+  submissions_before="$(psql -X -q -A -t -v ON_ERROR_STOP=1 "$url" -c \
+    "SELECT count(*) FROM submissions WHERE account_id IN (SELECT id FROM learner_accounts WHERE status = 'closed');")"
+  psql -X -q -v ON_ERROR_STOP=1 "$url" -c \
+    "DELETE FROM submissions WHERE account_id IN (SELECT id FROM learner_accounts WHERE status = 'closed');" >/dev/null
   after="$(psql -X -q -A -t -v ON_ERROR_STOP=1 "$url" -c \
     "SELECT count(*) FROM learner_accounts WHERE status = 'closed' AND (email IS NOT NULL OR email_verified_at IS NOT NULL);")"
+  submissions_after="$(psql -X -q -A -t -v ON_ERROR_STOP=1 "$url" -c \
+    "SELECT count(*) FROM submissions WHERE account_id IN (SELECT id FROM learner_accounts WHERE status = 'closed');")"
   if [ "$after" != "0" ]; then
     log "FAILED: ${after} closed account(s) still hold an identifier after the update in $(basename "$archive")"
     exit 1
   fi
+  if [ "$submissions_after" != "0" ]; then
+    log "FAILED: ${submissions_after} submission(s) of closed account(s) survive after the deletion in $(basename "$archive")"
+    exit 1
+  fi
 
-  if [ "$before" = "0" ]; then
+  if [ "$before" = "0" ] && [ "$submissions_before" = "0" ]; then
     rm -f "$tmp"
-    log "unchanged: $(basename "$archive") — closed accounts with an identifier: 0"
+    log "unchanged: $(basename "$archive") — closed accounts with an identifier: 0, submissions: 0"
     continue
   fi
 
@@ -99,7 +110,7 @@ for archive in "${archives[@]}"; do
   fi
 
   mv "$tmp" "$archive"
-  log "redacted: $(basename "$archive") — closed accounts cleaned: ${before}"
+  log "redacted: $(basename "$archive") — closed accounts cleaned: ${before}, submissions deleted: ${submissions_before}"
 done
 
 log "redaction pass complete — ${#archives[@]} archive(s) scanned"

@@ -57,5 +57,19 @@ export const RESTORE_GATE: Gate = {
       ],
       expect: { status: "non-zero", message: "closed account(s) still hold an email" },
     },
+    {
+      // A closed learner's submission survived in the archive: ADR 0074 says the programs are deleted with the
+      // account, so the drill must refuse the archive when the count is not zero.
+      name: "a closed account's submission survives in the archive",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/backup/restore-drill.sh",
+          find: 'log "submissions of closed accounts: ${closed_with_submissions}"\n',
+          replace: 'log "submissions of closed accounts: 1"\n',
+        },
+      ],
+      expect: { status: "non-zero", message: "survive in the restored archive" },
+    },
   ],
 };

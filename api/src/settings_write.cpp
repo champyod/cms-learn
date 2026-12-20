@@ -1,5 +1,6 @@
 #include <cms/api/settings_write.hpp>
 
+#include <cms/approval_mode.hpp>
 #include <cms/seal.hpp>
 #include <cms/settings_defaults.hpp>
 
@@ -377,6 +378,17 @@ auto matches_kind(std::string_view kind, std::string_view value) -> bool {
 }
 
 auto key_refusal(std::string_view key, std::string_view value) -> std::string {
+  if (key == "tasks.approval_mode") {
+    if (std::ranges::any_of(cms::k_approval_modes, [value](std::string_view mode) { return mode == value; })) {
+      return {};
+    }
+    auto accepted = std::string{};
+    for (const auto mode : cms::k_approval_modes) {
+      accepted += accepted.empty() ? "" : ", ";
+      accepted += mode;
+    }
+    return std::string{key} + " accepts " + accepted + ", not \"" + std::string{value} + "\"";
+  }
   if (key == SITE_BASE_URL_KEY) {
     if (value.empty()) {
       return {};

@@ -79,8 +79,28 @@ struct PublishTaskRequest {
 /// @param actor The account acting, produced by the surface.
 /// @param request The task and the job it was generated from.
 /// @return The task's id and one line a caller may show.
-[[nodiscard]] Result<ActionOutcome> publish_task(db::connection& database, const ActingAccount& actor,
+/// @param settings The snapshot the approval mode is read from.
+[[nodiscard]] Result<ActionOutcome> publish_task(db::connection& database, const SettingsSnapshot& settings,
+                                                  const ActingAccount& actor,
                                                   const PublishTaskRequest& request);
+
+/// @brief One approval request: the generated task and the version an administrator approves for publishing.
+struct ApproveTaskRequest {
+  std::string task_id;
+  std::int64_t task_version{0};
+};
+
+/// @brief Records an administrator's approval of a generated task, for an account holding `user:approve`.
+///
+/// Only a generated task (`origin = 'ai'`) needs approval; approving any other, or one already approved, is refused
+/// by name. The approver and the moment are written on the row together (ADR 0073), and the act is audited.
+///
+/// @param database The connection; the caller owns the transaction.
+/// @param actor The account acting, produced by the surface.
+/// @param request The generated task and its version.
+/// @return The task's id and one line a caller may show.
+[[nodiscard]] Result<ActionOutcome> approve_task(db::connection& database, const ActingAccount& actor,
+                                                  const ApproveTaskRequest& request);
 
 /// @brief Creates an active administrator account and grants the roles the actor holds.
 ///

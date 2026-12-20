@@ -2,6 +2,8 @@
 
 #include <cms/api/task_publish.hpp>
 
+#include <cms/api/approval.hpp>
+
 #include "admin_action_state.hpp"
 
 #include <cstdint>
@@ -23,6 +25,7 @@
 #include <cms/capability.hpp>
 #include <cms/classroom.hpp>
 #include <cms/db/tables.hpp>
+#include <cms/db/task_predicate.hpp>
 
 namespace cms::api {
 namespace {
@@ -59,6 +62,7 @@ constexpr std::string_view ACTION_GRANT_ROLE = "account.grant_role";
 constexpr std::string_view ACTION_CLOSE_ACCOUNT = "account.close";
 constexpr std::string_view ACTION_CREATE_GENERATION_JOB = "generation.create_job";
 constexpr std::string_view ACTION_PUBLISH_TASK = "generation.publish";
+constexpr std::string_view ACTION_APPROVE_TASK = "generation.approve";
 /// A classroom's name is unique per creator; a zero row count is that refusal, not a failed write.
 constexpr std::string_view INSERT_CLASSROOM = R"(
 INSERT INTO classrooms (id, name, created_by) VALUES ($1::uuid, $2, $3::uuid)
@@ -187,8 +191,8 @@ auto create_generation_job(db::connection& database, const ActingAccount& actor,
   }
 }
 
-auto publish_task(db::connection& database, const ActingAccount& actor, const PublishTaskRequest& request)
-    -> Result<ActionOutcome> {
+auto publish_task(db::connection& database, const SettingsSnapshot& settings, const ActingAccount& actor,
+                  const PublishTaskRequest& request) -> Result<ActionOutcome> {
   if (const auto refused = detail::unknown_actor(actor)) {
     return std::unexpected(*refused);
   }
@@ -202,7 +206,8 @@ auto publish_task(db::connection& database, const ActingAccount& actor, const Pu
   }
   try {
     const auto published = cms::api::publish_generated_task(
-        database, Actor{.kind = actor.kind, .id = actor.id}, request.task_id, request.task_version, request.job_id);
+        database, Actor{.kind = actor.kind, .id = actor.id}, request.task_id, request.task_version,
+        request.job_id, generated_task_needs_approval(settings));
     if (!published) {
       return std::unexpected(published.error());
     }
@@ -210,6 +215,57 @@ auto publish_task(db::connection& database, const ActingAccount& actor, const Pu
     return ActionOutcome{.subject = request.task_id,
                          .detail = "published task " + request.task_id + " from generation job " +
                                    std::to_string(request.job_id)};
+  } catch (const std::exception& failure) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
+  }
+}
+
+auto approve_task(db::connection& database, const ActingAccount& actor, const ApproveTaskRequest& request)
+    -> Result<ActionOutcome> {
+  if (const auto refused = detail::unknown_actor(actor)) {
+    return std::unexpected(*refused);
+  }
+  if (request.task_id.empty() || request.task_version < 1) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                       "approving needs the generated task and its version"));
+  }
+  const auto allowed = authorize(database, actor.kind, actor.id, Capability::user_approve);
+  if (!allowed) {
+    return std::unexpected(allowed.error());
+  }
+  try {
+    auto found = false;
+    auto origin = std::string{};
+    auto already_approved = false;
+    for (const auto& row : database(sqlpp::select(db::tasks.origin, db::tasks.approvedBy)
+                                        .from(db::tasks)
+                                        .where(db::tasks.id == request.task_id &&
+                                               db::tasks.version == request.task_version))) {
+      found = true;
+      origin = std::string{row.origin};
+      already_approved = row.approvedBy.has_value();
+    }
+    if (!found) {
+      return std::unexpected(Error::make(
+          ErrorCode::not_found, "no task " + request.task_id + " version " +
+                                    std::to_string(request.task_version)));
+    }
+    if (origin != cms::db::GENERATED_ORIGIN) {
+      return std::unexpected(Error::make(
+          ErrorCode::invalid_argument, "task " + request.task_id + " is not a generated task, so it needs no approval"));
+    }
+    if (already_approved) {
+      return std::unexpected(Error::make(
+          ErrorCode::invalid_argument, "task " + request.task_id + " version " +
+                                           std::to_string(request.task_version) + " is already approved"));
+    }
+    database.execute_text(
+        "UPDATE tasks SET approved_by = $1::uuid, approved_at = now() WHERE id = $2 AND version = $3",
+        {std::string{actor.id}, request.task_id, request.task_version});
+    record_audit(database, actor.kind, actor.id, INVOKED_BY, ACTION_APPROVE_TASK, request.task_id);
+    return ActionOutcome{.subject = request.task_id,
+                         .detail = "approved generated task " + request.task_id + " version " +
+                                   std::to_string(request.task_version) + " for publishing"};
   } catch (const std::exception& failure) {
     return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
   }
@@ -458,6 +514,9 @@ UPDATE learner_accounts
       return std::unexpected(Error::make(ErrorCode::invalid_argument,
                                          "the learner account is already closed: " + learner));
     }
+    // Closing is the erasure (ADR 0064, ADR 0074): the programs go with the identity, and a comparison row
+    // that names one of them cascades from the submission foreign key.
+    database.execute_text("DELETE FROM submissions WHERE account_id = $1::uuid", {learner});
     record_audit(database, actor.kind, actor.id, INVOKED_BY, ACTION_CLOSE_ACCOUNT, learner);
   } catch (const std::exception& error) {
     return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));

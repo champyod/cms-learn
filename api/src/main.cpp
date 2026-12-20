@@ -34,6 +34,7 @@
 #include <cms/api/settings_view.hpp>
 #include <cms/api/settings_watcher.hpp>
 #include <cms/api/submissions.hpp>
+#include <cms/api/approval.hpp>
 #include <cms/api/task_view.hpp>
 #include <cms/api/verdict_routes.hpp>
 #include <cms/api/web.hpp>
@@ -138,9 +139,9 @@ auto register_routes(const std::shared_ptr<cms::SettingsStore>& store,
   // so a task hidden from the viewer is refused by the insert rather than by a check the handler could miss.
   app.registerHandler(
       "/tasks/{}/submit",
-      [database_config](const drogon::HttpRequestPtr& request,
-                        std::function<void(const drogon::HttpResponsePtr&)>&& callback,
-                        std::string_view task_id) {
+      [store, database_config](const drogon::HttpRequestPtr& request,
+                               std::function<void(const drogon::HttpResponsePtr&)>&& callback,
+                               std::string_view task_id) {
         auto database = cms::db::connection{database_config};
         const auto viewer = cms::api::task_viewer(database, request->getCookie("cms_session"));
         if (!viewer) {
@@ -153,10 +154,17 @@ auto register_routes(const std::shared_ptr<cms::SettingsStore>& store,
           }
           return;
         }
+        const auto settings = store->load();
+        if (settings == nullptr) {
+          callback(text_response(std::string{cms::api::INTERNAL_ERROR_BODY},
+                                 drogon::k500InternalServerError));
+          return;
+        }
         const auto submitted =
             cms::api::submit_solution(database, request->getCookie("cms_session"), task_id,
                                       cms::api::form_field(request->body(), "source"),
-                                      viewer->audience);
+                                      viewer->audience,
+                                      cms::api::generated_task_needs_approval(*settings));
 
         if (!submitted) {
           callback(text_response(submitted.error().message, drogon::k400BadRequest));

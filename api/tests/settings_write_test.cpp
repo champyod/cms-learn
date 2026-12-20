@@ -1,5 +1,6 @@
 #include "live_database.hpp"
 
+#include <cms/api/approval.hpp>
 #include <cms/api/settings_view.hpp>
 #include <cms/api/settings_write.hpp>
 #include <cms/seal.hpp>
@@ -93,6 +94,19 @@ auto visible(const std::string& key) -> cms::api::VisibleSetting {
 }
 
 }  // namespace
+
+TEST_CASE("only all and an unknown stored approval mode require approval", "[approval]") {
+  const auto snapshot_with = [](std::string_view mode) {
+    auto snapshot = cms::SettingsSnapshot{1, {}};
+    snapshot.values.emplace("tasks.approval_mode", std::string{mode});
+    return snapshot;
+  };
+  CHECK_FALSE(cms::api::generated_task_needs_approval(cms::SettingsSnapshot{1, {}}));
+  CHECK_FALSE(cms::api::generated_task_needs_approval(snapshot_with("off")));
+  CHECK_FALSE(cms::api::generated_task_needs_approval(snapshot_with("learner")));
+  CHECK(cms::api::generated_task_needs_approval(snapshot_with("all")));
+  CHECK(cms::api::generated_task_needs_approval(snapshot_with("sometimes")));
+}
 
 TEST_CASE("the site name accepts its own alphabet and refuses what would break a page",
           "[settings][write][unit]") {
@@ -416,4 +430,30 @@ TEST_CASE("a value that does not match its kind is refused before anything is wr
   CHECK(refused.error().message.find("judge.enabled") != std::string::npos);
   // The valid row in the same request was not applied: validation happens before any write.
   CHECK(visible("site.name").value == before);
+}
+
+TEST_CASE("an approval mode outside its three values is refused and the three are accepted",
+          "[settings][write][live]") {
+  if (!has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  given_operator();
+
+  auto database = live_database();
+  const auto refused = cms::api::apply_settings(
+      database, shared_catalogue(),
+      {cms::api::SettingChange{.key = "tasks.approval_mode", .value = "sometimes"}},
+      admin(OPERATOR));
+  REQUIRE(!refused.has_value());
+  CHECK(refused.error().code == cms::ErrorCode::invalid_argument);
+  CHECK(refused.error().message.find("tasks.approval_mode") != std::string::npos);
+  CHECK(refused.error().message.find("off") != std::string::npos);
+
+  for (const auto* mode : {"off", "learner", "all"}) {
+    auto transaction = cms::db::Transaction{*live_client()};
+    const auto applied = cms::api::apply_settings(
+        transaction.connection(), shared_catalogue(),
+        {cms::api::SettingChange{.key = "tasks.approval_mode", .value = mode}}, admin(OPERATOR));
+    CHECK(applied.has_value());
+  }
 }

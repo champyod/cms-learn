@@ -43,7 +43,8 @@ struct TaskViewer {
 /// One definition so the page and the submission write cannot pick different versions of the same
 /// task.
 [[nodiscard]] Result<std::optional<std::int32_t>> published_version(db::connection& database,
-                                                                    std::string_view task_id);
+                                                                    std::string_view task_id,
+                                                                    bool approval_needed);
 
 /// @brief The published version of @p task_id the request may see.
 ///
@@ -56,7 +57,7 @@ struct TaskViewer {
 /// visibility row the audience matches, or the reason the read failed.
 [[nodiscard]] Result<std::optional<std::int32_t>> servable_version(
     db::connection& database, std::string_view task_id, std::span<const std::int64_t> audience,
-    bool may_read_hidden);
+    bool may_read_hidden, bool approval_needed);
 
 /// @brief The narrowing a list request asked for, every part already validated by the route.
 ///
@@ -87,7 +88,7 @@ struct TaskListFilters {
 /// page applies, so the list cannot show a link the page would then refuse.
 [[nodiscard]] Result<std::vector<TaskListItem>> read_task_list(
     db::connection& database, const TaskListFilters& filters,
-    std::span<const std::int64_t> audience, bool may_read_hidden);
+    std::span<const std::int64_t> audience, bool may_read_hidden, bool approval_needed);
 
 /// @brief Every topic the vocabulary defines, ordered by id, as the filter offers them.
 [[nodiscard]] Result<std::vector<bank::Topic>> read_topic_vocabulary(db::connection& database);
@@ -108,6 +109,6 @@ struct TaskListFilters {
 /// distinguish them.
 [[nodiscard]] Result<std::optional<TaskPage>> read_task_page(
     db::connection& database, std::string_view task_id, std::span<const std::int64_t> audience,
-    bool may_read_hidden);
+    bool may_read_hidden, bool approval_needed);
 
 }  // namespace cms::api
