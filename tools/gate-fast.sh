@@ -10,8 +10,8 @@
 #
 # Every step here has to pass wherever this tier runs, which includes a gcc container with no package
 # manager of its own and no docker socket. A gate whose prerequisite is one of those is not a fast-tier
-# gate: `check:security` needs the daemon and runs in CI's security job, `check:cli` needs Rust and runs
-# in its gate matrix — the reach gate would fail if either were in no tier at all.
+# gate: `check:security` needs the daemon and runs in CI's security job, `check:cli` audits the C++26
+# `cmsctl` target in its gate matrix — the reach gate would fail if either were in no tier at all.
 #
 # The reporting is not this file's: tools/gate-stages.sh owns it for both tiers. Here each step is
 # "key|label|prerequisites|command", so a step that needs the C++ build is not attempted (and not

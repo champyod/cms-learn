@@ -25,12 +25,18 @@ option(CMS_WAVE1_STANDALONE "Build Wave 1 core+db libraries and tests without le
 if(CMS_WAVE1_STANDALONE)
   add_subdirectory(core)
   add_subdirectory(db)
+  add_subdirectory(services/control)
+  add_subdirectory(services/auth)
+  add_subdirectory(cmsctl)
   return()
 endif()
 
 add_subdirectory(core)
 add_subdirectory(generator)
 add_subdirectory(db)
+add_subdirectory(services/control)
+add_subdirectory(services/auth)
+add_subdirectory(cmsctl)
 add_subdirectory(references)
 add_subdirectory(bank)
 
