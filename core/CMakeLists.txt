@@ -4,29 +4,69 @@
 add_library(cms_core INTERFACE)
 add_library(cms::core ALIAS cms_core)
 
+find_package(PkgConfig QUIET)
+
+find_package(unofficial-sodium CONFIG QUIET)
+if(TARGET unofficial-sodium::sodium)
+  set(CMS_SODIUM_TARGET unofficial-sodium::sodium)
+elseif(PkgConfig_FOUND)
+  pkg_check_modules(SODIUM REQUIRED IMPORTED_TARGET libsodium)
+  set(CMS_SODIUM_TARGET PkgConfig::SODIUM)
+else()
+  message(FATAL_ERROR "libsodium not found via unofficial-sodium CONFIG or PkgConfig")
+endif()
+
+find_package(spdlog CONFIG QUIET)
+if(TARGET spdlog::spdlog)
+  set(CMS_SPDLOG_TARGET spdlog::spdlog)
+elseif(PkgConfig_FOUND)
+  pkg_check_modules(SPDLOG REQUIRED IMPORTED_TARGET spdlog)
+  set(CMS_SPDLOG_TARGET PkgConfig::SPDLOG)
+else()
+  message(FATAL_ERROR "spdlog not found via spdlog CONFIG or PkgConfig")
+endif()
+
+find_package(OpenSSL CONFIG QUIET)
+if(NOT TARGET OpenSSL::Crypto)
+  find_package(OpenSSL QUIET)
+endif()
+if(TARGET OpenSSL::Crypto)
+  set(CMS_OPENSSL_TARGET OpenSSL::Crypto)
+elseif(PkgConfig_FOUND)
+  pkg_check_modules(OPENSSL QUIET IMPORTED_TARGET openssl)
+  if(TARGET PkgConfig::OPENSSL)
+    set(CMS_OPENSSL_TARGET PkgConfig::OPENSSL)
+  endif()
+endif()
+
 # The bytes of a task live in object storage and the row holds only the key (ADR 0023). One client reads
 # them; the api, the seeder and the gate all call this one, and nothing else in the tree may speak S3.
-find_package(AWSSDK CONFIG REQUIRED COMPONENTS s3)
-# The digest that makes an artefact content-addressed is a hash, and this tree already carries one hash
-# implementation: the same sodium the judge and the seeder use.
-find_package(unofficial-sodium CONFIG REQUIRED)
-add_library(cms_object_store STATIC src/object_store.cpp)
-add_library(cms::object_store ALIAS cms_object_store)
-target_include_directories(cms_object_store PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
-target_link_libraries(cms_object_store PUBLIC cms::core
-  PRIVATE ${AWSSDK_LINK_LIBRARIES} unofficial-sodium::sodium)
-target_compile_features(cms_object_store PUBLIC cxx_std_26)
-cms_apply_warnings(cms_object_store PUBLIC)
+if(NOT CMS_WAVE1_STANDALONE)
+  find_package(AWSSDK CONFIG QUIET COMPONENTS s3)
+  if(AWSSDK_FOUND)
+    # The digest that makes an artefact content-addressed is a hash, and this tree already carries one hash
+    # implementation: the same sodium the judge and the seeder use.
+    add_library(cms_object_store STATIC src/object_store.cpp)
+    add_library(cms::object_store ALIAS cms_object_store)
+    target_include_directories(cms_object_store PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
+    target_link_libraries(cms_object_store PUBLIC cms::core
+      PRIVATE ${AWSSDK_LINK_LIBRARIES} ${CMS_SODIUM_TARGET})
+    target_compile_features(cms_object_store PUBLIC cxx_std_26)
+    cms_apply_warnings(cms_object_store PUBLIC)
 
-# The gate's handles on the client: one object in, its bytes out, and one object written with the digest it
-# was stored under — the reason on stderr otherwise.
-add_executable(cms_object_get src/object_get.cpp)
-target_link_libraries(cms_object_get PRIVATE cms::object_store)
-cms_apply_warnings(cms_object_get PRIVATE)
+    # The gate's handles on the client: one object in, its bytes out, and one object written with the digest it
+    # was stored under — the reason on stderr otherwise.
+    add_executable(cms_object_get src/object_get.cpp)
+    target_link_libraries(cms_object_get PRIVATE cms::object_store)
+    cms_apply_warnings(cms_object_get PRIVATE)
 
-add_executable(cms_object_put src/object_put.cpp)
-target_link_libraries(cms_object_put PRIVATE cms::object_store)
-cms_apply_warnings(cms_object_put PRIVATE)
+    add_executable(cms_object_put src/object_put.cpp)
+    target_link_libraries(cms_object_put PRIVATE cms::object_store)
+    cms_apply_warnings(cms_object_put PRIVATE)
+  else()
+    message(STATUS "AWSSDK not found; cms_object_store targets are skipped")
+  endif()
+endif()
 
 # Sealing is the one part of core that needs a translation unit: libsodium's secret box, behind the deployment's key
 # (ADR 0054 §4). Everything else in core is headers, so this is a target of its own rather than a member of cms::core.
@@ -35,7 +75,7 @@ add_library(cms::seal ALIAS cms_seal)
 target_include_directories(cms_seal PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
   "$<INSTALL_INTERFACE:include>")
-target_link_libraries(cms_seal PUBLIC cms::core PRIVATE unofficial-sodium::sodium)
+target_link_libraries(cms_seal PUBLIC cms::core PRIVATE ${CMS_SODIUM_TARGET})
 target_compile_features(cms_seal PUBLIC cxx_std_26)
 cms_apply_warnings(cms_seal PUBLIC)
 cms_apply_hardening(cms_seal)
@@ -48,6 +88,27 @@ target_link_libraries(cms_code PUBLIC cms::core)
 target_compile_features(cms_code PUBLIC cxx_std_26)
 cms_apply_warnings(cms_code PUBLIC)
 cms_apply_hardening(cms_code)
+
+add_library(cms_wave1_core STATIC
+  src/authz/policy.cpp
+  src/bus/nats_bus.cpp
+  src/cache/l1_valkey.cpp
+  src/crypto/envelope.cpp
+  src/crypto/paseto.cpp
+  src/obs/observability.cpp
+  src/rpc/mtls_metadata.cpp
+  src/store/garage_keys.cpp)
+add_library(cms::wave1_core ALIAS cms_wave1_core)
+target_include_directories(cms_wave1_core PUBLIC
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+  "$<INSTALL_INTERFACE:include>")
+target_link_libraries(cms_wave1_core
+  PUBLIC cms::core ${CMS_SPDLOG_TARGET}
+  PRIVATE ${CMS_SODIUM_TARGET})
+target_compile_features(cms_wave1_core PUBLIC cxx_std_26)
+cms_apply_warnings(cms_wave1_core PRIVATE)
+cms_apply_hardening(cms_wave1_core)
+cms_apply_sanitizers(cms_wave1_core)
 
 
 target_include_directories(cms_core INTERFACE

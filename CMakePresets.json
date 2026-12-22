@@ -68,6 +68,37 @@
         "CMS_LEARN_SANITIZE": "OFF",
         "CMS_LINT_ONLY": "ON"
       }
+    },
+    {
+      "name": "wave1-safety",
+      "displayName": "g++ \u2014 Wave 1 standalone asan + ubsan + -Werror (no vcpkg)",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/wave1-safety",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_COMPILER": "g++",
+        "CMS_LEARN_SANITIZE": "ON",
+        "CMS_SANITIZE": "address,undefined",
+        "CMS_WAVE1_STANDALONE": "ON",
+        "CMS_WITH_API": "OFF",
+        "CMS_WITH_JUDGE": "OFF"
+      }
+    },
+    {
+      "name": "wave1-tidy",
+      "displayName": "clang++ \u2014 Wave 1 standalone compile_commands.json for clang-tidy (no vcpkg)",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/wave1-tidy",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMS_LEARN_SANITIZE": "OFF",
+        "CMS_LINT_ONLY": "ON",
+        "CMS_WAVE1_STANDALONE": "ON",
+        "CMS_WITH_API": "OFF",
+        "CMS_WITH_JUDGE": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -90,6 +121,16 @@
       "name": "tidy",
       "configurePreset": "tidy",
       "jobs": 4
+    },
+    {
+      "name": "wave1-safety",
+      "configurePreset": "wave1-safety",
+      "jobs": 4
+    },
+    {
+      "name": "wave1-tidy",
+      "configurePreset": "wave1-tidy",
+      "jobs": 4
     }
   ],
   "testPresets": [
@@ -104,6 +145,22 @@
     {
       "name": "safety-core",
       "configurePreset": "safety-core",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      }
+    },
+    {
+      "name": "wave1-safety",
+      "configurePreset": "wave1-safety",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      }
+    },
+    {
+      "name": "wave1-tidy",
+      "configurePreset": "wave1-tidy",
       "output": {
         "outputOnFailure": true,
         "verbosity": "default"

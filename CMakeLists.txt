@@ -20,6 +20,13 @@ enable_testing()
 option(CMS_WITH_API "Build the HTTP service (Drogon, Inja)" OFF)
 option(CMS_WITH_JUDGE "Build the judge (isolate, libsodium, spdlog)" OFF)
 option(CMS_BUILD_TESTS "Build the C++ test binaries (requires the 'tests' manifest feature)" ON)
+option(CMS_WAVE1_STANDALONE "Build Wave 1 core+db libraries and tests without legacy vcpkg-only targets" OFF)
+
+if(CMS_WAVE1_STANDALONE)
+  add_subdirectory(core)
+  add_subdirectory(db)
+  return()
+endif()
 
 add_subdirectory(core)
 add_subdirectory(generator)

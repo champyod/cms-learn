@@ -8,8 +8,9 @@ import "google/protobuf/timestamp.proto";
 //
 // Required East-West gRPC metadata on every RPC (enforced by server interceptors):
 //   - x-cms-assertion: PASETO v4.public (Ed25519 via libsodium + audited v4 framing module)
-//                      short-lived caller assertion carrying claims {iss, aud, sub, iat, exp, jti,
-//                      peer_san, kid}, bound to the step-ca 24h mTLS peer SAN.
+//                      short-lived caller assertion carrying claims {iss, aud, sub, actor_kind,
+//                      caps, iat, exp, jti, peer_san, kid}, bound to the step-ca 24h mTLS peer SAN
+//                      (TTL <= 300s, max clock skew 5s).
 //   - x-request-id:    Opaque correlation UUID propagated across gateway, gRPC, and NATS headers.
 //   - traceparent:     W3C Trace Context header for OpenTelemetry span propagation.
 //

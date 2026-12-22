@@ -25,9 +25,9 @@ Adopt a strict three-layer authentication architecture owned by `auth`:
 3. **Layer 3 (East-West)**: `step-ca` 24h mTLS peer certificates paired with locally verified
    `PASETO v4.public` assertions (`Ed25519` via `libsodium` + an audited PASETO v4 PAE framing
    module verified against official PASETO v4 test vectors). Claim schema:
-   `{iss, aud, sub, iat, exp, jti, peer_san, kid}` bound to the mTLS peer SAN; `MintServiceAssertion`
-   is restricted strictly to mTLS peers `{"gateway", "control", "generator"}` with TTL capped at
-   300s (default 60s, max clock skew 30s).
+   `{iss, aud, sub, actor_kind, caps, iat, exp, jti, peer_san, kid}` bound to the mTLS peer SAN;
+   `MintServiceAssertion` is restricted strictly to mTLS peers `{"gateway", "control", "generator"}`
+   with TTL capped at 300s (default 60s, max clock skew 5s).
 
 Sign-in supports Argon2id (NIST SP 800-63B-4), Passkeys (WebAuthn), envelope-encrypted TOTP fallback
 (`totp_factors`), single-use recovery codes, 10-15 minute admin step-up elevation, rate limiting and
