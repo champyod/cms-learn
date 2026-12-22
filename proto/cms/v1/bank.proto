@@ -1,0 +1,306 @@
+syntax = "proto3";
+
+package cms.v1;
+
+import "cms/v1/common.proto";
+import "google/protobuf/timestamp.proto";
+
+// Hybrid immutable-snapshot task bank service with git_managed vs platform_managed ownership,
+// mandatory judge certification before certified/published, visibility grants, and Glicko-2 mastery.
+//
+// gRPC metadata: x-cms-assertion, x-request-id, traceparent.
+service BankService {
+  rpc GetTask(GetTaskRequest) returns (GetTaskResponse);
+  rpc ListTasks(ListTasksRequest) returns (ListTasksResponse);
+  rpc ImportGitTask(ImportGitTaskRequest) returns (ImportGitTaskResponse);
+  rpc UpsertDraftRevision(UpsertDraftRevisionRequest) returns (UpsertDraftRevisionResponse);
+  // Restricted strictly to verified "judge" or "generator" service principals (ACTOR_KIND_SERVICE).
+  rpc RecordCertification(RecordCertificationRequest) returns (RecordCertificationResponse);
+  rpc ApproveTask(ApproveTaskRequest) returns (ApproveTaskResponse);
+  rpc PublishTask(PublishTaskRequest) returns (PublishTaskResponse);
+  rpc SetVisibilityGrant(SetVisibilityGrantRequest) returns (SetVisibilityGrantResponse);
+  rpc CheckTaskAccess(CheckTaskAccessRequest) returns (CheckTaskAccessResponse);
+
+  rpc ListTracks(ListTracksRequest) returns (ListTracksResponse);
+  rpc GetMasteryProfile(GetMasteryProfileRequest) returns (GetMasteryProfileResponse);
+  rpc RecommendNextTasks(RecommendNextTasksRequest) returns (RecommendNextTasksResponse);
+  rpc RecordOutcomeForMastery(RecordOutcomeForMasteryRequest) returns (RecordOutcomeForMasteryResponse);
+}
+
+enum TaskOwnershipMode {
+  TASK_OWNERSHIP_MODE_UNSPECIFIED = 0;
+  TASK_OWNERSHIP_MODE_GIT_MANAGED = 1;
+  TASK_OWNERSHIP_MODE_PLATFORM_MANAGED = 2;
+}
+
+enum TaskOrigin {
+  TASK_ORIGIN_UNSPECIFIED = 0;
+  TASK_ORIGIN_ORIGINAL = 1;
+  TASK_ORIGIN_IMPORTED = 2;
+  TASK_ORIGIN_AI = 3;
+}
+
+enum TaskStatus {
+  TASK_STATUS_UNSPECIFIED = 0;
+  TASK_STATUS_DRAFT = 1;
+  TASK_STATUS_CERTIFIED = 2;
+  TASK_STATUS_PUBLISHED = 3;
+  TASK_STATUS_REJECTED = 4;
+}
+
+enum CertificationOutcome {
+  CERTIFICATION_OUTCOME_UNSPECIFIED = 0;
+  CERTIFICATION_OUTCOME_PENDING = 1;
+  CERTIFICATION_OUTCOME_VERIFIED = 2;
+  CERTIFICATION_OUTCOME_FAILED = 3;
+}
+
+enum VisibilityScopeKind {
+  VISIBILITY_SCOPE_KIND_UNSPECIFIED = 0;
+  VISIBILITY_SCOPE_KIND_PUBLIC = 1;
+  VISIBILITY_SCOPE_KIND_ORGANIZATION = 2;
+  VISIBILITY_SCOPE_KIND_CLASSROOM = 3;
+  VISIBILITY_SCOPE_KIND_PRINCIPAL = 4;
+}
+
+message SubtaskSpec {
+  int32 position = 1;
+  int32 points = 2;
+  repeated int32 depends_on_positions = 3;
+  int32 test_count = 4;
+}
+
+message TaskSummary {
+  TaskVersionRef ref = 1;
+  string title_en = 2;
+  string title_th = 3;
+  int32 difficulty = 4;
+  repeated string topic_ids = 5;
+  TaskKind task_kind = 6;
+  TaskOwnershipMode ownership_mode = 7;
+  TaskStatus status = 8;
+  CertificationOutcome certification = 9;
+  int32 points = 10;
+}
+
+message TaskDetail {
+  TaskSummary summary = 1;
+  int32 time_limit_ms = 2;
+  int32 memory_used_limit_mb = 3;
+  int32 memory_reserved_limit_mb = 4;
+  CheckerKind checker_kind = 5;
+  repeated LanguageId allowed_languages = 6;
+  repeated SubtaskSpec subtasks = 7;
+  // Pre-rendered sanitized Native MathML HTML fragment; zero inline styles.
+  string statement_html = 8;
+  ObjectRef archive_ref = 9;
+  string content_hash_sha256 = 10;
+}
+
+message GetTaskRequest {
+  TaskVersionRef ref = 1;
+  Locale locale = 2;
+}
+
+message GetTaskResponse {
+  TaskDetail task = 1;
+}
+
+message ListTasksRequest {
+  string track_id = 1;
+  string stage_id = 2;
+  repeated string topic_ids = 3;
+  int32 min_difficulty = 4;
+  int32 max_difficulty = 5;
+  TaskStatus status = 6;
+  Locale locale = 7;
+  PageRequest page = 8;
+}
+
+message ListTasksResponse {
+  repeated TaskSummary tasks = 1;
+  PageInfo page_info = 2;
+}
+
+message ImportGitTaskRequest {
+  string idempotency_key = 1;
+  string task_id = 2;
+  string git_commit_sha = 3;
+  string manifest_json = 4;
+  ObjectRef archive_ref = 5;
+  string content_hash_sha256 = 6;
+}
+
+message ImportGitTaskResponse {
+  TaskVersionRef ref = 1;
+  bool unchanged = 2;
+}
+
+message UpsertDraftRevisionRequest {
+  string idempotency_key = 1;
+  string task_id = 2;
+  string title_en = 3;
+  string title_th = 4;
+  int32 difficulty = 5;
+  repeated string topic_ids = 6;
+  TaskKind task_kind = 7;
+  CheckerKind checker_kind = 8;
+  int32 time_limit_ms = 9;
+  int32 memory_used_limit_mb = 10;
+  int32 memory_reserved_limit_mb = 11;
+  int32 points = 12;
+  repeated LanguageId allowed_languages = 13;
+  repeated SubtaskSpec subtasks = 14;
+  ObjectRef archive_ref = 15;
+  string content_hash_sha256 = 16;
+  TaskOrigin origin = 17;
+}
+
+message UpsertDraftRevisionResponse {
+  TaskVersionRef ref = 1;
+}
+
+message RecordCertificationRequest {
+  string idempotency_key = 1;
+  TaskVersionRef ref = 2;
+  CertificationOutcome outcome = 3;
+  string commit_id = 4;
+  string checks_json = 5;
+  string evidence_json = 6;
+  string judge_run_id = 7;
+}
+
+message RecordCertificationResponse {
+  string certification_id = 1;
+  CertificationOutcome outcome = 2;
+}
+
+message ApproveTaskRequest {
+  string idempotency_key = 1;
+  TaskVersionRef ref = 2;
+}
+
+message ApproveTaskResponse {
+  bool approved = 1;
+  google.protobuf.Timestamp approved_at = 2;
+}
+
+message PublishTaskRequest {
+  string idempotency_key = 1;
+  TaskVersionRef ref = 2;
+}
+
+message PublishTaskResponse {
+  TaskStatus status = 1;
+  google.protobuf.Timestamp published_at = 2;
+}
+
+message SetVisibilityGrantRequest {
+  string idempotency_key = 1;
+  string task_id = 2;
+  VisibilityScopeKind scope_kind = 3;
+  string scope_id = 4;
+  bool allow = 5;
+}
+
+message SetVisibilityGrantResponse {
+  string grant_id = 1;
+}
+
+message CheckTaskAccessRequest {
+  ActorRef actor = 1;
+  TaskVersionRef ref = 2;
+  repeated string classroom_ids = 3;
+}
+
+message CheckTaskAccessResponse {
+  bool allowed = 1;
+  string reason = 2;
+}
+
+message TrackStage {
+  string stage_id = 1;
+  string title_en = 2;
+  string title_th = 3;
+  repeated string topic_ids = 4;
+  int32 min_difficulty = 5;
+  int32 max_difficulty = 6;
+}
+
+message TrackInfo {
+  string track_id = 1;
+  string title_en = 2;
+  string title_th = 3;
+  repeated TrackStage stages = 4;
+}
+
+message ListTracksRequest {
+  Locale locale = 1;
+}
+
+message ListTracksResponse {
+  repeated TrackInfo tracks = 1;
+}
+
+message GlickoRating {
+  double rating = 1;
+  double rating_deviation = 2;
+  double volatility = 3;
+  int32 sample_count = 4;
+  google.protobuf.Timestamp updated_at = 5;
+}
+
+message TopicMastery {
+  string topic_id = 1;
+  GlickoRating rating = 2;
+}
+
+message GetMasteryProfileRequest {
+  string principal_id = 1;
+}
+
+message GetMasteryProfileResponse {
+  GlickoRating overall = 1;
+  repeated TopicMastery topics = 2;
+}
+
+message RecommendedTask {
+  TaskSummary task = 1;
+  string focus_topic_id = 2;
+  double predicted_solve_probability = 3;
+}
+
+message RecommendNextTasksRequest {
+  string principal_id = 1;
+  string track_id = 2;
+  string stage_id = 3;
+  int32 limit = 4;
+  // Target flow-zone probability band (defaults: 0.60 .. 0.75).
+  double min_solve_probability = 5;
+  double max_solve_probability = 6;
+}
+
+message RecommendNextTasksResponse {
+  repeated RecommendedTask recommendations = 1;
+}
+
+message RecordOutcomeForMasteryRequest {
+  string idempotency_key = 1;
+  string principal_id = 2;
+  TaskVersionRef ref = 3;
+  double normalized_score = 4;
+  google.protobuf.Timestamp judged_at = 5;
+}
+
+message RecordOutcomeForMasteryResponse {
+  GlickoRating updated_overall = 1;
+  repeated TopicMastery updated_topics = 2;
+}
+
+// Published on CMS_DOMAIN_EVENTS subject "cms.domain.bank.task_published".
+message TaskPublishedEvent {
+  TaskVersionRef ref = 1;
+  TaskOwnershipMode ownership_mode = 2;
+  string content_hash_sha256 = 3;
+  google.protobuf.Timestamp published_at = 4;
+}

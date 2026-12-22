@@ -1,0 +1,259 @@
+{
+  "schema_version": 2,
+  "description": "Authoritative NATS JetStream stream topology for cms-learn backend services",
+  "wire_framing": {
+    "encoding": "raw_protobuf",
+    "description": "Payloads are raw serialized cms.v1.<Message> protobuf bytes (no wrapper envelope).",
+    "required_headers": [
+      "Nats-Msg-Id",
+      "traceparent",
+      "x-request-id",
+      "x-cms-proto-type"
+    ],
+    "nats_msg_id_sources": {
+      "outbox_events": "outbox_events.id (UUIDv7)",
+      "judge_events": "<job_id>:<event_seq>",
+      "judge_jobs": "<job_id>",
+      "generator_cancel": "cancel:<job_id>:<idempotency_key>"
+    }
+  },
+  "dlq_routing": {
+    "stream": "CMS_DLQ",
+    "subject_prefix": "cms.dlq.",
+    "mechanisms": [
+      "Consumers explicitly publish unrecoverable poison payloads to the stream's dlq_subject before acknowledging.",
+      "An advisory bridge subscribes to $JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.> and records exhausted-delivery metadata into CMS_DLQ."
+    ]
+  },
+  "streams": [
+    {
+      "name": "CMS_JUDGE_JOBS",
+      "description": "Workqueue of compilation, grading, certification, and generator-probe jobs consumed by stateless judge workers.",
+      "subjects": [
+        "cms.judge.jobs.submission",
+        "cms.judge.jobs.certify",
+        "cms.judge.jobs.probe"
+      ],
+      "retention": "workqueue",
+      "storage": "file",
+      "num_replicas": 1,
+      "max_msgs": -1,
+      "max_bytes": 1073741824,
+      "max_age_ns": 86400000000000,
+      "duplicate_window_ns": 300000000000,
+      "discard": "new",
+      "allow_rollup_hdrs": false,
+      "allow_direct": false,
+      "payload_proto_types": [
+        "cms.v1.JudgeJob"
+      ],
+      "consumer_defaults": {
+        "durable_name": "judge-workers",
+        "ack_policy": "explicit",
+        "ack_wait_ns": 180000000000,
+        "in_progress_heartbeat_ns": 60000000000,
+        "max_deliver": 3,
+        "max_ack_pending": 64,
+        "filter_subject": "cms.judge.jobs.>",
+        "dlq_subject": "cms.dlq.judge.jobs"
+      }
+    },
+    {
+      "name": "CMS_JUDGE_EVENTS",
+      "description": "Per-job compile, test, subtask, and completion events published to cms.judge.events.<job_kind>.<job_id>.",
+      "subjects": [
+        "cms.judge.events.*.*"
+      ],
+      "retention": "limits",
+      "storage": "file",
+      "num_replicas": 1,
+      "max_msgs": 2000000,
+      "max_bytes": 2147483648,
+      "max_age_ns": 604800000000000,
+      "duplicate_window_ns": 300000000000,
+      "discard": "old",
+      "allow_rollup_hdrs": false,
+      "allow_direct": true,
+      "payload_proto_types": [
+        "cms.v1.JudgeEvent"
+      ],
+      "consumer_defaults": {
+        "durable_name_template": "judge-events-<service>",
+        "durable_examples": [
+          "judge-events-submission",
+          "judge-events-bank",
+          "judge-events-gateway-<instance>"
+        ],
+        "ack_policy": "explicit",
+        "ack_wait_ns": 15000000000,
+        "max_deliver": 8,
+        "max_ack_pending": 512,
+        "filter_subject": "cms.judge.events.*.*",
+        "dlq_subject": "cms.dlq.judge.events"
+      }
+    },
+    {
+      "name": "CMS_CONTROL_EVENTS",
+      "description": "Ordered configuration snapshot broadcasts and L1/Valkey cache invalidation signals emitted by control.",
+      "subjects": [
+        "cms.control.snapshot.updated",
+        "cms.control.cache.invalidate"
+      ],
+      "retention": "limits",
+      "storage": "file",
+      "num_replicas": 1,
+      "max_msgs": 100000,
+      "max_bytes": 268435456,
+      "max_age_ns": 2592000000000000,
+      "duplicate_window_ns": 300000000000,
+      "discard": "old",
+      "allow_rollup_hdrs": false,
+      "allow_direct": true,
+      "payload_proto_types": [
+        "cms.v1.ControlSnapshotEvent",
+        "cms.v1.CacheInvalidateEvent"
+      ],
+      "consumer_defaults": {
+        "durable_name_template": "service-config-watcher-<service>-<instance>",
+        "deliver_policy": "last_per_subject",
+        "ack_policy": "explicit",
+        "ack_wait_ns": 10000000000,
+        "max_deliver": 10,
+        "max_ack_pending": 64,
+        "filter_subject": "cms.control.>",
+        "dlq_subject": "cms.dlq.control.events"
+      }
+    },
+    {
+      "name": "CMS_DOMAIN_EVENTS",
+      "description": "Cross-service transactional-outbox domain events connecting auth, bank, classroom, and submission without shared DB access.",
+      "subjects": [
+        "cms.domain.auth.account_closed",
+        "cms.domain.auth.session_theft",
+        "cms.domain.bank.task_published",
+        "cms.domain.classroom.similarity_completed",
+        "cms.domain.submission.graded"
+      ],
+      "retention": "limits",
+      "storage": "file",
+      "num_replicas": 1,
+      "max_msgs": 2000000,
+      "max_bytes": 2147483648,
+      "max_age_ns": 2592000000000000,
+      "duplicate_window_ns": 300000000000,
+      "discard": "old",
+      "allow_rollup_hdrs": false,
+      "allow_direct": true,
+      "payload_proto_types": [
+        "cms.v1.AccountClosedEvent",
+        "cms.v1.SessionTheftDetectedEvent",
+        "cms.v1.TaskPublishedEvent",
+        "cms.v1.SimilarityRunCompletedEvent",
+        "cms.v1.SubmissionGradedEvent"
+      ],
+      "consumer_defaults": {
+        "durable_name_template": "domain-event-<service>",
+        "durable_examples": [
+          "domain-event-submission",
+          "domain-event-classroom",
+          "domain-event-bank",
+          "domain-event-control"
+        ],
+        "ack_policy": "explicit",
+        "ack_wait_ns": 30000000000,
+        "max_deliver": 10,
+        "max_ack_pending": 256,
+        "filter_subject": "cms.domain.>",
+        "dlq_subject": "cms.dlq.domain.events"
+      }
+    },
+    {
+      "name": "CMS_GENERATOR_JOBS",
+      "description": "Workqueue of 7-step task generation run commands consumed by the generator fork/exec daemon.",
+      "subjects": [
+        "cms.generator.jobs.run"
+      ],
+      "retention": "workqueue",
+      "storage": "file",
+      "num_replicas": 1,
+      "max_msgs": 100000,
+      "max_bytes": 268435456,
+      "max_age_ns": 604800000000000,
+      "duplicate_window_ns": 300000000000,
+      "discard": "new",
+      "allow_rollup_hdrs": false,
+      "allow_direct": false,
+      "payload_proto_types": [
+        "cms.v1.GeneratorJobCommand"
+      ],
+      "consumer_defaults": {
+        "durable_name": "generator-daemon",
+        "ack_policy": "explicit",
+        "ack_wait_ns": 600000000000,
+        "in_progress_heartbeat_ns": 120000000000,
+        "max_deliver": 2,
+        "max_ack_pending": 8,
+        "filter_subject": "cms.generator.jobs.run",
+        "dlq_subject": "cms.dlq.generator.jobs"
+      }
+    },
+    {
+      "name": "CMS_GENERATOR_CANCEL",
+      "description": "Broadcast cancellation stream separated from CMS_GENERATOR_JOBS so full worker slots never block cancels and every daemon replica receives them.",
+      "subjects": [
+        "cms.generator.cancel.*"
+      ],
+      "retention": "limits",
+      "storage": "file",
+      "num_replicas": 1,
+      "max_msgs": 100000,
+      "max_bytes": 134217728,
+      "max_age_ns": 86400000000000,
+      "duplicate_window_ns": 300000000000,
+      "discard": "old",
+      "allow_rollup_hdrs": false,
+      "allow_direct": true,
+      "payload_proto_types": [
+        "cms.v1.GeneratorCancelCommand"
+      ],
+      "consumer_defaults": {
+        "durable_name_template": "generator-cancel-<replica>",
+        "deliver_policy": "new",
+        "ack_policy": "explicit",
+        "ack_wait_ns": 10000000000,
+        "max_deliver": 5,
+        "max_ack_pending": 64,
+        "filter_subject": "cms.generator.cancel.*",
+        "dlq_subject": "cms.dlq.generator.cancel"
+      }
+    },
+    {
+      "name": "CMS_DLQ",
+      "description": "Dead-letter stream capturing unrecoverable poison payloads and max-delivery-exhausted advisory records across all streams.",
+      "subjects": [
+        "cms.dlq.>"
+      ],
+      "retention": "limits",
+      "storage": "file",
+      "num_replicas": 1,
+      "max_msgs": 500000,
+      "max_bytes": 1073741824,
+      "max_age_ns": 2592000000000000,
+      "duplicate_window_ns": 300000000000,
+      "discard": "old",
+      "allow_rollup_hdrs": false,
+      "allow_direct": true,
+      "payload_proto_types": [
+        "cms.v1.DeadLetterEnvelope"
+      ],
+      "consumer_defaults": {
+        "durable_name": "dlq-observer",
+        "ack_policy": "explicit",
+        "ack_wait_ns": 30000000000,
+        "max_deliver": 5,
+        "max_ack_pending": 64,
+        "filter_subject": "cms.dlq.>"
+      }
+    }
+  ]
+}

@@ -1,0 +1,239 @@
+syntax = "proto3";
+
+package cms.v1;
+
+import "cms/v1/common.proto";
+import "google/protobuf/timestamp.proto";
+
+// Control plane contract: schema-validated Plan -> Diff -> Apply -> Rollback, envelope-encrypted
+// secrets (XChaCha20-Poly1305 with canonical AAD "<secret_key>|<key_version>|<master_key_id>"),
+// hash-chained monthly RANGE-partitioned audit.audit_log, and Ed25519-signed checkpoints.
+//
+// gRPC metadata: x-cms-assertion, x-request-id, traceparent.
+// Per-RPC authorization requirements:
+//   - PlanConfig / DiffConfig / ApplyConfig / RollbackConfig: CAPABILITY_SETTINGS_WRITE + step_up_elevated (or PEER_UNIX)
+//   - GetActiveSnapshot: authenticated mTLS service peer
+//   - PutSealedSecret / RotateSealKey: CAPABILITY_SETTINGS_SECRET_WRITE + step_up_elevated (or PEER_UNIX)
+//   - AppendAuditEntry: authenticated mTLS service peer (source_service derived/verified from mTLS SAN)
+//   - ListAuditEntries / VerifyAuditChain: CAPABILITY_AUDIT_READ (or PEER_UNIX)
+//   - CreateAuditCheckpoint: CAPABILITY_AUDIT_READ + step_up_elevated (or PEER_UNIX)
+service ControlService {
+  rpc PlanConfig(PlanConfigRequest) returns (PlanConfigResponse);
+  rpc DiffConfig(DiffConfigRequest) returns (DiffConfigResponse);
+  rpc ApplyConfig(ApplyConfigRequest) returns (ApplyConfigResponse);
+  rpc RollbackConfig(RollbackConfigRequest) returns (RollbackConfigResponse);
+  rpc GetActiveSnapshot(GetActiveSnapshotRequest) returns (GetActiveSnapshotResponse);
+
+  rpc PutSealedSecret(PutSealedSecretRequest) returns (PutSealedSecretResponse);
+  rpc RotateSealKey(RotateSealKeyRequest) returns (RotateSealKeyResponse);
+
+  // Server binds source_service to the verified mTLS peer SAN / x-cms-assertion and rejects mismatch.
+  rpc AppendAuditEntry(AppendAuditEntryRequest) returns (AppendAuditEntryResponse);
+  rpc ListAuditEntries(ListAuditEntriesRequest) returns (ListAuditEntriesResponse);
+  rpc VerifyAuditChain(VerifyAuditChainRequest) returns (VerifyAuditChainResponse);
+  rpc CreateAuditCheckpoint(CreateAuditCheckpointRequest) returns (CreateAuditCheckpointResponse);
+}
+
+enum SettingTier {
+  SETTING_TIER_UNSPECIFIED = 0;
+  SETTING_TIER_OPERATOR = 1;
+  SETTING_TIER_SECURITY = 2;
+  SETTING_TIER_RUNTIME = 3;
+}
+
+enum AuditOutcome {
+  AUDIT_OUTCOME_UNSPECIFIED = 0;
+  AUDIT_OUTCOME_ALLOWED = 1;
+  AUDIT_OUTCOME_DENIED = 2;
+  AUDIT_OUTCOME_SUCCEEDED = 3;
+  AUDIT_OUTCOME_FAILED = 4;
+}
+
+message SettingValue {
+  string key = 1;
+  string value_json = 2;
+  SettingTier tier = 3;
+  bool hot_reloadable = 4;
+}
+
+message ConfigDiffEntry {
+  string key = 1;
+  string old_value_json = 2;
+  string new_value_json = 3;
+  bool requires_restart = 4;
+}
+
+message PlanConfigRequest {
+  string idempotency_key = 1;
+  string desired_config_json = 2;
+  string summary = 3;
+}
+
+message PlanConfigResponse {
+  string plan_id = 1;
+  int64 base_version = 2;
+  repeated ConfigDiffEntry diffs = 3;
+  repeated string validation_errors = 4;
+  string plan_digest_sha256 = 5;
+}
+
+message DiffConfigRequest {
+  int64 from_version = 1;
+  int64 to_version = 2;
+}
+
+message DiffConfigResponse {
+  repeated ConfigDiffEntry diffs = 1;
+}
+
+message ApplyConfigRequest {
+  string idempotency_key = 1;
+  string plan_id = 2;
+  string expected_plan_digest_sha256 = 3;
+}
+
+message ApplyConfigResponse {
+  int64 active_version = 1;
+  string snapshot_digest_sha256 = 2;
+  google.protobuf.Timestamp applied_at = 3;
+}
+
+message RollbackConfigRequest {
+  string idempotency_key = 1;
+  int64 target_version = 2;
+  string reason = 3;
+}
+
+message RollbackConfigResponse {
+  int64 active_version = 1;
+  int64 rolled_back_from_version = 2;
+  string snapshot_digest_sha256 = 3;
+  google.protobuf.Timestamp applied_at = 4;
+}
+
+message GetActiveSnapshotRequest {
+  int64 known_version = 1;
+}
+
+message GetActiveSnapshotResponse {
+  bool unchanged = 1;
+  int64 active_version = 2;
+  string snapshot_digest_sha256 = 3;
+  repeated SettingValue settings = 4;
+  google.protobuf.Timestamp applied_at = 5;
+}
+
+message PutSealedSecretRequest {
+  string idempotency_key = 1;
+  string secret_key = 2;
+  bytes plaintext_value = 3;
+  string reason = 4;
+}
+
+message PutSealedSecretResponse {
+  string secret_key = 1;
+  int32 key_version = 2;
+  string master_key_id = 3;
+  google.protobuf.Timestamp updated_at = 4;
+}
+
+message RotateSealKeyRequest {
+  string idempotency_key = 1;
+  string new_master_key_id = 2;
+}
+
+message RotateSealKeyResponse {
+  string active_master_key_id = 1;
+  int32 rewrapped_secret_count = 2;
+}
+
+message AppendAuditEntryRequest {
+  string idempotency_key = 1;
+  // Must match the verified mTLS peer SAN; mismatched values are rejected fail-closed.
+  string source_service = 2;
+  ActorRef actor = 3;
+  string action = 4;
+  string target_kind = 5;
+  string target_id = 6;
+  AuditOutcome outcome = 7;
+  // Redacted allowlist JSON only; secrets, passwords, PATs, PII, and source code are forbidden.
+  string metadata_json = 8;
+  string request_id = 9;
+}
+
+message AppendAuditEntryResponse {
+  int64 seq = 1;
+  string entry_hash_hex = 2;
+  string prev_hash_hex = 3;
+  google.protobuf.Timestamp recorded_at = 4;
+}
+
+message AuditEntry {
+  int64 seq = 1;
+  string source_service = 2;
+  ActorRef actor = 3;
+  string action = 4;
+  string target_kind = 5;
+  string target_id = 6;
+  AuditOutcome outcome = 7;
+  string metadata_json = 8;
+  string prev_hash_hex = 9;
+  string entry_hash_hex = 10;
+  google.protobuf.Timestamp recorded_at = 11;
+}
+
+message ListAuditEntriesRequest {
+  google.protobuf.Timestamp from_time = 1;
+  google.protobuf.Timestamp to_time = 2;
+  string actor_id = 3;
+  string action = 4;
+  PageRequest page = 5;
+}
+
+message ListAuditEntriesResponse {
+  repeated AuditEntry entries = 1;
+  PageInfo page_info = 2;
+}
+
+message VerifyAuditChainRequest {
+  int64 from_seq = 1;
+  int64 to_seq = 2;
+}
+
+message VerifyAuditChainResponse {
+  bool valid = 1;
+  int64 checked_count = 2;
+  int64 broken_at_seq = 3;
+  string detail = 4;
+}
+
+message CreateAuditCheckpointRequest {
+  string idempotency_key = 1;
+  int64 up_to_seq = 2;
+}
+
+message CreateAuditCheckpointResponse {
+  string checkpoint_id = 1;
+  int64 from_seq = 2;
+  int64 to_seq = 3;
+  string tip_hash_hex = 4;
+  string ed25519_signature_base64 = 5;
+  string signing_key_id = 6;
+  google.protobuf.Timestamp created_at = 7;
+}
+
+// Published on CMS_CONTROL_EVENTS subject "cms.control.snapshot.updated".
+message ControlSnapshotEvent {
+  int64 active_version = 1;
+  string snapshot_digest_sha256 = 2;
+  repeated string changed_keys = 3;
+  bool rollback = 4;
+  google.protobuf.Timestamp applied_at = 5;
+}
+
+// Published on CMS_CONTROL_EVENTS subject "cms.control.cache.invalidate".
+message CacheInvalidateEvent {
+  string namespace = 1;
+  repeated string keys = 2;
+  google.protobuf.Timestamp invalidated_at = 3;
+}

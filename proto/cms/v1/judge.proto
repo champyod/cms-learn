@@ -1,0 +1,83 @@
+syntax = "proto3";
+
+package cms.v1;
+
+import "cms/v1/common.proto";
+import "google/protobuf/timestamp.proto";
+
+// Judge worker wire contract. The judge holds ZERO direct PostgreSQL credentials and consumes jobs
+// exclusively from NATS JetStream (CMS_JUDGE_JOBS), streaming per-test events to CMS_JUDGE_EVENTS.
+// Workers MUST extend the JetStream ack lease with periodic InProgress heartbeats every 60s
+// (ack_wait_ns / 3) during compilation and execution.
+// Verdicts come strictly from testlib/nsjail/cgroups v2; nothing above testlib re-derives a verdict.
+enum JudgeJobKind {
+  JUDGE_JOB_KIND_UNSPECIFIED = 0;
+  JUDGE_JOB_KIND_SUBMISSION = 1;
+  JUDGE_JOB_KIND_CERTIFICATION = 2;
+  JUDGE_JOB_KIND_GENERATOR_PROBE = 3;
+}
+
+enum JudgeEventKind {
+  JUDGE_EVENT_KIND_UNSPECIFIED = 0;
+  JUDGE_EVENT_KIND_COMPILING = 1;
+  JUDGE_EVENT_KIND_COMPILED = 2;
+  JUDGE_EVENT_KIND_TEST_FINISHED = 3;
+  JUDGE_EVENT_KIND_SUBTASK_FINISHED = 4;
+  JUDGE_EVENT_KIND_RUN_FINISHED = 5;
+  JUDGE_EVENT_KIND_SYSTEM_FAILED = 6;
+}
+
+// Published on CMS_JUDGE_JOBS subjects "cms.judge.jobs.submission", "cms.judge.jobs.certify",
+// and "cms.judge.jobs.probe".
+message JudgeJob {
+  string job_id = 1;
+  JudgeJobKind job_kind = 2;
+  string submission_id = 3;
+  string run_id = 4;
+  TaskVersionRef task_ref = 5;
+  TaskKind task_kind = 6;
+  CheckerKind checker_kind = 7;
+  LanguageId language = 8;
+  ObjectRef source_ref = 9;
+  ObjectRef task_archive_ref = 10;
+  int32 time_limit_ms = 11;
+  int32 memory_used_limit_mb = 12;
+  int32 memory_reserved_limit_mb = 13;
+  int32 compile_time_limit_ms = 14;
+  int32 compile_memory_limit_mb = 15;
+  int64 output_limit_bytes = 16;
+  int64 max_binary_bytes = 17;
+  bool fail_fast_subtask = 18;
+  ScoringMode scoring_mode = 19;
+  string request_id = 20;
+  string traceparent = 21;
+  google.protobuf.Timestamp enqueued_at = 22;
+}
+
+// Published on CMS_JUDGE_EVENTS subject "cms.judge.events.<job_kind>.<job_id>" so non-submission
+// jobs (CERTIFICATION, GENERATOR_PROBE) never produce empty NATS subject tokens.
+// Truncation caps: message <= 4 KiB UTF-8, compiler_output <= 64 KiB UTF-8.
+message JudgeEvent {
+  string job_id = 1;
+  JudgeJobKind job_kind = 2;
+  string submission_id = 3;
+  string run_id = 4;
+  int64 event_seq = 5;
+  JudgeEventKind event_kind = 6;
+  int32 subtask_position = 7;
+  int32 test_ordinal = 8;
+  Verdict verdict = 9;
+  int32 time_ms = 10;
+  int32 memory_kb = 11;
+  double score_fraction = 12;
+  double total_score = 13;
+  double max_score = 14;
+  bool short_circuited = 15;
+  string message = 16;
+  string compiler_output = 17;
+  string sandbox_profile_version = 18;
+  string cgroup_events_summary = 19;
+  string request_id = 20;
+  string traceparent = 21;
+  google.protobuf.Timestamp occurred_at = 22;
+}
