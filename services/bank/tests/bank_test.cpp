@@ -1,0 +1,508 @@
+#include <cms/bank/glicko2.hpp>
+#include <cms/bank/mathml_sanitizer.hpp>
+#include <cms/bank/task_bank.hpp>
+
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <limits>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <sodium.h>
+
+#include <cms/authz/policy.hpp>
+#include <cms/db/pg_pool.hpp>
+
+namespace {
+
+int g_failures = 0;
+
+void expect(bool condition, std::string_view label) {
+  if (!condition) {
+    std::cerr << "FAIL: " << label << '\n';
+    ++g_failures;
+  }
+}
+
+void test_mathml_sanitizer() {
+  const auto xss = cms::bank::render_statement_html(
+      "Hello <script>alert(1)</script><style>body{color:red}</style>"
+      "<iframe src=\"https://evil.example\"></iframe>"
+      "<svg onload=\"alert(2)\"></svg><form action=\"/x\"></form>"
+      "<input type=\"text\" onclick=\"evil()\">"
+      "<p style=\"color:red\" onmouseover=\"x()\">"
+      "<a href=\"javascript:alert(3)\">bad</a>"
+      "<a href=\"data:text/html,hi\">bad2</a>"
+      "<a href=\"vbscript:msgbox(1)\">bad3</a>"
+      "<a href=\"https://example.org/doc\">ok</a></p>"
+      "Inline math $x_i + \\frac{a}{b} \\le \\sqrt{n} \\times \\infty$ "
+      "and block $$\\sum_{i=1}^{n} \\alpha_i \\ge 0$$.");
+  expect(xss.has_value(), "render_statement_html succeeds on mixed markdown and xss");
+  if (xss.has_value()) {
+    expect(xss->find("<script") == std::string::npos, "script tag stripped");
+    expect(xss->find("alert(1)") == std::string::npos, "script content stripped");
+    expect(xss->find("<style") == std::string::npos, "style tag stripped");
+    expect(xss->find("<iframe") == std::string::npos, "iframe stripped");
+    expect(xss->find("<svg") == std::string::npos, "svg stripped");
+    expect(xss->find("<form") == std::string::npos, "form stripped");
+    expect(xss->find("<input") == std::string::npos, "input stripped");
+    expect(xss->find("style=") == std::string::npos, "inline style stripped");
+    expect(xss->find("onmouseover") == std::string::npos, "onmouseover stripped");
+    expect(xss->find("onclick") == std::string::npos, "onclick stripped");
+    expect(xss->find("javascript:") == std::string::npos, "javascript URL stripped");
+    expect(xss->find("data:") == std::string::npos, "data URL stripped");
+    expect(xss->find("vbscript:") == std::string::npos, "vbscript URL stripped");
+    expect(xss->find("rel=\"noopener noreferrer\"") != std::string::npos, "link rel forced");
+    expect(xss->find("https://example.org/doc") != std::string::npos, "https link preserved");
+    expect(xss->find("<math display=\"inline\">") != std::string::npos, "inline mathml emitted");
+    expect(xss->find("<math display=\"block\">") != std::string::npos, "block mathml emitted");
+    expect(xss->find("<mfrac>") != std::string::npos, "frac rendered as mfrac");
+    expect(xss->find("<msqrt>") != std::string::npos, "sqrt rendered as msqrt");
+    expect(xss->find("<munderover>") != std::string::npos, "sum rendered as munderover");
+  }
+
+  const std::string thai = "กำหนดอาร์เรย์จำนวนเต็ม $1 \\le n \\le 200000$ และผลรวม";
+  const auto thai_out = cms::bank::render_statement_html(thai);
+  expect(thai_out.has_value(), "thai UTF-8 renders cleanly");
+  if (thai_out.has_value()) {
+    expect(thai_out->find("กำหนดอาร์เรย์จำนวนเต็ม") != std::string::npos, "thai UTF-8 preserved");
+    expect(thai_out->find("และผลรวม") != std::string::npos, "trailing thai UTF-8 preserved");
+  }
+
+  std::string deep;
+  for (std::size_t i = 0; i < cms::bank::MAX_HTML_NESTING_DEPTH + 4; ++i) {
+    deep += "<div>";
+  }
+  deep += "x";
+  for (std::size_t i = 0; i < cms::bank::MAX_HTML_NESTING_DEPTH + 4; ++i) {
+    deep += "</div>";
+  }
+  const auto deep_res = cms::bank::sanitize_html(deep);
+  expect(!deep_res.has_value(), "excessive nesting rejected");
+}
+
+void test_glicko2_reference_vector() {
+  const cms::bank::GlickoRating player{
+      .rating = 1500.0,
+      .rating_deviation = 200.0,
+      .volatility = 0.06,
+      .sample_count = 0,
+      .updated_at = "",
+  };
+  const std::vector<cms::bank::GlickoOutcome> outcomes{
+      {.opponent_rating = 1400.0, .opponent_rd = 30.0, .score = 1.0},
+      {.opponent_rating = 1550.0, .opponent_rd = 100.0, .score = 0.0},
+      {.opponent_rating = 1700.0, .opponent_rd = 300.0, .score = 0.0},
+  };
+  const auto updated = cms::bank::update_glicko2(player, outcomes, 0.5);
+  expect(updated.has_value(), "Mark Glickman reference vector succeeds");
+  if (updated.has_value()) {
+    expect(std::abs(updated->rating - 1464.06) < 0.05, "Glicko-2 r' matches 1464.06");
+    expect(std::abs(updated->rating_deviation - 151.52) < 0.05, "Glicko-2 RD' matches 151.52");
+    expect(std::abs(updated->volatility - 0.05999) < 0.0001, "Glicko-2 sigma' matches 0.05999");
+    expect(updated->sample_count == 3, "Glicko-2 sample count incremented");
+  }
+
+  cms::bank::GlickoRating bad_nan = player;
+  bad_nan.rating = std::numeric_limits<double>::quiet_NaN();
+  expect(!cms::bank::update_glicko2(bad_nan, outcomes).has_value(), "NaN rating rejected");
+
+  cms::bank::GlickoRating bad_inf = player;
+  bad_inf.rating_deviation = std::numeric_limits<double>::infinity();
+  expect(!cms::bank::update_glicko2(bad_inf, outcomes).has_value(), "Inf RD rejected");
+}
+
+void test_flow_recommender_and_authz() {
+  const cms::bank::GlickoRating overall{.rating = 1300.0,
+                                       .rating_deviation = 120.0,
+                                       .volatility = 0.06,
+                                       .sample_count = 5,
+                                       .updated_at = ""};
+  const std::vector<cms::bank::TopicMastery> topics{
+      {.topic_id = "dp",
+       .rating = {.rating = 1050.0,
+                  .rating_deviation = 150.0,
+                  .volatility = 0.06,
+                  .sample_count = 0,
+                  .updated_at = ""}},
+      {.topic_id = "greedy",
+       .rating = {.rating = 1450.0,
+                  .rating_deviation = 150.0,
+                  .volatility = 0.06,
+                  .sample_count = 0,
+                  .updated_at = ""}},
+  };
+  const std::vector<std::string> stage_topics{"dp", "greedy"};
+  const std::vector<cms::bank::FlowCandidate> candidates{
+      {.task_id = "solved-dp",
+       .task_version = 1,
+       .title_en = "Solved DP",
+       .title_th = "Solved DP",
+       .difficulty = 1200,
+       .topic_ids = {"dp"},
+       .task_kind = "batch",
+       .ownership_mode = "platform_managed",
+       .status = "published",
+       .certification_outcome = "verified",
+       .points = 100},
+      {.task_id = "dp-flow",
+       .task_version = 1,
+       .title_en = "DP Flow",
+       .title_th = "DP Flow",
+       .difficulty = 1200,
+       .topic_ids = {"dp"},
+       .task_kind = "batch",
+       .ownership_mode = "platform_managed",
+       .status = "published",
+       .certification_outcome = "verified",
+       .points = 100},
+      {.task_id = "greedy-flow",
+       .task_version = 1,
+       .title_en = "Greedy Flow",
+       .title_th = "Greedy Flow",
+       .difficulty = 1200,
+       .topic_ids = {"greedy"},
+       .task_kind = "batch",
+       .ownership_mode = "platform_managed",
+       .status = "published",
+       .certification_outcome = "verified",
+       .points = 100},
+      {.task_id = "dp-hard",
+       .task_version = 1,
+       .title_en = "DP Hard",
+       .title_th = "DP Hard",
+       .difficulty = 2200,
+       .topic_ids = {"dp"},
+       .task_kind = "batch",
+       .ownership_mode = "platform_managed",
+       .status = "published",
+       .certification_outcome = "verified",
+       .points = 100},
+  };
+  const std::vector<std::string> solved{"solved-dp"};
+  const auto recs = cms::bank::rank_flow_zone_candidates(
+      overall, topics, stage_topics, candidates, solved, 0.60, 0.75, 5);
+  expect(recs.has_value(), "rank_flow_zone_candidates succeeds");
+  if (recs.has_value()) {
+    expect(recs->size() == 3, "solved task excluded");
+    expect((*recs)[0].task.task_id == "dp-flow", "weakest topic in flow zone ranked first");
+    expect((*recs)[0].focus_topic_id == "dp", "focus topic is dp");
+    expect((*recs)[0].predicted_solve_probability >= 0.60 &&
+               (*recs)[0].predicted_solve_probability <= 0.75,
+           "top recommendation inside [0.60, 0.75]");
+  }
+
+  cms::authz::ActorContext learner;
+  learner.principal_id = "01950000-0000-7000-8000-000000000001";
+  learner.kind = cms::authz::ActorKind::learner;
+  learner.effective_caps.grant(cms::authz::Capability::content_publish);
+  expect(!cms::authz::can_certify_task(learner), "learner cannot certify tasks");
+
+  cms::authz::ActorContext other_svc;
+  other_svc.principal_id = "01950000-0000-7000-8000-000000000002";
+  other_svc.kind = cms::authz::ActorKind::service;
+  other_svc.service_name = "classroom";
+  other_svc.effective_caps.grant(cms::authz::Capability::content_publish);
+  expect(!cms::authz::can_certify_task(other_svc), "non-judge/generator service cannot certify");
+
+  cms::authz::ActorContext judge;
+  judge.principal_id = "01950000-0000-7000-8000-000000000003";
+  judge.kind = cms::authz::ActorKind::service;
+  judge.service_name = "judge";
+  judge.effective_caps.grant(cms::authz::Capability::content_publish);
+  expect(cms::authz::can_certify_task(judge), "judge service can certify");
+}
+
+void run_live_tests(const char* dsn) {
+  cms::db::PoolConfig cfg;
+  cfg.dsn = dsn;
+  cfg.min_connections = 1;
+  cfg.max_connections = 2;
+  cfg.acquire_timeout_ms = 5000;
+  cfg.statement_timeout_ms = 5000;
+  auto pool = cms::db::PgPool::create(cfg);
+  expect(pool.has_value(), "live PG pool created");
+  if (!pool.has_value()) {
+    return;
+  }
+
+  cms::bank::TaskBankService bank{*pool};
+
+  cms::authz::ActorContext author;
+  author.principal_id = "01950000-0000-7000-8000-000000000010";
+  author.kind = cms::authz::ActorKind::admin;
+  author.effective_caps.grant(cms::authz::Capability::content_read);
+  author.effective_caps.grant(cms::authz::Capability::content_write);
+  author.effective_caps.grant(cms::authz::Capability::content_publish);
+
+  cms::authz::ActorContext judge;
+  judge.principal_id = "01950000-0000-7000-8000-000000000020";
+  judge.kind = cms::authz::ActorKind::service;
+  judge.service_name = "judge";
+  judge.effective_caps.grant(cms::authz::Capability::content_read);
+  judge.effective_caps.grant(cms::authz::Capability::content_publish);
+
+  cms::authz::ActorContext learner;
+  learner.principal_id = "01950000-0000-7000-8000-000000000030";
+  learner.kind = cms::authz::ActorKind::learner;
+  learner.org_memberships = {"org-1"};
+  learner.classroom_memberships = {"class-1"};
+  learner.effective_caps.grant(cms::authz::Capability::content_read);
+  expect(bank.upsert_topic(author, {"dp", "Dynamic programming", "การโปรแกรมพลวัต"}).has_value(),
+         "upsert_topic dp");
+  expect(bank.upsert_topic(author, {"prefix-sums", "Prefix sums", "ผลรวมสะสม"}).has_value(),
+         "upsert_topic prefix-sums");
+  expect(bank.upsert_track(author, {"t-usaco", "USACO ladder", "เส้นทางแบบ USACO", 1, {}}).has_value(),
+         "upsert_track t-usaco");
+  expect(bank.upsert_track_stage(
+                 author, {"st-silver", "t-usaco", "Silver", "เงิน", {"dp", "prefix-sums"}, 800, 1600, 1})
+             .has_value(),
+         "upsert_track_stage st-silver");
+
+  const auto tracks = bank.list_tracks();
+  expect(tracks.has_value() && !tracks->empty() && !tracks->front().stages.empty(),
+         "list_tracks returns seeded track and stage");
+
+  const std::string hash_a(64, 'a');
+  const std::string hash_b(64, 'b');
+  const std::string hash_c(64, 'c');
+
+
+  cms::bank::ImportGitTaskInput git_in{
+      .task_id = "git-task",
+      .git_commit_sha = "0123456789abcdef",
+      .title_en = "Git Task",
+      .title_th = "โจทย์กิต",
+      .difficulty = 1100,
+      .topic_ids = {"dp"},
+      .time_limit_ms = 1000,
+      .memory_used_limit_mb = 128,
+      .memory_reserved_limit_mb = 256,
+      .points = 100,
+      .allowed_languages = {"cpp20"},
+      .subtasks_json = "[]",
+      .statement_en_markdown = "Compute $n^2$ <script>bad()</script>",
+      .statement_th_markdown = "จงคำนวณ $n^2$",
+      .archive_bucket = "tasks",
+      .archive_key = "git-task/1.tar.zst",
+      .archive_sha256 = hash_a,
+      .content_hash_sha256 = hash_a,
+  };
+  const auto imp1 = bank.import_git_task(author, git_in);
+  expect(imp1.has_value() && imp1->task_version == 1 && !imp1->unchanged, "initial git import v1");
+  const auto imp2 = bank.import_git_task(author, git_in);
+  expect(imp2.has_value() && imp2->task_version == 1 && imp2->unchanged,
+         "duplicate git import returns unchanged=true");
+
+  cms::bank::DraftRevisionInput draft_in{
+      .task_id = "plat-task",
+      .title_en = "Platform Task",
+      .title_th = "โจทย์แพลตฟอร์ม",
+      .difficulty = 1100,
+      .topic_ids = {"prefix-sums"},
+      .time_limit_ms = 1000,
+      .memory_used_limit_mb = 128,
+      .memory_reserved_limit_mb = 256,
+      .points = 100,
+      .allowed_languages = {"cpp20"},
+      .subtasks_json = "[]",
+      .statement_en_markdown = "Sum $a_i$ <p style=\"color:red\">ok</p>",
+      .statement_th_markdown = "ผลรวม $a_i$",
+      .archive_bucket = "tasks",
+      .archive_key = "plat-task/1.tar.zst",
+      .archive_sha256 = hash_b,
+      .content_hash_sha256 = hash_b,
+  };
+  const auto draft = bank.upsert_draft_revision(author, draft_in);
+  expect(draft.has_value() && draft->ownership_mode == "platform_managed" &&
+             draft->statement_en_html.find("style=") == std::string::npos,
+         "platform_managed draft sanitized");
+
+  cms::bank::ImportGitTaskInput overwrite_in = git_in;
+  overwrite_in.task_id = "plat-task";
+  overwrite_in.content_hash_sha256 = hash_c;
+  expect(!bank.import_git_task(author, overwrite_in).has_value(),
+         "git import refuses to overwrite platform_managed task");
+
+  expect(!bank.record_certification(author, {"plat-task", 1, "verified", "c1", "r1", "[\"ok\"]", "{}"})
+              .has_value(),
+         "non-judge actor rejected by record_certification");
+  expect(!bank.publish_task(author, "plat-task", 1).has_value(),
+         "DB trigger blocks publish without verified certificate");
+
+  const auto cert =
+      bank.record_certification(judge, {"plat-task", 1, "verified", "c1", "run-1", "[\"examples\"]", "{}"});
+  expect(cert.has_value() && cert->outcome == "verified", "judge recorded verified certification");
+  const auto appr = bank.approve_task(author, "plat-task", 1);
+  expect(appr.has_value() && appr->approved, "author approved task");
+  const auto pub = bank.publish_task(author, "plat-task", 1, "req-pub-1", "00-11-22-01");
+  expect(pub.has_value() && pub->status == "published" && !pub->outbox_event_id.empty(),
+         "publish succeeded and enqueued outbox event");
+
+  auto conn = (*pool)->acquire();
+  expect(conn.has_value(), "acquire conn for verification queries");
+  if (conn.has_value()) {
+    const auto outbox = conn->exec(
+        "SELECT subject, payload_proto_type FROM outbox_events"
+        " WHERE subject = 'cms.domain.bank.task_published'");
+    expect(outbox.has_value() && outbox->row_count() == 1 &&
+               outbox->text(0, 1) == "cms.v1.TaskPublishedEvent",
+           "outbox holds cms.domain.bank.task_published row");
+    const auto mutate = conn->exec(
+        "UPDATE task_revisions SET title_en = 'Tampered'"
+        " WHERE task_id = 'plat-task' AND task_version = 1");
+    expect(!mutate.has_value(), "post-publish snapshot mutation blocked by DB trigger");
+  }
+
+  expect(!bank.get_task(learner, "plat-task", 1).has_value(),
+         "ungranted task denied for learner");
+  const auto empty_list = bank.list_visible_tasks(learner);
+  expect(empty_list.has_value() && empty_list->empty(), "ungranted task hidden from listing");
+
+  expect(bank.set_visibility_grant(author, {"plat-task", "classroom", "class-1", true}).has_value(),
+         "classroom allow grant created");
+  const auto visible = bank.list_visible_tasks(learner);
+  expect(visible.has_value() && visible->size() == 1 && (*visible)[0].task_id == "plat-task",
+         "granted task visible to classroom learner");
+
+  expect(bank.set_visibility_grant(author, {"plat-task", "principal", learner.principal_id, false})
+             .has_value(),
+         "explicit principal deny created");
+  const auto denied_after = bank.check_task_access(learner, "plat-task");
+  expect(denied_after.has_value() && !denied_after->allowed, "explicit deny overrides allow");
+
+  expect(bank.set_visibility_grant(author, {"plat-task", "principal", learner.principal_id, true})
+             .has_value(),
+         "re-allow learner for recommender check");
+
+  cms::authz::ActorContext submission;
+  submission.principal_id = "01950000-0000-7000-8000-000000000050";
+  submission.kind = cms::authz::ActorKind::service;
+  submission.service_name = "submission";
+  submission.effective_caps.grant(cms::authz::Capability::content_write);
+  const auto outcome = cms::bank::record_outcome_for_mastery(
+      submission, **pool, {
+                  .idempotency_key = "idem-1",
+                  .caller_service = "submission",
+                  .principal_id = learner.principal_id,
+                  .task_id = "plat-task",
+                  .task_version = 1,
+                  .normalized_score = 1.0,
+              });
+  expect(outcome.has_value() && !outcome->replayed && outcome->updated_overall.sample_count == 1 &&
+             outcome->updated_topics.size() == 1,
+         "record_outcome_for_mastery updated overall and topic ratings");
+  const auto replay = cms::bank::record_outcome_for_mastery(
+      submission, **pool, {
+                  .idempotency_key = "idem-1",
+                  .caller_service = "submission",
+                  .principal_id = learner.principal_id,
+                  .task_id = "plat-task",
+                  .task_version = 1,
+                  .normalized_score = 1.0,
+              });
+  expect(replay.has_value() && replay->replayed, "idempotency key replayed mastery update");
+  const auto mismatch_outcome = cms::bank::record_outcome_for_mastery(
+      submission, **pool, {
+                  .idempotency_key = "idem-1",
+                  .caller_service = "submission",
+                  .principal_id = learner.principal_id,
+                  .task_id = "plat-task",
+                  .task_version = 1,
+                  .normalized_score = 0.0,
+              });
+  expect(!mismatch_outcome.has_value() && mismatch_outcome.error().code == cms::ErrorCode::conflict,
+         "idempotency key reused with a different payload is rejected");
+
+  cms::bank::RecommendTasksRequest rec_req;
+  rec_req.principal_id = learner.principal_id;
+  rec_req.track_id = "t-usaco";
+  rec_req.stage_id = "st-silver";
+  rec_req.limit = 5;
+  const auto recs = cms::bank::recommend_next_tasks(**pool, learner, rec_req);
+  expect(recs.has_value() && recs->size() == 1 && (*recs)[0].task.task_id == "plat-task",
+         "live recommend_next_tasks returned visible published task");
+
+  const std::vector<std::string> foreign_class{"other-class"};
+  const auto denied_for_learner = bank.check_task_access(learner, "plat-task", foreign_class);
+  expect(!denied_for_learner.has_value() &&
+             denied_for_learner.error().code == cms::ErrorCode::permission_denied,
+         "caller classroom id outside actor membership is rejected");
+  cms::authz::ActorContext mismatch = learner;
+  mismatch.principal_id = "01950000-0000-7000-8000-000000000031";
+  expect(!cms::bank::recommend_next_tasks(**pool, mismatch, rec_req).has_value(),
+         "recommend_next_tasks rejects principal mismatch for non-service actor");
+
+  cms::authz::ActorContext service_reader;
+  service_reader.principal_id = "01950000-0000-7000-8000-000000000040";
+  service_reader.kind = cms::authz::ActorKind::service;
+  service_reader.service_name = "classroom";
+  service_reader.effective_caps.grant(cms::authz::Capability::content_read);
+  expect(bank.set_visibility_grant(author, {"plat-task", "principal", service_reader.principal_id, false})
+             .has_value(),
+         "explicit deny for service principal created");
+  const auto service_denied = bank.check_task_access(service_reader, "plat-task");
+  expect(service_denied.has_value() && !service_denied->allowed,
+         "explicit deny overrides service content:read");
+
+  cms::bank::DraftRevisionInput draft2 = draft_in;
+  draft2.task_id = "plat-task";
+  draft2.content_hash_sha256 = hash_c;
+  const auto newer_draft = bank.upsert_draft_revision(author, draft2);
+  expect(newer_draft.has_value() && newer_draft->task_version == 2,
+         "newer draft revision created for published task");
+  const auto learner_latest = bank.get_task(learner, "plat-task");
+  expect(learner_latest.has_value() && learner_latest->task_version == 1 &&
+             learner_latest->status == "published",
+         "learner still sees published revision 1 when revision 2 is a draft");
+  expect(bank.set_visibility_grant(author, {"plat-task", "public", "", true}).has_value(),
+         "public grant for author preview check");
+  const auto author_latest = bank.get_task(author, "plat-task");
+  expect(author_latest.has_value() && author_latest->task_version == 2,
+         "author with content:write previews latest draft revision");
+
+  expect(bank.set_visibility_grant(author, {"plat-task", "principal", learner.principal_id, false})
+             .has_value(),
+         "re-deny learner before account close");
+  cms::authz::ActorContext eraser;
+  eraser.principal_id = "01950000-0000-7000-8000-000000000060";
+  eraser.kind = cms::authz::ActorKind::service;
+  eraser.service_name = "identity";
+  eraser.effective_caps.grant(cms::authz::Capability::user_write);
+  expect(!cms::bank::handle_account_closed(learner, **pool, learner.principal_id).has_value(),
+         "learner cannot erase mastery");
+  expect(cms::bank::handle_account_closed(eraser, **pool, learner.principal_id).has_value(),
+         "account_closed deletes mastery ratings");
+  const auto after_close = cms::bank::get_mastery_profile(learner, **pool, learner.principal_id);
+  expect(after_close.has_value() && after_close->overall.sample_count == 0 &&
+             after_close->topics.empty(),
+         "mastery profile empty after account_closed");
+}
+
+}  // namespace
+
+int main() {
+  if (sodium_init() < 0) {
+    std::cerr << "FAIL: sodium_init failed\n";
+    return 1;
+  }
+  test_mathml_sanitizer();
+  test_glicko2_reference_vector();
+  test_flow_recommender_and_authz();
+
+  const char* dsn = std::getenv("CMS_WAVE3_BANK_DSN");
+  if (dsn != nullptr && dsn[0] != '\0') {
+    run_live_tests(dsn);
+  } else {
+    std::cout << "bank_test: live PG tests skipped (CMS_WAVE3_BANK_DSN not set)\n";
+  }
+
+  if (g_failures > 0) {
+    std::cerr << "bank_test: " << g_failures << " failure(s)\n";
+    return 1;
+  }
+  std::cout << "bank_test: PASS\n";
+  return 0;
+}
