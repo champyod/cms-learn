@@ -10,6 +10,7 @@ export interface UiStrings {
   nav_search: string;
   nav_search_label: string;
   nav_sign_in: string;
+  nav_sign_out: string;
   nav_level: string;
   level_name: string;
   any_level_label: string;
@@ -27,6 +28,7 @@ const EN: UiStrings = {
   nav_search: "Search tasks",
   nav_search_label: "Search tasks",
   nav_sign_in: "Sign in",
+  nav_sign_out: "Sign out",
   nav_level: "Level",
   level_name: "Camp 1",
   any_level_label: "All levels",
@@ -46,6 +48,7 @@ const TH: UiStrings = {
   nav_search: "ค้นหาโจทย์",
   nav_search_label: "ค้นหาโจทย์",
   nav_sign_in: "เข้าสู่ระบบ",
+  nav_sign_out: "ออกจากระบบ",
   nav_level: "ระดับ",
   level_name: "ค่าย 1",
   any_level_label: "ทุกระดับ",

@@ -525,8 +525,17 @@ export const taskListFixture: Record<Locale, TaskListFixture> = {
       { id: "toi-ioi", title: "TOI-IOI", band: "2500–3500", value: "2500-3500", is_chosen: false },
     ],
     topics: [
-      { id: "complexity", label: "ความซับซ้อน", is_chosen: true, href: "/tasks?topic:io=on&level=1500-1800" },
-      { id: "io", label: "การรับเข้าและส่งออก", is_chosen: true, href: "/tasks?topic:complexity=on&level=1500-1800" },
+      { id: "complexity", label: "ความซับซ้อนของเวลาและหน่วยความจำ", is_chosen: true, href: "/tasks?topic:io=on&level=1500-1800" },
+      { id: "io", label: "การรับส่งข้อมูล", is_chosen: true, href: "/tasks?topic:complexity=on&level=1500-1800" },
+      { id: "simulation", label: "การจำลอง", is_chosen: false, href: "/tasks?topic:complexity=on&topic:io=on&topic:simulation=on&level=1500-1800" },
+      { id: "sorting", label: "การเรียงลำดับ", is_chosen: false, href: "/tasks?topic:complexity=on&topic:io=on&topic:sorting=on&level=1500-1800" },
+      { id: "binary-search", label: "การค้นหาแบบทวิภาค", is_chosen: false, href: "/tasks?topic:complexity=on&topic:io=on&topic:binary-search=on&level=1500-1800" },
+      { id: "prefix-sums", label: "ผลรวมสะสม", is_chosen: false, href: "/tasks?topic:complexity=on&topic:io=on&topic:prefix-sums=on&level=1500-1800" },
+      { id: "two-pointers", label: "สองตัวชี้", is_chosen: false, href: "/tasks?topic:complexity=on&topic:io=on&topic:two-pointers=on&level=1500-1800" },
+      { id: "greedy", label: "การเลือกแบบละโมบ", is_chosen: false, href: "/tasks?topic:complexity=on&topic:io=on&topic:greedy=on&level=1500-1800" },
+      { id: "dp", label: "การโปรแกรมพลวัต", is_chosen: false, href: "/tasks?topic:complexity=on&topic:io=on&topic:dp=on&level=1500-1800" },
+      { id: "bfs", label: "การค้นหาแบบกว้าง", is_chosen: false, href: "/tasks?topic:complexity=on&topic:io=on&topic:bfs=on&level=1500-1800" },
+      { id: "dfs", label: "การค้นหาแบบลึก", is_chosen: false, href: "/tasks?topic:complexity=on&topic:io=on&topic:dfs=on&level=1500-1800" },
     ],
     tasks: [
       {
@@ -592,8 +601,17 @@ export const taskListFixture: Record<Locale, TaskListFixture> = {
       { id: "toi-ioi", title: "TOI-IOI", band: "2500–3500", value: "2500-3500", is_chosen: false },
     ],
     topics: [
-      { id: "complexity", label: "Complexity", is_chosen: true, href: "/tasks?topic:io=on&level=1500-1800" },
-      { id: "io", label: "Input and output", is_chosen: true, href: "/tasks?topic:complexity=on&level=1500-1800" },
+      { id: "complexity", label: "Time & memory complexity", is_chosen: true, href: "/tasks?topic:io=on&level=1500-1800" },
+      { id: "io", label: "Input / output", is_chosen: true, href: "/tasks?topic:complexity=on&level=1500-1800" },
+      { id: "simulation", label: "Simulation", is_chosen: false, href: "/tasks?topic:complexity=on&topic:io=on&topic:simulation=on&level=1500-1800" },
+      { id: "sorting", label: "Sorting", is_chosen: false, href: "/tasks?topic:complexity=on&topic:io=on&topic:sorting=on&level=1500-1800" },
+      { id: "binary-search", label: "Binary search", is_chosen: false, href: "/tasks?topic:complexity=on&topic:io=on&topic:binary-search=on&level=1500-1800" },
+      { id: "prefix-sums", label: "Prefix sums", is_chosen: false, href: "/tasks?topic:complexity=on&topic:io=on&topic:prefix-sums=on&level=1500-1800" },
+      { id: "two-pointers", label: "Two pointers", is_chosen: false, href: "/tasks?topic:complexity=on&topic:io=on&topic:two-pointers=on&level=1500-1800" },
+      { id: "greedy", label: "Greedy", is_chosen: false, href: "/tasks?topic:complexity=on&topic:io=on&topic:greedy=on&level=1500-1800" },
+      { id: "dp", label: "Dynamic programming", is_chosen: false, href: "/tasks?topic:complexity=on&topic:io=on&topic:dp=on&level=1500-1800" },
+      { id: "bfs", label: "Breadth-first search", is_chosen: false, href: "/tasks?topic:complexity=on&topic:io=on&topic:bfs=on&level=1500-1800" },
+      { id: "dfs", label: "Depth-first search", is_chosen: false, href: "/tasks?topic:complexity=on&topic:io=on&topic:dfs=on&level=1500-1800" },
     ],
     tasks: [
       {
@@ -897,7 +915,19 @@ export interface AdminFixture {
   create_admin_label: string;
   approve_label: string;
   revoke_admin_label: string;
+  close_account_label: string;
+  close_account_lede: string;
+  close_account_submit_label: string;
   issue_verification_label: string;
+  publish_task_label: string;
+  approve_task_label: string;
+  comparisons_link_label: string;
+  generate_link_label: string;
+  models_link_label: string;
+  orgs_link_label: string;
+  task_id_label: string;
+  task_version_label: string;
+  job_id_label: string;
   grant_role_label: string;
   role_name_label: string;
   roles: RoleFixture[];
@@ -941,7 +971,19 @@ export const adminFixture: Record<Locale, AdminFixture> = {
     create_admin_label: "สร้างบัญชีผู้ดูแล",
     approve_label: "อนุมัติผู้เรียน",
     revoke_admin_label: "เพิกถอนผู้ดูแล",
+    close_account_label: "ปิดบัญชีผู้เรียน",
+    close_account_lede: "การปิดบัญชีจะลบชื่อผู้ใช้ อีเมล รหัสผ่าน และระดับออกถาวร แต่คงรายการส่งคำตอบไว้เป็นหลักฐาน",
+    close_account_submit_label: "ปิดบัญชีถาวร",
     issue_verification_label: "ออกรหัสยืนยัน",
+    publish_task_label: "เผยแพร่โจทย์",
+    approve_task_label: "อนุมัติโจทย์ที่สร้าง",
+    comparisons_link_label: "ตรวจความคล้าย",
+    generate_link_label: "สร้างโจทย์",
+    models_link_label: "โมเดล",
+    orgs_link_label: "โรงเรียน",
+    task_id_label: "รหัสโจทย์",
+    task_version_label: "เวอร์ชัน",
+    job_id_label: "รหัสงาน",
     grant_role_label: "ให้บทบาท",
     role_name_label: "ชื่อบทบาท",
     roles: [
@@ -980,7 +1022,19 @@ export const adminFixture: Record<Locale, AdminFixture> = {
     create_admin_label: "Create an administrator account",
     approve_label: "Approve a learner",
     revoke_admin_label: "Revoke an administrator",
+    close_account_label: "Close a learner account",
+    close_account_lede: "Closing removes the handle, email, password, and level permanently. Submissions stay attached as the record.",
+    close_account_submit_label: "Close account",
     issue_verification_label: "Issue a verification code",
+    publish_task_label: "Publish a task",
+    approve_task_label: "Approve a generated task",
+    comparisons_link_label: "Comparisons",
+    generate_link_label: "Generate",
+    models_link_label: "Models",
+    orgs_link_label: "Schools",
+    task_id_label: "Task id",
+    task_version_label: "Version",
+    job_id_label: "Job id",
     grant_role_label: "Grant a role",
     role_name_label: "Role name",
     roles: [

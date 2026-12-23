@@ -108,6 +108,21 @@ auto render_signup(const std::string& template_root, const Locale& locale,
   return html_response(*page, status);
 }
 
+auto render_verify(const std::string& template_root, const Locale& locale,
+                   std::string_view site_name, std::string_view site_tagline,
+                   std::string_view site_base_url, std::string_view site_contact_email,
+                   VerifyState state, std::string_view message, drogon::HttpStatusCode status)
+    -> drogon::HttpResponsePtr {
+  const auto page =
+      render_page(template_root, "verify.html",
+                  verify_model(locale, site_name, state, message, site_tagline, site_base_url,
+                               site_contact_email));
+  if (!page) {
+    return text_response(std::string{INTERNAL_ERROR_BODY}, drogon::k500InternalServerError);
+  }
+  return html_response(*page, status);
+}
+
 auto session_cookie(std::string_view session_id, int max_age_seconds, bool is_secure)
     -> drogon::Cookie {
   auto cookie = drogon::Cookie{std::string{SESSION_COOKIE}, std::string{session_id}};
@@ -282,12 +297,19 @@ auto register_auth_routes(const std::shared_ptr<SettingsStore>& store,
 
   app.registerHandler(
       "/verify",
-      [database_config, store](
+      [database_config, store, template_root = std::string{template_root}](
           const drogon::HttpRequestPtr& request,
           std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+        const auto locale = choose_locale(request->getParameter("lang"),
+                                          request->getHeader("accept-language"),
+                                          site_locale_default_of(*store),
+                                          site_locales_of(*store));
         const auto token = request->getParameter("token");
         if (token.empty()) {
-          callback(text_response("the verification link carries no token", drogon::k400BadRequest));
+          callback(render_verify(template_root, locale, site_name_of(*store),
+                                 site_tagline_of(*store), site_base_url_of(*store),
+                                 site_contact_email_of(*store), VerifyState::error,
+                                 "the verification link carries no token", drogon::k400BadRequest));
           return;
         }
         const auto settings = store->load();
@@ -299,11 +321,17 @@ auto register_auth_routes(const std::shared_ptr<SettingsStore>& store,
         auto database = db::connection{database_config};
         const auto verified = verify_email(database, *settings, token);
         if (!verified) {
-          callback(text_response(verified.error().message, drogon::k400BadRequest));
+          callback(render_verify(template_root, locale, site_name_of(*store),
+                                 site_tagline_of(*store), site_base_url_of(*store),
+                                 site_contact_email_of(*store), VerifyState::error,
+                                 verified.error().message, drogon::k400BadRequest));
           return;
         }
-        callback(redirect(std::string{SIGN_IN_PATH} + "?verified=" +
-                          (*verified ? "active" : "pending")));
+        callback(render_verify(template_root, locale, site_name_of(*store),
+                               site_tagline_of(*store), site_base_url_of(*store),
+                               site_contact_email_of(*store),
+                               *verified ? VerifyState::ok : VerifyState::pending, {},
+                               drogon::k200OK));
       },
       {drogon::Get});
 

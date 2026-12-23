@@ -121,4 +121,50 @@ auto signup_model(const Locale& locale, std::string_view site_name, std::string_
   return data;
 }
 
+auto verify_model(const Locale& locale, std::string_view site_name, VerifyState state,
+                  std::string_view message, std::string_view site_tagline,
+                  std::string_view site_base_url, std::string_view site_contact_email)
+    -> nlohmann::json {
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url,
+                          site_contact_email);
+  data["canonical_href"] = site_base_url.empty() ? std::string{}
+                                                 : std::string{site_base_url} + "/verify";
+  data["has_canonical"] = !site_base_url.empty();
+  data["heading"] = label(locale, "Email verification", {{"th", "การยืนยันอีเมล"}});
+  data["is_ok"] = state == VerifyState::ok;
+  data["is_pending"] = state == VerifyState::pending;
+  data["is_error"] = state == VerifyState::error;
+  if (state == VerifyState::ok) {
+    data["state_label"] = label(locale, "verified", {{"th", "ยืนยันแล้ว"}});
+    data["message"] =
+        message.empty()
+            ? label(locale, "Your email address is verified. You can sign in now.",
+                    {{"th", "อีเมลของคุณได้รับการยืนยันแล้ว สามารถเข้าสู่ระบบได้ทันที"}})
+            : std::string{message};
+    data["primary_href"] = "/signin?verified=active";
+  } else if (state == VerifyState::pending) {
+    data["state_label"] = label(locale, "pending approval", {{"th", "รออนุมัติ"}});
+    data["message"] =
+        message.empty()
+            ? label(locale,
+                    "Your email address is verified. An operator must approve your account before "
+                    "you can sign in.",
+                    {{"th", "อีเมลของคุณได้รับการยืนยันแล้ว ผู้ดูแลต้องอนุมัติบัญชีก่อนจึงจะเข้าสู่ระบบได้"}})
+            : std::string{message};
+    data["primary_href"] = "/signin?verified=pending";
+  } else {
+    data["state_label"] = label(locale, "refused", {{"th", "ไม่สำเร็จ"}});
+    data["message"] =
+        message.empty()
+            ? label(locale, "The verification link is missing or invalid.",
+                    {{"th", "ลิงก์ยืนยันอีเมลไม่ครบหรือไม่ถูกต้อง"}})
+            : std::string{message};
+    data["primary_href"] = "/signin";
+  }
+  data["primary_label"] = label(locale, "Continue to sign in", {{"th", "ไปหน้าเข้าสู่ระบบ"}});
+  data["secondary_href"] = "/signup";
+  data["secondary_label"] = label(locale, "Back to sign up", {{"th", "กลับไปหน้าสมัครสมาชิก"}});
+  return data;
+}
+
 }  // namespace cms::api

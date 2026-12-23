@@ -72,9 +72,25 @@ export function TopBar({ mode, site_name }: TopBarProps) {
             />
           </form>
 
-          <a className="tb-signin" href="/signin">
-            {slot(mode, "nav.sign_in", ui.nav_sign_in)}
-          </a>
+          {mode === "template" ? (
+            <>
+              {when(mode, "is_signed_in")}
+              <form className="tb-signout-form" action="/signout" method="post">
+                <button type="submit" className="tb-signout">
+                  {slot(mode, "nav.sign_out", ui.nav_sign_out)}
+                </button>
+              </form>
+              {otherwise(mode)}
+              <a className="tb-signin" href="/signin">
+                {slot(mode, "nav.sign_in", ui.nav_sign_in)}
+              </a>
+              {endWhen(mode)}
+            </>
+          ) : (
+            <a className="tb-signin" href="/signin">
+              {slot(mode, "nav.sign_in", ui.nav_sign_in)}
+            </a>
+          )}
 
           {when(mode, "has_level_meter")}
           <details className="tb-camp">

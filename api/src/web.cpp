@@ -45,6 +45,7 @@ struct Words {
   std::string_view tasks;
   std::string_view settings;
   std::string_view sign_in;
+  std::string_view sign_out;
   std::string_view notice;
   std::string_view heading;
   std::string_view lede;
@@ -111,6 +112,7 @@ constexpr Words THAI_WORDS{.curriculum = "หลักสูตร",
                            .tasks = "แบบฝึกหัดทั้งหมด",
                            .settings = "ตั้งค่า",
                            .sign_in = "เข้าสู่ระบบ",
+                           .sign_out = "ออกจากระบบ",
                            .notice = "เนื้อหาภาษาไทยและอังกฤษอยู่ในหน้าเดียวกัน",
                            .heading = "หลักสูตร",
                            .lede = "เลือกเส้นทางและเริ่มจากขั้นที่ตรงกับคุณ",
@@ -179,6 +181,7 @@ constexpr Words ENGLISH_WORDS{.curriculum = "Curriculum",
                               .tasks = "All tasks",
                               .settings = "Settings",
                               .sign_in = "Sign in",
+                              .sign_out = "Sign out",
                               .notice = "Thai and English share one page",
                               .heading = "Curriculum",
                               .lede = "Pick a route and start at the stage that fits you",
@@ -421,14 +424,15 @@ auto shell_model(const Locale& locale, std::string_view site_name, const LevelVi
   data["has_contact_email"] = !site_contact_email.empty();
   data["contact_href"] =
       site_contact_email.empty() ? std::string{} : std::string{"mailto:"} + std::string{site_contact_email};
-  data["is_signed_in"] = false;
+  data["is_signed_in"] = levels.is_learner;
   data["nav"] = {{"curriculum", std::string{words.curriculum}},
                  {"tasks", std::string{words.tasks}},
                  {"settings", std::string{words.settings}},
                  {"level", std::string{words.level}},
                  {"search", std::string{words.nav_search}},
                  {"search_label", std::string{words.nav_search_label}},
-                 {"sign_in", std::string{words.sign_in}}};
+                 {"sign_in", std::string{words.sign_in}},
+                 {"sign_out", std::string{words.sign_out}}};
   data["footer"] = {{"notice", std::string{words.notice}}};
 
   // The meter is the shell's: the four rungs, the one this learner has chosen, and whether the request

@@ -50,4 +50,12 @@ enum class SigninNotice : std::uint8_t { none, registered, verified, approval_pe
                                           std::string_view site_base_url = {},
                                           std::string_view site_contact_email = {});
 
+enum class VerifyState : std::uint8_t { ok, pending, error };
+
+[[nodiscard]] nlohmann::json verify_model(const Locale& locale, std::string_view site_name,
+                                          VerifyState state, std::string_view message = {},
+                                          std::string_view site_tagline = {},
+                                          std::string_view site_base_url = {},
+                                          std::string_view site_contact_email = {});
+
 }  // namespace cms::api

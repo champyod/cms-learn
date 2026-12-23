@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { createBrowserRouter, RouterProvider, useSearchParams } from "react-router";
+import { createBrowserRouter, RouterProvider, useLocation, useSearchParams } from "react-router";
 import { pages, type PageComponent } from "./render.tsx";
 import { LocaleProvider, useLocale } from "./locale.tsx";
 
@@ -53,18 +53,49 @@ function Index() {
   );
 }
 
+// Resolves a pathname to a page in `pages` dynamically:
+// /admin -> admin_home
+// /admin/tasks/new -> admin_task_form
+// /admin/approve-task -> admin_approve_task
+// /tasks/range-sum-query -> task
+// /tasks -> tasks
+function resolvePageName(pathname: string): string {
+  const clean = pathname.replace(/^\/+|\/+$/g, "");
+  if (!clean) return "home";
+
+  const direct = clean.replace(/[-\/]/g, "_");
+  if (direct in pages) return direct;
+
+  if (clean === "admin") return "admin_home";
+  if (clean === "admin/tasks/new") return "admin_task_form";
+  if (clean.startsWith("tasks/")) return "task";
+
+  const snake = clean.replace(/-/g, "_").replace(/\//g, "_");
+  if (snake in pages) return snake;
+
+  const firstSeg = clean.split("/")[0];
+  if (firstSeg in pages) return firstSeg;
+
+  return "home";
+}
+
+function DynamicPage() {
+  const [params] = useSearchParams();
+  const location = useLocation();
+  const locale = useLocale();
+  const pageName = resolvePageName(location.pathname);
+  const Page = pages[pageName] ?? pages.home;
+  return (
+    <LocaleProvider>
+      <PreviewScripts />
+      <LocalePage name={pageName} Page={Page} />
+    </LocaleProvider>
+  );
+}
+
 const routes = [
-  { path: "/", element: <PreviewRoute name="home" /> },
   { path: "/_index", element: <Index /> },
-  ...Object.entries(pages).map(([name, Page]: [string, PageComponent]) => ({
-    path: `/${name}`,
-    element: (
-      <LocaleProvider>
-        <PreviewScripts />
-        <LocalePage name={name} Page={Page} />
-      </LocaleProvider>
-    ),
-  })),
+  { path: "*", element: <DynamicPage /> },
 ];
 
 function PreviewRoute({ name }: { name: string }) {

@@ -2,6 +2,7 @@
 //
 // The rungs the filter offers are the rows the shell's meter draws (the server reads both from the same
 // level table), so this page holds no copy of a band: the words and the numbers arrive in the model.
+import { useState } from "react";
 import { endWhen, otherwise, slot, when, type Mode } from "../slots.ts";
 import type {
   DifficultySquare,
@@ -174,11 +175,22 @@ export function Tasks({ mode, data }: { mode: Mode; data: TaskListFixture }) {
 }
 
 function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
-  // The port renders this page with no router, so the query is read from the location directly and a
-  // filter click assigns it back; the browser navigation re-renders the page with the new query.
   const params = new URLSearchParams(mode === "template" ? "" : window.location.search);
   const level = params.get("level") ?? "";
-  const chosenTopics = params.getAll("topic").filter((topic) => topic !== "");
+  const [chosenTopics, setChosenTopics] = useState<string[]>(() => {
+    if (mode === "template") {
+      return [];
+    }
+    const fromQuery: string[] = [];
+    params.forEach((value, key) => {
+      if (key.startsWith("topic:") && value !== "") {
+        fromQuery.push(key.slice("topic:".length));
+      } else if (key === "topic" && value !== "") {
+        fromQuery.push(value);
+      }
+    });
+    return fromQuery.length > 0 ? fromQuery : data.topics.filter((topic) => topic.is_chosen).map((topic) => topic.id);
+  });
   const setLevel = (value: string) => {
     const next = new URLSearchParams(window.location.search);
     if (value === "") {
@@ -189,17 +201,22 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
     window.location.search = next.toString();
   };
   const toggleTopic = (id: string) => {
-    const next = new URLSearchParams(window.location.search);
-    const current = next.getAll("topic");
-    next.delete("topic");
-    const updated = current.includes(id) ? current.filter((topic) => topic !== id) : [...current, id];
-    for (const topic of updated) next.append("topic", topic);
-    window.location.search = next.toString();
+    setChosenTopics((current) =>
+      current.includes(id) ? current.filter((topic) => topic !== id) : [...current, id],
+    );
   };
   const stage = params.get("stage");
   const hasStage = stage !== null && stage !== "";
   const showStage = mode === "template" || hasStage;
-  const tasks = mode === "template" ? data.tasks : data.tasks.filter((task) => chosenTopics.length === 0 || chosenTopics.some((topic) => task.topics.some((tag) => tag.id === topic)));
+  const chosenList = mode === "template" ? data.topics.filter((topic) => topic.is_chosen) : data.topics.filter((topic) => chosenTopics.includes(topic.id));
+  const unchosenList = mode === "template" ? data.topics.filter((topic) => !topic.is_chosen) : data.topics.filter((topic) => !chosenTopics.includes(topic.id));
+  const activeTopicsLine = mode === "template" ? data.topics_line : chosenList.length > 0 ? chosenList.map((topic) => topic.id).join(", ") : data.topics_line;
+  const tasks =
+    mode === "template"
+      ? data.tasks
+      : data.tasks.filter(
+          (task) => chosenTopics.length === 0 || chosenTopics.some((topic) => task.topics.some((tag) => tag.id === topic)),
+        );
 
   return (
     <>
@@ -267,11 +284,16 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
               className="flex flex-wrap gap-1.5 text-sm list-none p-0 m-0"
               alias="token"
               collection="chosen_topics"
-              items={data.topics.filter((topic) => topic.is_chosen)}
+              items={chosenList}
               placeholder={placeholderTopic}
             >
               {(topic) => (
                 <li>
+                  <input
+                    type="hidden"
+                    name={"topic:" + slot(mode, "token.id", topic.id)}
+                    value="on"
+                  />
                   <a
                     className="tag-chip is-selected"
                     href={slot(mode, "token.href", "/tasks")}
@@ -296,12 +318,12 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
               className="grid gap-1.5 text-sm list-none p-0 m-0"
               alias="topic"
               collection="unchosen_topics"
-              items={data.topics.filter((topic) => !topic.is_chosen)}
+              items={unchosenList}
               placeholder={placeholderTopic}
             >
               {(topic) => (
                 <li>
-                  <label className="flex items-center gap-2 cursor-pointer">
+                  <label className="flex items-start gap-2 cursor-pointer">
                     <input
                       type="checkbox"
                       is-="checkbox"
@@ -310,7 +332,7 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
                       checked={mode === "template" ? undefined : chosenTopics.includes(topic.id)}
                       onChange={mode === "template" ? undefined : () => toggleTopic(topic.id)}
                     />
-                    {slot(mode, "topic.label", topic.label)}
+                    <span>{slot(mode, "topic.label", topic.label)}</span>
                   </label>
                 </li>
               )}
@@ -326,7 +348,7 @@ function Body({ mode, data }: { mode: Mode; data: TaskListFixture }) {
           <p className="mb-4 text-sm opacity-70">
             {slot(mode, "current_label", data.current_label)}:{" "}
             {slot(mode, "filter_level_name", data.filter_level_name)} &middot;{" "}
-            {slot(mode, "topics_line", data.topics_line)}
+            {slot(mode, "topics_line", activeTopicsLine)}
           </p>
 
           {mode === "template" ? (

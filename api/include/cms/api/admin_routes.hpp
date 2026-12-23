@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cms/api/actor.hpp>
+#include <cms/api/classroom_comparison.hpp>
 #include <cms/api/task_plan.hpp>
 #include <cms/object_store.hpp>
 #include <cms/api/admin_actions.hpp>
@@ -63,6 +64,49 @@ struct OrganisationRow {
 
 /// @brief The panel's schools page: the list an administrator adds to, and the signup form reads.
 inline constexpr std::string_view ORGANISATIONS_PATH = "/admin/orgs";
+inline constexpr std::string_view COMPARISONS_PATH = "/admin/comparisons";
+inline constexpr std::string_view PUBLISH_PATH = "/admin/publish";
+inline constexpr std::string_view APPROVE_TASK_PATH = "/admin/approve-task";
+inline constexpr std::string_view CLOSE_ACCOUNT_PATH = "/admin/close-account";
+
+struct ComparisonPage {
+  std::string classroom;
+  std::string task;
+  std::string version;
+  bool has_query{false};
+  std::string error_message;
+  std::vector<ComparisonRow> pairs;
+};
+
+struct PanelActionForm {
+  std::string csrf_token;
+  std::string notice;
+  std::string message;
+};
+
+[[nodiscard]] nlohmann::json comparisons_model(const Locale& locale, std::string_view site_name,
+                                               const ComparisonPage& page,
+                                               std::string_view site_tagline = {},
+                                               std::string_view site_base_url = {},
+                                               std::string_view site_contact_email = {});
+
+[[nodiscard]] nlohmann::json publish_model(const Locale& locale, std::string_view site_name,
+                                           const PanelActionForm& form,
+                                           std::string_view site_tagline = {},
+                                           std::string_view site_base_url = {},
+                                           std::string_view site_contact_email = {});
+
+[[nodiscard]] nlohmann::json approve_task_model(const Locale& locale, std::string_view site_name,
+                                                const PanelActionForm& form,
+                                                std::string_view site_tagline = {},
+                                                std::string_view site_base_url = {},
+                                                std::string_view site_contact_email = {});
+
+[[nodiscard]] nlohmann::json close_account_model(const Locale& locale, std::string_view site_name,
+                                                 const PanelActionForm& form,
+                                                 std::string_view site_tagline = {},
+                                                 std::string_view site_base_url = {},
+                                                 std::string_view site_contact_email = {});
 
 /// @brief Builds the model `admin_orgs.html` renders from.
 /// @param site_tagline The installation's own tagline; empty renders no tagline in the header.

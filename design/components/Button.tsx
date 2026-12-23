@@ -1,5 +1,5 @@
 export interface ButtonProps {
-  variant?: "primary" | "ghost" | "outline" | "link";
+  variant?: "primary" | "ghost" | "outline" | "danger" | "link";
   size?: "xs" | "sm" | "md";
   type?: "button" | "submit";
   href?: string;

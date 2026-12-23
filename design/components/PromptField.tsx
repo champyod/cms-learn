@@ -4,10 +4,12 @@ export interface PromptFieldProps {
   mode: Mode;
   name: string;
   label: string;
-  type?: "text" | "email" | "password" | "search";
+  type?: "text" | "email" | "password" | "search" | "number";
   autoComplete?: string;
   isRequired?: boolean;
   placeholder?: string;
+  defaultValue?: string;
+  className?: string;
 }
 
 export function PromptField({
@@ -18,10 +20,13 @@ export function PromptField({
   autoComplete,
   isRequired = false,
   placeholder,
+  defaultValue,
+  className = "",
 }: PromptFieldProps) {
   const id = "field-" + name;
+  const rootClass = className === "" ? "block" : `block ${className}`;
   return (
-    <label className="block" htmlFor={id}>
+    <label className={rootClass} htmlFor={id}>
       <span className="label-text">{label}</span>
       <span className="prompt-line mt-1">
         <span className="prompt-mark" aria-hidden="true">
@@ -35,6 +40,7 @@ export function PromptField({
           required={isRequired ? true : undefined}
           spellCheck={type === "text" ? false : undefined}
           placeholder={placeholder}
+          defaultValue={defaultValue}
         />
       </span>
     </label>

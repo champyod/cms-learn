@@ -166,6 +166,7 @@ auto generation_model(const Locale& locale, std::string_view site_name, const st
     -> nlohmann::json {
   auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url,
                           site_contact_email);
+  data["is_signed_in"] = true;
   data["canonical_href"] = site_base_url.empty() ? std::string{}
                                                  : std::string{site_base_url} + "/admin/generate";
   data["has_canonical"] = !site_base_url.empty();

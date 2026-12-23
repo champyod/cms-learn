@@ -90,13 +90,16 @@ struct PanelNotice {
   std::string_view thai;
 };
 
-constexpr std::array<PanelNotice, 6> NOTICES{{
+constexpr std::array<PanelNotice, 9> NOTICES{{
     {"learner-created", "Created the learner account.", "สร้างบัญชีผู้เรียนแล้ว"},
     {"admin-created", "Created the administrator account.", "สร้างบัญชีผู้ดูแลระบบแล้ว"},
     {"learner-approved", "Approved the learner account.", "อนุมัติบัญชีผู้เรียนแล้ว"},
     {"admin-revoked", "Revoked the administrator account.", "ถอดสิทธิ์บัญชีผู้ดูแลระบบแล้ว"},
+    {"account-closed", "Closed the learner account.", "ปิดบัญชีผู้เรียนแล้ว"},
     {"verification-issued", "Issued a verification token.", "ออกโทเคนยืนยันแล้ว"},
     {"role-granted", "Granted the role.", "ให้บทบาทแล้ว"},
+    {"task-published", "Published the task.", "เผยแพร่โจทย์แล้ว"},
+    {"task-approved", "Approved the generated task.", "อนุมัติโจทย์ที่สร้างแล้ว"},
 }};
 
 auto pick(const Locale& locale, std::string_view english, std::string_view thai) -> std::string {
@@ -121,6 +124,13 @@ auto fill_words(const Locale& locale, nlohmann::json& data) -> void {
   data["create_admin_label"] = pick(locale, ENGLISH_PANEL.create_admin, THAI_PANEL.create_admin);
   data["approve_label"] = pick(locale, ENGLISH_PANEL.approve, THAI_PANEL.approve);
   data["revoke_admin_label"] = pick(locale, ENGLISH_PANEL.revoke_admin, THAI_PANEL.revoke_admin);
+  data["close_account_label"] = pick(locale, "Close a learner account", "ปิดบัญชีผู้เรียน");
+  data["publish_task_label"] = pick(locale, "Publish a task", "เผยแพร่โจทย์");
+  data["approve_task_label"] = pick(locale, "Approve a generated task", "อนุมัติโจทย์ที่สร้าง");
+  data["comparisons_link_label"] = pick(locale, "Comparisons", "ตรวจความคล้าย");
+  data["generate_link_label"] = pick(locale, "Generate", "สร้างโจทย์");
+  data["models_link_label"] = pick(locale, "Models", "โมเดล");
+  data["orgs_link_label"] = pick(locale, "Schools", "โรงเรียน");
   data["issue_verification_label"] =
       pick(locale, ENGLISH_PANEL.issue_verification, THAI_PANEL.issue_verification);
   data["submit_label"] = pick(locale, ENGLISH_PANEL.submit, THAI_PANEL.submit);
@@ -220,6 +230,7 @@ auto task_form_model(const Locale& locale, std::string_view site_name, const Tas
                      std::string_view site_contact_email) -> nlohmann::json {
   auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url,
                           site_contact_email);
+  data["is_signed_in"] = true;
   data["canonical_href"] = site_base_url.empty() ? std::string{}
                                                  : std::string{site_base_url} + "/admin/tasks/new";
   data["has_canonical"] = !site_base_url.empty();
@@ -293,6 +304,7 @@ auto panel_model(const Locale& locale, std::string_view site_name, const PanelHo
                  std::string_view site_contact_email) -> nlohmann::json {
   auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url,
                           site_contact_email);
+  data["is_signed_in"] = true;
   data["canonical_href"] = site_base_url.empty() ? std::string{}
                                                  : std::string{site_base_url} + "/admin";
   data["has_canonical"] = !site_base_url.empty();
@@ -333,6 +345,7 @@ auto organisations_model(const Locale& locale, std::string_view site_name,
     -> nlohmann::json {
   auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url,
                           site_contact_email);
+  data["is_signed_in"] = true;
   data["canonical_href"] = site_base_url.empty() ? std::string{}
                                                  : std::string{site_base_url} + "/admin/orgs";
   data["has_canonical"] = !site_base_url.empty();
@@ -350,6 +363,182 @@ auto organisations_model(const Locale& locale, std::string_view site_name,
     data["organisations"].push_back({{"id", organisation.id}, {"name", organisation.name}});
   }
   data["has_organisations"] = !organisations.empty();
+  return data;
+}
+
+auto comparisons_model(const Locale& locale, std::string_view site_name, const ComparisonPage& page,
+                       std::string_view site_tagline, std::string_view site_base_url,
+                       std::string_view site_contact_email) -> nlohmann::json {
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url,
+                          site_contact_email);
+  data["is_signed_in"] = true;
+  data["canonical_href"] = site_base_url.empty() ? std::string{}
+                                                 : std::string{site_base_url} + "/admin/comparisons";
+  data["has_canonical"] = !site_base_url.empty();
+  data["heading"] = pick(locale, "Comparisons", "ตรวจความคล้ายของคำตอบ");
+  data["lede"] = pick(
+      locale,
+      "Submission pairs measured by shared token windows for one classroom and task version.",
+      "คู่คำตอบที่วัดจากหน้าต่างโทเคนในห้องเรียนและรุ่นโจทย์ที่เลือก");
+  data["classroom_label"] = pick(locale, "Classroom id", "รหัสห้องเรียน");
+  data["task_label"] = pick(locale, "Task id", "รหัสโจทย์");
+  data["version_label"] = pick(locale, "Version", "เวอร์ชัน");
+  data["query_submit_label"] = pick(locale, "Load pairs", "อ่านรายการ");
+  data["pairs_heading"] = pick(locale, "Measured pairs", "คู่ที่วัดได้");
+  data["detail_heading"] = pick(locale, "Selected pair", "รายละเอียดคู่ที่เลือก");
+  data["left_label"] = pick(locale, "Left submission", "คำตอบซ้าย");
+  data["right_label"] = pick(locale, "Right submission", "คำตอบขวา");
+  data["window_label"] = pick(locale, "Window", "หน้าต่าง");
+  data["shared_label"] = pick(locale, "Shared", "โทเคนร่วม");
+  data["smaller_label"] = pick(locale, "Smaller", "ขนาดเล็กกว่า");
+  data["ratio_label"] = pick(locale, "Share", "สัดส่วน");
+  data["meter_label"] = pick(locale, "Overlap", "มาตรความคล้าย");
+  data["empty_label"] = pick(locale, "No measured pairs for this classroom and task version yet.",
+                             "ยังไม่มีคู่ที่วัดได้สำหรับเงื่อนไขนี้");
+  data["prompt_label"] = pick(locale,
+                              "Enter a classroom id, task id, and version to load measured pairs.",
+                              "ระบุรหัสห้องเรียน รหัสโจทย์ และเวอร์ชันเพื่ออ่านรายการ");
+  data["detail_empty_label"] = pick(locale, "Select a row to inspect its exact counters.",
+                                    "เลือกหนึ่งแถวเพื่อดูตัวเลขเทียบกัน");
+  data["classroom"] = page.classroom;
+  data["task"] = page.task;
+  data["version"] = page.version;
+  data["has_query"] = page.has_query;
+  data["has_error"] = !page.error_message.empty();
+  data["error_message"] = page.error_message;
+  data["action"] = std::string{COMPARISONS_PATH};
+  data["pairs"] = nlohmann::json::array();
+  auto selected = nlohmann::json{{"left", ""}, {"right", ""}, {"window", 0}, {"shared", 0},
+                                 {"smaller", 0}, {"ratio_label", "0%"}};
+  for (std::size_t index = 0; index < page.pairs.size(); ++index) {
+    const auto& row = page.pairs[index];
+    const auto ratio = row.smaller > 0 ? static_cast<int>((row.shared * 100) / row.smaller) : 0;
+    const auto ratio_label = std::to_string(ratio) + "%";
+    const auto entry = nlohmann::json{{"left", row.left_submission},
+                                      {"right", row.right_submission},
+                                      {"window", row.token_window},
+                                      {"shared", row.shared},
+                                      {"smaller", row.smaller},
+                                      {"ratio", ratio},
+                                      {"ratio_label", ratio_label}};
+    if (index == 0) {
+      selected = entry;
+    }
+    data["pairs"].push_back(entry);
+  }
+  data["has_pairs"] = !page.pairs.empty();
+  data["selected"] = selected;
+  return data;
+}
+
+auto publish_model(const Locale& locale, std::string_view site_name, const PanelActionForm& form,
+                   std::string_view site_tagline, std::string_view site_base_url,
+                   std::string_view site_contact_email) -> nlohmann::json {
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url,
+                          site_contact_email);
+  data["is_signed_in"] = true;
+  data["canonical_href"] = site_base_url.empty() ? std::string{}
+                                                 : std::string{site_base_url} + "/admin/publish";
+  data["has_canonical"] = !site_base_url.empty();
+  data["heading"] = pick(locale, "Publish a task", "เผยแพร่โจทย์");
+  data["lede"] = pick(locale, "Move a certified generation job into the task version it belongs to.",
+                      "ย้ายผลลัพธ์จากงานสร้างที่ผ่านการรับรองแล้วเข้าสู่โจทย์รุ่นที่ระบุ");
+  data["facts_heading"] = pick(locale, "Preconditions", "เงื่อนไขก่อนเผยแพร่");
+  data["form_heading"] = pick(locale, "Release target", "ข้อมูลที่จะเผยแพร่");
+  data["capability_label"] = pick(locale, "Required capability", "สิทธิ์ที่ต้องมี");
+  data["capability_value"] = "content:publish";
+  data["effect_label"] = pick(locale, "Effect", "ผลของคำสั่ง");
+  data["effect_value"] = pick(
+      locale, "Publishes the task version from the chosen generation job and records an audit row.",
+      "บันทึกสถานะโจทย์เป็น published จากงานสร้างที่เลือก และลงบันทึกตรวจสอบ");
+  data["task_id_label"] = pick(locale, "Task id", "รหัสโจทย์");
+  data["task_version_label"] = pick(locale, "Version", "เวอร์ชัน");
+  data["job_id_label"] = pick(locale, "Job id", "รหัสงาน");
+  data["submit_label"] = pick(locale, "Publish task", "เผยแพร่โจทย์");
+  const auto notice = notice_sentence(locale, form.notice);
+  data["notice"] = notice;
+  data["has_notice"] = !notice.empty();
+  data["message"] = form.message;
+  data["has_message"] = !form.message.empty();
+  data["action"] = std::string{PUBLISH_PATH};
+  data["csrf_token"] = form.csrf_token;
+  data["back_href"] = "/admin/generate";
+  data["back_label"] = pick(locale, "Back to generation jobs", "กลับไปหน้าสร้างโจทย์");
+  data["approve_href"] = std::string{APPROVE_TASK_PATH};
+  data["approve_label"] = pick(locale, "Approve a generated task", "อนุมัติโจทย์ที่สร้าง");
+  return data;
+}
+
+auto approve_task_model(const Locale& locale, std::string_view site_name,
+                        const PanelActionForm& form, std::string_view site_tagline,
+                        std::string_view site_base_url, std::string_view site_contact_email)
+    -> nlohmann::json {
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url,
+                          site_contact_email);
+  data["is_signed_in"] = true;
+  data["canonical_href"] = site_base_url.empty() ? std::string{}
+                                                 : std::string{site_base_url} + "/admin/approve-task";
+  data["has_canonical"] = !site_base_url.empty();
+  data["heading"] = pick(locale, "Approve a generated task", "อนุมัติโจทย์ที่สร้าง");
+  data["lede"] = pick(locale, "Record an administrator approval for a generated task before publishing.",
+                      "บันทึกการอนุมัติสำหรับโจทย์ที่สร้างด้วยระบบก่อนเปิดเผยแพร่");
+  data["facts_heading"] = pick(locale, "Approval rule", "เงื่อนไขการอนุมัติ");
+  data["form_heading"] = pick(locale, "Task target", "โจทย์ที่จะอนุมัติ");
+  data["capability_label"] = pick(locale, "Required capability", "สิทธิ์ที่ต้องมี");
+  data["capability_value"] = "user:approve";
+  data["effect_label"] = pick(locale, "Effect", "ผลของคำสั่ง");
+  data["effect_value"] = pick(
+      locale,
+      "Writes the approver and timestamp on the origin = ai task row and records an audit row.",
+      "บันทึกผู้อนุมัติและเวลาลงในแถวของโจทย์ origin = ai และลงบันทึกตรวจสอบ");
+  data["task_id_label"] = pick(locale, "Task id", "รหัสโจทย์");
+  data["task_version_label"] = pick(locale, "Version", "เวอร์ชัน");
+  data["submit_label"] = pick(locale, "Approve task", "อนุมัติโจทย์");
+  const auto notice = notice_sentence(locale, form.notice);
+  data["notice"] = notice;
+  data["has_notice"] = !notice.empty();
+  data["message"] = form.message;
+  data["has_message"] = !form.message.empty();
+  data["action"] = std::string{APPROVE_TASK_PATH};
+  data["csrf_token"] = form.csrf_token;
+  data["publish_href"] = std::string{PUBLISH_PATH};
+  data["publish_label"] = pick(locale, "Go to publish", "ไปหน้าเผยแพร่โจทย์");
+  return data;
+}
+
+auto close_account_model(const Locale& locale, std::string_view site_name,
+                         const PanelActionForm& form, std::string_view site_tagline,
+                         std::string_view site_base_url, std::string_view site_contact_email)
+    -> nlohmann::json {
+  auto data = shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url,
+                          site_contact_email);
+  data["is_signed_in"] = true;
+  data["canonical_href"] = site_base_url.empty() ? std::string{}
+                                                 : std::string{site_base_url} + "/admin/close-account";
+  data["has_canonical"] = !site_base_url.empty();
+  data["heading"] = pick(locale, "Close a learner account", "ปิดบัญชีผู้เรียน");
+  data["lede"] = pick(locale, "This action cannot be undone. Verify the learner id before confirming.",
+                      "คำสั่งนี้ไม่สามารถย้อนกลับได้ กรุณาตรวจสอบรหัสผู้เรียนก่อนกดยืนยัน");
+  data["consequence_heading"] = pick(locale, "Consequence", "ผลที่ตามมา");
+  data["consequence_body"] = pick(
+      locale,
+      "The handle becomes a closed tombstone and the email, verification time, password hash, and "
+      "level are cleared. Submissions stay attached to the account.",
+      "ชื่อผู้ใช้จะถูกเปลี่ยนเป็นรหัสปิดบัญชี อีเมล เวลาที่ยืนยัน รหัสผ่าน และระดับจะถูกลบ "
+      "ส่วนรายการส่งคำตอบจะยังอยู่ติดกับบัญชี");
+  data["capability_label"] = pick(locale, "Required capability", "สิทธิ์ที่ต้องมี");
+  data["capability_value"] = "user:write";
+  data["learner_id_label"] = pick(locale, "Learner id", "รหัสผู้เรียน");
+  data["submit_label"] = pick(locale, "Close account", "ปิดบัญชีถาวร");
+  data["back_href"] = "/admin";
+  data["back_label"] = pick(locale, "Back to panel", "กลับไปหน้าแผงผู้ดูแล");
+  const auto notice = notice_sentence(locale, form.notice);
+  data["notice"] = notice;
+  data["has_notice"] = !notice.empty();
+  data["message"] = form.message;
+  data["has_message"] = !form.message.empty();
+  data["action"] = std::string{CLOSE_ACCOUNT_PATH};
+  data["csrf_token"] = form.csrf_token;
   return data;
 }
 

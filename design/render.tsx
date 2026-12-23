@@ -4,9 +4,13 @@ import { taskFormFixture } from "./pages/admin_task_form.tsx";
 import { adminFixture, generateFixture, homeFixture, landingFixture, modelsFixture, signinFixture, signupFixture, signupRetentionFixture, taskFixture, taskListFixture } from "./fixtures.ts";
 import { progressFixture } from "./pages/progress.tsx";
 import { AdminHome } from "./pages/admin_home.tsx";
+import { AdminApproveTask, approveTaskFixture } from "./pages/admin_approve_task.tsx";
+import { AdminCloseAccount, closeAccountFixture } from "./pages/admin_close_account.tsx";
+import { AdminComparisons, comparisonsFixture } from "./pages/admin_comparisons.tsx";
 import { AdminGenerate } from "./pages/admin_generate.tsx";
 import { AdminModels } from "./pages/admin_models.tsx";
 import { AdminOrgs, orgsFixture } from "./pages/admin_orgs.tsx";
+import { AdminPublish, publishFixture } from "./pages/admin_publish.tsx";
 import { AdminTaskForm } from "./pages/admin_task_form.tsx";
 import { Home } from "./pages/home.tsx";
 import { Curriculum } from "./pages/curriculum.tsx";
@@ -19,6 +23,7 @@ import { Signin } from "./pages/signin.tsx";
 import { Signup } from "./pages/signup.tsx";
 import { Task } from "./pages/task.tsx";
 import { Tasks } from "./pages/tasks.tsx";
+import { Verify, verifyFixture } from "./pages/verify.tsx";
 import type { Mode } from "./slots.ts";
 import type { Locale } from "./locale.tsx";
 
@@ -30,8 +35,12 @@ export type PageComponent = (mode: Mode, locale: Locale) => React.ReactElement;
 
 const dataOf = (locale: Locale) => ({
   admin: adminFixture[locale],
+  approveTask: approveTaskFixture[locale],
+  closeAccount: closeAccountFixture[locale],
+  comparisons: comparisonsFixture[locale],
   generate: generateFixture[locale],
   models: modelsFixture[locale],
+  publish: publishFixture[locale],
   taskForm: taskFormFixture[locale],
   home: homeFixture[locale],
   landing: landingFixture[locale],
@@ -45,6 +54,7 @@ const dataOf = (locale: Locale) => ({
   signup: signupFixture[locale],
   task: taskFixture[locale],
   tasks: taskListFixture[locale],
+  verify: verifyFixture[locale],
 });
 
 export const renderPage = (name: string, mode: Mode, locale: Locale): React.ReactElement => {
@@ -52,12 +62,20 @@ export const renderPage = (name: string, mode: Mode, locale: Locale): React.Reac
   switch (name) {
     case "admin_home":
       return <AdminHome mode={mode} data={data.admin} />;
+    case "admin_approve_task":
+      return <AdminApproveTask mode={mode} data={data.approveTask} />;
+    case "admin_close_account":
+      return <AdminCloseAccount mode={mode} data={data.closeAccount} />;
+    case "admin_comparisons":
+      return <AdminComparisons mode={mode} data={data.comparisons} />;
     case "admin_generate":
       return <AdminGenerate mode={mode} data={data.generate} />;
     case "admin_models":
       return <AdminModels mode={mode} data={data.models} />;
     case "admin_orgs":
       return <AdminOrgs mode={mode} data={data.orgs} />;
+    case "admin_publish":
+      return <AdminPublish mode={mode} data={data.publish} />;
     case "admin_task_form":
       return <AdminTaskForm mode={mode} data={data.taskForm} />;
     case "home":
@@ -89,6 +107,8 @@ export const renderPage = (name: string, mode: Mode, locale: Locale): React.Reac
       return <Task mode={mode} data={data.task} />;
     case "tasks":
       return <Tasks mode={mode} data={data.tasks} />;
+    case "verify":
+      return <Verify mode={mode} data={data.verify} />;
     default:
       throw new Error(`no such page: ${name}`);
   }
@@ -96,9 +116,13 @@ export const renderPage = (name: string, mode: Mode, locale: Locale): React.Reac
 
 export const pages: Record<string, PageComponent> = {
   admin_home: (mode, locale) => renderPage("admin_home", mode, locale),
+  admin_approve_task: (mode, locale) => renderPage("admin_approve_task", mode, locale),
+  admin_close_account: (mode, locale) => renderPage("admin_close_account", mode, locale),
+  admin_comparisons: (mode, locale) => renderPage("admin_comparisons", mode, locale),
   admin_generate: (mode, locale) => renderPage("admin_generate", mode, locale),
   admin_models: (mode, locale) => renderPage("admin_models", mode, locale),
   admin_orgs: (mode, locale) => renderPage("admin_orgs", mode, locale),
+  admin_publish: (mode, locale) => renderPage("admin_publish", mode, locale),
   admin_task_form: (mode, locale) => renderPage("admin_task_form", mode, locale),
   home: (mode, locale) => renderPage("home", mode, locale),
   maintenance: (mode, locale) => renderPage("maintenance", mode, locale),
@@ -111,6 +135,7 @@ export const pages: Record<string, PageComponent> = {
   signup: (mode, locale) => renderPage("signup", mode, locale),
   task: (mode, locale) => renderPage("task", mode, locale),
   tasks: (mode, locale) => renderPage("tasks", mode, locale),
+  verify: (mode, locale) => renderPage("verify", mode, locale),
 };
 
 export const render = (name: string, mode: Mode): string => {
