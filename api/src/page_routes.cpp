@@ -167,10 +167,7 @@ auto level_view(db::connection& database, std::string_view session_id) -> Result
 /// The title a task is shown by, with the same fallback every page uses: the reader's locale, else the other.
 auto localized_title(std::string_view locale_code, std::string_view english, std::string_view thai)
     -> std::string {
-  const auto wants_thai = locale_code != "en";
-  const auto preferred = wants_thai ? thai : english;
-  const auto fallback = wants_thai ? english : thai;
-  return std::string{preferred.empty() ? fallback : preferred};
+  return label(Locale{.code = std::string{locale_code}}, english, {{"th", thai}});
 }
 
 /// What the home route read: whether the request carries a learner, and one entry per stage when it does.
@@ -299,7 +296,8 @@ auto register_curriculum_route(const std::shared_ptr<SettingsStore>& store,
         }
         const auto locale = choose_locale(request->getParameter("lang"),
                                           request->getHeader("accept-language"),
-                                          site_locale_default_of(*store));
+                                          site_locale_default_of(*store),
+                                          site_locales_of(*store));
         const auto path_state = read_path_state(database, *curriculum,
                                                 request->getCookie("cms_session"), locale.code);
         if (!path_state) {
@@ -332,7 +330,8 @@ auto register_policy_route(const std::shared_ptr<SettingsStore>& store, std::str
           std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         const auto locale = choose_locale(request->getParameter("lang"),
                                           request->getHeader("accept-language"),
-                                          site_locale_default_of(*store));
+                                          site_locale_default_of(*store),
+                                          site_locales_of(*store));
         const auto page = render_page(template_root, "policy.html",
                                       policy_model(locale, site_name_of(*store),
                                                    retention_notice_of(*store),
@@ -404,7 +403,8 @@ auto register_task_route(const std::shared_ptr<SettingsStore>& store,
         }
         const auto locale = choose_locale(request->getParameter("lang"),
                                           request->getHeader("accept-language"),
-                                          site_locale_default_of(*store));
+                                          site_locale_default_of(*store),
+                                          site_locales_of(*store));
         const auto page = render_page(
             template_root, "task.html",
             task_model(locale, **task, site_name_of(*store), *levels,
@@ -464,7 +464,8 @@ auto register_settings_route(const std::shared_ptr<SettingsStore>& store,
         }
         const auto locale = choose_locale(request->getParameter("lang"),
                                           request->getHeader("accept-language"),
-                                          site_locale_default_of(*store));
+                                          site_locale_default_of(*store),
+                                          site_locales_of(*store));
         const auto page = render_page(
             template_root, "settings.html",
             settings_model(locale, site_name_of(*store), *view->for_snapshot(*snapshot),
@@ -634,7 +635,8 @@ auto register_task_list_route(const std::shared_ptr<SettingsStore>& store,
         }
         const auto locale = choose_locale(request->getParameter("lang"),
                                           request->getHeader("accept-language"),
-                                          site_locale_default_of(*store));
+                                          site_locale_default_of(*store),
+                                          site_locales_of(*store));
         const auto rendered = render_page(
             template_root, "tasks.html",
             task_list_model(locale, page, *vocabulary, site_name_of(*store), *levels,

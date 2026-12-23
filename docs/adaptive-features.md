@@ -84,34 +84,34 @@ for the exploit/misuse path named in the card.
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
 | AF-site.locale_default-1 | Make the default locale read from the setting when the request names none; reject a locale that is not in `site.locales` and not in the dictionary | A: pass the setting into `choose_locale` and validate against the supported pair (th,en) — pro: operators can default to English; con: dictionary coverage must gate it. B: keep hardcoded Thai — con: setting unused | intended: anonymous visitor with no preference sees the operator's default; exploit: unknown locale string produces empty dictionary fallback or broken pages — validate at write and at read, fall back to th with a named refusal at write | S | **ON** · accepted 2026-12-19 (ADR 0072) |
-| AF-site.locale_default-2 | Accept any locale tag and serve whatever dictionary exists | A: validate against supported locales; B: pass through — con: arbitrary tags become a route surface and broken copy | exploit: lock every anonymous page into an unsupported language (availability/UX); no security boundary crossed | S | **OFF** |
+| AF-site.locale_default-2 | Accept any locale tag and serve whatever dictionary exists | A: validate against supported locales; B: pass through — con: arbitrary tags become a route surface and broken copy | exploit: lock every anonymous page into an unsupported language (availability/UX); no security boundary crossed | S | **ON** with declared `site.locales` + English base · accepted 2026-12-20 (ADR 0072) |
 
 ### `site.locales` — text · public · hot — current: unread; dictionary is th+en only
 
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
 | AF-site.locales-1 | Restrict the offered language switch and `?lang=` handling to the listed locales, requiring `locale_default` to be inside the list; reject unknown locales at write | A: parse comma list against the supported set {th,en}, dedupe, fail write on unknown/empty — pro: one authority for offered languages (R1); con: adding a language still needs content | intended: an operator can hide English or Thai; exploit: listing a locale with no dictionary yields placeholder/empty copy — only supported pairs accepted | S | **ON** |
-| AF-site.locales-2 | Allow listing arbitrary locale codes and generate fallback copy | A: closed set (AF-1); B: open set — con: violates "no fallback content" invariant and ships a placeholder UI | exploit: operator lists `xx` and every label silently renders another language or empty | M | **OFF** |
+| AF-site.locales-2 | Allow listing arbitrary locale codes and generate fallback copy | A: closed set (AF-1); B: open set — con: violates "no fallback content" invariant and ships a placeholder UI | exploit: operator lists `xx` and every label silently renders another language or empty | M | **ON** with English base + declared list (locale policy A) · accepted 2026-12-20 (ADR 0072) |
 
 ### `site.timezone` — text · operator · restart — current: unread
 
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
-| AF-site.timezone-1 | Read the timezone at process start (restart class) and format displayed timestamps (progress, verdict/audit views) in it; validate the name against the tz database | A: pass a validated zone to the date formatter at startup, refuse an unknown name loudly — pro: matches reload class, one startup read; con: needs a tz library already present or `tzset`. Evidence E13 | intended: displayed dates follow the school's zone; exploit: invalid zone crashes startup or silently falls back — fail at startup naming the key; no user input reaches it | S | **ON** |
-| AF-site.timezone-2 | Apply the timezone per request from the setting snapshot without restart | A: startup-only (AF-1); B: hot read — con: contradicts the catalogue's `restart` class and requires thread-safe tz state | exploit: none beyond reload-class drift; con: settings page says restart but it changes live | S | **OFF** |
+| AF-site.timezone-1 | Read the timezone at process start (restart class) and format displayed timestamps (progress, verdict/audit views) in it; validate the name against the tz database | A: pass a validated zone to the date formatter at startup, refuse an unknown name loudly — pro: matches reload class, one startup read; con: needs a tz library already present or `tzset`. Evidence E13 | intended: displayed dates follow the school's zone; exploit: invalid zone crashes startup or silently falls back — fail at startup naming the key; no user input reaches it | S | **ON** · accepted 2026-12-20 (ADR 0072) |
+| AF-site.timezone-2 | Apply the timezone per request from the setting snapshot without restart | A: startup-only (AF-1); B: hot read — con: contradicts the catalogue's `restart` class and requires thread-safe tz state | exploit: none beyond reload-class drift; con: settings page says restart but it changes live | S | **OFF** · decided 2026-12-20: startup only (ADR 0072) |
 
 ### `site.maintenance_mode` — bool · operator · hot — current: unread
 
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
-| AF-site.maintenance_mode-1 | While true, answer public routes with 503 + `Retry-After` and a plain maintenance page, while `/healthz`, `/metrics` and the admin listener keep serving | A: pre-routing advice that exempts health/metrics and leaves the admin listener separate — pro: operators can still work, monitors stay honest (E9 503); con: must avoid trapping sessions; B: stop the service — con: health checks fail and admin is locked out | intended: learners see "maintenance" instead of errors during a migration; exploit: an unauthenticated bypass header or query param could skip it — no bypass; only the separate admin listener is exempt | M | **ON** |
+| AF-site.maintenance_mode-1 | While true, answer public routes with 503 + `Retry-After` and a plain maintenance page, while `/healthz`, `/metrics` and the admin listener keep serving | A: pre-routing advice that exempts health/metrics and leaves the admin listener separate — pro: operators can still work, monitors stay honest (E9 503); con: must avoid trapping sessions; B: stop the service — con: health checks fail and admin is locked out | intended: learners see "maintenance" instead of errors during a migration; exploit: an unauthenticated bypass header or query param could skip it — no bypass; only the separate admin listener is exempt | M | **ON** · accepted 2026-12-20 (ADR 0072) |
 | AF-site.maintenance_mode-2 | Return 302 to a maintenance page or refuse only writes | A: 503 for reads+writes (AF-1); B: 302 — con: crawlers cache the redirect and clients treat it as success; C: writes-only — con: stale reads during migration | exploit: none; con: misleading status codes (E9) | S | **OFF** |
 
 ### `site.maintenance_message` — text · public · hot — current: unread
 
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
-| AF-site.maintenance_message-1 | Render the message as escaped text on the 503 maintenance page when `maintenance_mode` is on | A: escaped text with default fallback sentence when empty — pro: safe; con: none; B: raw HTML — con: public-tier XSS | intended: operator explains the window; exploit: script/HTML in a public setting — autoescape, cap length | S | **ON** |
+| AF-site.maintenance_message-1 | Render the message as escaped text on the 503 maintenance page when `maintenance_mode` is on | A: escaped text with default fallback sentence when empty — pro: safe; con: none; B: raw HTML — con: public-tier XSS | intended: operator explains the window; exploit: script/HTML in a public setting — autoescape, cap length | S | **ON** · accepted 2026-12-20 (ADR 0072) |
 | AF-site.maintenance_message-2 | Raw HTML message on the maintenance page | A: escaped; B: raw — con: any visitor executes operator-supplied markup | exploit: stored XSS during maintenance | S | **OFF** |
 
 ### `site.announcement` — text · public · hot — current: unread
@@ -842,3 +842,10 @@ Accepted decisions are appended here and in `docs/decisions/0072-adaptive-featur
 | AF-site.contact_email-1 | accepted: enable | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
 | AF-site.contact_email-2 | decided: disable raw HTML; keep escaped text link | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
 | AF-site.locale_default-1 | accepted: enable | 2026-12-19 | docs/decisions/0072-adaptive-features.md |
+| AF-site.locale_default-2 | accepted: declared site.locales + English base; Thai is one dictionary | 2026-12-20 | docs/decisions/0072-adaptive-features.md |
+| AF-site.locales-1 | accepted: enable the declared locale list for policy A | 2026-12-20 | docs/decisions/0072-adaptive-features.md |
+| AF-site.locales-2 | accepted: any declared tag allowed with English base copy | 2026-12-20 | docs/decisions/0072-adaptive-features.md |
+| AF-site.timezone-1 | accepted: enable | 2026-12-20 | docs/decisions/0072-adaptive-features.md |
+| AF-site.timezone-2 | decided: startup only; no hot timezone change | 2026-12-20 | docs/decisions/0072-adaptive-features.md |
+| AF-site.maintenance_mode-1 | accepted: 503 maintenance page | 2026-12-20 | docs/decisions/0072-adaptive-features.md |
+| AF-site.maintenance_message-1 | accepted: escaped message on the maintenance page | 2026-12-20 | docs/decisions/0072-adaptive-features.md |

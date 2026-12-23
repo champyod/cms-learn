@@ -104,7 +104,8 @@ auto resolve_target(db::connection& database, const drogon::HttpRequestPtr& requ
   return VerdictTarget{viewer->account_id, std::string{task_id}, **version,
                        choose_locale(request->getParameter("lang"),
                                      request->getHeader("accept-language"),
-                                     site_locale_default_of(store))};
+                                     site_locale_default_of(store),
+                                     site_locales_of(store))};
 }
 
 auto refuse(const std::function<void(const drogon::HttpResponsePtr&)>& callback, const Error& error)

@@ -143,10 +143,10 @@ TEST_CASE("a missing translation falls back to the other language", "[web][unit]
   const auto thai = cms::api::choose_locale("th", "");
   const auto english = cms::api::choose_locale("en", "");
 
-  CHECK(cms::api::label(thai, "Silver", "เงิน") == "เงิน");
-  CHECK(cms::api::label(thai, "Silver", "") == "Silver");
-  CHECK(cms::api::label(english, "Silver", "เงิน") == "Silver");
-  CHECK(cms::api::label(english, "", "เงิน") == "เงิน");
+  CHECK(cms::api::label(thai, "Silver", {{"th", "เงิน"}}) == "เงิน");
+  CHECK(cms::api::label(thai, "Silver", {{"th", ""}}) == "Silver");
+  CHECK(cms::api::label(english, "Silver", {{"th", "เงิน"}}) == "Silver");
+  CHECK(cms::api::label(english, "", {{"th", "เงิน"}}) == "เงิน");
 }
 
 TEST_CASE("the page renders every route and its stages", "[web][unit]") {

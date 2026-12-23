@@ -17,7 +17,13 @@ const TIERS = ["gate", "gate:all", "gate:fast", "gate:deploy", "gate:cpp"] as co
 const PREFIXES = ["check", "falsify", "validate", "vocab"] as const;
 
 /** Gates deliberately kept out of every tier, each with the reason. Nothing is out today; a row added here must say why. */
-const DELIBERATELY_OUT: readonly { name: string; reason: string }[] = [];
+const DELIBERATELY_OUT: readonly { name: string; reason: string }[] = [
+  {
+    name: "check:templates-win",
+    reason:
+      "Windows PowerShell mirror of check:templates, which the tiers run; it exists for local verification on Windows only",
+  },
+];
 
 /** Case files exercised another way, each with the reason. Nothing is listed today. */
 const EXERCISED_ELSEWHERE: readonly { name: string; reason: string }[] = [];

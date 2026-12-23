@@ -183,6 +183,15 @@ if [ "$status" = "200" ] && grep -q "Attempted" "$work/body" && grep -q ">1<" "$
 else
   bad "the page shows the attempt its own route recorded" "HTTP $status"
 fi
+# 23:30 UTC is the next calendar day in Asia/Bangkok (UTC+7), the declared default, so the page must show the
+# day the zone has, not the day UTC has.
+psql_db -c "UPDATE progress SET attempted_at = '2026-01-01 23:30:00+00', solved_at = NULL WHERE account_id = '$learner'" >/dev/null
+status="$(get "/progress?lang=en" "$session")"
+if [ "$status" = "200" ] && grep -q "2026-01-02" "$work/body"; then
+  ok "the page formats progress dates in the configured zone"
+else
+  bad "the page formats progress dates in the configured zone" "HTTP $status"
+fi
 grep -q "Untried" "$work/body" && ok "a topic never attempted reads as untried" \
   || bad "a topic never attempted reads as untried" "no untried label"
 

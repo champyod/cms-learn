@@ -50,8 +50,8 @@ using mark_row = ::sqlpp::result_row_t<
 constexpr std::string_view TOTALS_SQL = R"(
 SELECT count(*) FILTER (WHERE status = 'attempted') AS attempted_count,
        count(*) FILTER (WHERE status = 'solved') AS solved_count,
-       coalesce(to_char(max(attempted_at), 'YYYY-MM-DD'), '') AS last_attempted,
-       coalesce(to_char(max(solved_at), 'YYYY-MM-DD'), '') AS last_solved
+       coalesce(to_char(max(attempted_at) AT TIME ZONE ($2::text), 'YYYY-MM-DD'), '') AS last_attempted,
+       coalesce(to_char(max(solved_at) AT TIME ZONE ($2::text), 'YYYY-MM-DD'), '') AS last_solved
 FROM progress
 WHERE account_id = $1::uuid
 )";
@@ -99,11 +99,12 @@ auto read_task_marks(db::connection& database, std::string_view learner_id)
   return marks;
 }
 
-auto read_progress(db::connection& database, std::string_view learner_id) -> Result<ProgressView> {
+auto read_progress(db::connection& database, std::string_view learner_id, std::string_view timezone)
+    -> Result<ProgressView> {
   auto view = ProgressView{};
   try {
     auto totals = ::sqlpp::result_t<db::result, totals_row>{
-        database.query_text(std::string{TOTALS_SQL}, {std::string{learner_id}})};
+        database.query_text(std::string{TOTALS_SQL}, {std::string{learner_id}, std::string{timezone}})};
     if (!totals.empty()) {
       view.attempted = totals.front().attempted_count;
       view.solved = totals.front().solved_count;

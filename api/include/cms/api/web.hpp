@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <initializer_list>
 #include <map>
 #include <optional>
 #include <string>
@@ -31,19 +32,27 @@ struct Locale {
 /// @param query_language The `lang` query parameter, empty when absent.
 /// @param accept_language The `Accept-Language` header, empty when absent.
 /// @param default_locale The locale the site configured for a request that names none.
-/// @return Thai unless the request asks for English, because the site's readers are primarily Thai and a
-/// page in the wrong language is worse than a page in the default one.
+/// @param declared_locales The comma-separated `site.locales` list the site serves.
+/// @return A locale the site declares: the request's tag when one matches a declared tag, else the default
+/// when declared, else English when declared, else the first declared tag.
 [[nodiscard]] Locale choose_locale(std::string_view query_language,
                                    std::string_view accept_language,
-                                   std::string_view default_locale = "th");
+                                   std::string_view default_locale = "th",
+                                   std::string_view declared_locales = "th,en");
+
+/// @brief One translation of a label: the locale tag it serves and the text it carries.
+struct LocalizedText {
+  std::string_view tag;
+  std::string_view text;
+};
 
 /// @brief The label to show for @p locale.
 ///
-/// @return @p thai when the locale is Thai and that label exists, otherwise @p english when it exists,
-/// otherwise @p thai. A missing translation falls back to the other locale rather than rendering an empty
-/// heading: content is authored by people, and one absent field must not blank a page.
+/// @return The translation whose tag equals @p locale's code and whose text is non-empty; else @p english
+/// when non-empty; else the first non-empty translation. A missing translation falls back rather than
+/// rendering an empty heading: content is authored by people, and one absent field must not blank a page.
 [[nodiscard]] std::string label(const Locale& locale, std::string_view english,
-                                std::string_view thai);
+                                std::initializer_list<LocalizedText> translations);
 
 /// @brief One rung of the level vocabulary: a named band over the one difficulty scale.
 ///
@@ -250,6 +259,16 @@ struct TaskListPage {
                                           std::string_view site_tagline = {},
                                           std::string_view site_base_url = {},
                                           std::string_view site_contact_email = {});
+
+/// @brief Builds the model `maintenance.html` renders from while the site answers 503.
+///
+/// @param locale The locale to render in.
+/// @param site_name The installation's own name.
+/// @param message The operator's own sentence; empty still renders the page with the heading alone.
+/// @return The model. The message is escaped text, never markup, so an operator cannot put a script on the
+/// page every visitor sees during a window.
+[[nodiscard]] nlohmann::json maintenance_model(const Locale& locale, std::string_view site_name,
+                                               std::string_view message);
 
 /// @brief Renders one template of @p template_root against @p model.
 ///

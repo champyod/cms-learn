@@ -62,14 +62,14 @@ auto signin_notice(const Locale& locale, SigninNotice notice) -> std::string {
     case SigninNotice::registered:
       return label(locale,
                    "Your account was created. Open the link we sent to verify your address.",
-                   "สร้างบัญชีแล้ว เปิดลิงก์ที่เราส่งไปเพื่อยืนยันอีเมล");
+                   {{"th", "สร้างบัญชีแล้ว เปิดลิงก์ที่เราส่งไปเพื่อยืนยันอีเมล"}});
     case SigninNotice::verified:
       return label(locale, "Your address is verified. Sign in.",
-                   "ยืนยันอีเมลแล้ว เข้าสู่ระบบได้");
+                   {{"th", "ยืนยันอีเมลแล้ว เข้าสู่ระบบได้"}});
     case SigninNotice::approval_pending:
       return label(locale,
                    "Your address is verified. An operator must approve the account before you can sign in.",
-                   "ยืนยันอีเมลแล้ว ผู้ดูแลต้องอนุมัติบัญชีก่อนจึงจะเข้าสู่ระบบได้");
+                   {{"th", "ยืนยันอีเมลแล้ว ผู้ดูแลต้องอนุมัติบัญชีก่อนจึงจะเข้าสู่ระบบได้"}});
     case SigninNotice::none:
       return {};
   }
@@ -84,14 +84,14 @@ auto signin_model(const Locale& locale, std::string_view site_name, std::string_
   data["canonical_href"] = site_base_url.empty() ? std::string{}
                                                  : std::string{site_base_url} + "/signin";
   data["has_canonical"] = !site_base_url.empty();
-  data["title"] = label(locale, ENGLISH_SIGNIN.title, THAI_SIGNIN.title);
-  data["lede"] = label(locale, ENGLISH_SIGNIN.lede, THAI_SIGNIN.lede);
-  data["email_label"] = label(locale, ENGLISH_SIGNIN.email_label, THAI_SIGNIN.email_label);
+  data["title"] = label(locale, ENGLISH_SIGNIN.title, {{"th", THAI_SIGNIN.title}});
+  data["lede"] = label(locale, ENGLISH_SIGNIN.lede, {{"th", THAI_SIGNIN.lede}});
+  data["email_label"] = label(locale, ENGLISH_SIGNIN.email_label, {{"th", THAI_SIGNIN.email_label}});
   data["email_placeholder"] = "you@example.com";
   data["password_label"] =
-      label(locale, ENGLISH_SIGNIN.password_label, THAI_SIGNIN.password_label);
-  data["submit_label"] = label(locale, ENGLISH_SIGNIN.submit_label, THAI_SIGNIN.submit_label);
-  data["signup_label"] = label(locale, ENGLISH_SIGNIN.signup_label, THAI_SIGNIN.signup_label);
+      label(locale, ENGLISH_SIGNIN.password_label, {{"th", THAI_SIGNIN.password_label}});
+  data["submit_label"] = label(locale, ENGLISH_SIGNIN.submit_label, {{"th", THAI_SIGNIN.submit_label}});
+  data["signup_label"] = label(locale, ENGLISH_SIGNIN.signup_label, {{"th", THAI_SIGNIN.signup_label}});
   data["signup_href"] = "/signup";
   data["action"] = "/signin";
   data["message"] = std::string{message};
@@ -106,15 +106,15 @@ auto signup_model(const Locale& locale, std::string_view site_name, std::string_
   data["canonical_href"] = site_base_url.empty() ? std::string{}
                                                  : std::string{site_base_url} + "/signup";
   data["has_canonical"] = !site_base_url.empty();
-  data["title"] = label(locale, ENGLISH_SIGNUP.title, THAI_SIGNUP.title);
-  data["lede"] = label(locale, ENGLISH_SIGNUP.lede, THAI_SIGNUP.lede);
-  data["email_label"] = label(locale, ENGLISH_SIGNUP.email_label, THAI_SIGNUP.email_label);
+  data["title"] = label(locale, ENGLISH_SIGNUP.title, {{"th", THAI_SIGNUP.title}});
+  data["lede"] = label(locale, ENGLISH_SIGNUP.lede, {{"th", THAI_SIGNUP.lede}});
+  data["email_label"] = label(locale, ENGLISH_SIGNUP.email_label, {{"th", THAI_SIGNUP.email_label}});
   data["email_placeholder"] = "you@example.com";
-  data["handle_label"] = label(locale, ENGLISH_SIGNUP.handle_label, THAI_SIGNUP.handle_label);
+  data["handle_label"] = label(locale, ENGLISH_SIGNUP.handle_label, {{"th", THAI_SIGNUP.handle_label}});
   data["password_label"] =
-      label(locale, ENGLISH_SIGNUP.password_label, THAI_SIGNUP.password_label);
-  data["submit_label"] = label(locale, ENGLISH_SIGNUP.submit_label, THAI_SIGNUP.submit_label);
-  data["signin_label"] = label(locale, ENGLISH_SIGNUP.signin_label, THAI_SIGNUP.signin_label);
+      label(locale, ENGLISH_SIGNUP.password_label, {{"th", THAI_SIGNUP.password_label}});
+  data["submit_label"] = label(locale, ENGLISH_SIGNUP.submit_label, {{"th", THAI_SIGNUP.submit_label}});
+  data["signin_label"] = label(locale, ENGLISH_SIGNUP.signin_label, {{"th", THAI_SIGNUP.signin_label}});
   data["signin_href"] = "/signin";
   data["action"] = "/signup";
   data["message"] = std::string{message};

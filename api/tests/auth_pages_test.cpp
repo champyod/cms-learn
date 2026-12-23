@@ -40,7 +40,7 @@ auto sample_settings() -> std::vector<cms::api::VisibleSetting> {
   return {
       {.key = "site.name", .kind = "text", .tier = "public", .value = "CMS Learn", .reload = "hot"},
       // Catalogued and read by nothing, so the page must not offer it (ADR 0054 §6).
-      {.key = "site.maintenance_mode", .kind = "bool", .tier = "operator", .value = "false", .reload = "hot"},
+      {.key = "site.announcement", .kind = "text", .tier = "public", .value = "", .reload = "hot"},
       {.key = "mail.host", .kind = "text", .tier = "operator", .value = "smtp.example.org", .reload = "hot"},
       {.key = "mail.password", .kind = "text", .tier = "secret", .value = "<redacted>", .reload = "restart"},
   };
@@ -71,6 +71,60 @@ TEST_CASE("a request that names no language uses the configured site default", "
 TEST_CASE("an explicit language wins over the configured site default", "[web][unit]") {
   CHECK(cms::api::choose_locale("", "th-TH,en;q=0.8", "en").code == "th");
   CHECK(cms::api::choose_locale("en", "th", "th").code == "en");
+}
+
+TEST_CASE("the Accept-Language list is read in order and the first declared tag wins", "[web][unit]") {
+  CHECK(cms::api::choose_locale("", "fr-FR,th;q=0.8", "en", "en,th").code == "th");
+  CHECK(cms::api::choose_locale("", "fr-FR,en;q=0.8", "th", "en,th").code == "en");
+  CHECK(cms::api::choose_locale("", "", "fr", "en,th").code == "en");
+  CHECK(cms::api::choose_locale("", "", "fr", "th,de").code == "th");
+}
+
+TEST_CASE("the language switch names the other language", "[web][unit]") {
+  const auto thai_page = render(
+      "signin.html",
+      cms::api::signin_model(cms::api::Locale{.code = "th", .other = "en"}, "CMS Learn", ""));
+  REQUIRE(thai_page.has_value());
+  CHECK(contains(*thai_page, "href=\"?lang=en\" hrefLang=\"en\">English</a>"));
+
+  const auto swap = cms::api::choose_locale("th", "", "en", "en,th");
+  CHECK(swap.code == "th");
+  const auto swapped_page =
+      render("signin.html", cms::api::signin_model(swap, "CMS Learn", ""));
+  REQUIRE(swapped_page.has_value());
+  CHECK(contains(*swapped_page, "href=\"?lang=en\" hrefLang=\"en\">English</a>"));
+
+  const auto english_page = render(
+      "signin.html",
+      cms::api::signin_model(cms::api::Locale{.code = "en", .other = "th"}, "CMS Learn", ""));
+  REQUIRE(english_page.has_value());
+  CHECK(contains(*english_page, "href=\"?lang=th\" hrefLang=\"th\">Thai</a>"));
+}
+
+TEST_CASE("only declared locales are served and an unlisted preference falls back to the default", "[web][unit]") {
+  const auto declared = std::string_view{"en,th,ja"};
+  const auto fallback = cms::api::choose_locale("", "", "ja", declared);
+  CHECK(fallback.code == "ja");
+  CHECK(fallback.other == "en");
+  CHECK(cms::api::choose_locale("", "ja-JP", "ja", declared).code == "ja");
+  CHECK(cms::api::choose_locale("", "fr", "ja", declared).code == "ja");
+  CHECK(cms::api::choose_locale("en-US", "", "th", "en,th").code == "en");
+}
+
+TEST_CASE("a non-Thai locale renders the English base copy", "[web][unit]") {
+  const auto locale = cms::api::choose_locale("", "", "ja", "en,th,ja");
+  const auto page = render("signin.html", cms::api::signin_model(locale, "CMS Learn", ""));
+  REQUIRE(page.has_value());
+  CHECK(contains(*page, "<html lang=\"ja\""));
+  CHECK(contains(*page, "Sign in"));
+  CHECK_FALSE(contains(*page, "เข้าสู่ระบบ"));
+}
+
+TEST_CASE("a label is chosen from the dictionary entry for the locale", "[web][unit]") {
+  CHECK(cms::api::label(cms::api::Locale{.code = "ja", .other = "en"}, "Base", {{"th", "ไทย"}}) ==
+        "Base");
+  CHECK(cms::api::label(cms::api::Locale{.code = "th", .other = "en"}, "Base", {{"th", "ไทย"}}) ==
+        "ไทย");
 }
 
 TEST_CASE("the footer links the site's contact address only when one is set", "[web][unit]") {
@@ -198,7 +252,7 @@ TEST_CASE("the settings model renders one group and marks every secret value sea
   REQUIRE(model["groups"].size() == 2);
   CHECK(model["groups"][0]["key"] == "site");
   CHECK(model["groups"][1]["key"] == "mail");
-  // Only the offered ones: site.maintenance_mode is catalogued and unread, so it is not in this group.
+  // Only the offered ones: site.announcement is catalogued and unread, so it is not in this group.
   REQUIRE(model["settings"].size() == 1);
   CHECK(model["settings"][0]["key"] == "site.name");
 
@@ -214,7 +268,7 @@ TEST_CASE("the settings model renders one group and marks every secret value sea
 TEST_CASE("the settings model offers only what a service reads, and states what a change costs", "[web][unit]") {
   const auto locale = cms::api::choose_locale("en", "");
   const auto model = cms::api::settings_model(locale, "CMS Learn", sample_settings(), "site");
-  // site.name is read by the page itself; site.maintenance_mode is catalogued and read by nothing, so it is not offered (ADR 0054 §6).
+  // site.name is read by the page itself; site.announcement is catalogued and read by nothing, so it is not offered (ADR 0054 §6).
   REQUIRE(model["settings"].size() == 1);
   CHECK(model["settings"][0]["key"] == "site.name");
   CHECK(model["settings"][0]["scope"] == "site");
@@ -236,6 +290,19 @@ TEST_CASE("an unknown group falls back to the first group", "[web][unit]") {
   const auto model = cms::api::settings_model(cms::api::choose_locale("en", ""), "CMS Learn",
                                               sample_settings(), "nope");
   CHECK(model["active_group"] == "site");
+}
+
+TEST_CASE("the maintenance page escapes the operator's message", "[web][unit]") {
+  const auto page = render(
+      "maintenance.html",
+      cms::api::maintenance_model(cms::api::choose_locale("en", ""), "Example Academy",
+                                  "<script>m(1)</script>"));
+  REQUIRE(page.has_value());
+  CHECK(contains(*page, "<html lang=\"en\""));
+  CHECK(contains(*page, "Example Academy"));
+  CHECK(contains(*page, "Under maintenance"));
+  CHECK(contains(*page, "&lt;script&gt;m(1)&lt;/script&gt;"));
+  CHECK_FALSE(contains(*page, "<script>m(1)</script>"));
 }
 
 TEST_CASE("the settings page renders a secret as an empty password field", "[web][unit]") {

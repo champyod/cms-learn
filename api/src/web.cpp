@@ -5,6 +5,9 @@
 #include <cstdint>
 #include <exception>
 #include <filesystem>
+#include <functional>
+#include <initializer_list>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -250,8 +253,14 @@ auto lower(std::string_view text) -> std::string {
   return result;
 }
 
+/// Every dictionary the shell knows; English is the base, and each other language is an entry here.
+const auto WORD_DICTIONARIES = std::map<std::string_view, const Words*, std::less<>>{
+    {THAI, &THAI_WORDS},
+};
+
 auto words_for(const Locale& locale) -> const Words& {
-  return locale.code == THAI ? THAI_WORDS : ENGLISH_WORDS;
+  const auto found = WORD_DICTIONARIES.find(locale.code);
+  return found == WORD_DICTIONARIES.end() ? ENGLISH_WORDS : *found->second;
 }
 
 /// The canonical link a page model carries: the site's public origin joined to the page's own path, or
@@ -284,31 +293,106 @@ auto is_inside(const std::filesystem::path& root, const std::filesystem::path& c
 }  // namespace
 
 auto choose_locale(std::string_view query_language, std::string_view accept_language,
-                    std::string_view default_locale) -> Locale {
-  auto requested = lower(query_language);
-  if (requested.empty() && !accept_language.empty()) {
-    // Only the first tag matters: "th-TH,en;q=0.8" wants Thai, and the rest is a fallback list.
-    const auto comma = accept_language.find(',');
-    requested = lower(accept_language.substr(0, comma));
+                    std::string_view default_locale, std::string_view declared_locales) -> Locale {
+  auto declared = std::vector<std::string>{};
+  auto part = std::string{};
+  for (const auto character : declared_locales) {
+    if (character != ',') {
+      part.push_back(character);
+      continue;
+    }
+    const auto begin = part.find_first_not_of(" \t");
+    if (begin != std::string::npos) {
+      declared.push_back(lower(part.substr(begin, part.find_last_not_of(" \t") - begin + 1)));
+    }
+    part.clear();
   }
-  if (requested.empty()) {
-    requested = lower(default_locale);
+  const auto begin = part.find_first_not_of(" \t");
+  if (begin != std::string::npos) {
+    declared.push_back(lower(part.substr(begin, part.find_last_not_of(" \t") - begin + 1)));
   }
-  if (requested.starts_with(ENGLISH)) {
-    return Locale{.code = std::string{ENGLISH}, .other = std::string{THAI}};
+  if (declared.empty()) {
+    declared = {std::string{ENGLISH}};
   }
-  return Locale{.code = std::string{THAI}, .other = std::string{ENGLISH}};
+
+  const auto match_declared = [&](std::string_view token) -> std::optional<std::string> {
+    for (const auto& tag : declared) {
+      if (token == tag || token.starts_with(tag + "-")) {
+        return tag;
+      }
+    }
+    return std::nullopt;
+  };
+  const auto requested = [&] {
+    const auto query = lower(query_language);
+    if (!query.empty()) {
+      if (const auto matched = match_declared(query)) {
+        return *matched;
+      }
+      return std::string{};
+    }
+    // The Accept-Language list is ordered by preference: take each tag in order, before the ";q=" weight,
+    // and stop at the first one the site declares.
+    auto rest = accept_language;
+    while (!rest.empty()) {
+      const auto comma = rest.find(',');
+      auto token = rest.substr(0, comma);
+      rest = comma == std::string::npos ? std::string_view{} : rest.substr(comma + 1);
+      const auto semicolon = token.find(';');
+      if (semicolon != std::string_view::npos) {
+        token = token.substr(0, semicolon);
+      }
+      const auto first = token.find_first_not_of(" \t");
+      if (first == std::string_view::npos) {
+        continue;
+      }
+      const auto last = token.find_last_not_of(" \t");
+      if (const auto matched = match_declared(lower(token.substr(first, last - first + 1)))) {
+        return *matched;
+      }
+    }
+    return std::string{};
+  }();
+  const auto chosen = [&] {
+    if (!requested.empty()) {
+      return requested;
+    }
+    const auto default_tag = lower(default_locale);
+    if (std::find(declared.begin(), declared.end(), default_tag) != declared.end()) {
+      return default_tag;
+    }
+    const auto english_tag = std::string{ENGLISH};
+    if (std::find(declared.begin(), declared.end(), english_tag) != declared.end()) {
+      return english_tag;
+    }
+    return declared.front();
+  }();
+  auto other = chosen;
+  for (const auto& tag : declared) {
+    if (tag != chosen) {
+      other = tag;
+      break;
+    }
+  }
+  return Locale{.code = chosen, .other = other};
 }
 
-auto label(const Locale& locale, std::string_view english, std::string_view thai)
-    -> std::string {
-  const auto is_thai = locale.code == THAI;
-  const auto preferred = is_thai ? thai : english;
-  const auto fallback = is_thai ? english : thai;
-  if (!preferred.empty()) {
-    return std::string{preferred};
+auto label(const Locale& locale, std::string_view english,
+           std::initializer_list<LocalizedText> translations) -> std::string {
+  for (const auto& translation : translations) {
+    if (translation.tag == locale.code && !translation.text.empty()) {
+      return std::string{translation.text};
+    }
   }
-  return std::string{fallback};
+  if (!english.empty()) {
+    return std::string{english};
+  }
+  for (const auto& translation : translations) {
+    if (!translation.text.empty()) {
+      return std::string{translation.text};
+    }
+  }
+  return {};
 }
 
 /// The shell fields every page fills the same way: locale, the language switch, the site name, the tagline,
@@ -317,11 +401,11 @@ auto shell_model(const Locale& locale, std::string_view site_name, const LevelVi
                  std::string_view site_tagline, std::string_view site_base_url,
                  std::string_view site_contact_email) -> nlohmann::json {
   const auto& words = words_for(locale);
-  const auto other_words = words_for(Locale{.code = locale.other, .other = locale.code});
 
   auto data = nlohmann::json{};
   data["locale"] = locale.code;
   data["other_locale"] = locale.other;
+  const auto other_words = words_for(Locale{.code = locale.other, .other = locale.code});
   data["other_locale_label"] = std::string{other_words.heading};
   data["has_current_locale"] = true;
   data["current_locale_label"] = std::string{words.heading};
@@ -352,7 +436,7 @@ auto shell_model(const Locale& locale, std::string_view site_name, const LevelVi
   data["levels"] = nlohmann::json::array();
   data["level_name"] = std::string{};
   for (const auto& rung : levels.rungs) {
-    const auto title = label(locale, rung.title_en, rung.title_th);
+    const auto title = label(locale, rung.title_en, {{"th", rung.title_th}});
     const auto is_current = !levels.current_id.empty() && rung.id == levels.current_id;
     if (is_current) {
       data["level_name"] = title;
@@ -523,13 +607,13 @@ auto home_model(const Locale& locale, const std::vector<bank::Track>& tracks,
   for (const auto& track : tracks) {
     auto entry = nlohmann::json{};
     entry["id"] = track.id;
-    entry["title"] = label(locale, track.title_en, track.title_th);
-    entry["description"] = label(locale, track.description_en, track.description_th);
+    entry["title"] = label(locale, track.title_en, {{"th", track.title_th}});
+    entry["description"] = label(locale, track.description_en, {{"th", track.description_th}});
     entry["stages"] = nlohmann::json::array();
     for (const auto& stage : track.stages) {
       auto listed = nlohmann::json{};
       listed["id"] = stage.id;
-      listed["title"] = label(locale, stage.title_en, stage.title_th);
+      listed["title"] = label(locale, stage.title_en, {{"th", stage.title_th}});
       listed["difficulty_min"] = stage.difficulty_min;
       listed["difficulty_max"] = stage.difficulty_max;
       listed["tags"] = stage.tags;
@@ -555,7 +639,7 @@ auto task_model(const Locale& locale, const TaskPage& task, std::string_view sit
   data["verdict_pending"] = std::string{words.verdict_pending};
   data["submit_action"] = "/tasks/" + task.id + "/submit";
   data["verdict_stream_url"] = "/tasks/" + task.id + "/verdict/stream";
-  data["task"] = {{"title", label(locale, task.title_en, task.title_th)},
+  data["task"] = {{"title", label(locale, task.title_en, {{"th", task.title_th}})},
                   {"limit_label", std::string{words.limit_label}},
                   {"limits_time_label", std::string{words.limits_time_label}},
                   {"limits_memory_label", std::string{words.limits_memory_label}},
@@ -568,7 +652,7 @@ auto task_model(const Locale& locale, const TaskPage& task, std::string_view sit
                   {"sample_input_label", std::string{words.sample_input_label}},
                   {"sample_output_label", std::string{words.sample_output_label}},
                   {"sample_note", std::string{words.sample_note}},
-                  {"statement", label(locale, task.statement_en, task.statement_th)},
+                  {"statement", label(locale, task.statement_en, {{"th", task.statement_th}})},
                   {"example_input", task.example_input},
                   {"example_output", task.example_output},
                   {"starter_source", ""}};
@@ -608,12 +692,13 @@ auto task_list_model(const Locale& locale, const TaskListPage& page,
   data["stage_note"] =
       page.stage_track.empty()
           ? std::string{}
-          : std::string{words.stage} + ": " + label(locale, page.stage_title_en, page.stage_title_th);
+          : std::string{words.stage} + ": " +
+                label(locale, page.stage_title_en, {{"th", page.stage_title_th}});
 
   auto chosen = std::string{};
   auto listed = nlohmann::json::array();
   for (const auto& topic : vocabulary) {
-    const auto topic_label = label(locale, topic.label_en, topic.label_th);
+    const auto topic_label = label(locale, topic.label_en, {{"th", topic.label_th}});
     const auto is_chosen =
         std::find(page.topics.begin(), page.topics.end(), topic.id) != page.topics.end();
     auto without = std::string{"/tasks?"};
@@ -655,7 +740,7 @@ auto task_list_model(const Locale& locale, const TaskListPage& page,
                 if (std::to_string(rung.difficulty_min) + "-" +
                         std::to_string(rung.difficulty_max) ==
                     value) {
-                  return label(locale, rung.title_en, rung.title_th);
+                  return label(locale, rung.title_en, {{"th", rung.title_th}});
                 }
               }
               return std::string{words.any_level};
@@ -755,14 +840,15 @@ auto task_list_model(const Locale& locale, const TaskListPage& page,
     for (const auto& id : task.topics) {
       for (const auto& topic : vocabulary) {
         if (topic.id == id) {
-          tags.push_back({{"id", topic.id}, {"label", label(locale, topic.label_en, topic.label_th)}});
+          tags.push_back(
+              {{"id", topic.id}, {"label", label(locale, topic.label_en, {{"th", topic.label_th}})}});
           break;
         }
       }
     }
     const auto mark = page.marks.find(task.id);
     data["tasks"].push_back({{"id", task.id},
-                             {"title", label(locale, task.title_en, task.title_th)},
+                             {"title", label(locale, task.title_en, {{"th", task.title_th}})},
                              {"difficulty", task.difficulty},
                              {"difficulty_squares", std::move(squares)},
                              {"topics", std::move(tags)},
@@ -798,7 +884,7 @@ auto progress_model(const Locale& locale, const ProgressView& view, std::string_
   for (const auto& topic : view.topics) {
     data["topics"].push_back(
         {{"id", topic.id},
-         {"label", label(locale, topic.label_en, topic.label_th)},
+         {"label", label(locale, topic.label_en, {{"th", topic.label_th}})},
          {"attempted", topic.attempted},
          {"solved", topic.solved},
          {"is_untried", topic.attempted == 0 && topic.solved == 0}});
@@ -812,9 +898,21 @@ auto policy_model(const Locale& locale, std::string_view site_name, std::string_
   auto data = with_canonical(
       shell_model(locale, site_name, LevelView{}, site_tagline, site_base_url, site_contact_email),
       site_base_url, "/policy");
-  data["heading"] = label(locale, "Privacy and retention", "ความเป็นส่วนตัวและการเก็บข้อมูล");
-  data["lede"] = label(locale, "What happens to a learner's data", "ข้อมูลของผู้เรียนได้รับการดูแลอย่างไร");
+  data["heading"] =
+      label(locale, "Privacy and retention", {{"th", "ความเป็นส่วนตัวและการเก็บข้อมูล"}});
+  data["lede"] =
+      label(locale, "What happens to a learner's data", {{"th", "ข้อมูลของผู้เรียนได้รับการดูแลอย่างไร"}});
   data["notice"] = std::string{retention_notice};
+  return data;
+}
+
+auto maintenance_model(const Locale& locale, std::string_view site_name, std::string_view message)
+    -> nlohmann::json {
+  auto data = nlohmann::json{};
+  data["locale"] = locale.code;
+  data["site_name"] = std::string{site_name};
+  data["heading"] = label(locale, "Under maintenance", {{"th", "ปิดปรับปรุงชั่วคราว"}});
+  data["message"] = std::string{message};
   return data;
 }
 

@@ -97,8 +97,16 @@ mail link and the canonical page link (ADR 0072).
 `site.contact_email` is empty or a single bare email address; when set it renders as an escaped `mailto:`
 link in the shared footer (ADR 0072).
 
-`site.locale_default` is `th` or `en` and applies only when the request names neither `?lang=` nor an
-`Accept-Language` preference (ADR 0072).
+`site.timezone` is a validated IANA zone name read at process start; displayed progress dates are formatted in it.
+
+`site.maintenance_mode` answers public pages with 503 and `Retry-After` while `/healthz`, `/metrics`,
+`/static/*` and the admin listener keep serving; `site.maintenance_message` (UTF-8, no control characters,
+max 500 code points) renders escaped on that page (ADR 0072).
+
+`site.locales` is the comma-separated list of declared locale tags (default `th,en`) and must include `en`;
+`site.locale_default` must be one of them and applies only when the request names neither `?lang=` nor an
+`Accept-Language` preference (the header's list is walked in order for the first declared match). English is
+the base copy for every declared locale; Thai is one dictionary among the declared languages (ADR 0072).
 
 ### Brand and navigation
 

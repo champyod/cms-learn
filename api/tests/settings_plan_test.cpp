@@ -244,6 +244,34 @@ TEST_CASE("a plan naming the value already stored is refused", "[settings][plan]
   CHECK(refused.error().message.find("nothing to apply") != std::string::npos);
 }
 
+TEST_CASE("a plan moving the default locale outside the declared ones is refused",
+          "[settings][plan][live]") {
+  if (!has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  given_planner();
+  auto database = live_database();
+  write_now("site.locales", "en,th");
+  write_now("site.locale_default", "en");
+  const auto before = cms::api::plan_setting(database, shared_catalogue(), "site.name", "Planned probe",
+                                             admin(PLANNER));
+  REQUIRE(before.has_value());
+  const auto refused =
+      cms::api::plan_setting(database, shared_catalogue(), "site.locale_default", "fr", admin(PLANNER));
+  REQUIRE(!refused.has_value());
+  CHECK(refused.error().code == cms::ErrorCode::invalid_argument);
+  CHECK(refused.error().message.find("site.locale_default") != std::string::npos);
+  CHECK(refused.error().message.find("site.locales") != std::string::npos);
+  CHECK(plan_rows(before->id) == 1);
+
+  const auto preview =
+      cms::api::plan_setting(database, shared_catalogue(), "site.locale_default", "en", admin(PLANNER));
+  REQUIRE(preview.has_value());
+  CHECK(preview->key == "site.locale_default");
+  CHECK(preview->new_value == "en");
+  CHECK(plan_rows(preview->id) == 1);
+}
+
 TEST_CASE("a plan for an unknown id is refused", "[settings][plan][live]") {
   if (!has_live_database()) {
     SKIP("CMSLEAN_TEST_DSN is not set");

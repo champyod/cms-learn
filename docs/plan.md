@@ -12,7 +12,7 @@ Every step ships a gate and a falsification case; a step with neither is not don
 | E1 one schema source, one stack, one upgrade command | **built** | `gate:fast` renders the plan, applies it and compares the fresh render with the committed one; `check:deploy` and `check:upgrade` belong to the full tier, and the fast tier's closing line says so |
 | E2 api skeleton | **built** | `gate:fast` passed `cpp build, unit, live and end-to-end cases`: 63 targets built, 265 cases passed, 0 findings |
 | E3 identity and authority | **built** | the same run passed `database` and `live database cases`, which carry the authority and account cases |
-| E4 content and serving | **built** | `content` scanned topics 33, locales 2, tracks 2, stages 8, levels 4, tasks 2; `query plan` and `visibility` passed |
+| E4 content and serving | **built** | `content` scanned topics 33, locales 486, tracks 2, stages 8, levels 4, tasks 2; `query plan` and `visibility` passed |
 | E5 judge | **built** | `judge` and `verifier` passed in the same run |
 | E6 web | **built** | `templates` matched 13 pages; `render` passed |
 | E7 generation pipeline | **built** | `generator`, `publish` and `generation barrier` passed: a job is driven to `done` through the certificate the certifier wrote |
@@ -21,10 +21,10 @@ Every step ships a gate and a falsification case; a step with neither is not don
 The numbers in this table are the fast tier's own lines, printed by `bun run gate:fast` in this tree:
 `28 passed, 1 failed, 0 refused, 0 not run`. The one failure is the security scan, which refuses with
 `docker is required` and asks for nothing else, so the line names the requirement rather than a defect.
-Beside it: the content gate printed topics 33, locales 2, tracks 2, stages 8, levels 4, tasks 2;
+Beside it: the content gate printed topics 33, locales 486, tracks 2, stages 8, levels 4, tasks 2;
 `check:cpp` printed 63 targets built and 265 cases passed with 0 findings; `check:templates` matched 13
 pages; `check:settings` printed 113 settings that fit the catalogue against 111 the code reads, with 2
-catalogued settings unread and each reason named; `check:registry` printed 69 shipped, 1 partial, 4 planned.
+catalogued settings unread and each reason named; `check:registry` printed 72 shipped, 1 partial, 4 planned.
 The fast tier's closing line names what it did not run — every falsification, clang-tidy, the deploy
 contract and upgrade, the security scan and sandbox isolation — and `bun run gate:all` is the command that
 runs them. A reader comparing an older number here with the gate's line should trust the gate, and

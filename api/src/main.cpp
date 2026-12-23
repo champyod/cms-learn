@@ -33,6 +33,7 @@
 #include <cms/api/settings_source.hpp>
 #include <cms/api/settings_view.hpp>
 #include <cms/api/settings_watcher.hpp>
+#include <cms/api/settings_write.hpp>
 #include <cms/api/submissions.hpp>
 #include <cms/api/approval.hpp>
 #include <cms/api/task_view.hpp>
@@ -40,6 +41,7 @@
 #include <cms/api/web.hpp>
 #include <cms/capability.hpp>
 #include <cms/db/connection.hpp>
+#include <cms/settings_read.hpp>
 #include <cms/settings_snapshot.hpp>
 
 namespace {
@@ -228,7 +230,8 @@ auto register_routes(const std::shared_ptr<cms::SettingsStore>& store,
         if (cms::api::is_region_request(request->getHeader("hx-request"))) {
           const auto locale = cms::api::choose_locale(request->getParameter("lang"),
                                                       request->getHeader("accept-language"),
-                                                      cms::api::site_locale_default_of(*store));
+                                                      cms::api::site_locale_default_of(*store),
+                                                      cms::api::site_locales_of(*store));
           callback(cms::api::settings_region_response(*store, *view, locale,
                                                       cms::api::touched_group(changes)));
           return;
@@ -276,6 +279,14 @@ auto run() -> int {
     return fail(snapshot.error().message);
   }
 
+  // The zone is the restart class this key declares: read once here, validated against the tz database, and
+  // refused at startup by name rather than left to fail inside the first page that formats a date.
+  const auto timezone = cms::setting_text(**snapshot, "site.timezone");
+  const auto refusal = cms::api::key_refusal("site.timezone", timezone);
+  if (!refusal.empty()) {
+    return fail(refusal);
+  }
+
   const auto catalogue = cms::api::load_catalogue(CMS_CATALOGUE_FILE);
   if (!catalogue) {
     return fail(catalogue.error().message);
@@ -310,7 +321,7 @@ auto run() -> int {
   cms::api::register_task_list_route(store, database_config, config->template_root);
   cms::api::register_level_route(database_config);
   cms::api::register_level_page_route(store, database_config, config->template_root);
-  cms::api::register_progress_route(store, database_config, config->template_root);
+  cms::api::register_progress_route(store, database_config, config->template_root, timezone);
   cms::api::register_settings_route(store, database_config, settings_view, config->template_root);
   cms::api::register_settings_region_route(store, database_config, settings_view);
   cms::api::register_auth_routes(store, database_config, config->template_root, config->tls_mode);
@@ -356,6 +367,45 @@ auto run() -> int {
                 ? 0.0
                 : std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         metrics->observe(seconds, static_cast<int>(response->statusCode()));
+      });
+  // Maintenance mode answers every public request before any handler runs; the health, metrics,
+  // report and asset paths and the admin listener stay reachable so the switch can be turned off.
+  app.registerSyncAdvice(
+      [store, template_root = config->template_root, panel_port](
+          const drogon::HttpRequestPtr& request) -> drogon::HttpResponsePtr {
+        const auto current = store->load();
+        if (current == nullptr) {
+          return nullptr;
+        }
+        if (!cms::setting_flag(*current, "site.maintenance_mode")) {
+          return nullptr;
+        }
+        if (panel_port != 0 && request->localAddr().toPort() == panel_port) {
+          return nullptr;
+        }
+        const auto path = request->path();
+        if (path == "/healthz" || path == "/metrics" || path == "/csp-report" ||
+            path.starts_with("/static/")) {
+          return nullptr;
+        }
+        const auto locale = cms::api::choose_locale(
+            request->getParameter("lang"), request->getHeader("accept-language"),
+            cms::setting_text(*current, "site.locale_default"),
+            cms::setting_text(*current, "site.locales"));
+        const auto page = cms::api::render_page(
+            template_root, "maintenance.html",
+            cms::api::maintenance_model(locale, cms::api::site_name_of(*store),
+                                        cms::setting_text(*current, "site.maintenance_message")));
+        if (!page) {
+          return text_response(std::string{cms::api::INTERNAL_ERROR_BODY},
+                               drogon::k500InternalServerError);
+        }
+        auto response = drogon::HttpResponse::newHttpResponse();
+        response->setStatusCode(drogon::k503ServiceUnavailable);
+        response->addHeader("Retry-After", "300");
+        response->setContentTypeCode(drogon::CT_TEXT_HTML);
+        response->setBody(*page);
+        return response;
       });
   app.addListener(config->listen_address,
                   static_cast<std::uint16_t>(std::stoi(config->listen_port)));

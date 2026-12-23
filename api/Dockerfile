@@ -36,7 +36,7 @@ RUN cmake --build --preset release --target cms_api --parallel
 FROM debian:trixie-slim AS runtime
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libstdc++6 ca-certificates \
+ && apt-get install -y --no-install-recommends libstdc++6 ca-certificates tzdata \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /src/build/release/api/cms_api /usr/local/bin/cms_api
