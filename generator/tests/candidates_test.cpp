@@ -42,7 +42,7 @@ auto plan_answer(std::string_view approach, std::string_view concept_text) -> st
   return "{\"approach\": \"" + std::string{approach} + "\", \"intended_complexity\": \"O(n log n)\", " +
          "\"fits_bounds\": true, \"technique_concept\": \"" + std::string{concept_text} + "\", " +
          "\"setting\": \"a night food market\", \"setting_names\": \"stall, price, scale\", " +
-         "\"why_distinct\": \"its objects are the ones no other plan takes\"}";
+         "\"why_distinct\": \"its objects are the ones no other plan takes\", \"topics_used\": [\"prefix-sums\"]}";
 }
 
 auto decision_answer() -> std::string {
@@ -210,7 +210,7 @@ auto one_call_artefact(cms::db::connection& database, std::int64_t job) -> std::
   database.execute_text(
       "INSERT INTO generation_artefacts (job_id, step, kind, inline_text, digest, model_id, prompt_version, seed, "
       "call_index) VALUES ($1, 1, 'candidate-plan', '{}', $2, 'probe-model', 'probe-v1', 1, 0) "
-      "ON CONFLICT (job_id, step, kind, locale, call_index) DO UPDATE SET inline_text = excluded.inline_text",
+      "ON CONFLICT (job_id, step, kind, locale, call_index) DO NOTHING",
       {job, cms::store::digest_of("{}")});
   auto id = std::int64_t{0};
   for (const auto& row : database(sqlpp::select(cms::db::generationArtefacts.id)
@@ -269,7 +269,7 @@ TEST_CASE("a position the decision does not have is refused", "[generate][live]"
                              "($1, 3, 'c', 'O(n)', true, '{\"k\":3}', false, 'lost', $2)",
       {job, one_call_artefact(database, job)});
 
-  CHECK(refusal.find("position 3 is not a candidate") != std::string::npos);
+  CHECK(refusal.find("numbering has a gap") != std::string::npos);
 }
 
 TEST_CASE("a chosen candidate with a blank reason is refused", "[generate][live]") {
@@ -283,7 +283,7 @@ TEST_CASE("a chosen candidate with a blank reason is refused", "[generate][live]
       std::string{ROW_SQL} + "($1, 1, 'a', 'O(n)', true, '{\"k\":1}', true, '   ', $2)",
       {job, one_call_artefact(database, job)});
 
-  CHECK(refusal.find("generation_candidates_reason_check") != std::string::npos);
+  CHECK(refusal.find("generation_candidates_reason_nonempty") != std::string::npos);
 }
 
 TEST_CASE("a candidate numbered below one is refused", "[generate][live]") {
@@ -297,7 +297,7 @@ TEST_CASE("a candidate numbered below one is refused", "[generate][live]") {
       std::string{ROW_SQL} + "($1, 0, 'a', 'O(n)', true, '{\"k\":1}', true, 'won', $2)",
       {job, one_call_artefact(database, job)});
 
-  CHECK(refusal.find("generation_candidates_position_check") != std::string::npos);
+  CHECK(refusal.find("generation_candidates_position_positive") != std::string::npos);
 }
 
 TEST_CASE("two jobs for one task version are refused", "[generate][live]") {
@@ -465,7 +465,7 @@ TEST_CASE("the call that produced a decision cannot be deleted on its own", "[ge
 
   const auto refusal = refused_now("DELETE FROM generation_artefacts WHERE id = $1", {call});
 
-  CHECK(refusal.find("cannot lose the call that made it") != std::string::npos);
+  CHECK(refusal.find("cannot delete") != std::string::npos);
   CHECK(refusal.find("position 1") != std::string::npos);
 
   // The job's own delete still removes its decisions and their calls together.

@@ -24,6 +24,7 @@ auto candidate(std::string_view approach, bool fits = true) -> cms::generate::Ca
       .setting = "a market stall",
       .setting_names = "stall, price",
       .why_distinct = "distinct objects",
+      .topics_used = {},
       .plan_json = "{\"approach\":\"" + std::string{approach} + "\"}",
       .call = cms::generate::ModelCall{
           .model_id = "deployer-model", .prompt_version = "planner-v1", .seed = 7, .call_index = 0}};

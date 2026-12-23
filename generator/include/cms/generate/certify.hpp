@@ -9,6 +9,7 @@
 
 #include <cms/db/connection.hpp>
 #include <cms/error.hpp>
+#include <cms/generate/bank.hpp>
 #include <cms/generate/specification.hpp>
 #include <cms/object_store.hpp>
 
@@ -91,16 +92,14 @@ struct CertificateState {
 
 /// @brief Reads the newest certificate for a task version against the artefacts it certified (ADR 0046 §4).
 ///
-/// The row records the digests it saw, so evidence cannot outlive the thing it proved. This is the reader for them:
-/// every recorded artefact is looked up again, its row's digest is compared with the recorded one, and an
-/// object-backed artefact's bytes are read back through that digest, so a row or a stored object that moved after the
-/// run is named. When anything moved, the recorded outcome is ignored by name: a `failed` certificate is written
-/// recording what changed and the task is moved off `verified`, so no reader can take the stale row for a
-/// certification. Nothing is written when the certificate still holds or the task version has none.
+/// The Bank boundary carries the recorded certification, and this reader compares its digests with the generator's
+/// artefact rows and the stored bytes. When anything moved, the recorded outcome is ignored by name: a `failed`
+/// certification is recorded through Bank and the task moves off `verified`. Nothing is written when the
+/// certificate still holds or the task version has none.
 ///
 /// The caller owns the transaction and must commit it for the repair to stand.
 [[nodiscard]] auto revalidate_certificate(cms::db::connection& database, const cms::store::ObjectStore& store,
-                                          std::string_view task_id, std::int32_t task_version)
+                                          BankClient& bank, std::string_view task_id, std::int32_t task_version)
     -> Result<CertificateState>;
 
 /// @brief Step 7: re-runs the evidence of steps 3, 5 and 6 for @p job and writes the outcome.
@@ -113,13 +112,15 @@ struct CertificateState {
 /// then re-run as ADR 0046 §4 requires. Incomplete or stale evidence is refused by name and nothing is written;
 /// evidence that reads back but whose re-run fails is written as `failed`, naming every check that failed.
 ///
-/// The caller owns the transaction: the certificate row and the task's verification move together or not at all.
-/// @param database The certifier's connection; the role behind it is cmslearn_certifier, not the generator's.
+/// The outcome is recorded through BankService::RecordCertification; no cross-database write happens here.
+/// @param database The worker's cms_generator connection.
 /// @param store The client every cited artefact is read back through.
+/// @param bank The Bank boundary that supplies task facts and records the certification.
 /// @param job_id The job whose evidence is certified.
 /// @param commit_id The commit the evidence was produced from, recorded so a later reader knows what was checked.
 [[nodiscard]] auto certify_job(cms::db::connection& database, const cms::store::ObjectStore& store,
-                               std::int64_t job_id, std::string_view commit_id) -> Result<Certificate>;
+                               BankClient& bank, std::int64_t job_id, std::string_view commit_id)
+    -> Result<Certificate>;
 
 /// @brief Certifies a hand-written task by the checks it can carry (ADR 0057 §3).
 ///
@@ -131,12 +132,12 @@ struct CertificateState {
 /// A refusal names the file the reference came from and the example or measurement that failed, so an author knows which
 /// solution to fix.
 ///
-/// @param database The certifier's own connection: writing a certificate and moving a verification are its grants.
 /// @param content_root The root the task's examples and its `task.json` are read from.
+/// @param bank The Bank boundary that supplies the task's facts and records the certification.
 /// @param task_id The task to certify.
 /// @param version The version to certify.
 /// @param commit_id The commit the evidence is produced from, which the certificate records.
-[[nodiscard]] auto certify_task(cms::db::connection& database, const std::filesystem::path& content_root,
+[[nodiscard]] auto certify_task(const std::filesystem::path& content_root, BankClient& bank,
                                 std::string_view task_id, std::int32_t version, std::string_view commit_id)
     -> Result<Certificate>;
 

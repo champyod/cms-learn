@@ -10,10 +10,12 @@ carries. A dependency that is not in this table is not allowed in the build.
 | drogon | **1.9.14** (overlay port) | MIT | HTTP server, routing, `orm::DbClient` Postgres pool, sessions |
 | inja | baseline `ab9a05e7` | MIT | template rendering — declared, not yet included by any source file |
 | simdjson | **5.1.0** (overlay port, `default-features: false`, `utf8-validation`) | Apache-2.0 | JSON parsing in the api's settings and manifest readers, and in the generator's candidate reader (`generator/src/candidate.cpp`) |
-| libsodium | baseline `ab9a05e7` | ISC | sealing credentials with `CMSLEARN_SEAL_KEY` — declared; the sealing code is not written |
+| libsodium | baseline `ab9a05e7` | ISC | sealing credentials with `CMSLEARN_SEAL_KEY`, SHA-256 source digests, signature checks in services |
 | spdlog | baseline `ab9a05e7` | MIT | structured logging — declared, not yet included by any source file |
 | tree-sitter | **0.26.9** (system package; standalone build) | MIT | incremental AST parsing for the classroom similarity engine |
 | tree-sitter-c | **0.24.1** (system package; standalone build) | MIT | C grammar linked by the classroom similarity engine |
+| nsjail | **3.4** (host prerequisite; not installed in the build runner) | Apache-2.0 | judge compile, run, checker, and interactor sandbox |
+| Kafel | bundled with nsjail **3.4** | Apache-2.0 | seccomp-BPF allowlists for judge sandbox profiles |
 | sqlpp23 | **0.70**, the version the pinned baseline resolves | BSD-2-Clause | compile-time-checked SQL; executed through the connector in `db/` |
 | catch2 | baseline `ab9a05e7`, `tests` feature only | BSL-1.0 | core, db and judge tests |
 | aws-sdk-cpp | baseline `ab9a05e7`, `default-features: false`, `s3` feature only | Apache-2.0 | the one object-store client in `core/src/object_store.cpp`: `GetObject` to read, `PutObject` to write; nothing else in the tree speaks S3 |

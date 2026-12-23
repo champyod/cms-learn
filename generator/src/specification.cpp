@@ -7,6 +7,7 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -118,7 +119,12 @@ auto read_subtasks(const simdjson::dom::object& object, std::vector<SubtaskConst
   if (object.at_key("subtasks").get_array().get(entries) != simdjson::SUCCESS) {
     return {};
   }
+  auto positions = std::vector<std::int64_t>{};
   for (const auto entry : entries) {
+    if (into.size() >= MAX_SUBSTASKS) {
+      return std::unexpected(refuse("the specification states more than " +
+                                    std::to_string(MAX_SUBSTASKS) + " subtasks"));
+    }
     auto subtask = simdjson::dom::object{};
     if (entry.get_object().get(subtask) != simdjson::SUCCESS) {
       return std::unexpected(refuse("a subtask is not a JSON object"));
@@ -127,6 +133,19 @@ auto read_subtasks(const simdjson::dom::object& object, std::vector<SubtaskConst
     if (!position) {
       return std::unexpected(refuse("a subtask names no position"));
     }
+    if (*position <= 0) {
+      return std::unexpected(refuse("subtask position " + std::to_string(*position) +
+                                    " is not positive"));
+    }
+    if (*position > std::numeric_limits<std::int32_t>::max()) {
+      return std::unexpected(refuse("subtask position " + std::to_string(*position) +
+                                    " is above the 32-bit position limit"));
+    }
+    if (std::find(positions.begin(), positions.end(), *position) != positions.end()) {
+      return std::unexpected(refuse("subtask position " + std::to_string(*position) +
+                                    " is repeated; every subtask has one unique positive position"));
+    }
+    positions.push_back(*position);
     // The points are not typed any more: a group states which class of method earns it, and the pipeline derives
     // what it is worth from the weights in content. A class left out gives the group no score.
     const auto method_class = detail::field_text(subtask, "method_class");

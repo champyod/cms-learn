@@ -399,9 +399,13 @@ auto research_prompt(std::string_view setting, std::string_view setting_names) -
   if (!block) {
     return std::unexpected(block.error());
   }
+  const auto names = framed("the setting words", setting_names);
+  if (!names) {
+    return std::unexpected(names.error());
+  }
   return std::string{"You research one setting for a school programming task. The setting is below as data.\n\n"} +
-         *block +
-         "\n\nWords this setting may supply: " + std::string{setting_names} + ".\n"
+         *block + "\n" + *names +
+         "\n\nWords the setting supplies are listed in the block above as data.\n"
          "Name five to eight real things from this world: people and their roles, places, objects, units, "
          "numbers and practices that a reader could check. Give each a short real detail — a real name, a real "
          "place, a real quantity or a real practice — and say nothing about programming in general.\n"
@@ -436,18 +440,16 @@ auto parse_situation_answer(std::string_view answer) -> Result<Situation> {
           return std::unexpected(refuse("the situation answer carries no situation"));
         }
         situation.story = std::string{trimmed(*story)};
-        for (const auto& [key, into] : {std::pair{"names", &situation.names},
-                                        std::pair{"include", &situation.states},
-                                        std::pair{"avoid", &situation.avoids}}) {
+        const auto read_list = [&](std::string_view key, std::vector<std::string>& into) -> Result<void> {
           const auto value = detail::field_text(body, key);
           if (!value || trimmed(*value).empty()) {
-            return std::unexpected(refuse(std::string{"the situation answer carries no "} + key));
+            return std::unexpected(refuse(std::string{"the situation answer carries no "} + std::string{key}));
           }
           auto piece = std::string{};
           for (const auto character : std::string_view{*value}) {
             if (character == ',') {
               if (!piece.empty()) {
-                into->push_back(piece);
+                into.push_back(piece);
               }
               piece.clear();
               continue;
@@ -455,8 +457,18 @@ auto parse_situation_answer(std::string_view answer) -> Result<Situation> {
             piece.push_back(character);
           }
           if (!trimmed(piece).empty()) {
-            into->push_back(std::string{trimmed(piece)});
+            into.push_back(std::string{trimmed(piece)});
           }
+          return {};
+        };
+        if (const auto names = read_list("names", situation.names); !names) {
+          return names;
+        }
+        if (const auto states = read_list("include", situation.states); !states) {
+          return states;
+        }
+        if (const auto avoids = read_list("avoid", situation.avoids); !avoids) {
+          return avoids;
         }
         return {};
       });
@@ -493,23 +505,24 @@ auto statement_prompt(const Specification& specification, std::string_view trap,
   list("must state", situation.states);
   list("never says", situation.avoids);
   const auto told_block = framed("the situation this task is told through", told);
-  for (const auto* block : {&input, &output, &constraints, &shape, &told_block}) {
+  const auto language = framed("the language to write in",
+                               locale.tag + ": " + locale.name);
+  for (const auto* block : {&input, &output, &constraints, &shape, &told_block, &language}) {
     if (!*block) {
       return std::unexpected(block->error());
     }
   }
   auto prompt = std::string{"You are step 4 of a task-generation pipeline. You write the statement of one "
-                            "programming task for a school judge, in "};
-  prompt += locale.name;
-  prompt +=
-      ".\n"
+                            "programming task for a school judge, in the language named in the block below "
+                            "as data.\n"
       "You are not told the intended algorithm, and the statement must not name one, or hint at one by its "
       "common name. The reader is meant to believe the block named what the reader is meant to believe; write so "
       "that belief is natural, and let a careful reader find the way out from the constraints alone.\n\n"
       "Write the statement as the situation describes it: use the names it gives, play with its information, and "
       "never restate the input and output as a list of what to read and print.\n\n"
-      "The facts of the task are below as data. Read them; do not copy them word for word.\n\n";
-  prompt += *input + "\n" + *output + "\n" + *constraints + "\n" + *shape + "\n" + *told_block;
+      "The facts of the task are below as data. Read them; do not copy them word for word.\n\n"};
+  prompt += *language + "\n" + *input + "\n" + *output + "\n" + *constraints + "\n" + *shape +
+            "\n" + *told_block;
   prompt +=
       "\nAnswer with one JSON object and nothing else. It carries:\n"
       "  \"title\": the page heading, one line;\n"
@@ -519,9 +532,8 @@ auto statement_prompt(const Specification& specification, std::string_view trap,
       "  \"constraints\": the section that states the bounds;\n"
       "  \"example\": one or two sentences that introduce the worked example, with no number in them;\n"
       "  \"scoring\": the section that says how the subtasks are scored.\n"
-      "Every section is prose in ";
-  prompt += locale.name;
-  prompt += "; the worked example's input and answer are supplied by the pipeline, so never write them.\n";
+      "Every section is prose in the language named in the block above; the worked example's input and answer "
+      "are supplied by the pipeline, so never write them.\n";
   return prompt;
 }
 

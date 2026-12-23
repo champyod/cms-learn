@@ -1,0 +1,13 @@
+POLICY python3_run {
+  ALLOW {
+    read, write, openat, close, fstat, newfstatat, statx, lseek, access, readlink, readlinkat,
+    mmap, munmap, mprotect, mremap, madvise, brk, fadvise64,
+    rt_sigaction, rt_sigprocmask, rt_sigreturn, sigaltstack, tgkill,
+    execve, clone, clone3, futex, pipe, pipe2, dup, dup2, dup3, fcntl, ioctl,
+    getpid, gettid, getppid, getuid, geteuid, getgid, getegid, getcwd, chdir,
+    getdents64, uname, sysinfo, clock_gettime, nanosleep, clock_nanosleep,
+    sched_getaffinity, arch_prctl, set_tid_address, set_robust_list, rseq,
+    prlimit64, getrlimit, setrlimit, getrandom, exit, exit_group
+  }
+}
+USE python3_run DEFAULT

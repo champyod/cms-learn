@@ -236,7 +236,7 @@ TEST_CASE("a digest that is not a content address is refused by the table", "[ge
     return std::string{};
   }();
 
-  CHECK(refusal.find("generation_artefacts_digest_check") != std::string::npos);
+  CHECK(refusal.find("generation_artefacts_digest_hex") != std::string::npos);
 }
 
 TEST_CASE("recording the same call twice leaves one row", "[generate][live]") {

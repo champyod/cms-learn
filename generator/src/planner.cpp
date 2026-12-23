@@ -1,5 +1,6 @@
 #include <cms/generate/planner.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -46,6 +47,8 @@ constexpr std::string_view ANSWER_SHAPE =
     "  \"setting_names\": the five to eight words that world supplies (people, places, things, units), "
     "comma separated.\n"
     "  \"why_distinct\": one sentence naming how this concept differs from the other three candidates' concepts.\n"
+    "  \"topics_used\": a JSON array of the topic ids from the brief that this plan actually uses — every topic "
+    "the brief lists must appear.\n"
     "Two candidates whose concepts take the same objects are one plan written twice, however differently they "
     "are phrased, and the round is refused.\n"
     "  \"limits\": {\"time_ms\": <whole number>, \"memory_mb\": <whole number>} — exactly these two keys, each a "
@@ -61,6 +64,8 @@ constexpr std::string_view ANSWER_SHAPE =
     "Each subtask's \"method_class\" names the cost class of the method that earns it, written exactly as one of "
     "O(1), O(log n), O(n), O(n log n), O(n log^2 n), O(n^2), O(n^2 log n), O(n^3), O(n sqrt n) or O(2^n): the group "
     "is worth what its method is worth, and the points are derived from that class, not chosen here.";
+
+using detail::trimmed;
 
 constexpr std::string_view ROLE =
     "You plan one competitive-programming task for a school judge. You do not write it.";
@@ -114,23 +119,49 @@ auto repeated_concept(const std::vector<CandidatePlan>& candidates) -> std::opti
   return std::nullopt;
 }
 
-/// @brief Asks one shard as call @p call_index, and asks again with the refusal when the answer cannot be read.
-auto ask_shard(ModelClient& client, std::string_view prompt, std::int32_t call_index) -> Result<CandidatePlan> {
+/// @return The brief topics @p candidate does not name in its `topics_used`, in the brief's order.
+auto missing_topics(const CandidatePlan& candidate, const std::vector<std::string>& required) -> std::vector<std::string> {
+  auto missing = std::vector<std::string>{};
+  for (const auto& topic : required) {
+    if (std::find(candidate.topics_used.begin(), candidate.topics_used.end(), topic) ==
+        candidate.topics_used.end()) {
+      missing.push_back(topic);
+    }
+  }
+  return missing;
+}
+
+/// @brief Asks one shard as call @p call_index, and asks again with the refusal when the answer cannot be read
+/// or does not use every topic the brief lists.
+auto ask_shard(ModelClient& client, std::string_view prompt, std::int32_t call_index,
+               const std::vector<std::string>& required_topics) -> Result<CandidatePlan> {
   // A malformed answer or a call that failed on the way is a fault of that attempt, not of the plan: the same
   // question is asked again, up to a bounded count, and the refusal is only reported once every ask failed.
   // Nothing is repaired or guessed here, so a plan this returns is always one the model actually answered.
   auto candidate = Result<CandidatePlan>{std::unexpected(Error::make(ErrorCode::unavailable, "no answer yet"))};
   auto asked = std::string{prompt};
+  auto parsed_refusal = false;
   for (std::size_t attempt = 1; attempt <= MAX_ANSWERS_PER_CANDIDATE; ++attempt) {
     const auto completion = attempt == 1 ? ask_again(client, prompt, call_index) : ask_again(client, asked);
     if (!completion) {
-      candidate = std::unexpected(completion.error());
+      if (!parsed_refusal) {
+        candidate = std::unexpected(completion.error());
+      }
       continue;
     }
     candidate = parse_candidate(*completion);
     if (candidate) {
-      break;
+      const auto missing = missing_topics(*candidate, required_topics);
+      if (missing.empty()) {
+        break;
+      }
+      candidate = std::unexpected(Error::make(
+          ErrorCode::invalid_argument,
+          "candidate " + std::to_string(call_index + 1) + " names no use of the topic" +
+              (missing.size() > 1 ? "s " : " ") + topic_list(missing) +
+              "; every topic the brief lists must appear in topics_used"));
     }
+    parsed_refusal = true;
     asked = detail::with_refusal(prompt, candidate.error().message);
   }
   return candidate;
@@ -143,21 +174,29 @@ auto planner_prompt(const Brief& brief, std::size_t shard, std::size_t count) ->
   if (!data) {
     return std::unexpected(data.error());
   }
+  const auto topic_text = brief.topics.size() >= 2
+                              ? "these topics: " + topic_list(brief.topics)
+                              : "this topic: " + topic_list(brief.topics);
+  const auto topics = frame_data(ModelData{.label = "the task's topics", .text = topic_text});
+  if (!topics) {
+    return std::unexpected(topics.error());
+  }
   const auto index = (shard - 1) % SETTING_THEME_BY_SHARD.size();
   auto prompt = std::string{ROLE};
   prompt += "\n\n";
   prompt += *data;
   prompt += "\nThis is candidate " + std::to_string(shard) + " of " + std::to_string(count) + ". ";
   if (brief.topics.size() >= 2) {
-    prompt += "The task teaches these topics: " + topic_list(brief.topics) +
-              ". Build a plan that uses these topics together in one task — say how each topic is used and how "
+    prompt += "The task teaches the topics in the block below as data. Build a plan that uses these topics "
+              "together in one task — say how each topic is used and how "
               "they mix; do not replace them with a different technique. The candidates must be four different "
               "plans: differ in how they combine the topics. ";
   } else {
-    prompt += "The task teaches this topic: " + topic_list(brief.topics) +
-              ". Build a plan that uses this topic — say what it is used for; do not replace it with a different "
+    prompt += "The task teaches the topic in the block below as data. Build a plan that uses this topic — say "
+              "what it is used for; do not replace it with a different "
               "technique. The candidates must be four different plans: differ in how they use the topic. ";
   }
+  prompt += "\n" + *topics + "\n";
   prompt += "Place the task in the theme \"" + std::string{SETTING_THEME_BY_SHARD[index]} + "\".\n\n";
   prompt += ANSWER_SHAPE;
   return prompt;
@@ -174,6 +213,11 @@ auto plan_candidates(ModelClient& client, const Brief& brief, std::size_t count)
   const auto complete = refuse_incomplete_brief(brief);
   if (!complete) {
     return std::unexpected(complete.error());
+  }
+  auto topics = std::vector<std::string>{};
+  topics.reserve(brief.topics.size());
+  for (const auto& topic : brief.topics) {
+    topics.emplace_back(trimmed(topic));
   }
 
   auto prompts = std::vector<std::string>{};
@@ -194,23 +238,33 @@ auto plan_candidates(ModelClient& client, const Brief& brief, std::size_t count)
     if (!index) {
       return std::unexpected(index.error());
     }
+    if (*index < 0 || *index >= MAX_CALLS_PER_JOB) {
+      return std::unexpected(Error::make(
+          ErrorCode::invalid_argument,
+          "the job would reserve call " + std::to_string(*index + 1) +
+              ", above the per-job cap of " + std::to_string(MAX_CALLS_PER_JOB) + " model call(s)"));
+    }
     indices.push_back(*index);
-  }
-  auto answers = std::vector<std::future<Result<CandidatePlan>>>{};
-  answers.reserve(count);
-  for (std::size_t shard = 0; shard < count; ++shard) {
-    answers.push_back(std::async(std::launch::async, [&client, asked = prompts[shard], index = indices[shard]] {
-      return ask_shard(client, asked, index);
-    }));
   }
   auto candidates = std::vector<CandidatePlan>{};
   candidates.reserve(count);
-  for (auto& answer : answers) {
-    auto candidate = answer.get();
-    if (!candidate) {
-      return std::unexpected(candidate.error());
+  for (auto base = std::size_t{0}; base < count; base += MAX_CONCURRENT_MODEL_CALLS) {
+    auto answers = std::vector<std::future<Result<CandidatePlan>>>{};
+    const auto end = std::min(count, base + MAX_CONCURRENT_MODEL_CALLS);
+    answers.reserve(end - base);
+    for (auto shard = base; shard < end; ++shard) {
+      answers.push_back(std::async(std::launch::async, [&client, &topics, asked = prompts[shard],
+                                                         index = indices[shard]] {
+        return ask_shard(client, asked, index, topics);
+      }));
     }
-    candidates.push_back(std::move(*candidate));
+    for (auto& answer : answers) {
+      auto candidate = answer.get();
+      if (!candidate) {
+        return std::unexpected(candidate.error());
+      }
+      candidates.push_back(std::move(*candidate));
+    }
   }
 
   const auto repeated = repeated_concept(candidates);

@@ -31,6 +31,9 @@ struct Completion {
   ModelCall call;
 };
 
+inline constexpr std::int32_t MAX_CALLS_PER_JOB = 64;
+inline constexpr std::size_t MAX_CONCURRENT_MODEL_CALLS = 4;
+
 /// @brief The one way a generation step asks a model for text.
 ///
 /// The product never carries a vendor, endpoint, model id, region or key of its own (ADR 0028): an implementation
@@ -38,6 +41,9 @@ struct Completion {
 class ModelClient {
  public:
   virtual ~ModelClient() = default;
+
+  /// @brief Binds the job's organization before its calls, so a budgeted wrapper can charge every attempt.
+  virtual void begin_job(std::string_view organization_id) { (void)organization_id; }
 
   /// @brief Sends @p prompt as the call numbered @p call_index.
   ///
@@ -60,6 +66,12 @@ class ModelClient {
     const auto index = reserve_call_index();
     if (!index) {
       return std::unexpected(index.error());
+    }
+    if (*index < 0 || *index >= MAX_CALLS_PER_JOB) {
+      return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                         "the job would make call " + std::to_string(*index + 1) +
+                                             ", above the per-job cap of " +
+                                             std::to_string(MAX_CALLS_PER_JOB) + " model call(s)"));
     }
     return complete(prompt, *index);
   }
@@ -106,6 +118,16 @@ struct ModelRecord {
   std::string protocol;
   std::string model_id;
   std::string sealed_key;
+  bool allow_insecure_loopback{false};
+};
+
+/// @brief Where the worker reads the operator's effective model record from: the control service boundary.
+class ModelRecordSource {
+ public:
+  virtual ~ModelRecordSource() = default;
+
+  /// @return The enabled default model record, or a refusal naming what an operator has to fix.
+  [[nodiscard]] virtual auto effective_model() -> Result<ModelRecord> = 0;
 };
 
 /// @brief A client that answers from a recorded table, keyed by call order.
@@ -138,12 +160,12 @@ class RecordedClient final : public ModelClient {
   mutable std::mutex lock_;
 };
 
-/// @brief Reads the effective model record: the enabled default.
+/// @brief Reads the effective model record from @p source: the enabled default.
 ///
-/// @param database The connection the worker already holds.
+/// @param source The control boundary the worker was handed.
 /// @return The record, or a refusal that names what an operator has to do — no enabled model record, or a record whose
 /// key this deployment cannot open.
-[[nodiscard]] auto read_effective_model(cms::db::connection& database) -> Result<ModelRecord>;
+[[nodiscard]] auto read_effective_model(ModelRecordSource& source) -> Result<ModelRecord>;
 
 /// @brief Builds the client the record's protocol names.
 ///
@@ -164,10 +186,10 @@ class RecordedClient final : public ModelClient {
 /// by name — the step that would have called it ends failed with that refusal attached — instead of needing a restart.
 class RecordBackedClient final : public ModelClient {
  public:
-  /// @param config The deployment's connection, read fresh for every job.
+  /// @param source The control boundary that yields the operator's effective model record.
   /// @param prompt_version The prompt version this deployment runs.
   /// @param seed The seed every call of a job shares.
-  RecordBackedClient(std::shared_ptr<const cms::db::connection_config> config, std::string prompt_version,
+  RecordBackedClient(std::shared_ptr<ModelRecordSource> source, std::string prompt_version,
                      std::int64_t seed);
 
   using ModelClient::complete;
@@ -178,12 +200,12 @@ class RecordBackedClient final : public ModelClient {
   ///
   /// The address, the protocol and the sealed key stay the record's; only the model id changes, because a stage
   /// that needs an argument and a stage that needs strict JSON are not always served by the same model.
-  [[nodiscard]] static auto with_model(const std::shared_ptr<const cms::db::connection_config>& config,
+  [[nodiscard]] static auto with_model(const std::shared_ptr<ModelRecordSource>& source,
                                        const std::string& prompt_version, std::int64_t seed, std::string model_id)
-      -> std::unique_ptr<ModelClient>;
+      -> Result<std::unique_ptr<ModelClient>>;
 
  private:
-  std::shared_ptr<const cms::db::connection_config> config_;
+  std::shared_ptr<ModelRecordSource> source_;
   std::string prompt_version_;
   std::int64_t seed_{0};
   std::atomic<std::int32_t> next_call_index_{0};

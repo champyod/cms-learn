@@ -42,6 +42,39 @@ WHERE id = $1 AND claimed_by = $3
 RETURNING id
 )finish";
 
+constexpr std::string_view CLAIM_FOR_SQL = R"claim(
+UPDATE generation_jobs
+SET claimed_by = $1, claimed_at = now(),
+    lease_expires_at = now() + make_interval(secs => $2::int),
+    state = 'running', attempts = attempts + 1, updated_at = now()
+WHERE id = $3 AND (state = 'queued'
+                   OR (state = 'running' AND lease_expires_at < now()))
+RETURNING id, task_id, task_version, attempts, claimed_by, lease_expires_at
+)claim";
+
+constexpr std::string_view CANCEL_SQL = R"cancel(
+UPDATE generation_jobs
+SET state = 'cancelled', claimed_by = NULL, claimed_at = NULL, lease_expires_at = NULL,
+    updated_at = now()
+WHERE id = $1 AND state IN ('queued', 'running', 'awaiting-evidence')
+RETURNING id
+)cancel";
+
+constexpr std::string_view FAIL_SQL = R"fail(
+UPDATE generation_jobs
+SET state = 'failed', claimed_by = NULL, claimed_at = NULL, lease_expires_at = NULL,
+    updated_at = now()
+WHERE id = $1 AND state IN ('queued', 'running', 'awaiting-evidence')
+RETURNING id
+)fail";
+
+constexpr std::string_view RENEW_SQL = R"renew(
+UPDATE generation_jobs
+SET lease_expires_at = now() + make_interval(secs => $3::int), updated_at = now()
+WHERE id = $1 AND claimed_by = $2 AND state = 'running'
+RETURNING id
+)renew";
+
 constexpr std::string_view ENDINGS = "awaiting-evidence, done or failed";
 
 using claim_id_tag = ::sqlpp::name_tag_of_t<cms::db::GenerationJobs_::Id>;
@@ -98,6 +131,32 @@ auto claim_job(cms::db::connection& database, std::string_view worker, std::chro
   }
 }
 
+auto claim_job_for(cms::db::connection& database, std::string_view worker, std::int64_t job_id,
+                   std::chrono::seconds lease) -> Result<std::optional<JobClaim>> {
+  if (worker.empty()) {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "a claim needs a worker name to write beside the moment"));
+  }
+  if (lease.count() <= 0) {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "a claim's lease must be a positive number of seconds"));
+  }
+  if (job_id <= 0) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                       "a claim names a positive generation job id"));
+  }
+  try {
+    auto rows = ::sqlpp::result_t<cms::db::result, claim_row>{database.query_text(
+        std::string{CLAIM_FOR_SQL}, {std::string{worker}, lease.count(), job_id})};
+    if (rows.empty()) {
+      return std::optional<JobClaim>{};
+    }
+    return std::optional<JobClaim>{claimed_from(rows.front())};
+  } catch (const std::exception& failure) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
+  }
+}
+
 auto finish_claim(cms::db::connection& database, std::int64_t job_id, std::string_view worker,
                   std::string_view outcome) -> Result<void> {
   if (!is_ending(outcome)) {
@@ -114,6 +173,49 @@ auto finish_claim(cms::db::connection& database, std::int64_t job_id, std::strin
                                              std::to_string(job_id)));
     }
     return {};
+  } catch (const std::exception& failure) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
+  }
+}
+
+auto cancel_job(cms::db::connection& database, std::int64_t job_id) -> Result<bool> {
+  if (job_id <= 0) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                       "a cancellation names a positive generation job id"));
+  }
+  try {
+    auto rows = ::sqlpp::result_t<cms::db::result, finished_row>{database.query_text(
+        std::string{CANCEL_SQL}, {job_id})};
+    return !rows.empty();
+  } catch (const std::exception& failure) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
+  }
+}
+
+auto fail_job(cms::db::connection& database, std::int64_t job_id) -> Result<bool> {
+  if (job_id <= 0) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                       "a failure names a positive generation job id"));
+  }
+  try {
+    auto rows = ::sqlpp::result_t<cms::db::result, finished_row>{database.query_text(
+        std::string{FAIL_SQL}, {job_id})};
+    return !rows.empty();
+  } catch (const std::exception& failure) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
+  }
+}
+
+auto renew_claim(cms::db::connection& database, std::int64_t job_id, std::string_view worker,
+                 std::chrono::seconds lease) -> Result<bool> {
+  if (job_id <= 0 || worker.empty() || lease.count() <= 0) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                       "a lease renewal needs a job, a worker and a positive lease"));
+  }
+  try {
+    auto rows = ::sqlpp::result_t<cms::db::result, finished_row>{database.query_text(
+        std::string{RENEW_SQL}, {job_id, std::string{worker}, lease.count()})};
+    return !rows.empty();
   } catch (const std::exception& failure) {
     return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
   }

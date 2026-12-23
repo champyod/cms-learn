@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "sandbox_profile_version": "nsjail-kafel-cgroupsv2-v1",
+  "description": "Manifest-driven polyglot profiles for the Wave 4 nsjail judge. Every sandbox runs with clone_newnet, a read-only rootfs, a writable scratch mount, per-language Kafel seccomp-BPF allowlists, cgroups v2 accounting, and explicit compile/output/binary limits.",
+  "limits": {
+    "rootfs_source": "/",
+    "rootfs_target": "/",
+    "workdir": "/work",
+    "read_only_rootfs": true,
+    "writable_workdir": true,
+    "clone_newnet": true,
+    "rlimit_nproc": 64,
+    "rlimit_nofile": 64
+  },
+  "languages": [
+    {
+      "id": "c17",
+      "kind": "native",
+      "source_filename": "solution.c",
+      "binary_name": "solution",
+      "compile_argv": ["gcc", "-std=gnu17", "-O2", "-pipe", "-static", "-o", "{output}", "{source}"],
+      "run_argv": ["{binary}"],
+      "kafel_compile": "c17.compile.kafel",
+      "kafel_run": "c17.run.kafel"
+    },
+    {
+      "id": "cpp11",
+      "kind": "native",
+      "source_filename": "solution.cpp",
+      "binary_name": "solution",
+      "compile_argv": ["g++", "-std=gnu++11", "-O2", "-pipe", "-static", "-o", "{output}", "{source}"],
+      "run_argv": ["{binary}"],
+      "kafel_compile": "cpp.compile.kafel",
+      "kafel_run": "cpp.run.kafel"
+    },
+    {
+      "id": "cpp14",
+      "kind": "native",
+      "source_filename": "solution.cpp",
+      "binary_name": "solution",
+      "compile_argv": ["g++", "-std=gnu++14", "-O2", "-pipe", "-static", "-o", "{output}", "{source}"],
+      "run_argv": ["{binary}"],
+      "kafel_compile": "cpp.compile.kafel",
+      "kafel_run": "cpp.run.kafel"
+    },
+    {
+      "id": "cpp17",
+      "kind": "native",
+      "source_filename": "solution.cpp",
+      "binary_name": "solution",
+      "compile_argv": ["g++", "-std=gnu++17", "-O2", "-pipe", "-static", "-o", "{output}", "{source}"],
+      "run_argv": ["{binary}"],
+      "kafel_compile": "cpp.compile.kafel",
+      "kafel_run": "cpp.run.kafel"
+    },
+    {
+      "id": "cpp20",
+      "kind": "native",
+      "source_filename": "solution.cpp",
+      "binary_name": "solution",
+      "compile_argv": ["g++", "-std=gnu++20", "-O2", "-pipe", "-static", "-o", "{output}", "{source}"],
+      "run_argv": ["{binary}"],
+      "kafel_compile": "cpp.compile.kafel",
+      "kafel_run": "cpp.run.kafel"
+    },
+    {
+      "id": "cpp23",
+      "kind": "native",
+      "source_filename": "solution.cpp",
+      "binary_name": "solution",
+      "compile_argv": ["g++", "-std=gnu++23", "-O2", "-pipe", "-static", "-o", "{output}", "{source}"],
+      "run_argv": ["{binary}"],
+      "kafel_compile": "cpp.compile.kafel",
+      "kafel_run": "cpp.run.kafel"
+    },
+    {
+      "id": "python3_cpython",
+      "kind": "interpreted",
+      "source_filename": "solution.py",
+      "binary_name": "",
+      "compile_argv": ["python3", "-m", "py_compile", "{source}"],
+      "run_argv": ["python3", "-I", "-B", "{source}"],
+      "kafel_compile": "python3.compile.kafel",
+      "kafel_run": "python3.run.kafel"
+    },
+    {
+      "id": "python3_pypy",
+      "kind": "interpreted",
+      "source_filename": "solution.py",
+      "binary_name": "",
+      "compile_argv": ["pypy3", "-m", "py_compile", "{source}"],
+      "run_argv": ["pypy3", "-B", "{source}"],
+      "kafel_compile": "python3.compile.kafel",
+      "kafel_run": "python3.run.kafel"
+    },
+    {
+      "id": "java_lts",
+      "kind": "jvm",
+      "source_filename": "Main.java",
+      "binary_name": "Main.class",
+      "compile_argv": ["javac", "-encoding", "UTF-8", "-d", "{workdir}", "{source}"],
+      "run_argv": ["java", "-XX:+UseSerialGC", "-XX:ActiveProcessorCount=1", "-cp", "{workdir}", "Main"],
+      "kafel_compile": "java.compile.kafel",
+      "kafel_run": "java.run.kafel"
+    },
+    {
+      "id": "rust",
+      "kind": "native",
+      "source_filename": "solution.rs",
+      "binary_name": "solution",
+      "compile_argv": ["rustc", "-O", "--edition=2021", "-o", "{output}", "{source}"],
+      "run_argv": ["{binary}"],
+      "kafel_compile": "rust.compile.kafel",
+      "kafel_run": "rust.run.kafel"
+    }
+  ],
+  "sandbox_programs": {
+    "checker": {
+      "argv": ["{checker}", "{input}", "{output}", "{answer}"],
+      "kafel": "checker.kafel",
+      "network_isolated": true,
+      "clone_newnet": true
+    },
+    "interactor": {
+      "argv": ["{interactor}", "{input}", "{answer}"],
+      "kafel": "interactor.kafel",
+      "network_isolated": true,
+      "clone_newnet": true
+    }
+  }
+}

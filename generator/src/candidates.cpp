@@ -31,9 +31,7 @@ constexpr std::string_view RECORD_CALL = R"(
 INSERT INTO generation_artefacts (job_id, step, kind, inline_text, digest, model_id, prompt_version, seed,
                                   call_index)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-ON CONFLICT (job_id, step, kind, locale, call_index) DO UPDATE
-SET inline_text = excluded.inline_text, digest = excluded.digest, model_id = excluded.model_id,
-    prompt_version = excluded.prompt_version, seed = excluded.seed
+ON CONFLICT (job_id, step, kind, locale, call_index) DO NOTHING
 RETURNING id
 )";
 
@@ -71,7 +69,13 @@ auto record_call(cms::db::connection& database, std::int64_t job_id, std::int64_
        call.model_id, call.prompt_version, static_cast<std::int64_t>(call.seed),
        static_cast<std::int64_t>(call.call_index)})};
   if (rows.empty()) {
-    throw std::runtime_error("the call row was written but its id could not be read back");
+    rows = ::sqlpp::result_t<cms::db::result, inserted_row>{database.query_text(
+        "SELECT id FROM generation_artefacts WHERE job_id = $1 AND step = $2 AND kind = $3 "
+        "AND locale IS NULL AND call_index = $4 ORDER BY id DESC LIMIT 1",
+        {job_id, step, std::string{kind}, static_cast<std::int64_t>(call.call_index)})};
+  }
+  if (rows.empty()) {
+    throw std::runtime_error("the call row is present but its id could not be read back");
   }
   return rows.front().id;
 }

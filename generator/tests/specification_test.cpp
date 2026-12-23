@@ -106,6 +106,7 @@ auto chosen(std::string_view complexity = "O(n log n)") -> cms::generate::Candid
                                       .setting = "a market stall",
                                       .setting_names = "stall, price",
                                       .why_distinct = "positions as objects",
+                                      .topics_used = {},
                                       .plan_json = "{\"approach\": \"prefix sums\", \"n_max\": 200000}",
                                       .call = ModelCall{.model_id = "planner", .prompt_version = "v1", .seed = 7,
                                                         .call_index = 0}};

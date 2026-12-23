@@ -24,6 +24,7 @@
 #include <cms/db/connection.hpp>
 #include <cms/db/tables.hpp>
 #include <cms/db/transaction.hpp>
+#include <cms/generate/bank.hpp>
 #include <cms/testing/scratch_directory.hpp>
 #include <cms/object_store.hpp>
 
@@ -36,7 +37,6 @@ using cms::generate::Specification;
 using cms::generate::SubtaskConstraint;
 
 constexpr std::string_view COMMIT = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
-constexpr std::string_view TYPE_ID = "certify_type";
 constexpr std::int64_t TASK_TIME_MS = 1000;
 constexpr std::int64_t TASK_MEMORY_USED_MB = 256;
 constexpr std::int64_t TASK_MEMORY_RESERVED_MB = 512;
@@ -265,17 +265,6 @@ int main() {
 }
 )";
 
-auto actor(cms::db::connection& database) -> void {
-  database.execute_text("INSERT INTO admin_accounts (id, handle, status) "
-                        "VALUES ('a0000001-1111-4111-8111-0000000000c1'::uuid, 'certify_probe', 'active') "
-                        "ON CONFLICT (id) DO NOTHING",
-                        {});
-  database.execute_text("SELECT set_config('cms.actor_id', $1, true)",
-                        {std::string{"a0000001-1111-4111-8111-0000000000c1"}});
-  database.execute_text("SELECT set_config('cms.actor_kind', 'admin', true)", {});
-  database.execute_text("SELECT set_config('cms.invoked_by', 'certify_test', true)", {});
-}
-
 auto insert_artefact(cms::db::connection& database, std::int64_t job, std::int16_t step,
                      std::string_view kind, std::string_view key, std::string_view digest,
                      std::int64_t call_index = 0) -> std::int64_t {
@@ -314,31 +303,25 @@ struct JobSources {
 /// One job whose evidence is complete: a task with two subtasks, the specification row, the oracle, the reference,
 /// one solution per subtask, both programs and one case set per subtask — every artefact written to a store a case
 /// can fault later.
-auto build_job(cms::db::connection& database, cms::generate::test::MemoryStore& store, std::string_view task_id,
+auto task_facts_for(std::string_view task_id) -> cms::generate::TaskFacts {
+  return cms::generate::TaskFacts{.task_id = std::string{task_id},
+                                  .task_version = 1,
+                                  .difficulty = 900,
+                                  .topics = {"prefix-sums"},
+                                  .score_mode = "subtasks",
+                                  .locales = {"en"},
+                                  .time_limit_ms = TASK_TIME_MS,
+                                  .memory_used_limit_mb = TASK_MEMORY_USED_MB,
+                                  .memory_reserved_limit_mb = TASK_MEMORY_RESERVED_MB,
+                                  .content_hash = std::string(64, 'c'),
+                                  .subtasks = {1, 2},
+                                  .organization_id = "org-certify"};
+}
+
+auto build_job(cms::generate::MemoryBankClient& bank, cms::db::connection& database,
+               cms::generate::test::MemoryStore& store, std::string_view task_id,
                const JobSources& sources, bool with_specification) -> std::int64_t {
-  actor(database);
-  database.execute_text("INSERT INTO task_types (id, title_en, position) VALUES ($1, 'Probe', 903) "
-                        "ON CONFLICT (id) DO NOTHING",
-                        {std::string{TYPE_ID}});
-  database.execute_text(
-      "INSERT INTO task_field_defs (task_type_id, key, kind, label_en, choices, position) "
-      "VALUES ($1, 'score_mode', 'choice', 'Score mode', '[\"per_case\",\"all_or_nothing\",\"subtasks\"]', 1) "
-      "ON CONFLICT DO NOTHING",
-      {std::string{TYPE_ID}});
-  database.execute_text(
-      "INSERT INTO tasks (id, version, task_type, status, title_en, title_th, difficulty, time_limit_ms, "
-      "memory_used_limit_mb, memory_reserved_limit_mb, points, checker, origin, verification, solution, content_hash) "
-      "VALUES ($1, 1, $2, 'draft', 'Probe', 'ทดสอบ', 900, $3, $4, $5, 100, 'token', 'original', 'pending', '', $6)",
-      {std::string{task_id}, std::string{TYPE_ID}, TASK_TIME_MS, TASK_MEMORY_USED_MB, TASK_MEMORY_RESERVED_MB,
-       std::string(64, 'c')});
-  database.execute_text(
-      "INSERT INTO task_field_values (task_id, task_version, field_key, value) "
-      "VALUES ($1, 1, 'score_mode', to_jsonb('subtasks'::text))",
-      {std::string{task_id}});
-  database.execute_text(
-      "INSERT INTO task_subtasks (task_id, task_version, position, points, min_n, max_n) "
-      "VALUES ($1, 1, 1, 40, 1, 10), ($1, 1, 2, 60, 1, 20)",
-      {std::string{task_id}});
+  bank.add_task(task_facts_for(task_id));
   // The job starts queued and walks to awaiting-evidence through the state machine's own moves: a row cannot be created
   // already advanced, because its state is its history (ADR 0046 §2, ADR 0050).
   database.execute_text("INSERT INTO generation_jobs (task_id, task_version) VALUES ($1, 1)", {std::string{task_id}});
@@ -431,26 +414,9 @@ auto job_of(cms::db::connection& database, std::string_view task_id) -> std::int
   return job;
 }
 
-auto verification_of(cms::db::connection& database, std::string_view task_id) -> std::string {
-  auto value = std::string{};
-  for (const auto& row : database(sqlpp::select(cms::db::tasks.verification)
-                                      .from(cms::db::tasks)
-                                      .where(cms::db::tasks.id == std::string{task_id}))) {
-    value = std::string{row.verification};
-  }
-  return value;
-}
-
-SQLPP_CREATE_NAME_TAG(certificate_rows);
-
-using certificate_row = ::sqlpp::result_row_t<::sqlpp::field_spec_t<certificate_rows_t::_sqlpp_name_tag,
-                                                                   ::sqlpp::integral>>;
-
-auto certificate_count(cms::db::connection& database, std::string_view task_id) -> std::int64_t {
-  auto rows = ::sqlpp::result_t<cms::db::result, certificate_row>{database.query_text(
-      "SELECT count(*) AS certificate_rows FROM generation_certificates WHERE task_id = $1",
-      {std::string{task_id}})};
-  return rows.empty() ? 0 : rows.front().certificate_rows;
+auto outcome_of(const cms::generate::MemoryBankClient& bank, std::string_view task_id) -> std::string {
+  const auto* record = bank.latest_record(task_id);
+  return record == nullptr ? std::string{"pending"} : record->outcome;
 }
 
 /// @return The artefact step 5 recorded for @p position in @p job.
@@ -465,30 +431,13 @@ auto solution_artefact(cms::db::connection& database, std::int64_t job, std::int
   return id;
 }
 
-/// @return The outcome the newest certificate for @p task_id records.
-auto newest_outcome(cms::db::connection& database, std::string_view task_id) -> std::string {
-  auto value = std::string{};
-  for (const auto& row : database(sqlpp::select(cms::db::generationCertificates.outcome)
-                                      .from(cms::db::generationCertificates)
-                                      .where(cms::db::generationCertificates.taskId == std::string{task_id})
-                                      .order_by(cms::db::generationCertificates.createdAt.desc())
-                                      .limit(1))) {
-    value = std::string{row.outcome};
-  }
-  return value;
+auto newest_outcome(const cms::generate::MemoryBankClient& bank, std::string_view task_id) -> std::string {
+  return outcome_of(bank, task_id);
 }
 
-/// @return The checks the newest certificate for @p task_id records, as one text.
-auto newest_checks(cms::db::connection& database, std::string_view task_id) -> std::string {
-  auto value = std::string{};
-  for (const auto& row : database(sqlpp::select(cms::db::generationCertificates.checks)
-                                      .from(cms::db::generationCertificates)
-                                      .where(cms::db::generationCertificates.taskId == std::string{task_id})
-                                      .order_by(cms::db::generationCertificates.createdAt.desc())
-                                      .limit(1))) {
-    value = std::string{row.checks};
-  }
-  return value;
+auto newest_checks(const cms::generate::MemoryBankClient& bank, std::string_view task_id) -> std::string {
+  const auto* record = bank.latest_record(task_id);
+  return record == nullptr ? std::string{} : record->checks_json;
 }
 
 /// @return Whether one check the certificate recorded mentions @p needle.
@@ -672,16 +621,17 @@ TEST_CASE("a complete job is certified and the certificate names every method it
     SKIP("CMSLEAN_TEST_DSN is not set");
   }
   auto store = cms::generate::test::MemoryStore{};
-  auto database = cms::generate::test::live_database();
+  auto bank = cms::generate::MemoryBankClient{};
   {
     auto fixture = transaction();
-    (void)build_job(fixture->connection(), store, "certify-ok", JobSources{}, true);
+    (void)build_job(bank, fixture->connection(), store, "certify-ok", JobSources{}, true);
     fixture->commit();
   }
   auto holder = transaction();
   auto& connection = holder->connection();
 
-  const auto certificate = cms::generate::certify_job(connection, store, job_of(connection, "certify-ok"), COMMIT);
+  const auto certificate =
+      cms::generate::certify_job(connection, store, bank, job_of(connection, "certify-ok"), COMMIT);
 
   if (certificate.has_value() && certificate->outcome != cms::generate::VerificationOutcome::verified) {
     for (const auto& check : certificate->checks) {
@@ -702,8 +652,8 @@ TEST_CASE("a complete job is certified and the certificate names every method it
                  "inside the 500 ms, 128 MB used and 256 MB reserved halves of the declared 1000 ms, 256 MB used "
                  "and 512 MB reserved limits"));
   holder->commit();
-  CHECK(verification_of(database, "certify-ok") == "verified");
-  CHECK(certificate_count(database, "certify-ok") == 1);
+  CHECK(outcome_of(bank, "certify-ok") == "verified");
+  CHECK(bank.certification_count("certify-ok") == 1);
 }
 
 TEST_CASE("a certificate whose artefact moved after the run no longer certifies", "[certify][live]") {
@@ -711,10 +661,11 @@ TEST_CASE("a certificate whose artefact moved after the run no longer certifies"
     SKIP("CMSLEAN_TEST_DSN is not set");
   }
   auto store = cms::generate::test::MemoryStore{};
+  auto bank = cms::generate::MemoryBankClient{};
   auto database = cms::generate::test::live_database();
   {
     auto fixture = transaction();
-    (void)build_job(fixture->connection(), store, "certify-moved", JobSources{}, true);
+    (void)build_job(bank, fixture->connection(), store, "certify-moved", JobSources{}, true);
     fixture->commit();
   }
   auto job = std::int64_t{0};
@@ -722,27 +673,28 @@ TEST_CASE("a certificate whose artefact moved after the run no longer certifies"
     auto holder = transaction();
     auto& connection = holder->connection();
     job = job_of(connection, "certify-moved");
-    const auto certificate = cms::generate::certify_job(connection, store, job, COMMIT);
+    const auto certificate = cms::generate::certify_job(connection, store, bank, job, COMMIT);
     const auto certificate_error = certificate ? std::string{} : certificate.error().message;
   INFO(certificate_error);
   REQUIRE(certificate.has_value());
     CHECK(certificate->outcome == cms::generate::VerificationOutcome::verified);
     holder->commit();
   }
-  CHECK(verification_of(database, "certify-moved") == "verified");
-  REQUIRE(certificate_count(database, "certify-moved") == 1);
+  CHECK(outcome_of(bank, "certify-moved") == "verified");
+  REQUIRE(bank.certification_count("certify-moved") == 1);
 
   // The certificate still matches what it recorded, so it holds and nothing is written.
   {
     auto holder = transaction();
-    const auto held = cms::generate::revalidate_certificate(holder->connection(), store, "certify-moved", 1);
+    const auto held =
+        cms::generate::revalidate_certificate(holder->connection(), store, bank, "certify-moved", 1);
     REQUIRE(held.has_value());
     CHECK(held->is_certified);
     CHECK(held->outcome == cms::generate::VerificationOutcome::verified);
     CHECK(held->changed.empty());
     holder->commit();
   }
-  CHECK(certificate_count(database, "certify-moved") == 1);
+  CHECK(bank.certification_count("certify-moved") == 1);
 
   // An artefact is rewritten after the run: its row now holds a digest the certificate never saw.
   const auto reference = solution_artefact(database, job, 0);
@@ -752,7 +704,8 @@ TEST_CASE("a certificate whose artefact moved after the run no longer certifies"
 
   {
     auto holder = transaction();
-    const auto moved = cms::generate::revalidate_certificate(holder->connection(), store, "certify-moved", 1);
+    const auto moved =
+        cms::generate::revalidate_certificate(holder->connection(), store, bank, "certify-moved", 1);
     REQUIRE(moved.has_value());
     CHECK(moved->is_certified);
     CHECK(moved->outcome == cms::generate::VerificationOutcome::failed);
@@ -763,10 +716,10 @@ TEST_CASE("a certificate whose artefact moved after the run no longer certifies"
   }
 
   // The stale row does not certify the task: the newest certificate is the failed one that names the change.
-  CHECK(verification_of(database, "certify-moved") == "failed");
-  CHECK(newest_outcome(database, "certify-moved") == "failed");
-  CHECK(certificate_count(database, "certify-moved") == 2);
-  CHECK(newest_checks(database, "certify-moved").find("the reference (step 5, position 0)") != std::string::npos);
+  CHECK(outcome_of(bank, "certify-moved") == "failed");
+  CHECK(newest_outcome(bank, "certify-moved") == "failed");
+  CHECK(bank.certification_count("certify-moved") == 2);
+  CHECK(newest_checks(bank, "certify-moved").find("the reference (step 5, position 0)") != std::string::npos);
 }
 
 TEST_CASE("a case count the generator's seeds do not reproduce is failed", "[certify][live]") {
@@ -774,10 +727,10 @@ TEST_CASE("a case count the generator's seeds do not reproduce is failed", "[cer
     SKIP("CMSLEAN_TEST_DSN is not set");
   }
   auto store = cms::generate::test::MemoryStore{};
-  auto database = cms::generate::test::live_database();
+  auto bank = cms::generate::MemoryBankClient{};
   {
     auto fixture = transaction();
-    const auto job = build_job(fixture->connection(), store, "certify-count", JobSources{}, true);
+    const auto job = build_job(bank, fixture->connection(), store, "certify-count", JobSources{}, true);
     fixture->connection().execute_text(
         "UPDATE generation_cases SET case_count = 3 WHERE job_id = $1 AND subtask_position = 1", {job});
     fixture->commit();
@@ -786,7 +739,7 @@ TEST_CASE("a case count the generator's seeds do not reproduce is failed", "[cer
   auto& connection = holder->connection();
 
   const auto certificate =
-      cms::generate::certify_job(connection, store, job_of(connection, "certify-count"), COMMIT);
+      cms::generate::certify_job(connection, store, bank, job_of(connection, "certify-count"), COMMIT);
 
   const auto certificate_error = certificate ? std::string{} : certificate.error().message;
   INFO(certificate_error);
@@ -795,7 +748,7 @@ TEST_CASE("a case count the generator's seeds do not reproduce is failed", "[cer
   CHECK(mentions(certificate->checks, "step 6 recorded 3 case(s) for subtask 1"));
   CHECK(mentions(certificate->checks, "the generator's seeds produce 2"));
   holder->commit();
-  CHECK(verification_of(database, "certify-count") == "failed");
+  CHECK(outcome_of(bank, "certify-count") == "failed");
 }
 
 TEST_CASE("evidence that is missing refuses and writes nothing", "[certify][live]") {
@@ -803,23 +756,23 @@ TEST_CASE("evidence that is missing refuses and writes nothing", "[certify][live
     SKIP("CMSLEAN_TEST_DSN is not set");
   }
   auto store = cms::generate::test::MemoryStore{};
-  auto database = cms::generate::test::live_database();
+  auto bank = cms::generate::MemoryBankClient{};
   {
     auto fixture = transaction();
-    (void)build_job(fixture->connection(), store, "certify-missing", JobSources{}, false);
+    (void)build_job(bank, fixture->connection(), store, "certify-missing", JobSources{}, false);
     fixture->commit();
   }
   auto holder = transaction();
   auto& connection = holder->connection();
 
   const auto certificate =
-      cms::generate::certify_job(connection, store, job_of(connection, "certify-missing"), COMMIT);
+      cms::generate::certify_job(connection, store, bank, job_of(connection, "certify-missing"), COMMIT);
 
   REQUIRE(!certificate.has_value());
   CHECK(certificate.error().message.find("no specification") != std::string::npos);
   holder->rollback();
-  CHECK(verification_of(database, "certify-missing") == "pending");
-  CHECK(certificate_count(database, "certify-missing") == 0);
+  CHECK(outcome_of(bank, "certify-missing") == "pending");
+  CHECK(bank.certification_count("certify-missing") == 0);
 }
 
 TEST_CASE("stale limits refuse rather than certify", "[certify][live]") {
@@ -827,10 +780,10 @@ TEST_CASE("stale limits refuse rather than certify", "[certify][live]") {
     SKIP("CMSLEAN_TEST_DSN is not set");
   }
   auto store = cms::generate::test::MemoryStore{};
-  auto database = cms::generate::test::live_database();
+  auto bank = cms::generate::MemoryBankClient{};
   {
     auto fixture = transaction();
-    (void)build_job(fixture->connection(), store, "certify-stale",
+    (void)build_job(bank, fixture->connection(), store, "certify-stale",
                     JobSources{.spec_time_ms = 500, .spec_memory_used_mb = 128, .spec_memory_reserved_mb = 256}, true);
     fixture->commit();
   }
@@ -838,13 +791,13 @@ TEST_CASE("stale limits refuse rather than certify", "[certify][live]") {
   auto& connection = holder->connection();
 
   const auto certificate =
-      cms::generate::certify_job(connection, store, job_of(connection, "certify-stale"), COMMIT);
+      cms::generate::certify_job(connection, store, bank, job_of(connection, "certify-stale"), COMMIT);
 
   REQUIRE(!certificate.has_value());
   CHECK(certificate.error().message.find("stale") != std::string::npos);
   holder->rollback();
-  CHECK(verification_of(database, "certify-stale") == "pending");
-  CHECK(certificate_count(database, "certify-stale") == 0);
+  CHECK(outcome_of(bank, "certify-stale") == "pending");
+  CHECK(bank.certification_count("certify-stale") == 0);
 }
 
 TEST_CASE("an artefact that no longer matches its digest is refused by name", "[certify][live]") {
@@ -852,10 +805,10 @@ TEST_CASE("an artefact that no longer matches its digest is refused by name", "[
     SKIP("CMSLEAN_TEST_DSN is not set");
   }
   auto store = cms::generate::test::MemoryStore{};
-  auto database = cms::generate::test::live_database();
+  auto bank = cms::generate::MemoryBankClient{};
   {
     auto fixture = transaction();
-    (void)build_job(fixture->connection(), store, "certify-digest", JobSources{}, true);
+    (void)build_job(bank, fixture->connection(), store, "certify-digest", JobSources{}, true);
     fixture->commit();
   }
   auto holder = transaction();
@@ -863,13 +816,13 @@ TEST_CASE("an artefact that no longer matches its digest is refused by name", "[
   store.overwrite("certify/certify-digest/oracle.cpp", "int main() { return 7; }\n");
 
   const auto certificate =
-      cms::generate::certify_job(connection, store, job_of(connection, "certify-digest"), COMMIT);
+      cms::generate::certify_job(connection, store, bank, job_of(connection, "certify-digest"), COMMIT);
 
   REQUIRE(!certificate.has_value());
   CHECK(certificate.error().message.find("does not match the digest") != std::string::npos);
   holder->rollback();
-  CHECK(verification_of(database, "certify-digest") == "pending");
-  CHECK(certificate_count(database, "certify-digest") == 0);
+  CHECK(outcome_of(bank, "certify-digest") == "pending");
+  CHECK(bank.certification_count("certify-digest") == 0);
 }
 
 TEST_CASE("a reference right only on the smallest case is failed, naming the case", "[certify][live]") {
@@ -877,10 +830,10 @@ TEST_CASE("a reference right only on the smallest case is failed, naming the cas
     SKIP("CMSLEAN_TEST_DSN is not set");
   }
   auto store = cms::generate::test::MemoryStore{};
-  auto database = cms::generate::test::live_database();
+  auto bank = cms::generate::MemoryBankClient{};
   {
     auto fixture = transaction();
-    (void)build_job(fixture->connection(), store, "certify-disagree",
+    (void)build_job(bank, fixture->connection(), store, "certify-disagree",
                     JobSources{.reference = SMALLEST_ONLY_REFERENCE}, true);
     fixture->commit();
   }
@@ -888,7 +841,7 @@ TEST_CASE("a reference right only on the smallest case is failed, naming the cas
   auto& connection = holder->connection();
 
   const auto certificate =
-      cms::generate::certify_job(connection, store, job_of(connection, "certify-disagree"), COMMIT);
+      cms::generate::certify_job(connection, store, bank, job_of(connection, "certify-disagree"), COMMIT);
 
   const auto certificate_error = certificate ? std::string{} : certificate.error().message;
   INFO(certificate_error);
@@ -898,8 +851,8 @@ TEST_CASE("a reference right only on the smallest case is failed, naming the cas
   CHECK(mentions(certificate->checks, "n = 10"));
   CHECK(mentions(certificate->checks, "the reference answered \"42\""));
   holder->commit();
-  CHECK(verification_of(database, "certify-disagree") == "failed");
-  CHECK(certificate_count(database, "certify-disagree") == 1);
+  CHECK(outcome_of(bank, "certify-disagree") == "failed");
+  CHECK(bank.certification_count("certify-disagree") == 1);
 }
 
 TEST_CASE("a checker that accepts a planted wrong answer is failed by name", "[certify][live]") {
@@ -907,10 +860,10 @@ TEST_CASE("a checker that accepts a planted wrong answer is failed by name", "[c
     SKIP("CMSLEAN_TEST_DSN is not set");
   }
   auto store = cms::generate::test::MemoryStore{};
-  auto database = cms::generate::test::live_database();
+  auto bank = cms::generate::MemoryBankClient{};
   {
     auto fixture = transaction();
-    (void)build_job(fixture->connection(), store, "certify-checker",
+    (void)build_job(bank, fixture->connection(), store, "certify-checker",
                     JobSources{.checker = ALWAYS_OK_CHECKER}, true);
     fixture->commit();
   }
@@ -918,7 +871,7 @@ TEST_CASE("a checker that accepts a planted wrong answer is failed by name", "[c
   auto& connection = holder->connection();
 
   const auto certificate =
-      cms::generate::certify_job(connection, store, job_of(connection, "certify-checker"), COMMIT);
+      cms::generate::certify_job(connection, store, bank, job_of(connection, "certify-checker"), COMMIT);
 
   const auto certificate_error = certificate ? std::string{} : certificate.error().message;
   INFO(certificate_error);
@@ -930,7 +883,7 @@ TEST_CASE("a checker that accepts a planted wrong answer is failed by name", "[c
   CHECK(mentions(certificate->checks, "the brute-force differential"));
   CHECK(mentions(certificate->checks, "the reference inside half the declared limits"));
   holder->commit();
-  CHECK(verification_of(database, "certify-checker") == "failed");
+  CHECK(outcome_of(bank, "certify-checker") == "failed");
 }
 
 TEST_CASE("a program that never returns is still ended by the wall limit", "[certify]") {
@@ -963,10 +916,10 @@ TEST_CASE("a reference above half the memory limit is failed, naming the value, 
     SKIP("CMSLEAN_TEST_DSN is not set");
   }
   auto store = cms::generate::test::MemoryStore{};
-  auto database = cms::generate::test::live_database();
+  auto bank = cms::generate::MemoryBankClient{};
   {
     auto fixture = transaction();
-    (void)build_job(fixture->connection(), store, "certify-bloated",
+    (void)build_job(bank, fixture->connection(), store, "certify-bloated",
                     JobSources{.reference = BLOATED_REFERENCE}, true);
     fixture->commit();
   }
@@ -974,7 +927,7 @@ TEST_CASE("a reference above half the memory limit is failed, naming the value, 
   auto& connection = holder->connection();
 
   const auto certificate =
-      cms::generate::certify_job(connection, store, job_of(connection, "certify-bloated"), COMMIT);
+      cms::generate::certify_job(connection, store, bank, job_of(connection, "certify-bloated"), COMMIT);
 
   const auto certificate_error = certificate ? std::string{} : certificate.error().message;
   INFO(certificate_error);
@@ -991,10 +944,10 @@ TEST_CASE("a reference above half the limit on its slowest case is failed", "[ce
     SKIP("CMSLEAN_TEST_DSN is not set");
   }
   auto store = cms::generate::test::MemoryStore{};
-  auto database = cms::generate::test::live_database();
+  auto bank = cms::generate::MemoryBankClient{};
   {
     auto fixture = transaction();
-    (void)build_job(fixture->connection(), store, "certify-slow",
+    (void)build_job(bank, fixture->connection(), store, "certify-slow",
                     JobSources{.reference = SLOW_REFERENCE}, true);
     fixture->commit();
   }
@@ -1002,7 +955,7 @@ TEST_CASE("a reference above half the limit on its slowest case is failed", "[ce
   auto& connection = holder->connection();
 
   const auto certificate =
-      cms::generate::certify_job(connection, store, job_of(connection, "certify-slow"), COMMIT);
+      cms::generate::certify_job(connection, store, bank, job_of(connection, "certify-slow"), COMMIT);
 
   const auto certificate_error = certificate ? std::string{} : certificate.error().message;
   INFO(certificate_error);
@@ -1012,58 +965,7 @@ TEST_CASE("a reference above half the limit on its slowest case is failed", "[ce
   CHECK(mentions(certificate->checks, "above the 500 ms half of the declared 1000 ms time limit"));
   CHECK(mentions(certificate->checks, "at n = 20"));
   holder->commit();
-  CHECK(verification_of(database, "certify-slow") == "failed");
-}
-
-TEST_CASE("the generator role cannot write a verification", "[certify][live]") {
-  if (!cms::generate::test::has_live_database()) {
-    SKIP("CMSLEAN_TEST_DSN is not set");
-  }
-  auto holder = transaction();
-  auto& connection = holder->connection();
-  auto refusal = std::string{};
-  try {
-    connection.execute_text("SET ROLE cmslearn_generator", {});
-    connection.execute_text("UPDATE tasks SET verification = 'verified' WHERE status = 'draft'", {});
-  } catch (const std::exception& failure) {
-    refusal = failure.what();
-  }
-  holder->rollback();
-  CHECK(refusal.find("permission denied for table tasks") != std::string::npos);
-}
-
-TEST_CASE("a task cannot be published without a verified certificate", "[certify][live]") {
-  if (!cms::generate::test::has_live_database()) {
-    SKIP("CMSLEAN_TEST_DSN is not set");
-  }
-  auto database = cms::generate::test::live_database();
-  // Reproduced before the fix and refused after (ADR 0057): the seeder used to write a published row with verification
-  // pending, and the serving queries let it through. Both halves are asserted here.
-  auto refused = std::string{};
-  try {
-    database.execute_text(
-        "INSERT INTO tasks (id, version, status, title_en, title_th, difficulty, time_limit_ms, memory_used_limit_mb, memory_reserved_limit_mb, "
-        "checker, origin, verification, solution, content_hash) VALUES ('publish-probe', 1, 'published', 'P', 'P', "
-        "800, 1000, 256, 512, 'token', 'original', 'pending', 'int main() {}', repeat('a', 64))",
-        {});
-  } catch (const std::exception& error) {
-    refused = error.what();
-  }
-  CHECK(refused.find("cannot be created published") != std::string::npos);
-
-  // The move is refused too, and by the certificate, not by anything else: the row is draft and has none.
-  database.execute_text(
-      "INSERT INTO tasks (id, version, status, title_en, title_th, difficulty, time_limit_ms, memory_used_limit_mb, memory_reserved_limit_mb, "
-      "checker, origin, verification, solution, content_hash) VALUES ('publish-probe', 1, 'draft', 'P', 'P', "
-      "800, 1000, 256, 512, 'token', 'original', 'pending', 'int main() {}', repeat('a', 64))",
-      {});
-  refused.clear();
-  try {
-    database.execute_text("UPDATE tasks SET status = 'published' WHERE id = 'publish-probe' AND version = 1", {});
-  } catch (const std::exception& error) {
-    refused = error.what();
-  }
-  CHECK(refused.find("has no verified certificate, so it cannot move to published") != std::string::npos);
+  CHECK(outcome_of(bank, "certify-slow") == "failed");
 }
 
 namespace {
@@ -1094,14 +996,20 @@ auto hand_written_root(const std::filesystem::path& scratch, std::string_view ta
   return scratch;
 }
 
-/// @brief The task row a hand-written content file would seed: draft, its reference in the row, pending verification.
-auto given_hand_written(cms::db::connection& database, std::string_view task_id, std::string_view reference) -> void {
-  actor(database);
-  database.execute_text(
-      "INSERT INTO tasks (id, version, status, title_en, title_th, difficulty, time_limit_ms, memory_used_limit_mb, memory_reserved_limit_mb, "
-      "checker, origin, verification, solution, content_hash) "
-      "VALUES ($1, 1, 'draft', 'Hand written', 'เขียนมือ', 800, 1000, 256, 512, 'token', 'original', 'pending', $2, $3)",
-      {std::string{task_id}, std::string{reference}, std::string(64, 'h')});
+/// @brief The task facts a hand-written content file would seed in the bank boundary.
+auto given_hand_written(cms::generate::MemoryBankClient& bank, std::string_view task_id,
+                        std::string_view reference) -> void {
+  bank.add_task(cms::generate::TaskFacts{.task_id = std::string{task_id},
+                                         .task_version = 1,
+                                         .difficulty = 800,
+                                         .topics = {"prefix-sums"},
+                                         .locales = {"en"},
+                                         .time_limit_ms = 1000,
+                                         .memory_used_limit_mb = 256,
+                                         .memory_reserved_limit_mb = 512,
+                                         .content_hash = std::string(64, 'h'),
+                                         .solution = std::string{reference},
+                                         .organization_id = "org-certify"});
 }
 
 }  // namespace
@@ -1110,13 +1018,13 @@ TEST_CASE("a hand-written task is certified by the checks it can carry", "[certi
   if (!cms::generate::test::has_live_database()) {
     SKIP("CMSLEAN_TEST_DSN is not set");
   }
-  auto database = cms::generate::test::live_database();
+  auto bank = cms::generate::MemoryBankClient{};
   const auto scratch = cms::testing::scratch_directory("certify-hand");
   const auto task_id = std::string{"hand-written-correct"};
-  given_hand_written(database, task_id, HAND_REFERENCE);
+  given_hand_written(bank, task_id, HAND_REFERENCE);
   const auto root = hand_written_root(scratch, task_id, HAND_REFERENCE);
 
-  const auto certificate = cms::generate::certify_task(database, root, task_id, 1, COMMIT);
+  const auto certificate = cms::generate::certify_task(root, bank, task_id, 1, COMMIT);
   if (!certificate) {
     UNSCOPED_INFO(certificate.error().message);
   }
@@ -1132,42 +1040,21 @@ TEST_CASE("a hand-written task is certified by the checks it can carry", "[certi
   CHECK(certificate->checks[2].find("brute-force differential did not run") != std::string::npos);
   CHECK(certificate->checks[2].find("no brute-force program") != std::string::npos);
 
-  // The certificate names the task with no job, and the verification it moved is what lets the task be published.
-  auto has_job = true;
-  for (const auto& row : database(sqlpp::select(cms::db::generationCertificates.jobId)
-                                      .from(cms::db::generationCertificates)
-                                      .where(cms::db::generationCertificates.taskId == task_id))) {
-    has_job = row.jobId.has_value();
-  }
-  CHECK_FALSE(has_job);
-  CHECK(verification_of(database, task_id) == "verified");
-  auto published_refusal = std::string{};
-  try {
-    database.execute_text("UPDATE tasks SET status = 'published' WHERE id = $1 AND version = 1", {task_id});
-  } catch (const std::exception& error) {
-    published_refusal = error.what();
-  }
-  CHECK(published_refusal.empty());
-  auto status = std::string{};
-  for (const auto& row : database(sqlpp::select(cms::db::tasks.status)
-                                      .from(cms::db::tasks)
-                                      .where(cms::db::tasks.id == task_id))) {
-    status = std::string{row.status};
-  }
-  CHECK(status == "published");
+  CHECK(outcome_of(bank, task_id) == "verified");
+  CHECK(bank.certification_count(task_id) == 1);
 }
 
 TEST_CASE("a hand-written task whose reference is wrong or too slow refuses by name", "[certify][live]") {
   if (!cms::generate::test::has_live_database()) {
     SKIP("CMSLEAN_TEST_DSN is not set");
   }
-  auto database = cms::generate::test::live_database();
+  auto bank = cms::generate::MemoryBankClient{};
   const auto scratch = cms::testing::scratch_directory("certify-hand-refused");
 
   const auto wrong_id = std::string{"hand-written-wrong"};
-  given_hand_written(database, wrong_id, HAND_WRONG);
+  given_hand_written(bank, wrong_id, HAND_WRONG);
   const auto wrong_root = hand_written_root(scratch, wrong_id, HAND_WRONG);
-  const auto wrong = cms::generate::certify_task(database, wrong_root, wrong_id, 1, COMMIT);
+  const auto wrong = cms::generate::certify_task(wrong_root, bank, wrong_id, 1, COMMIT);
   REQUIRE(!wrong.has_value());
   CHECK(wrong.error().message.find(DECLARED_REFERENCE) != std::string::npos);
   CHECK(wrong.error().message.find("1.in") != std::string::npos);
@@ -1175,9 +1062,9 @@ TEST_CASE("a hand-written task whose reference is wrong or too slow refuses by n
   // A reference that answers correctly but needs more than half the declared time is refused for the measurement it
   // broke, not for its answer.
   const auto slow_id = std::string{"hand-written-slow"};
-  given_hand_written(database, slow_id, HAND_SLOW);
+  given_hand_written(bank, slow_id, HAND_SLOW);
   const auto slow_root = hand_written_root(scratch, slow_id, HAND_SLOW);
-  const auto slow = cms::generate::certify_task(database, slow_root, slow_id, 1, COMMIT);
+  const auto slow = cms::generate::certify_task(slow_root, bank, slow_id, 1, COMMIT);
   if (slow) {
     UNSCOPED_INFO("the slow reference was certified: " + std::to_string(slow->checks.size()) + " check(s)");
   } else {
@@ -1186,22 +1073,21 @@ TEST_CASE("a hand-written task whose reference is wrong or too slow refuses by n
   REQUIRE(!slow.has_value());
   CHECK(slow.error().message.find(DECLARED_REFERENCE) != std::string::npos);
   CHECK(slow.error().message.find("above the") != std::string::npos);
-  // No certificate was written for either, so neither task can be published.
-  CHECK(verification_of(database, wrong_id) == "pending");
-  CHECK(verification_of(database, slow_id) == "pending");
+  CHECK(outcome_of(bank, wrong_id) == "pending");
+  CHECK(outcome_of(bank, slow_id) == "pending");
 }
 
 TEST_CASE("a refusal names the reference file the task declares", "[certify][live]") {
   if (!cms::generate::test::has_live_database()) {
     SKIP("CMSLEAN_TEST_DSN is not set");
   }
-  auto database = cms::generate::test::live_database();
+  auto bank = cms::generate::MemoryBankClient{};
   const auto scratch = cms::testing::scratch_directory("certify-declared");
   const auto task_id = std::string{"hand-written-declared"};
-  given_hand_written(database, task_id, HAND_WRONG);
+  given_hand_written(bank, task_id, HAND_WRONG);
   const auto root = hand_written_root(scratch, task_id, HAND_WRONG);
 
-  const auto refused = cms::generate::certify_task(database, root, task_id, 1, COMMIT);
+  const auto refused = cms::generate::certify_task(root, bank, task_id, 1, COMMIT);
   REQUIRE(!refused.has_value());
   // The name comes from verification.reference_solution, so it equals the declared path exactly, and the default the
   // code used to fall back to never appears.
@@ -1210,12 +1096,12 @@ TEST_CASE("a refusal names the reference file the task declares", "[certify][liv
 
   // A task that declares no reference is refused for that, by name, rather than certified against a guessed file.
   const auto undeclared_id = std::string{"hand-written-undeclared"};
-  given_hand_written(database, undeclared_id, HAND_REFERENCE);
+  given_hand_written(bank, undeclared_id, HAND_REFERENCE);
   const auto undeclared_root = hand_written_root(scratch, undeclared_id, HAND_REFERENCE);
   auto task_file = std::ofstream{undeclared_root / "tasks" / undeclared_id / "task.json"};
   task_file << R"({"id": ")" << undeclared_id << R"(", "verification": {}})";
   task_file.close();
-  const auto undeclared = cms::generate::certify_task(database, undeclared_root, undeclared_id, 1, COMMIT);
+  const auto undeclared = cms::generate::certify_task(undeclared_root, bank, undeclared_id, 1, COMMIT);
   REQUIRE(!undeclared.has_value());
   CHECK(undeclared.error().message.find("declares no verification.reference_solution") != std::string::npos);
 }

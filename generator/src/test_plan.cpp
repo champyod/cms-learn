@@ -12,10 +12,12 @@
 #include "text.hpp"
 
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <cms/generate/data_frame.hpp>
+#include <cms/generate/sandbox.hpp>
 
 namespace cms::generate {
 namespace {
@@ -45,34 +47,17 @@ auto scratch_directory() -> std::filesystem::path {
 /// @return The exit status, or -1 when the child could not be started or timed out.
 auto run_child(const std::vector<std::string>& arguments, const std::filesystem::path& directory,
                const std::vector<std::string>& files, int wall_seconds) -> int {
-  const auto child = fork();
-  if (child < 0) {
+  auto complete = arguments;
+  complete.insert(complete.end(), files.begin(), files.end());
+  auto limits = default_sandbox_limits();
+  limits.wall_timeout = std::chrono::seconds{wall_seconds};
+  limits.allow_file_writes = complete.front() == "c++";
+  const auto outcome = run_sandboxed(complete, limits,
+                                     SandboxIo{.working_directory = directory});
+  if (!outcome || outcome->is_timed_out || outcome->is_signaled) {
     return -1;
   }
-  if (child == 0) {
-    if (chdir(directory.c_str()) != 0) {
-      _exit(127);
-    }
-    alarm(static_cast<unsigned int>(wall_seconds));
-    auto argv = std::vector<char*>{};
-    argv.reserve(arguments.size() + files.size() + 1);
-    for (const auto& argument : arguments) {
-      argv.push_back(const_cast<char*>(argument.c_str()));
-    }
-    for (const auto& file : files) {
-      argv.push_back(const_cast<char*>(file.c_str()));
-    }
-    argv.push_back(nullptr);
-    execvp(argv.front(), argv.data());
-    _exit(127);
-  }
-  auto status = 0;
-  while (waitpid(child, &status, 0) < 0) {
-    if (errno != EINTR) {
-      return -1;
-    }
-  }
-  return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+  return outcome->exit_code;
 }
 
 }  // namespace
@@ -215,6 +200,7 @@ auto check_answer(std::string_view checker, std::string_view expected, std::stri
   if (compile != 0) {
     return std::unexpected(Error::make(ErrorCode::invalid_argument, "the checker does not compile"));
   }
+  (void)::chmod((directory / "checker").c_str(), 0755);
   const auto ran = run_child({"./checker"}, directory, {"expected.txt", "answer.txt"}, CHECKER_WALL_SECONDS);
   if (ran == 0) {
     return std::string{"ok"};

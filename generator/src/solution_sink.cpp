@@ -26,17 +26,14 @@ constexpr std::string_view RECORD_ARTEFACT = R"(
 INSERT INTO generation_artefacts (job_id, step, kind, object_key, inline_text, digest, model_id, prompt_version,
                                   seed, call_index)
 VALUES ($1, $2, $3, $4, NULL, $5, $6, $7, $8, $9)
-ON CONFLICT (job_id, step, kind, locale, call_index) DO UPDATE
-SET object_key = excluded.object_key, digest = excluded.digest, model_id = excluded.model_id,
-    prompt_version = excluded.prompt_version, seed = excluded.seed
+ON CONFLICT (job_id, step, kind, locale, call_index) DO NOTHING
 RETURNING id
 )";
 
 constexpr std::string_view RECORD_SOLUTION = R"(
 INSERT INTO generation_solutions (job_id, position, artefact_id, proof)
 VALUES ($1, $2, $3, $4)
-ON CONFLICT (job_id, position) DO UPDATE
-SET artefact_id = excluded.artefact_id, proof = excluded.proof
+ON CONFLICT (job_id, position) DO NOTHING
 )";
 
 using artefact_id_tag = ::sqlpp::name_tag_of_t<cms::db::GenerationArtefacts_::Id>;
@@ -51,7 +48,14 @@ auto insert_artefact(cms::db::connection& database, std::int64_t job_id, std::st
        std::string{digest}, call.model_id, call.prompt_version, static_cast<std::int64_t>(call.seed),
        static_cast<std::int64_t>(call.call_index)})};
   if (rows.empty()) {
-    throw std::runtime_error("the solution row was written but its id could not be read back");
+    rows = ::sqlpp::result_t<cms::db::result, inserted_row>{database.query_text(
+        "SELECT id FROM generation_artefacts WHERE job_id = $1 AND step = $2 AND kind = $3 "
+        "AND locale IS NULL AND call_index = $4 ORDER BY id DESC LIMIT 1",
+        {job_id, static_cast<std::int64_t>(SOLUTION_STEP), std::string{kind},
+         static_cast<std::int64_t>(call.call_index)})};
+  }
+  if (rows.empty()) {
+    throw std::runtime_error("the solution row is present but its id could not be read back");
   }
   return rows.front().id;
 }

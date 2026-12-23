@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 const SERVICES = ['auth', 'control', 'bank', 'classroom', 'submission', 'generator'] as const;
@@ -228,6 +228,79 @@ function unquoteIdent(ident: string): string {
   return trimmed;
 }
 
+function parseColumnTokens(trimmed: string): ColumnInfo | null {
+  const tokens = tokenizeLine(trimmed);
+  if (tokens.length === 0) {
+    return null;
+  }
+  const firstLower = unquoteIdent(tokens[0]).toLowerCase();
+  if (TABLE_CONSTRAINT_KEYWORDS.has(firstLower)) {
+    return null;
+  }
+  const colName = unquoteIdent(tokens[0]);
+  const typeTokens: string[] = [];
+  let idx = 1;
+  while (idx < tokens.length) {
+    const lower = tokens[idx].toLowerCase();
+    if (COLUMN_STOP_KEYWORDS.has(lower)) {
+      break;
+    }
+    typeTokens.push(tokens[idx]);
+    idx += 1;
+  }
+  const sqlType = typeTokens.join(' ').replace(/\s+/g, ' ').trim();
+  const rest = tokens.slice(idx).join(' ');
+  const hasNotNull = /\bNOT\s+NULL\b/i.test(rest);
+  const hasPrimaryKey = /\bPRIMARY\s+KEY\b/i.test(rest);
+  const hasGenerated = /\bGENERATED\b/i.test(rest);
+  const hasDefault = /\bDEFAULT\b/i.test(rest) || hasGenerated;
+  const isNullable = !(hasNotNull || hasPrimaryKey || hasGenerated);
+  const isArray = sqlType.endsWith('[]');
+  return {
+    name: colName,
+    sqlType,
+    ordinal: 0,
+    isNullable,
+    hasDefault,
+    isArray,
+  };
+}
+
+function applyAlterColumns(clean: string, tables: TableInfo[]): void {
+  const alterRe =
+    /\bALTER\s+TABLE\s+(?:ONLY\s+)?([A-Za-z_"][A-Za-z0-9_"]*(?:\.[A-Za-z_"][A-Za-z0-9_"]*)?)\s+([\s\S]*?);/gi;
+  let match: RegExpExecArray | null;
+  while ((match = alterRe.exec(clean)) !== null) {
+    const parts = match[1].split('.').map(unquoteIdent);
+    const schema = parts.length === 2 ? parts[0] : 'public';
+    const name = parts.length === 2 ? parts[1] : parts[0];
+    const table = tables.find((entry) => entry.schema === schema && entry.name === name);
+    if (!table) {
+      continue;
+    }
+    for (const clause of splitTopLevelCommas(match[2])) {
+      const trimmed = clause.trim();
+      const addColumn = /^ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?([\s\S]+)$/i.exec(trimmed);
+      if (!addColumn) {
+        continue;
+      }
+      const definition = addColumn[1].trim();
+      if (/^(CONSTRAINT|PRIMARY|FOREIGN|UNIQUE|CHECK|EXCLUDE)\b/i.test(definition)) {
+        continue;
+      }
+      const column = parseColumnTokens(definition);
+      if (!column || table.columns.some((entry) => entry.name === column.name)) {
+        continue;
+      }
+      column.ordinal = table.columns.length;
+      table.columns.push(column);
+      if (!column.isNullable && !column.hasDefault) {
+        table.requiredInsertColumns.push(column.name);
+      }
+    }
+  }
+}
+
 function parseCreateTables(upSql: string): TableInfo[] {
   const clean = stripSqlCommentsAndPreserveStrings(upSql);
   const tables: TableInfo[] = [];
@@ -288,45 +361,14 @@ function parseCreateTables(upSql: string): TableInfo[] {
       if (!trimmed) {
         continue;
       }
-      const tokens = tokenizeLine(trimmed);
-      if (tokens.length === 0) {
+      const column = parseColumnTokens(trimmed);
+      if (!column) {
         continue;
       }
-      const firstLower = unquoteIdent(tokens[0]).toLowerCase();
-      if (TABLE_CONSTRAINT_KEYWORDS.has(firstLower)) {
-        continue;
-      }
-      const colName = unquoteIdent(tokens[0]);
-      const typeTokens: string[] = [];
-      let idx = 1;
-      while (idx < tokens.length) {
-        const lower = tokens[idx].toLowerCase();
-        if (COLUMN_STOP_KEYWORDS.has(lower)) {
-          break;
-        }
-        typeTokens.push(tokens[idx]);
-        idx += 1;
-      }
-      const sqlType = typeTokens.join(' ').replace(/\s+/g, ' ').trim();
-      const rest = tokens.slice(idx).join(' ');
-      const hasNotNull = /\bNOT\s+NULL\b/i.test(rest);
-      const hasPrimaryKey = /\bPRIMARY\s+KEY\b/i.test(rest);
-      const hasGenerated = /\bGENERATED\b/i.test(rest);
-      const hasDefault = /\bDEFAULT\b/i.test(rest) || hasGenerated;
-      const isNullable = !(hasNotNull || hasPrimaryKey || hasGenerated);
-      const isArray = sqlType.endsWith('[]');
-
-      columns.push({
-        name: colName,
-        sqlType,
-        ordinal: columns.length,
-        isNullable,
-        hasDefault,
-        isArray,
-      });
-
-      if (!isNullable && !hasDefault) {
-        requiredInsertColumns.push(colName);
+      column.ordinal = columns.length;
+      columns.push(column);
+      if (!column.isNullable && !column.hasDefault) {
+        requiredInsertColumns.push(column.name);
       }
     }
 
@@ -340,6 +382,7 @@ function parseCreateTables(upSql: string): TableInfo[] {
     });
   }
 
+  applyAlterColumns(clean, tables);
   tables.sort((a, b) => a.qualifiedName.localeCompare(b.qualifiedName));
   return tables;
 }
@@ -356,11 +399,11 @@ function escapeCppString(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
-function renderHeader(service: ServiceName, tables: TableInfo[]): string {
+function renderHeader(service: ServiceName, source: string, tables: TableInfo[]): string {
   const lines: string[] = [
     '#pragma once',
     '',
-    `// Generated by tools/schema-sync/sync.ts from services/${service}/migrations/0001_init.sql.`,
+    `// Generated by tools/schema-sync/sync.ts from ${source}.`,
     '// Do not edit by hand; run `bun run tools/schema-sync/sync.ts` and verify with `--check`.',
     '',
     '#include <array>',
@@ -466,9 +509,9 @@ function renderHeader(service: ServiceName, tables: TableInfo[]): string {
   return lines.join('\n');
 }
 
-function renderSchemaSql(service: ServiceName, upSql: string): string {
+function renderSchemaSql(source: string, upSql: string): string {
   return [
-    `-- Generated by tools/schema-sync/sync.ts from services/${service}/migrations/0001_init.sql.`,
+    `-- Generated by tools/schema-sync/sync.ts from ${source}.`,
     '-- Do not edit by hand; run `bun run tools/schema-sync/sync.ts` and verify with `--check`.',
     '',
     upSql,
@@ -482,20 +525,31 @@ function main(): void {
   let totalTables = 0;
 
   for (const service of SERVICES) {
-    const migrationPath = join(root, 'services', service, 'migrations', '0001_init.sql');
-    if (!existsSync(migrationPath)) {
-      throw new Error(`missing migration file: ${migrationPath}`);
+    const migrationsDir = join(root, 'services', service, 'migrations');
+    const initialPath = join(migrationsDir, '0001_init.sql');
+    if (!existsSync(initialPath)) {
+      throw new Error(`missing migration file: ${initialPath}`);
     }
-    const rawSql = readFileSync(migrationPath, 'utf8');
-    const upSql = extractMigrateUp(rawSql, migrationPath);
+    const migrationFiles = readdirSync(migrationsDir)
+      .filter((name) => /^\d+_.*\.sql$/.test(name))
+      .sort();
+    const upParts = migrationFiles.map((name) => {
+      const path = join(migrationsDir, name);
+      return extractMigrateUp(readFileSync(path, 'utf8'), path);
+    });
+    const upSql = upParts.join('\n\n');
+    const source =
+      migrationFiles.length === 1
+        ? `services/${service}/migrations/${migrationFiles[0]}`
+        : `services/${service}/migrations/{${migrationFiles.join(', ')}}`;
     const tables = parseCreateTables(upSql);
     totalTables += tables.length;
 
     const schemaSqlPath = join(root, 'services', service, 'schema.sql');
-    const expectedSchemaSql = renderSchemaSql(service, upSql);
+    const expectedSchemaSql = renderSchemaSql(source, upSql);
 
     const headerPath = join(root, 'db', 'include', 'cms', 'db', 'services', `${service}_tables.hpp`);
-    const expectedHeader = renderHeader(service, tables);
+    const expectedHeader = renderHeader(service, source, tables);
 
     if (check) {
       if (!existsSync(schemaSqlPath)) {

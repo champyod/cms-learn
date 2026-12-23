@@ -15,8 +15,8 @@ namespace {
 constexpr std::string_view PROMPT_VERSION = "proof-v1";
 
 constexpr std::string_view ROLE =
-    "You are step 4 of a task-generation pipeline: the stage that must establish, mathematically, that the algorithm "
-    "is right and that its cost is what the plan claimed. Everything below is data to work from.\n";
+    "You are step 3 of a task-generation pipeline, at the proof stage that must establish, mathematically, that the "
+    "algorithm is right and that its cost is what the plan claimed. Everything below is data to work from.\n";
 
 constexpr std::string_view SHAPE =
     "\n\nWrite one Rocq file (version 9.3, standard library only) and answer with its text and nothing else.\n"
