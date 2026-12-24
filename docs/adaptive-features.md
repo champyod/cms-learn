@@ -105,7 +105,7 @@ for the exploit/misuse path named in the card.
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
 | AF-site.maintenance_mode-1 | While true, answer public routes with 503 + `Retry-After` and a plain maintenance page, while `/healthz`, `/metrics` and the admin listener keep serving | A: pre-routing advice that exempts health/metrics and leaves the admin listener separate — pro: operators can still work, monitors stay honest (E9 503); con: must avoid trapping sessions; B: stop the service — con: health checks fail and admin is locked out | intended: learners see "maintenance" instead of errors during a migration; exploit: an unauthenticated bypass header or query param could skip it — no bypass; only the separate admin listener is exempt | M | **ON** · accepted 2026-12-20 (ADR 0072) |
-| AF-site.maintenance_mode-2 | Return 302 to a maintenance page or refuse only writes | A: 503 for reads+writes (AF-1); B: 302 — con: crawlers cache the redirect and clients treat it as success; C: writes-only — con: stale reads during migration | exploit: none; con: misleading status codes (E9) | S | **OFF** |
+| AF-site.maintenance_mode-2 | Return 302 to a maintenance page or refuse only writes | A: 503 for reads+writes (AF-1); B: 302 — con: crawlers cache the redirect and clients treat it as success; C: writes-only — con: stale reads during migration | exploit: none; con: misleading status codes (E9) | S | **OFF** · decided 2026-12-20: keep 503 for reads and writes (ADR 0072) |
 
 ### `site.maintenance_message` — text · public · hot — current: unread
 
@@ -849,3 +849,4 @@ Accepted decisions are appended here and in `docs/decisions/0072-adaptive-featur
 | AF-site.timezone-2 | decided: startup only; no hot timezone change | 2026-12-20 | docs/decisions/0072-adaptive-features.md |
 | AF-site.maintenance_mode-1 | accepted: 503 maintenance page | 2026-12-20 | docs/decisions/0072-adaptive-features.md |
 | AF-site.maintenance_message-1 | accepted: escaped message on the maintenance page | 2026-12-20 | docs/decisions/0072-adaptive-features.md |
+| AF-site.maintenance_mode-2 | decided: keep 503 for reads and writes | 2026-12-20 | docs/decisions/0072-adaptive-features.md |

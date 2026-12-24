@@ -1,32 +1,31 @@
-# cms-learn edge: TLS, security headers, rate limits, WAF decisions.
+# cms-learn edge: TLS 1.3, strict CSP/HSTS, rate limits, CrowdSec LAPI and AppSec.
 #
-# Everything here is composed from {$VARS} so the same file serves dev (localhost) and production;
-# nothing about the deployment is hardcoded.
+# crowdsec is the decisions bouncer; appsec is the separate body-inspection handler (caddy-crowdsec
+# v0.14.1). Every non-exempt route runs both. The scoped exempt routes (source upload, roster CSV
+# import, statement/announcement authoring) still run the bouncer (crowdsec) but skip appsec body
+# inspection, and carry compensating body-size caps, per-IP rate limits and gateway-side
+# MIME/UTF-8 validation plus HTML/MathML sanitization (ADR 0084, deploy/edge-exemptions.json).
+
 {
 	email {$ACME_EMAIL}
 	admin 127.0.0.1:2019
 
-	# Unprivileged ports: the container runs as a non-root user, so it cannot bind 80/443 itself.
-	# compose maps 80→8080 and 443→8443. Redirects still point at the public ports.
 	http_port 8080
 	https_port 8443
 
-	# Third-party directives are not in Caddy's built-in handler order, so they refuse to run at site
-	# level until they are placed. Both must run before anything that serves bytes.
 	order crowdsec first
+	order appsec after crowdsec
 	order rate_limit before basicauth
 
-	# The CrowdSec app is configured once, globally: where the LAPI lives, the bouncer's key, and the
-	# AppSec endpoint that evaluates the CRS rules inline. The site-level `crowdsec` directive below
-	# only says "enforce it here".
 	crowdsec {
 		api_url http://crowdsec:8080
 		api_key {$CROWDSEC_API_KEY}
 		appsec_url http://crowdsec:7422
+		enable_hard_fails
+		appsec_max_body_bytes 2097152
+		appsec_timeout 2s
 	}
 
-	# Behind a CDN or tailnet proxy the client IP is in a header; without this list Caddy trusts the
-	# header from anyone and rate limits become forgeable.
 	servers {
 		trusted_proxies static private_ranges
 	}
@@ -43,26 +42,58 @@
 		format json
 	}
 
-	# Enforce the CrowdSec decision for everything on this site: AppSec (CRS) inline, plus ban
-	# decisions from the LAPI. Configured globally above.
-	crowdsec
-
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "geolocation=(), microphone=(), camera=()"
-		# No page here carries an inline script or style, so the strict form can enforce; the report path
-		# counts violations, which is the only trace a policy that blocks leaves behind.
 		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; report-uri /csp-report"
 		-Server
 	}
 
-	# Failure counting is pointless at auth endpoints if the edge lets a password spray through at
-	# full rate: this sheds per-IP bursts before the app sees them.
+	# Exempt route matchers: bouncer decisions stay on, AppSec body inspection is skipped.
+	@exempt_source {
+		method POST
+		path /submissions /api/v1/submissions /api/v1/submissions/*
+	}
+	@exempt_roster {
+		method POST
+		path /classrooms/*/roster /api/v1/classrooms/*/roster /api/v1/classrooms/*/roster.csv
+	}
+	@exempt_authoring {
+		method POST PUT
+		path /api/v1/tasks/*/statement /api/v1/announcements /api/v1/announcements/* /classrooms/*/announcements
+	}
+	@hidden {
+		path /.* /wp-login.php /xmlrpc.php
+	}
+
+	# Per-IP rate limits on the exempt routes (per-user limits live in the gateway).
+	rate_limit @exempt_source {
+		zone exempt_source {
+			key {remote_host}
+			events 60
+			window 1m
+		}
+	}
+	rate_limit @exempt_roster {
+		zone exempt_roster {
+			key {remote_host}
+			events 10
+			window 1m
+		}
+	}
+	rate_limit @exempt_authoring {
+		zone exempt_authoring {
+			key {remote_host}
+			events 60
+			window 1m
+		}
+	}
+
 	@auth {
-		path /api/auth/*
+		path /auth/* /api/v1/auth/*
 	}
 	rate_limit @auth {
 		zone auth {
@@ -72,37 +103,40 @@
 		}
 	}
 
-	# Submissions are the one endpoint with real cost; cap per client so one student cannot occupy
-	# the judge queue.
-	@submissions {
-		path /api/submissions
+	# Hidden paths answer 404 before any reverse proxy handle can shadow them.
+	handle @hidden {
+		crowdsec
+		respond 404
 	}
-	rate_limit @submissions {
-		zone submissions {
-			key {remote_host}
-			events 60
-			window 1m
+
+	# Compensating controls on the exempt routes: 1 MiB source/authoring, 2 MiB CSV.
+	# Bouncer decisions still apply; AppSec body inspection is deliberately absent here.
+	handle @exempt_source {
+		crowdsec
+		request_body {
+			max_size 1MiB
 		}
+		reverse_proxy gateway:8080
+	}
+	handle @exempt_roster {
+		crowdsec
+		request_body {
+			max_size 2MiB
+		}
+		reverse_proxy gateway:8080
+	}
+	handle @exempt_authoring {
+		crowdsec
+		request_body {
+			max_size 1MiB
+		}
+		reverse_proxy gateway:8080
 	}
 
-	# The administrator panel is a second listener inside the api, because one route table cannot hold
-	# both surfaces. 8081 is load-bearing: the panel answers only the port the request arrived on, so
-	# proxying /admin to 8080 answers 404 instead of the panel.
-	@panel {
-		path /admin /admin/*
-	}
-	handle @panel {
-		reverse_proxy api:8081
-	}
-
-	# Everything else is the api's public site: pages, sessions, submissions, long-lived streams.
+	# Everything else runs the bouncer AND in-body AppSec inspection, then reaches the gateway.
 	handle {
-		reverse_proxy api:8080
+		crowdsec
+		appsec
+		reverse_proxy gateway:8080
 	}
-
-	# Never serve dotfiles that a deploy might leave behind.
-	@hidden {
-		path /.* /wp-login.php /xmlrpc.php
-	}
-	respond @hidden 404
 }

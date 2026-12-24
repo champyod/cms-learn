@@ -1,0 +1,781 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "cms-learn",
+  "documentNamespace": "https://cms-learn.invalid/spdx/cms-learn",
+  "creationInfo": {
+    "created": "1970-01-01T00:00:00Z",
+    "creators": [
+      "Tool: cms-learn-sbom-1"
+    ]
+  },
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-cms-learn",
+      "name": "cms-learn",
+      "versionInfo": "0.0.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-bun-1.3.14-951ee2ae",
+      "name": "bun",
+      "versionInfo": "1.3.14",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e848f"
+        }
+      ],
+      "comment": "source: deploy/runner/Dockerfile (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-busybox-1.37.0-5b0da975",
+      "name": "busybox",
+      "versionInfo": "1.37.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "GPL-2.0-only",
+      "licenseDeclared": "GPL-2.0-only",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028"
+        }
+      ],
+      "comment": "source: deploy/docker-compose.yml (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-caddy-2.11.7-36c24ad9",
+      "name": "caddy",
+      "versionInfo": "2.11.7",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "36c24ad91a7ff7bc4c87fe22bfa8df3c4b18da0773d73fc12ee2c52b98c0bb7e"
+        }
+      ],
+      "comment": "source: deploy/proxy/Dockerfile (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-caddy-2.11.7-builder-c4cd20ea",
+      "name": "caddy",
+      "versionInfo": "2.11.7-builder",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c4cd20eaa0b69112fd5d4f721ffc9671687e1d5d0b155c8620cf7546dbef94c0"
+        }
+      ],
+      "comment": "source: deploy/proxy/Dockerfile (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-clang-tidy-23.1.8",
+      "name": "clang-tidy",
+      "versionInfo": "23.1.8",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0 WITH LLVM-exception",
+      "licenseDeclared": "Apache-2.0 WITH LLVM-exception",
+      "comment": "source: deploy/runner/Dockerfile (not digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-clickhouse-clickhouse-server-25.8-0152dd51",
+      "name": "clickhouse/clickhouse-server",
+      "versionInfo": "25.8",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77"
+        }
+      ],
+      "comment": "source: deploy/docker-compose.yml (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-crowdsecurity-crowdsec-v1.8.2-65b74942",
+      "name": "crowdsecurity/crowdsec",
+      "versionInfo": "v1.8.2",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4"
+        }
+      ],
+      "comment": "source: deploy/docker-compose.yml (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-dbmate-2.39.0-a11ed878",
+      "name": "dbmate",
+      "versionInfo": "2.39.0",
+      "downloadLocation": "https://github.com/amacneil/dbmate/releases/download/v2.39.0/dbmate-linux-amd64",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "a11ed8783821c7b43bb00b5e9a25ff01114826576077c496907830d691ed7b5c"
+        }
+      ],
+      "comment": "source: https://github.com/amacneil/dbmate/releases/download/v2.39.0/dbmate-linux-amd64"
+    },
+    {
+      "SPDXID": "SPDXRef-debian-trixie-slim",
+      "name": "debian",
+      "versionInfo": "trixie-slim",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "LicenseRef-Debian-DFSG",
+      "licenseDeclared": "LicenseRef-Debian-DFSG",
+      "comment": "source: api/Dockerfile (not digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-debian-trixie-slim-f6b08b09",
+      "name": "debian",
+      "versionInfo": "trixie-slim",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "LicenseRef-Debian-DFSG",
+      "licenseDeclared": "LicenseRef-Debian-DFSG",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4"
+        }
+      ],
+      "comment": "source: deploy/schema/Dockerfile (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-dxflrs-garage-v2.1.0-4c9b34c1",
+      "name": "dxflrs/garage",
+      "versionInfo": "v2.1.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "AGPL-3.0-or-later",
+      "licenseDeclared": "AGPL-3.0-or-later",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "4c9b34c113e61358466e83fd6e7d66e6d18657ede14b776eb78a93ee8da7cf6a"
+        }
+      ],
+      "comment": "source: deploy/docker-compose.yml (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-gcc-07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb-07280eb2",
+      "name": "gcc",
+      "versionInfo": "07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "GPL-3.0-or-later WITH GCC-exception-3.1",
+      "licenseDeclared": "GPL-3.0-or-later WITH GCC-exception-3.1",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb"
+        }
+      ],
+      "comment": "source: deploy/runner/Dockerfile (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-gcc-16.2.0-07280eb2",
+      "name": "gcc",
+      "versionInfo": "16.2.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "GPL-3.0-or-later WITH GCC-exception-3.1",
+      "licenseDeclared": "GPL-3.0-or-later WITH GCC-exception-3.1",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb"
+        }
+      ],
+      "comment": "source: deploy/runner/Dockerfile (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-gcc-16.2.0-trixie",
+      "name": "gcc",
+      "versionInfo": "16.2.0-trixie",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "GPL-3.0-or-later WITH GCC-exception-3.1",
+      "licenseDeclared": "GPL-3.0-or-later WITH GCC-exception-3.1",
+      "comment": "source: api/Dockerfile (not digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-gcc-16.2.0-trixie-07280eb2",
+      "name": "gcc",
+      "versionInfo": "16.2.0-trixie",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "GPL-3.0-or-later WITH GCC-exception-3.1",
+      "licenseDeclared": "GPL-3.0-or-later WITH GCC-exception-3.1",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb"
+        }
+      ],
+      "comment": "source: deploy/services/Dockerfile (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-grafana-grafana-13.3.0-488984b7",
+      "name": "grafana/grafana",
+      "versionInfo": "13.3.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "AGPL-3.0-only",
+      "licenseDeclared": "AGPL-3.0-only",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "488984b716c0862639f91a698adbe2862677a5a07bad42da5f03f3030883b205"
+        }
+      ],
+      "comment": "source: deploy/docker-compose.yml (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-k6-2.4.0-5a5ecf23",
+      "name": "k6",
+      "versionInfo": "2.4.0",
+      "downloadLocation": "https://github.com/grafana/k6/releases/download/v2.4.0/k6-v2.4.0-linux-amd64.tar.gz",
+      "filesAnalyzed": false,
+      "licenseConcluded": "AGPL-3.0-only",
+      "licenseDeclared": "AGPL-3.0-only",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "5a5ecf23529ccf93135bc7e5b0c1cd5126ecf5f2672e22eed1556a0ab74abb87"
+        }
+      ],
+      "comment": "source: https://github.com/grafana/k6/releases/download/v2.4.0/k6-v2.4.0-linux-amd64.tar.gz"
+    },
+    {
+      "SPDXID": "SPDXRef-kafel-3.4",
+      "name": "kafel",
+      "versionInfo": "3.4",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "comment": "source: docs/dependencies.md (not digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-nats-2.12.2-alpine-2d5fce32",
+      "name": "nats",
+      "versionInfo": "2.12.2-alpine",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2d5fce3229ae5741f4ef9225aff95dc4dc036455931eaf77a3eec33fddaa192d"
+        }
+      ],
+      "comment": "source: deploy/docker-compose.yml (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-nsjail-3.4",
+      "name": "nsjail",
+      "versionInfo": "3.4",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "comment": "source: docs/dependencies.md (not digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-otel-opentelemetry-collector-contrib-0.141.0-b14234c4",
+      "name": "otel/opentelemetry-collector-contrib",
+      "versionInfo": "0.141.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "b14234c4bc1b7364629af272e564913bb57bdc9736d45b8b6db5ab3417dc75f9"
+        }
+      ],
+      "comment": "source: deploy/docker-compose.yml (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-pgschema-1.13.4",
+      "name": "pgschema",
+      "versionInfo": "1.13.4",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "comment": "source: docs/dependencies.md (not digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-postgres-18.6-e3d24f69",
+      "name": "postgres",
+      "versionInfo": "18.6",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "PostgreSQL",
+      "licenseDeclared": "PostgreSQL",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42"
+        }
+      ],
+      "comment": "source: deploy/backup/Dockerfile (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-restic-0.18.0-4cf4a61e",
+      "name": "restic",
+      "versionInfo": "0.18.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "BSD-2-Clause",
+      "licenseDeclared": "BSD-2-Clause",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "4cf4a61ef9786f4de53e9de8c8f5c040f33830eb0a10bf3d614410ee2fcb6120"
+        }
+      ],
+      "comment": "source: deploy/backup/Dockerfile (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-restic-restic-0.18.0-4cf4a61e",
+      "name": "restic/restic",
+      "versionInfo": "0.18.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "BSD-2-Clause",
+      "licenseDeclared": "BSD-2-Clause",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "4cf4a61ef9786f4de53e9de8c8f5c040f33830eb0a10bf3d614410ee2fcb6120"
+        }
+      ],
+      "comment": "source: deploy/backup/Dockerfile (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-signoz-signoz-v0.144.0-8890bd16",
+      "name": "signoz/signoz",
+      "versionInfo": "v0.144.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "8890bd16bae9c6819fe5f15a6c4737da65f2aea514af40b1b27ca02232caa7fc"
+        }
+      ],
+      "comment": "source: deploy/docker-compose.yml (digest-pinned); licence note: MIT Expat for the core project; the Enterprise licence applies only to ee/ directories and no Enterprise code is enabled (aligned with docs/dependencies.md and the upstream LICENSE)"
+    },
+    {
+      "SPDXID": "SPDXRef-signoz-signoz-otel-collector-v0.144.0-047e3d02",
+      "name": "signoz/signoz-otel-collector",
+      "versionInfo": "v0.144.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "047e3d02cf1c003d709140ea6db53e3251443f6eb319a7f1179bff178b62fa62"
+        }
+      ],
+      "comment": "source: deploy/docker-compose.yml (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-signoz-signoz-schema-migrator-v0.144.0-136d9052",
+      "name": "signoz/signoz-schema-migrator",
+      "versionInfo": "v0.144.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "136d9052c6ffd90f99d05f55695571fbaf1b3740eaf9cbad56191c5be1d90f42"
+        }
+      ],
+      "comment": "source: deploy/docker-compose.yml (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-smallstep-step-ca-0.29.0-de5d0c3f",
+      "name": "smallstep/step-ca",
+      "versionInfo": "0.29.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "de5d0c3fa983b27a7ec09f1fa403b4fb90932f011840a191b1283b90d24edf11"
+        }
+      ],
+      "comment": "source: deploy/docker-compose.yml (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-squawk-2.76.0-c69a8e08",
+      "name": "squawk",
+      "versionInfo": "2.76.0",
+      "downloadLocation": "https://github.com/sbdchd/squawk/releases/download/v2.76.0/squawk-linux-x64",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c69a8e08f32e27a522cb7bacacda682377ea61ec39ff517a4ed795438551fc80"
+        }
+      ],
+      "comment": "source: https://github.com/sbdchd/squawk/releases/download/v2.76.0/squawk-linux-x64"
+    },
+    {
+      "SPDXID": "SPDXRef-tree-sitter-0.26.9",
+      "name": "tree-sitter",
+      "versionInfo": "0.26.9",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "comment": "source: docs/dependencies.md (not digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-tree-sitter-c-0.24.1",
+      "name": "tree-sitter-c",
+      "versionInfo": "0.24.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "comment": "source: docs/dependencies.md (not digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-trivy-0.66.0-086971aa",
+      "name": "trivy",
+      "versionInfo": "0.66.0",
+      "downloadLocation": "https://hub.docker.com/r/aquasec/trivy/tags",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "086971aaf400beebd94e8300fd8ea623774419597169156cec56eec5b00dfb1e"
+        }
+      ],
+      "comment": "source: https://hub.docker.com/r/aquasec/trivy/tags"
+    },
+    {
+      "SPDXID": "SPDXRef-valkey-valkey-9.0.3-3b55fbaa",
+      "name": "valkey/valkey",
+      "versionInfo": "9.0.3",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "BSD-3-Clause",
+      "licenseDeclared": "BSD-3-Clause",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "3b55fbaa0cd93cf0d9d961f405e4dfcc70efe325e2d84da207a0a8e6d8fde4f9"
+        }
+      ],
+      "comment": "source: deploy/docker-compose.yml (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-victoriametrics-victoria-logs-v1.35.0-70f4e739",
+      "name": "victoriametrics/victoria-logs",
+      "versionInfo": "v1.35.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "70f4e739c3594a603487491355d9480f9483e9124c841bc61352951c323a7842"
+        }
+      ],
+      "comment": "source: deploy/docker-compose.yml (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-victoriametrics-victoria-metrics-v1.130.0-e724328a",
+      "name": "victoriametrics/victoria-metrics",
+      "versionInfo": "v1.130.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e724328a2b22bfbe7c193002cf2bf99fa78a06f1967f6de15b621f5fee621dbc"
+        }
+      ],
+      "comment": "source: deploy/docker-compose.yml (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-victoriametrics-victoria-traces-v0.9.0-2b1c5601",
+      "name": "victoriametrics/victoria-traces",
+      "versionInfo": "v0.9.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2b1c56015457912a8d2d6bd02c1cf90e08f63f35296ab40a06687b97fff8a8cb"
+        }
+      ],
+      "comment": "source: deploy/docker-compose.yml (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-wal-g-3.0.10-5dac31ca",
+      "name": "wal-g",
+      "versionInfo": "3.0.10",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "5dac31ca337fda10a0e22cf722ee751cd64d4b972fb99fe3cedac1f73f5a2fa4"
+        }
+      ],
+      "comment": "source: deploy/backup/Dockerfile (digest-pinned)"
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-cms-learn"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-bun-1.3.14-951ee2ae"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-busybox-1.37.0-5b0da975"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-caddy-2.11.7-36c24ad9"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-caddy-2.11.7-builder-c4cd20ea"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-clang-tidy-23.1.8"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-clickhouse-clickhouse-server-25.8-0152dd51"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-crowdsecurity-crowdsec-v1.8.2-65b74942"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-dbmate-2.39.0-a11ed878"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-debian-trixie-slim"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-debian-trixie-slim-f6b08b09"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-dxflrs-garage-v2.1.0-4c9b34c1"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-gcc-07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb-07280eb2"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-gcc-16.2.0-07280eb2"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-gcc-16.2.0-trixie"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-gcc-16.2.0-trixie-07280eb2"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-grafana-grafana-13.3.0-488984b7"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-k6-2.4.0-5a5ecf23"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-kafel-3.4"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-nats-2.12.2-alpine-2d5fce32"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-nsjail-3.4"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-otel-opentelemetry-collector-contrib-0.141.0-b14234c4"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-pgschema-1.13.4"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-postgres-18.6-e3d24f69"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-restic-0.18.0-4cf4a61e"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-restic-restic-0.18.0-4cf4a61e"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-signoz-signoz-v0.144.0-8890bd16"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-signoz-signoz-otel-collector-v0.144.0-047e3d02"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-signoz-signoz-schema-migrator-v0.144.0-136d9052"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-smallstep-step-ca-0.29.0-de5d0c3f"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-squawk-2.76.0-c69a8e08"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-tree-sitter-0.26.9"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-tree-sitter-c-0.24.1"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-trivy-0.66.0-086971aa"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-valkey-valkey-9.0.3-3b55fbaa"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-victoriametrics-victoria-logs-v1.35.0-70f4e739"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-victoriametrics-victoria-metrics-v1.130.0-e724328a"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-victoriametrics-victoria-traces-v0.9.0-2b1c5601"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-wal-g-3.0.10-5dac31ca"
+    }
+  ]
+}

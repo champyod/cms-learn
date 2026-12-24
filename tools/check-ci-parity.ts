@@ -30,7 +30,7 @@ const LANES: readonly { command: string; reason: string }[] = [
   { command: "check:stack:falsify", reason: "the stack gate's falsifier: the nightly jobs run it" },
   { command: "check:security:falsify", reason: "the security gate's falsifier: the nightly jobs run it" },
   { command: "check:security", reason: "the security scan: it needs the docker daemon, so the security job runs it and the gate container never can" },
-  { command: "check:cli", reason: "the control client: it needs cargo, so the gate matrix job runs it and the gate container never can" },
+  { command: "check:cli", reason: "the control client: checks the pure C++26 cmsctl target carries zero Rust manifests and zero database libraries" },
   { command: "check:visibility:falsify", reason: "the visibility gate's falsifier: the full lane runs it" },
   { command: "check:judge:falsify", reason: "the judge gate's falsifier: the full lane runs it" },
   { command: "check:pipeline:falsify", reason: "the pipeline gate's falsifier: the full lane runs it" },
@@ -105,6 +105,11 @@ const STAGE_ALIASES: readonly { stage: string; reason: string }[] = [
   { stage: "gate", reason: "content + references: their jobs run validate and check:references directly" },
   { stage: "gate:deploy", reason: "the deployment job runs its contract and its falsifier" },
   { stage: "gate:cpp", reason: "the full C++ lane runs check:cpp and check:cpp:falsify, its two steps" },
+  { stage: "check:security-matrix:falsify", reason: "the verification-harness job invokes the security-matrix falsifier directly via tools/falsify/runner.ts" },
+  { stage: "check:e2e:falsify", reason: "the verification-harness job invokes the e2e falsifier directly via tools/falsify/runner.ts" },
+  { stage: "check:bench:falsify", reason: "the verification-harness job invokes the bench falsifier directly via tools/falsify/runner.ts" },
+  { stage: "check:supply-chain:falsify", reason: "the verification-harness job invokes the supply-chain falsifier directly via tools/falsify/runner.ts" },
+  { stage: "check:supply-chain:scan", reason: "the verification-harness job runs the pinned Trivy scan directly on nightly/dispatch" },
 ];
 
 /** The stages tools/gate-all.sh declares, as "name|label|dependencies" rows. */

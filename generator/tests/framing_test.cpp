@@ -39,7 +39,7 @@ auto answer(std::string_view approach, bool fits = true,
          "\", \"intended_complexity\": \"O(n log n)\", \"fits_bounds\": " + (fits ? "true" : "false") +
          ", \"technique_concept\": \"" + std::string{concept_text} +
          "\", \"setting\": \"a market stall\", \"setting_names\": \"stall, price\", "
-         "\"why_distinct\": \"positions as objects\"}";
+         "\"why_distinct\": \"positions as objects\", \"topics_used\": [\"prefix-sums\"]}";
 }
 
 auto four_answers(bool third_fits) -> std::vector<std::string> {

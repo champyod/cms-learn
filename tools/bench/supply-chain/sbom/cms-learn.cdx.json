@@ -1,0 +1,1193 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "tools": [
+      {
+        "vendor": "cms-learn",
+        "name": "cms-learn-sbom",
+        "version": "1"
+      }
+    ],
+    "component": {
+      "type": "application",
+      "name": "cms-learn",
+      "version": "0.0.0"
+    }
+  },
+  "components": [
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/bun@1.3.14#951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e848f",
+      "name": "bun",
+      "version": "1.3.14",
+      "purl": "pkg:generic/bun@1.3.14",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e848f"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/runner/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "gate script runtime"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/busybox@1.37.0#5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028",
+      "name": "busybox",
+      "version": "1.37.0",
+      "purl": "pkg:docker/busybox@1.37.0",
+      "licenses": [
+        {
+          "expression": "GPL-2.0-only"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/docker-compose.yml"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "digest-pinned deployment image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/caddy@2.11.7#36c24ad91a7ff7bc4c87fe22bfa8df3c4b18da0773d73fc12ee2c52b98c0bb7e",
+      "name": "caddy",
+      "version": "2.11.7",
+      "purl": "pkg:docker/caddy@2.11.7",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "36c24ad91a7ff7bc4c87fe22bfa8df3c4b18da0773d73fc12ee2c52b98c0bb7e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/proxy/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "Dockerfile base image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/caddy@2.11.7-builder#c4cd20eaa0b69112fd5d4f721ffc9671687e1d5d0b155c8620cf7546dbef94c0",
+      "name": "caddy",
+      "version": "2.11.7-builder",
+      "purl": "pkg:docker/caddy@2.11.7-builder",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c4cd20eaa0b69112fd5d4f721ffc9671687e1d5d0b155c8620cf7546dbef94c0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/proxy/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "Dockerfile base image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/clang-tidy@23.1.8#23.1.8",
+      "name": "clang-tidy",
+      "version": "23.1.8",
+      "purl": "pkg:generic/clang-tidy@23.1.8",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 WITH LLVM-exception"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/runner/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "static analysis in check:cpp"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/clickhouse/clickhouse-server@25.8#0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77",
+      "name": "clickhouse/clickhouse-server",
+      "version": "25.8",
+      "purl": "pkg:docker/clickhouse/clickhouse-server@25.8",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/docker-compose.yml"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "digest-pinned deployment image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/crowdsecurity/crowdsec@v1.8.2#65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4",
+      "name": "crowdsecurity/crowdsec",
+      "version": "v1.8.2",
+      "purl": "pkg:docker/crowdsecurity/crowdsec@v1.8.2",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/docker-compose.yml"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "digest-pinned deployment image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/dbmate@2.39.0#a11ed8783821c7b43bb00b5e9a25ff01114826576077c496907830d691ed7b5c",
+      "name": "dbmate",
+      "version": "2.39.0",
+      "purl": "pkg:generic/dbmate@2.39.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a11ed8783821c7b43bb00b5e9a25ff01114826576077c496907830d691ed7b5c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "https://github.com/amacneil/dbmate/releases/download/v2.39.0/dbmate-linux-amd64"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "per-service forward SQL migrations; the approved release and digest, not yet installed by deploy/**; approved release and digest, NOT installed in deploy/** (docs/dependencies.md: not yet pinned in this tree)"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/debian@trixie-slim#trixie-slim",
+      "name": "debian",
+      "version": "trixie-slim",
+      "purl": "pkg:docker/debian@trixie-slim",
+      "licenses": [
+        {
+          "expression": "LicenseRef-Debian-DFSG"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "api/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "Dockerfile base image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/debian@trixie-slim#f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4",
+      "name": "debian",
+      "version": "trixie-slim",
+      "purl": "pkg:docker/debian@trixie-slim",
+      "licenses": [
+        {
+          "expression": "LicenseRef-Debian-DFSG"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/schema/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "Dockerfile base image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/dxflrs/garage@v2.1.0#4c9b34c113e61358466e83fd6e7d66e6d18657ede14b776eb78a93ee8da7cf6a",
+      "name": "dxflrs/garage",
+      "version": "v2.1.0",
+      "purl": "pkg:docker/dxflrs/garage@v2.1.0",
+      "licenses": [
+        {
+          "expression": "AGPL-3.0-or-later"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4c9b34c113e61358466e83fd6e7d66e6d18657ede14b776eb78a93ee8da7cf6a"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/docker-compose.yml"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "digest-pinned deployment image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/gcc@07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb#07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb",
+      "name": "gcc",
+      "version": "07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb",
+      "purl": "pkg:docker/gcc@07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb",
+      "licenses": [
+        {
+          "expression": "GPL-3.0-or-later WITH GCC-exception-3.1"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/runner/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "Dockerfile base image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/gcc@16.2.0#07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb",
+      "name": "gcc",
+      "version": "16.2.0",
+      "purl": "pkg:generic/gcc@16.2.0",
+      "licenses": [
+        {
+          "expression": "GPL-3.0-or-later WITH GCC-exception-3.1"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/runner/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "C++26 build, gates and the judge image toolchain"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/gcc@16.2.0-trixie#16.2.0-trixie",
+      "name": "gcc",
+      "version": "16.2.0-trixie",
+      "purl": "pkg:docker/gcc@16.2.0-trixie",
+      "licenses": [
+        {
+          "expression": "GPL-3.0-or-later WITH GCC-exception-3.1"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "api/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "Dockerfile base image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/gcc@16.2.0-trixie#07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb",
+      "name": "gcc",
+      "version": "16.2.0-trixie",
+      "purl": "pkg:docker/gcc@16.2.0-trixie",
+      "licenses": [
+        {
+          "expression": "GPL-3.0-or-later WITH GCC-exception-3.1"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "Dockerfile base image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/grafana/grafana@13.3.0#488984b716c0862639f91a698adbe2862677a5a07bad42da5f03f3030883b205",
+      "name": "grafana/grafana",
+      "version": "13.3.0",
+      "purl": "pkg:docker/grafana/grafana@13.3.0",
+      "licenses": [
+        {
+          "expression": "AGPL-3.0-only"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "488984b716c0862639f91a698adbe2862677a5a07bad42da5f03f3030883b205"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/docker-compose.yml"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "digest-pinned deployment image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/k6@2.4.0#5a5ecf23529ccf93135bc7e5b0c1cd5126ecf5f2672e22eed1556a0ab74abb87",
+      "name": "k6",
+      "version": "2.4.0",
+      "purl": "pkg:generic/k6@2.4.0",
+      "licenses": [
+        {
+          "expression": "AGPL-3.0-only"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5a5ecf23529ccf93135bc7e5b0c1cd5126ecf5f2672e22eed1556a0ab74abb87"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "https://github.com/grafana/k6/releases/download/v2.4.0/k6-v2.4.0-linux-amd64.tar.gz"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "load and soak benchmarks (unmodified standalone CLI; the bench wrapper refuses any other version)"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/kafel@3.4#3.4",
+      "name": "kafel",
+      "version": "3.4",
+      "purl": "pkg:generic/kafel@3.4",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "docs/dependencies.md"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "seccomp-BPF policy language"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/nats@2.12.2-alpine#2d5fce3229ae5741f4ef9225aff95dc4dc036455931eaf77a3eec33fddaa192d",
+      "name": "nats",
+      "version": "2.12.2-alpine",
+      "purl": "pkg:docker/nats@2.12.2-alpine",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2d5fce3229ae5741f4ef9225aff95dc4dc036455931eaf77a3eec33fddaa192d"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/docker-compose.yml"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "digest-pinned deployment image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/nsjail@3.4#3.4",
+      "name": "nsjail",
+      "version": "3.4",
+      "purl": "pkg:generic/nsjail@3.4",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "docs/dependencies.md"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "judge compile and run sandbox"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/otel/opentelemetry-collector-contrib@0.141.0#b14234c4bc1b7364629af272e564913bb57bdc9736d45b8b6db5ab3417dc75f9",
+      "name": "otel/opentelemetry-collector-contrib",
+      "version": "0.141.0",
+      "purl": "pkg:docker/otel/opentelemetry-collector-contrib@0.141.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b14234c4bc1b7364629af272e564913bb57bdc9736d45b8b6db5ab3417dc75f9"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/docker-compose.yml"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "digest-pinned deployment image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/pgschema@1.13.4#1.13.4",
+      "name": "pgschema",
+      "version": "1.13.4",
+      "purl": "pkg:generic/pgschema@1.13.4",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "docs/dependencies.md"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "declarative schema plan and apply"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/postgres@18.6#e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42",
+      "name": "postgres",
+      "version": "18.6",
+      "purl": "pkg:docker/postgres@18.6",
+      "licenses": [
+        {
+          "expression": "PostgreSQL"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/backup/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "Dockerfile base image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/restic@0.18.0#4cf4a61ef9786f4de53e9de8c8f5c040f33830eb0a10bf3d614410ee2fcb6120",
+      "name": "restic",
+      "version": "0.18.0",
+      "purl": "pkg:generic/restic@0.18.0",
+      "licenses": [
+        {
+          "expression": "BSD-2-Clause"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4cf4a61ef9786f4de53e9de8c8f5c040f33830eb0a10bf3d614410ee2fcb6120"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/backup/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "encrypted Garage S3 snapshots to an offsite target"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/restic/restic@0.18.0#4cf4a61ef9786f4de53e9de8c8f5c040f33830eb0a10bf3d614410ee2fcb6120",
+      "name": "restic/restic",
+      "version": "0.18.0",
+      "purl": "pkg:docker/restic/restic@0.18.0",
+      "licenses": [
+        {
+          "expression": "BSD-2-Clause"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4cf4a61ef9786f4de53e9de8c8f5c040f33830eb0a10bf3d614410ee2fcb6120"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/backup/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "Dockerfile base image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/signoz/signoz@v0.144.0#8890bd16bae9c6819fe5f15a6c4737da65f2aea514af40b1b27ca02232caa7fc",
+      "name": "signoz/signoz",
+      "version": "v0.144.0",
+      "purl": "pkg:docker/signoz/signoz@v0.144.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8890bd16bae9c6819fe5f15a6c4737da65f2aea514af40b1b27ca02232caa7fc"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/docker-compose.yml"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "digest-pinned deployment image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        },
+        {
+          "name": "cms-learn:license-note",
+          "value": "MIT Expat for the core project; the Enterprise licence applies only to ee/ directories and no Enterprise code is enabled (aligned with docs/dependencies.md and the upstream LICENSE)"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/signoz/signoz-otel-collector@v0.144.0#047e3d02cf1c003d709140ea6db53e3251443f6eb319a7f1179bff178b62fa62",
+      "name": "signoz/signoz-otel-collector",
+      "version": "v0.144.0",
+      "purl": "pkg:docker/signoz/signoz-otel-collector@v0.144.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "047e3d02cf1c003d709140ea6db53e3251443f6eb319a7f1179bff178b62fa62"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/docker-compose.yml"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "digest-pinned deployment image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/signoz/signoz-schema-migrator@v0.144.0#136d9052c6ffd90f99d05f55695571fbaf1b3740eaf9cbad56191c5be1d90f42",
+      "name": "signoz/signoz-schema-migrator",
+      "version": "v0.144.0",
+      "purl": "pkg:docker/signoz/signoz-schema-migrator@v0.144.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "136d9052c6ffd90f99d05f55695571fbaf1b3740eaf9cbad56191c5be1d90f42"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/docker-compose.yml"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "digest-pinned deployment image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/smallstep/step-ca@0.29.0#de5d0c3fa983b27a7ec09f1fa403b4fb90932f011840a191b1283b90d24edf11",
+      "name": "smallstep/step-ca",
+      "version": "0.29.0",
+      "purl": "pkg:docker/smallstep/step-ca@0.29.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "de5d0c3fa983b27a7ec09f1fa403b4fb90932f011840a191b1283b90d24edf11"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/docker-compose.yml"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "digest-pinned deployment image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/squawk@2.76.0#c69a8e08f32e27a522cb7bacacda682377ea61ec39ff517a4ed795438551fc80",
+      "name": "squawk",
+      "version": "2.76.0",
+      "purl": "pkg:generic/squawk@2.76.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c69a8e08f32e27a522cb7bacacda682377ea61ec39ff517a4ed795438551fc80"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "https://github.com/sbdchd/squawk/releases/download/v2.76.0/squawk-linux-x64"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "PostgreSQL migration lock linter; the approved release and digest, not yet installed by deploy/**; approved release and digest, NOT installed in deploy/** (docs/dependencies.md: not yet pinned in this tree)"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/tree-sitter@0.26.9#0.26.9",
+      "name": "tree-sitter",
+      "version": "0.26.9",
+      "purl": "pkg:generic/tree-sitter@0.26.9",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "docs/dependencies.md"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "classroom similarity AST parsing"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/tree-sitter-c@0.24.1#0.24.1",
+      "name": "tree-sitter-c",
+      "version": "0.24.1",
+      "purl": "pkg:generic/tree-sitter-c@0.24.1",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "docs/dependencies.md"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "C grammar for classroom similarity"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/trivy@0.66.0#086971aaf400beebd94e8300fd8ea623774419597169156cec56eec5b00dfb1e",
+      "name": "trivy",
+      "version": "0.66.0",
+      "purl": "pkg:generic/trivy@0.66.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "086971aaf400beebd94e8300fd8ea623774419597169156cec56eec5b00dfb1e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "https://hub.docker.com/r/aquasec/trivy/tags"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "CVE, secret and configuration scan"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/valkey/valkey@9.0.3#3b55fbaa0cd93cf0d9d961f405e4dfcc70efe325e2d84da207a0a8e6d8fde4f9",
+      "name": "valkey/valkey",
+      "version": "9.0.3",
+      "purl": "pkg:docker/valkey/valkey@9.0.3",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3b55fbaa0cd93cf0d9d961f405e4dfcc70efe325e2d84da207a0a8e6d8fde4f9"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/docker-compose.yml"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "digest-pinned deployment image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/victoriametrics/victoria-logs@v1.35.0#70f4e739c3594a603487491355d9480f9483e9124c841bc61352951c323a7842",
+      "name": "victoriametrics/victoria-logs",
+      "version": "v1.35.0",
+      "purl": "pkg:docker/victoriametrics/victoria-logs@v1.35.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "70f4e739c3594a603487491355d9480f9483e9124c841bc61352951c323a7842"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/docker-compose.yml"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "digest-pinned deployment image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/victoriametrics/victoria-metrics@v1.130.0#e724328a2b22bfbe7c193002cf2bf99fa78a06f1967f6de15b621f5fee621dbc",
+      "name": "victoriametrics/victoria-metrics",
+      "version": "v1.130.0",
+      "purl": "pkg:docker/victoriametrics/victoria-metrics@v1.130.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e724328a2b22bfbe7c193002cf2bf99fa78a06f1967f6de15b621f5fee621dbc"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/docker-compose.yml"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "digest-pinned deployment image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/victoriametrics/victoria-traces@v0.9.0#2b1c56015457912a8d2d6bd02c1cf90e08f63f35296ab40a06687b97fff8a8cb",
+      "name": "victoriametrics/victoria-traces",
+      "version": "v0.9.0",
+      "purl": "pkg:docker/victoriametrics/victoria-traces@v0.9.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2b1c56015457912a8d2d6bd02c1cf90e08f63f35296ab40a06687b97fff8a8cb"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/docker-compose.yml"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "digest-pinned deployment image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/wal-g@3.0.10#5dac31ca337fda10a0e22cf722ee751cd64d4b972fb99fe3cedac1f73f5a2fa4",
+      "name": "wal-g",
+      "version": "3.0.10",
+      "purl": "pkg:generic/wal-g@3.0.10",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5dac31ca337fda10a0e22cf722ee751cd64d4b972fb99fe3cedac1f73f5a2fa4"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/backup/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "PostgreSQL continuous WAL archiving and base backups"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    }
+  ]
+}

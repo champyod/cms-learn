@@ -8,6 +8,8 @@
 
 namespace cms::generate {
 
+inline constexpr std::string_view LLM_BUDGET_VARIABLE = "CMSLEARN_GENERATOR_MAX_LLM_CALLS_PER_ORG";
+
 /// @brief The deployer's configuration (ADR 0028): the database the record is written to; the certifier's own connection;
 /// the object store every artefact's bytes go to; the content root the vocabulary is read from; the commit the
 /// evidence is produced from, which the certificate records; and the deployment's key, which is what opens a model's
@@ -20,8 +22,6 @@ namespace cms::generate {
 /// default chosen in our environment is a product that works where we work.
 struct ModelConfig {
   std::string database_url;
-  /// The certifier's own role: the grants that decide a verification are its, not the generator's (ADR 0046).
-  std::string certifier_database_url;
   std::string store_endpoint;
   std::string store_region;
   std::string store_bucket;
@@ -37,7 +37,19 @@ struct ModelConfig {
   /// The model a proof is asked of, when it differs from the model the other stages use. Empty means one model for
   /// every stage, which is what a deployment with a single capable record wants.
   std::string proof_model;
+  /// The Bank service endpoint the worker reaches task facts and RecordCertification through.
+  std::string bank_endpoint;
+  /// The Control service endpoint the worker reaches the active snapshot and model record through.
+  std::string control_endpoint;
+  /// The NATS endpoint the worker and its daemon speak to judge probes on.
+  std::string nats_url;
+  /// The per-organization monthly LLM call budget; must be positive (zero is never unlimited).
+  std::uint64_t llm_budget_per_org{0};
 };
+
+/// @brief Reads the required positive per-organization LLM call cap, naming the key on any other value.
+[[nodiscard]] auto read_llm_budget_cap(const std::function<std::string(std::string_view)>& lookup)
+    -> Result<std::uint64_t>;
 
 /// @brief Reads the worker's configuration from the environment.
 ///

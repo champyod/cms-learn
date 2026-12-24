@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -50,9 +51,7 @@ constexpr std::string_view RECORD_ARTEFACT = R"(
 INSERT INTO generation_artefacts (job_id, step, kind, object_key, inline_text, digest, model_id, prompt_version,
                                   seed, call_index)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-ON CONFLICT (job_id, step, kind, locale, call_index) DO UPDATE
-SET object_key = excluded.object_key, inline_text = excluded.inline_text, digest = excluded.digest,
-    model_id = excluded.model_id, prompt_version = excluded.prompt_version, seed = excluded.seed
+ON CONFLICT (job_id, step, kind, locale, call_index) DO NOTHING
 RETURNING id
 )";
 
@@ -60,11 +59,7 @@ constexpr std::string_view RECORD_SPECIFICATION = R"(
 INSERT INTO generation_specifications (job_id, specification, time_limit_ms, memory_used_limit_mb,
                                       memory_reserved_limit_mb, derivation, answer_artefact_id, oracle_artefact_id)
 VALUES ($1, $2::jsonb, $3, $4, $5, $6, $7, $8)
-ON CONFLICT (job_id) DO UPDATE
-SET specification = excluded.specification, time_limit_ms = excluded.time_limit_ms,
-    memory_used_limit_mb = excluded.memory_used_limit_mb,
-    memory_reserved_limit_mb = excluded.memory_reserved_limit_mb, derivation = excluded.derivation,
-    answer_artefact_id = excluded.answer_artefact_id, oracle_artefact_id = excluded.oracle_artefact_id
+ON CONFLICT (job_id) DO NOTHING
 )";
 
 auto refuse(std::string_view message) -> Error {
@@ -212,7 +207,12 @@ auto read_subtasks_json(const simdjson::dom::object& object, std::vector<Subtask
   if (object.at_key(KEY_SUBTASKS).get_array().get(entries) != simdjson::SUCCESS) {
     return std::unexpected(refuse("the stored specification carries no " + std::string{KEY_SUBTASKS} + " array"));
   }
+  auto positions = std::vector<std::int64_t>{};
   for (const auto entry : entries) {
+    if (subtasks.size() >= MAX_SUBSTASKS) {
+      return std::unexpected(refuse("the stored specification carries more than " +
+                                    std::to_string(MAX_SUBSTASKS) + " subtasks"));
+    }
     auto subtask = simdjson::dom::object{};
     if (entry.get_object().get(subtask) != simdjson::SUCCESS) {
       return std::unexpected(refuse("a stored subtask is not a JSON object"));
@@ -221,6 +221,16 @@ auto read_subtasks_json(const simdjson::dom::object& object, std::vector<Subtask
     if (!position) {
       return std::unexpected(refuse("a stored subtask names no " + std::string{KEY_POSITION}));
     }
+    if (*position <= 0) {
+      return std::unexpected(refuse("a stored subtask position is not positive"));
+    }
+    if (*position > std::numeric_limits<std::int32_t>::max()) {
+      return std::unexpected(refuse("a stored subtask position is above the 32-bit position limit"));
+    }
+    if (std::find(positions.begin(), positions.end(), *position) != positions.end()) {
+      return std::unexpected(refuse("a stored subtask position is repeated"));
+    }
+    positions.push_back(*position);
     // The points are derived by the pipeline, not written by the model, so a stored answer that predates the
     // derivation (or states none) reads as nothing yet rather than as a broken specification.
     const auto points = field_integer(subtask, KEY_POINTS).value_or(0);
@@ -260,7 +270,14 @@ auto insert_artefact(cms::db::connection& database, std::int64_t job_id, std::in
        std::string{digest}, call.model_id, call.prompt_version, static_cast<std::int64_t>(call.seed),
        static_cast<std::int64_t>(call.call_index)})};
   if (rows.empty()) {
-    throw std::runtime_error("the artefact row was written but its id could not be read back");
+    rows = ::sqlpp::result_t<cms::db::result, inserted_row>{database.query_text(
+        "SELECT id FROM generation_artefacts WHERE job_id = $1 AND step = $2 AND kind = $3 "
+        "AND locale IS NULL AND call_index = $4 ORDER BY id DESC LIMIT 1",
+        {job_id, static_cast<std::int64_t>(step), std::string{kind},
+         static_cast<std::int64_t>(call.call_index)})};
+  }
+  if (rows.empty()) {
+    throw std::runtime_error("the artefact row is present but its id could not be read back");
   }
   return rows.front().id;
 }
@@ -343,6 +360,23 @@ auto SqlSpecificationSink::record(std::int64_t job_id, const Step3Answer& answer
   if (!smallest || smallest->input != oracle.smallest_input) {
     return std::unexpected(Error::make(ErrorCode::invalid_argument,
                                        "the oracle was checked on a case the bounds do not name"));
+  }
+  if (answer.specification.subtasks.size() > MAX_SUBSTASKS) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                       "the specification carries more than " +
+                                           std::to_string(MAX_SUBSTASKS) + " subtasks"));
+  }
+  auto positions = std::vector<std::int64_t>{};
+  for (const auto& subtask : answer.specification.subtasks) {
+    if (subtask.position <= 0) {
+      return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                         "a subtask position must be positive"));
+    }
+    if (std::find(positions.begin(), positions.end(), subtask.position) != positions.end()) {
+      return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                         "a subtask position must be unique"));
+    }
+    positions.push_back(subtask.position);
   }
   try {
     const auto key = "generation/" + std::to_string(job_id) + "/step-3/oracle.cpp";

@@ -40,6 +40,17 @@ struct JobClaim {
                              std::chrono::seconds lease = CLAIM_LEASE)
     -> Result<std::optional<JobClaim>>;
 
+/// @brief Claims one queued or lease-expired job by its id, for a daemon that dispatches that job.
+///
+/// @param database The worker's connection.
+/// @param worker The name written beside the claim.
+/// @param job_id The job the command names.
+/// @param lease How long the claim lasts before another worker may take the job.
+/// @return The claim, or nothing when the job is not claimable.
+[[nodiscard]] auto claim_job_for(cms::db::connection& database, std::string_view worker,
+                                 std::int64_t job_id, std::chrono::seconds lease = CLAIM_LEASE)
+    -> Result<std::optional<JobClaim>>;
+
 /// @brief Ends an attempt by its holder: the claim is cleared and the job moves to @p outcome.
 ///
 /// @param job_id The row the claim was taken on.
@@ -49,5 +60,19 @@ struct JobClaim {
 /// @return Nothing, or a refusal naming the job when no claim held by @p worker exists.
 [[nodiscard]] auto finish_claim(cms::db::connection& database, std::int64_t job_id,
                                 std::string_view worker, std::string_view outcome) -> Result<void>;
+
+/// @brief Moves a queued or running job to `cancelled` and releases any claim.
+/// @return True when the job moved to cancelled, false when it was already finished or missing.
+[[nodiscard]] auto cancel_job(cms::db::connection& database, std::int64_t job_id) -> Result<bool>;
+
+/// @brief Moves a queued or running job to `failed` and releases any claim.
+/// @return True when the job moved to failed, false when it was already finished or missing.
+[[nodiscard]] auto fail_job(cms::db::connection& database, std::int64_t job_id) -> Result<bool>;
+
+/// @brief Extends the lease of a running claim held by @p worker.
+/// @return True when the claim was still held and its lease moved; false when the claim was lost.
+[[nodiscard]] auto renew_claim(cms::db::connection& database, std::int64_t job_id,
+                               std::string_view worker, std::chrono::seconds lease = CLAIM_LEASE)
+    -> Result<bool>;
 
 }  // namespace cms::generate

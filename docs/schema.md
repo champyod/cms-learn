@@ -58,9 +58,8 @@ is `UNIQUE NULLS NOT DISTINCT (job_id, step, kind, locale, call_index)` — `dep
 rendered to `deploy/plan/0001_init.sql:583` — and `NULLS NOT DISTINCT` is the PostgreSQL 15 spelling of
 "these two NULLs are the same value".
 
-What the deployment runs is much newer: `release.toml` pins `[images.database]` to `postgres:18.6` with
-digest `sha256:979bccfde35445db618c65107d27d08c6c21339d8dc3ad4c830c6633947be0e4`, which renders into
-`deploy/docker-compose.yml:191`, and `docs/dependencies.md` records 18.6. So the minimum and the pin agree,
+What the deployment runs is much newer: `deploy/postgres/Dockerfile` pins `postgres:18.6` by digest for
+the built database image, and `docs/dependencies.md` records 18.6. So the minimum and the pin agree,
 with room between them: 15 is what a reader deploying against a distribution database has to meet, and the
 stack runs 18.6.
 

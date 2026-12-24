@@ -22,8 +22,10 @@
 #include <cms/db/tables.hpp>
 #include <cms/db/transaction.hpp>
 #include <cms/generate/artefact.hpp>
+#include <cms/generate/bank.hpp>
 #include <cms/generate/candidates.hpp>
 #include <cms/generate/certify.hpp>
+#include <cms/generate/control_client.hpp>
 #include <cms/generate/model.hpp>
 #include <cms/seal.hpp>
 #include <cms/generate/pipeline.hpp>
@@ -218,6 +220,7 @@ auto planner_answer(std::string_view approach, std::string_view concept_text) ->
          "\"technique_concept\": \"" + std::string{concept_text} + "\", "
          "\"setting\": \"a night food market\", \"setting_names\": \"stall, dish, vendor, price\", "
          "\"why_distinct\": \"its objects differ\", "
+         "\"topics_used\": [\"prefix-sums\"], "
          "\"trap\": \"the reader is meant to believe a scan of every range is fast enough\", "
          "\"constraints\": {\"n\": 200000}}";
 }
@@ -403,7 +406,10 @@ class LocalModelServer {
       const auto body = "{\"choices\":[{\"message\":{\"content\":\"" + escaped + "\"}}]}";
       const auto response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
                             std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
-      (void)::write(connection, response.data(), response.size());
+      if (const auto sent = ::write(connection, response.data(), response.size()); sent < 0) {
+        ::close(connection);
+        return;
+      }
       ::close(connection);
     }
   }
@@ -451,49 +457,20 @@ auto sealed(std::string_view plaintext) -> std::string {
 }
 
 /// @brief The model record the operator added: sealed key, protocol, endpoint, one default.
-auto write_model_record(cms::db::connection& database, std::string_view name, std::string_view base_url,
-                        std::string_view model_id, std::string_view sealed_key, bool enabled = true,
-                        bool is_default = true) -> void {
-  // One transaction, so the actor the stamp trigger reads is set on the same connection the insert runs on: the pool
-  // hands a different connection per statement otherwise.
-  database.execute_text("INSERT INTO system_accounts (id, handle) VALUES "
-                        "('00000000-0000-4000-8000-000000000033', 'system:pipeline-model') ON CONFLICT DO NOTHING",
-                        {});
-  auto transaction = cms::db::Transaction{*cms::generate::test::live_client()};
-  auto& connection = transaction.connection();
-  connection.execute_text("SET LOCAL cms.actor_kind = 'system'", {});
-  connection.execute_text("SET LOCAL cms.actor_id = '00000000-0000-4000-8000-000000000033'", {});
-  connection.execute_text("DELETE FROM models", {});
-  connection.execute_text("INSERT INTO models (name, base_url, protocol, model_id, sealed_key, enabled, is_default, "
-                          "actor_kind) VALUES ($1, $2, 'openai_chat', $3, $4, $5, $6, 'system')",
-                          {std::string{name}, std::string{base_url}, std::string{model_id}, std::string{sealed_key},
-                           enabled, is_default});
-  transaction.commit();
+auto write_model_record(cms::generate::MemoryControlClient& control, std::string_view name,
+                        std::string_view base_url, std::string_view model_id, std::string_view sealed_key)
+    -> void {
+  control.set_model(cms::generate::ModelRecord{.name = std::string{name},
+                                               .base_url = std::string{base_url},
+                                               .protocol = "openai_chat",
+                                               .model_id = std::string{model_id},
+                                               .sealed_key = std::string{sealed_key},
+                                               .allow_insecure_loopback = true});
 }
 
-SQLPP_CREATE_NAME_TAG(certificate_rows);
-SQLPP_CREATE_NAME_TAG(certificate_checks);
-
-using certificate_row = ::sqlpp::result_row_t<::sqlpp::field_spec_t<certificate_rows_t::_sqlpp_name_tag,
-                                                                   ::sqlpp::integral>>;
-
-/// @return The checks the job's newest certificate recorded, so a failed whole run can say which margin it broke.
-auto checks_of(cms::db::connection& database, std::int64_t job_id) -> std::vector<std::string> {
-  auto checks = std::vector<std::string>{};
-  using checks_row = ::sqlpp::result_row_t<::sqlpp::field_spec_t<certificate_checks_t::_sqlpp_name_tag, ::sqlpp::text>>;
-  auto rows = ::sqlpp::result_t<cms::db::result, checks_row>{database.query_text(
-      "SELECT checks::text AS certificate_checks FROM generation_certificates WHERE job_id = $1 "
-      "ORDER BY id DESC LIMIT 1", {job_id})};
-  for (const auto& row : rows) {
-    checks.emplace_back(row.certificate_checks);
-  }
-  return checks;
-}
-
-auto certificates_of(cms::db::connection& database, std::int64_t job_id) -> std::int64_t {
-  auto rows = ::sqlpp::result_t<cms::db::result, certificate_row>{database.query_text(
-      "SELECT count(*) AS certificate_rows FROM generation_certificates WHERE job_id = $1", {job_id})};
-  return rows.empty() ? 0 : rows.front().certificate_rows;
+auto outcome_of(const cms::generate::MemoryBankClient& bank, std::string_view task_id) -> std::string {
+  const auto* record = bank.latest_record(task_id);
+  return record == nullptr ? std::string{"pending"} : record->outcome;
 }
 
 
@@ -510,7 +487,9 @@ auto last_artefact_model_id(cms::db::connection& database, std::int64_t job_id) 
 }
 
 /// @brief A model record the operator has disabled: the worker must refuse by name rather than call it.
-auto write_model_record_clear(cms::db::connection& database) -> void { database.execute_text("DELETE FROM models", {}); }
+auto write_model_record_clear(cms::generate::MemoryControlClient& control) -> void {
+  control.clear_model();
+}
 
 /// @brief A certifier that answers what a certificate would say, without running the three methods again.
 ///
@@ -544,6 +523,31 @@ class StubCertifier final : public cms::generate::Certifier {
   std::string check_;
 };
 
+class BeginRecorder final : public cms::generate::ModelClient {
+ public:
+  [[nodiscard]] auto reserve_call_index() -> cms::Result<std::int32_t> override {
+    return next_index_++;
+  }
+  [[nodiscard]] auto complete(std::string_view, std::int32_t call_index)
+      -> cms::Result<cms::generate::Completion> override {
+    ++completions_;
+    return cms::generate::Completion{
+        .text = "{}", .call = cms::generate::ModelCall{.model_id = "proof-model",
+                                                       .prompt_version = "v1",
+                                                       .seed = 1,
+                                                       .call_index = call_index}};
+  }
+  void begin_job(std::string_view organization_id) override {
+    organization = std::string{organization_id};
+  }
+
+  std::string organization;
+  int completions_{0};
+
+ private:
+  std::int32_t next_index_{0};
+};
+
 /// @brief Leaves the case's job the only claimable one.
 ///
 /// The live cases share one database and a run claims the oldest queued job, so the jobs earlier cases left queued
@@ -552,70 +556,29 @@ auto drain_queue(cms::db::connection& database) -> void {
   database.execute_text("UPDATE generation_jobs SET state = 'failed' WHERE state = 'queued'", {});
 }
 
-/// @brief Sets the actor the audit triggers read, the way every live fixture that writes content must.
-auto actor(cms::db::connection& database) -> void {
-  database.execute_text(
-      "INSERT INTO admin_accounts (id, handle, status) "
-      "VALUES ('a0000001-1111-4111-8111-0000000000c2'::uuid, 'pipeline_probe', 'active') "
-      "ON CONFLICT (id) DO NOTHING",
-      {});
-  database.execute_text("SELECT set_config('cms.actor_id', $1, true)",
-                        {std::string{"a0000001-1111-4111-8111-0000000000c2"}});
-  database.execute_text("SELECT set_config('cms.actor_kind', 'admin', true)", {});
-  database.execute_text("SELECT set_config('cms.invoked_by', 'pipeline_test', true)", {});
+auto task_facts_for(std::string_view task_id) -> cms::generate::TaskFacts {
+  return cms::generate::TaskFacts{.task_id = std::string{task_id},
+                                  .task_version = 1,
+                                  .difficulty = 900,
+                                  .topics = {"prefix-sums"},
+                                  .score_mode = "subtasks",
+                                  .locales = {"en"},
+                                  .time_limit_ms = TASK_TIME_MS,
+                                  .memory_used_limit_mb = TASK_MEMORY_USED_MB,
+                                  .memory_reserved_limit_mb = TASK_MEMORY_RESERVED_MB,
+                                  .content_hash = std::string(64, 'c'),
+                                  .subtasks = {1, 2},
+                                  .organization_id = "org-probe"};
 }
 
-/// @brief Writes one draft task with the limits step 3 derives, its topic, statement and subtasks, and one queued job.
-///
-/// Everything that writes content runs in one transaction with this fixture's actor, because the audit triggers read
-/// that setting only for the transaction that carries it.
+/// @brief Writes one queued job with the teacher's request and registers the task facts in the bank boundary.
 /// @return The job's id.
-auto seed_job(std::string_view task_id) -> std::int64_t {
-  auto transaction = cms::db::Transaction{*cms::generate::test::live_client()};
-  auto& connection = transaction.connection();
-  actor(connection);
-  const auto job = cms::generate::test::prepare_job(connection, task_id);
-  connection.execute_text(
-      "INSERT INTO topics (id, label_en, label_th) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING",
-      {"prefix-sums", "Prefix sums", "ผลรวมสะสม"});
-  connection.execute_text(
-      "UPDATE tasks SET time_limit_ms = $3, memory_used_limit_mb = $4, memory_reserved_limit_mb = $5 "
-      "WHERE id = $1 AND version = $2",
-      {std::string{task_id}, std::int64_t{1}, TASK_TIME_MS, TASK_MEMORY_USED_MB, TASK_MEMORY_RESERVED_MB});
-  // The teacher's request lives on the job row (ADR 0036 §2); step 4 refuses a job that stored none.
-  connection.execute_text("UPDATE generation_jobs SET brief = $2, description = $3 WHERE id = $1",
-                          {job, "a sequence and its range sums", "range sums probe"});
-  connection.execute_text("INSERT INTO task_topics (task_id, task_version, topic) VALUES ($1, 1, $2)",
-                          {std::string{task_id}, "prefix-sums"});
-  // A task carries subtasks only when its type scores by subtask, so the fixture declares that mode the way the seeder
-  // does: one type, the field definitions it names, and the value the form would record.
-  connection.execute_text(
-      "INSERT INTO task_types (id, title_en, title_th, position) VALUES ('batch', 'Batch', 'ชุด', 1) "
-      "ON CONFLICT (id) DO NOTHING",
-      {});
-  connection.execute_text(
-      "INSERT INTO task_field_defs (task_type_id, key, kind, label_en, label_th, required, choices, position) "
-      "VALUES ('batch', 'score_mode', 'choice', 'Score mode', 'วิธีให้คะแนน', true, "
-      "'[\"per_case\", \"all_or_nothing\", \"subtasks\"]'::jsonb, 1) ON CONFLICT DO NOTHING",
-      {});
-  connection.execute_text("UPDATE tasks SET task_type = 'batch' WHERE id = $1 AND version = 1",
-                          {std::string{task_id}});
-  connection.execute_text(
-      "INSERT INTO task_field_values (task_id, task_version, field_key, value) "
-      "VALUES ($1, 1, 'score_mode', '\"subtasks\"'::jsonb)",
-      {std::string{task_id}});
-  // The task's own subtasks, which step 3's specification narrows and the certifier compares the solutions against.
-  connection.execute_text(
-      "INSERT INTO task_subtasks (task_id, task_version, position, points, max_n) VALUES ($1, 1, 1, 40, 100)",
-      {std::string{task_id}});
-  connection.execute_text(
-      "INSERT INTO task_subtasks (task_id, task_version, position, points, min_n, max_n) "
-      "VALUES ($1, 1, 2, 60, 1000, 200000)",
-      {std::string{task_id}});
-  connection.execute_text(
-      "INSERT INTO task_statements (task_id, task_version, locale, body) VALUES ($1, 1, $2, $3)",
-      {std::string{task_id}, "en", "# Probe\n\nBody."});
-  transaction.commit();
+auto seed_job(cms::generate::MemoryBankClient& bank, std::string_view task_id) -> std::int64_t {
+  auto database = cms::generate::test::live_database();
+  const auto job = cms::generate::test::prepare_job(database, task_id);
+  database.execute_text("UPDATE generation_jobs SET brief = $2, description = $3 WHERE id = $1",
+                        {job, "a sequence and its range sums", "range sums probe"});
+  bank.add_task(task_facts_for(task_id));
   return job;
 }
 
@@ -636,17 +599,6 @@ auto job_row(cms::db::connection& database, std::int64_t job_id)
   return {state, holder, attempts};
 }
 
-/// @return The task's verification, which only the certifier's certificate may move.
-auto verification_of(cms::db::connection& database, std::string_view task_id) -> std::string {
-  auto verification = std::string{};
-  for (const auto& row : database(sqlpp::select(cms::db::tasks.verification)
-                                      .from(cms::db::tasks)
-                                      .where(cms::db::tasks.id == std::string{task_id}))) {
-    verification = std::string{row.verification};
-  }
-  return verification;
-}
-
 /// @return The refusal rows the job's record holds, as (step, text).
 auto refusals_of(cms::db::connection& database, std::int64_t job_id)
     -> std::vector<std::pair<std::int64_t, std::string>> {
@@ -664,7 +616,8 @@ auto refusals_of(cms::db::connection& database, std::int64_t job_id)
 
 /// @brief The sinks and the certifier one run writes through, as the binary builds them.
 struct Wired {
-  Wired(cms::generate::Certifier& certifier, cms::generate::test::MemoryStore& store)
+  Wired(cms::generate::Certifier& certifier, cms::generate::test::MemoryStore& store,
+        cms::generate::BankClient& bank, cms::generate::ControlClient& control)
       : candidates{*cms::generate::test::live_client()},
         specifications{*cms::generate::test::live_client(), store},
         artefacts{*cms::generate::test::live_client(), store},
@@ -679,7 +632,9 @@ struct Wired {
               .statements = statements,
               .solutions = solutions,
               .test_plans = test_plans,
-              .certifier = certifier} {}
+              .certifier = certifier,
+              .bank = bank,
+              .control = control} {}
 
   cms::generate::SqlCandidateSink candidates;
   cms::generate::SqlSpecificationSink specifications;
@@ -720,12 +675,14 @@ TEST_CASE("a queued job runs every step and ends done on a verified certificate"
   }
   auto database = cms::generate::test::live_database();
   drain_queue(database);
-  const auto job = seed_job(RUN_TASK);
+  auto bank = cms::generate::MemoryBankClient{};
+  auto control = cms::generate::MemoryControlClient{};
+  const auto job = seed_job(bank, RUN_TASK);
   auto store = cms::generate::test::MemoryStore{};
   // The real certifier: its three methods run here, including the half-limit margin that 0048 makes a certificate's
   // condition. It measures the reference's own peak, so the sanitizer-built test process cannot inflate the number.
-  auto certifier = cms::generate::SqlCertifier{*cms::generate::test::live_client(), store, COMMIT};
-  auto wired = Wired{certifier, store};
+  auto certifier = cms::generate::SqlCertifier{cms::generate::test::live_config(), store, bank, COMMIT};
+  auto wired = Wired{certifier, store, bank, control};
   auto client = whole_job_recording();
 
   const auto report = cms::generate::run_pipeline(client, database, WORKER, wired.ports, facts());
@@ -766,10 +723,12 @@ TEST_CASE("a wrong reference ends the job failed at step 5", "[generate][live]")
   }
   auto database = cms::generate::test::live_database();
   drain_queue(database);
-  const auto job = seed_job(REFERENCE_TASK);
+  auto bank = cms::generate::MemoryBankClient{};
+  auto control = cms::generate::MemoryControlClient{};
+  const auto job = seed_job(bank, REFERENCE_TASK);
   auto store = cms::generate::test::MemoryStore{};
-  auto certifier = cms::generate::SqlCertifier{*cms::generate::test::live_client(), store, COMMIT};
-  auto wired = Wired{certifier, store};
+  auto certifier = cms::generate::SqlCertifier{cms::generate::test::live_config(), store, bank, COMMIT};
+  auto wired = Wired{certifier, store, bank, control};
   auto client = whole_job_recording(WRONG_REFERENCE);
 
   const auto report = cms::generate::run_pipeline(client, database, WORKER, wired.ports, facts());
@@ -784,7 +743,7 @@ TEST_CASE("a wrong reference ends the job failed at step 5", "[generate][live]")
   CHECK(state == "failed");
   CHECK(holder.empty());
   CHECK(attempts == 1);
-  CHECK(verification_of(database, REFERENCE_TASK) == "pending");
+  CHECK(outcome_of(bank, REFERENCE_TASK) == "pending");
 
   const auto refusals = refusals_of(database, job);
   REQUIRE(refusals.size() == 1);
@@ -797,13 +756,15 @@ TEST_CASE("a job with no step 3 artefact is refused by name", "[generate][live]"
   }
   auto database = cms::generate::test::live_database();
   drain_queue(database);
-  const auto job = seed_job(MISSING_TASK);
+  auto bank = cms::generate::MemoryBankClient{};
+  auto control = cms::generate::MemoryControlClient{};
+  const auto job = seed_job(bank, MISSING_TASK);
   const auto claimed = cms::generate::claim_job(database, WORKER);
   REQUIRE(claimed.has_value());
   REQUIRE(claimed->has_value());
   auto store = cms::generate::test::MemoryStore{};
-  auto certifier = cms::generate::SqlCertifier{*cms::generate::test::live_client(), store, COMMIT};
-  auto wired = Wired{certifier, store};
+  auto certifier = cms::generate::SqlCertifier{cms::generate::test::live_config(), store, bank, COMMIT};
+  auto wired = Wired{certifier, store, bank, control};
   auto client = whole_job_recording();
 
   const auto report = cms::generate::run_second_half(client, database, WORKER, **claimed, wired.ports, facts());
@@ -832,11 +793,13 @@ TEST_CASE("a certificate that is not verified ends the job failed", "[generate][
   }
   auto database = cms::generate::test::live_database();
   drain_queue(database);
-  const auto job = seed_job(CERTIFICATE_TASK);
+  auto bank = cms::generate::MemoryBankClient{};
+  auto control = cms::generate::MemoryControlClient{};
+  const auto job = seed_job(bank, CERTIFICATE_TASK);
   auto store = cms::generate::test::MemoryStore{};
   auto certifier = StubCertifier{CERTIFICATE_TASK, cms::generate::VerificationOutcome::failed,
                                  "the reference disagrees with the oracle at n = 100"};
-  auto wired = Wired{certifier, store};
+  auto wired = Wired{certifier, store, bank, control};
   auto client = whole_job_recording();
 
   const auto report = cms::generate::run_pipeline(client, database, WORKER, wired.ports, facts());
@@ -851,7 +814,7 @@ TEST_CASE("a certificate that is not verified ends the job failed", "[generate][
   const auto [state, holder, attempts] = job_row(database, job);
   CHECK(state == "failed");
   CHECK(holder.empty());
-  CHECK(verification_of(database, CERTIFICATE_TASK) == "pending");
+  CHECK(outcome_of(bank, CERTIFICATE_TASK) == "pending");
   const auto refusals = refusals_of(database, job);
   REQUIRE(refusals.size() == 1);
   CHECK(refusals.front().first == 7);
@@ -864,10 +827,12 @@ TEST_CASE("a step's refusal ends the job failed and is recorded on the job", "[g
   }
   auto database = cms::generate::test::live_database();
   drain_queue(database);
-  const auto job = seed_job(REFUSAL_TASK);
+  auto bank = cms::generate::MemoryBankClient{};
+  auto control = cms::generate::MemoryControlClient{};
+  const auto job = seed_job(bank, REFUSAL_TASK);
   auto store = cms::generate::test::MemoryStore{};
-  auto certifier = cms::generate::SqlCertifier{*cms::generate::test::live_client(), store, COMMIT};
-  auto wired = Wired{certifier, store};
+  auto certifier = cms::generate::SqlCertifier{cms::generate::test::live_config(), store, bank, COMMIT};
+  auto wired = Wired{certifier, store, bank, control};
   // The first shard answers with a plan that names no approach, which step 1 refuses by name.
   // The four shards are asked at once and each refused answer is asked again, so every one of the eight calls
   // carries the same defect: the refusal the job records is the planner's own sentence rather than the recording
@@ -902,10 +867,12 @@ TEST_CASE("a task statement in a locale the content does not declare is refused 
   }
   auto database = cms::generate::test::live_database();
   drain_queue(database);
-  const auto job = seed_job(LOCALE_TASK);
+  auto bank = cms::generate::MemoryBankClient{};
+  auto control = cms::generate::MemoryControlClient{};
+  const auto job = seed_job(bank, LOCALE_TASK);
   auto store = cms::generate::test::MemoryStore{};
   auto certifier = StubCertifier{LOCALE_TASK, cms::generate::VerificationOutcome::verified};
-  auto wired = Wired{certifier, store};
+  auto wired = Wired{certifier, store, bank, control};
   auto client = whole_job_recording();
   // Steps 1 to 3 record their evidence, then step 4 finds its language is not declared beside topics.json: the task
   // ships "en" and this root declares only "th".
@@ -931,11 +898,12 @@ TEST_CASE("the brief names the task's own difficulty and topics", "[generate][li
     SKIP("CMSLEAN_TEST_DSN is not set");
   }
   auto database = cms::generate::test::live_database();
-  const auto job = seed_job(BRIEF_TASK);
+  auto bank = cms::generate::MemoryBankClient{};
+  const auto job = seed_job(bank, BRIEF_TASK);
   auto claim = cms::generate::JobClaim{
       .id = job, .task_id = BRIEF_TASK, .task_version = 1, .attempts = 1, .worker = WORKER};
 
-  const auto brief = cms::generate::load_brief(database, claim);
+  const auto brief = cms::generate::load_brief(database, claim, bank);
 
   REQUIRE(brief.has_value());
   CHECK(brief->difficulty == "900");
@@ -950,22 +918,21 @@ TEST_CASE("the binary's path drives a queued job to done through a real certific
   REQUIRE(cms::seal::configure(TEST_SEAL_KEY).has_value());
   auto database = cms::generate::test::live_database();
   drain_queue(database);
-  const auto job = seed_job(BINARY_PATH_TASK);
+  auto bank = cms::generate::MemoryBankClient{};
+  auto control = std::make_shared<cms::generate::MemoryControlClient>();
+  const auto job = seed_job(bank, BINARY_PATH_TASK);
   auto store = cms::generate::test::MemoryStore{};
-  auto certifier = cms::generate::SqlCertifier{*cms::generate::test::live_client(), store, COMMIT};
-  auto wired = Wired{certifier, store};
+  auto certifier = cms::generate::SqlCertifier{cms::generate::test::live_config(), store, bank, COMMIT};
+  auto wired = Wired{certifier, store, bank, *control};
   auto server = LocalModelServer{whole_job_scripted()};
 
   // The record an operator adds: sealed key, the protocol the adapter speaks, the endpoint the server answers on.
-  write_model_record(database, "probe-model", server.base_url(), "probe-model-1", sealed("probe-key"));
+  write_model_record(*control, "probe-model", server.base_url(), "probe-model-1", sealed("probe-key"));
 
   // The client the binary builds: it reads the record on its first call, opens the key with the deployment's sealer and
   // talks to the endpoint over a socket. No RecordedClient, no stub, and the certificate below is written by the real
   // certifier because Wired carries SqlCertifier.
-  auto model = cms::generate::RecordBackedClient{
-      std::make_shared<const cms::db::connection_config>(
-          cms::db::connection_config{.client = cms::generate::test::live_client()}),
-      "prompt-v1", 7};
+  auto model = cms::generate::RecordBackedClient{control, "prompt-v1", 7};
 
   const auto report = cms::generate::run_pipeline(model, database, WORKER, wired.ports, facts());
   if (!report) {
@@ -975,8 +942,8 @@ TEST_CASE("the binary's path drives a queued job to done through a real certific
   if (report->state != "done") {
     // A failure here is a certificate that refused, and its checks say which margin it broke: print them, because a bare
     // "not done" under a loaded machine says nothing about whether the product or the harness was tight.
-    for (const auto& check : checks_of(database, job)) {
-      UNSCOPED_INFO("the certificate said: " + check);
+    if (const auto* record = bank.latest_record(BINARY_PATH_TASK); record != nullptr) {
+      UNSCOPED_INFO("the certificate said: " + record->checks_json);
     }
     UNSCOPED_INFO("refusals: " + std::to_string(refusals_of(database, job).size()));
   }
@@ -987,15 +954,15 @@ TEST_CASE("the binary's path drives a queued job to done through a real certific
   CHECK(state == "done");
   CHECK(holder.empty());
 
-  const auto certificates = certificates_of(database, job);
+  const auto certificates = bank.certification_count(BINARY_PATH_TASK);
   REQUIRE(certificates == 1);
-  const auto outcome = verification_of(database, BINARY_PATH_TASK);
+  const auto outcome = outcome_of(bank, BINARY_PATH_TASK);
   CHECK(outcome == "verified");
   CHECK(server.requests() >= 12);
 
   // The record names the model the artefacts were produced by, without a new column.
   CHECK(last_artefact_model_id(database, job) == "probe-model-1");
-  write_model_record_clear(database);
+  write_model_record_clear(*control);
 }
 
 TEST_CASE("a disabled model record ends the job failed, naming what the operator has to fix", "[generate][live]") {
@@ -1005,18 +972,17 @@ TEST_CASE("a disabled model record ends the job failed, naming what the operator
   REQUIRE(cms::seal::configure(TEST_SEAL_KEY).has_value());
   auto database = cms::generate::test::live_database();
   drain_queue(database);
-  const auto job = seed_job(DISABLED_TASK);
+  auto bank = cms::generate::MemoryBankClient{};
+  auto control = std::make_shared<cms::generate::MemoryControlClient>();
+  const auto job = seed_job(bank, DISABLED_TASK);
   auto store = cms::generate::test::MemoryStore{};
-  auto certifier = cms::generate::SqlCertifier{*cms::generate::test::live_client(), store, COMMIT};
-  auto wired = Wired{certifier, store};
+  auto certifier = cms::generate::SqlCertifier{cms::generate::test::live_config(), store, bank, COMMIT};
+  auto wired = Wired{certifier, store, bank, *control};
   // The record exists and is the default, and an operator has turned it off: the worker must refuse by name rather than
   // call it, and the job must end failed with that refusal instead of sitting queued or running.
-  write_model_record(database, "probe-model", "http://127.0.0.1:9/v1", "probe-model-1", sealed("probe-key"), false);
+  write_model_record_clear(*control);
 
-  auto model = cms::generate::RecordBackedClient{
-      std::make_shared<const cms::db::connection_config>(
-          cms::db::connection_config{.client = cms::generate::test::live_client()}),
-      "prompt-v1", 7};
+  auto model = cms::generate::RecordBackedClient{control, "prompt-v1", 7};
 
   const auto report = cms::generate::run_pipeline(model, database, WORKER, wired.ports, facts());
   REQUIRE(!report.has_value());
@@ -1028,6 +994,64 @@ TEST_CASE("a disabled model record ends the job failed, naming what the operator
   const auto refusals = refusals_of(database, job);
   REQUIRE(!refusals.empty());
   CHECK(refusals.front().second.find("no enabled model record") != std::string::npos);
-  CHECK(certificates_of(database, job) == 0);
-  write_model_record_clear(database);
+  CHECK(bank.certification_count(DISABLED_TASK) == 0);
+  write_model_record_clear(*control);
+}
+
+TEST_CASE("a running job renews its claim lease while its steps run", "[generate][live]") {
+  if (!cms::generate::test::has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  auto database = cms::generate::test::live_database();
+  drain_queue(database);
+  auto bank = cms::generate::MemoryBankClient{};
+  auto control = cms::generate::MemoryControlClient{};
+  const auto job = seed_job(bank, "pipeline-renew-probe");
+  auto store = cms::generate::test::MemoryStore{};
+  auto certifier = cms::generate::SqlCertifier{cms::generate::test::live_config(), store, bank, COMMIT};
+  auto wired = Wired{certifier, store, bank, control};
+  auto renewals = std::atomic<int>{0};
+  wired.ports.renew_lease = [&renewals](std::int64_t, std::string_view) -> cms::Result<void> {
+    renewals.fetch_add(1);
+    return {};
+  };
+  auto client = whole_job_recording();
+
+  const auto report = cms::generate::run_pipeline(
+      client, database, WORKER, wired.ports,
+      cms::generate::RunnerFacts{.content_root = std::filesystem::path{CMS_CONTENT_DIR},
+                                 .lease_renew_interval = std::chrono::milliseconds{10}});
+
+  if (!report) {
+    UNSCOPED_INFO(report.error().message);
+  }
+  REQUIRE(report.has_value());
+  CHECK(report->job_id == job);
+  CHECK(report->state == "done");
+  CHECK(renewals.load() > 0);
+}
+
+TEST_CASE("a configured proof model is bound to the job organization before any step runs", "[generate][live]") {
+  if (!cms::generate::test::has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  auto database = cms::generate::test::live_database();
+  drain_queue(database);
+  auto bank = cms::generate::MemoryBankClient{};
+  auto control = cms::generate::MemoryControlClient{};
+  const auto job = seed_job(bank, "pipeline-proof-model-bind-probe");
+  auto store = cms::generate::test::MemoryStore{};
+  auto certifier = StubCertifier{"pipeline-proof-model-bind-probe", cms::generate::VerificationOutcome::verified};
+  auto wired = Wired{certifier, store, bank, control};
+  auto proof_model = BeginRecorder{};
+  wired.ports.proof_model = &proof_model;
+  auto client = cms::generate::RecordedClient{"deployer-model", "prompt-v1", 7, {}};
+
+  const auto report = cms::generate::run_pipeline(client, database, WORKER, wired.ports, facts());
+
+  REQUIRE(!report.has_value());
+  CHECK(report.error().message.find("step 1") != std::string::npos);
+  CHECK(proof_model.organization == "org-probe");
+  CHECK(proof_model.completions_ == 0);
+  CHECK(job > 0);
 }

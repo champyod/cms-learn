@@ -20,7 +20,7 @@ done
 
 # The falsification harness stages a tree without deploy/ or tools/, so this test cannot run there.
 # Skipping with a reason is honest; failing would report a defect the tree does not have.
-if [ ! -f "$repo/deploy/roles.sql" ] || [ ! -f "$repo/tools/apply-plan.sh" ]; then
+if [ ! -f "$repo/deploy/postgres/roles.sql" ] || [ ! -f "$repo/tools/apply-plan.sh" ]; then
   echo "  skipped: this tree has no deploy/ or tools/ to apply a schema from"
   exit 77
 fi
@@ -61,8 +61,8 @@ pg_cluster_start "$work" "$port" "$work/pg.log" >/dev/null 2>&1 || { echo "  [!!
 # apply-plan runs, so a role the schema references is never missing.
 pg_cluster_create_owner "$repo" "$work" "$port" \
   || { echo "  [!!] the deployment owner role cannot be created"; exit 1; }
-psql -X -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$repo/deploy/roles.sql" >/dev/null 2>&1 \
-  || { echo "  [!!] deploy/roles.sql failed"; exit 1; }
+psql -X -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$repo/deploy/postgres/roles.sql" >/dev/null 2>&1 \
+  || { echo "  [!!] deploy/postgres/roles.sql failed"; exit 1; }
 psql -X -h "$work" -p "$port" -U postgres -q -c "CREATE DATABASE $database" >/dev/null 2>&1
 PGHOST="$work" PGPORT="$port" PGDATABASE="$database" PGUSER=postgres \
   bash "$repo/tools/apply-plan.sh" >"$work/apply.log" 2>&1 \

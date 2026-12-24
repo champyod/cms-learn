@@ -1,0 +1,168 @@
+syntax = "proto3";
+
+package cms.v1;
+
+import "cms/v1/common.proto";
+import "google/protobuf/timestamp.proto";
+
+// Submission lifecycle service: configurable scoring policies, immutable submission_runs
+// rejudge history, per-subtask and per-test diagnostics, and transactional outbox publishing to CMS_JUDGE_JOBS.
+//
+// gRPC metadata: x-cms-assertion, x-request-id, traceparent.
+// Server-side enforcement: CreateSubmission enforces max source_bytes (1 MiB) and evaluates
+// olympiad_timer_sessions + student_accommodations.extra_time_seconds + late_policy == disallow
+// strictly against server UTC time.
+service SubmissionService {
+  rpc CreateSubmission(CreateSubmissionRequest) returns (CreateSubmissionResponse);
+  rpc GetSubmission(GetSubmissionRequest) returns (GetSubmissionResponse);
+  rpc ListSubmissions(ListSubmissionsRequest) returns (ListSubmissionsResponse);
+  rpc TriggerRejudge(TriggerRejudgeRequest) returns (TriggerRejudgeResponse);
+  rpc SetScoringPolicy(SetScoringPolicyRequest) returns (SetScoringPolicyResponse);
+}
+
+enum SubmissionStatus {
+  SUBMISSION_STATUS_UNSPECIFIED = 0;
+  SUBMISSION_STATUS_QUEUED = 1;
+  SUBMISSION_STATUS_COMPILING = 2;
+  SUBMISSION_STATUS_RUNNING = 3;
+  SUBMISSION_STATUS_FINISHED = 4;
+  SUBMISSION_STATUS_SYSTEM_FAILED = 5;
+}
+
+enum ScoringScopeKind {
+  SCORING_SCOPE_KIND_UNSPECIFIED = 0;
+  SCORING_SCOPE_KIND_TASK = 1;
+  SCORING_SCOPE_KIND_CLASSROOM = 2;
+  SCORING_SCOPE_KIND_ASSIGNMENT = 3;
+}
+
+message CreateSubmissionRequest {
+  string idempotency_key = 1;
+  TaskVersionRef task_ref = 2;
+  string classroom_id = 3;
+  string assignment_id = 4;
+  LanguageId language = 5;
+  // Server-enforced max size: 1,048,576 bytes (1 MiB).
+  bytes source_bytes = 6;
+}
+
+message CreateSubmissionResponse {
+  string submission_id = 1;
+  string run_id = 2;
+  SubmissionStatus status = 3;
+  bool in_olympiad_window = 4;
+  google.protobuf.Timestamp submitted_at = 5;
+}
+
+message TestcaseResult {
+  int32 subtask_position = 1;
+  int32 test_ordinal = 2;
+  Verdict verdict = 3;
+  int32 time_ms = 4;
+  int32 memory_kb = 5;
+  double score_fraction = 6;
+  string checker_message = 7;
+}
+
+message SubtaskResult {
+  int32 subtask_position = 1;
+  double earned_points = 2;
+  double max_points = 3;
+  Verdict aggregate_verdict = 4;
+  bool short_circuited = 5;
+  repeated TestcaseResult testcases = 6;
+}
+
+message SubmissionRun {
+  string run_id = 1;
+  int32 run_number = 2;
+  string reason = 3;
+  SubmissionStatus status = 4;
+  Verdict verdict = 5;
+  double total_score = 6;
+  double max_score = 7;
+  int32 max_time_ms = 8;
+  int32 max_memory_kb = 9;
+  string compiler_output = 10;
+  repeated SubtaskResult subtasks = 11;
+  google.protobuf.Timestamp created_at = 12;
+  google.protobuf.Timestamp finished_at = 13;
+}
+
+message SubmissionDetail {
+  string submission_id = 1;
+  string principal_id = 2;
+  TaskVersionRef task_ref = 3;
+  string classroom_id = 4;
+  string assignment_id = 5;
+  LanguageId language = 6;
+  ObjectRef source_ref = 7;
+  bool in_olympiad_window = 8;
+  SubmissionRun active_run = 9;
+  repeated SubmissionRun run_history = 10;
+  google.protobuf.Timestamp submitted_at = 11;
+}
+
+message GetSubmissionRequest {
+  string submission_id = 1;
+  bool include_source = 2;
+}
+
+message GetSubmissionResponse {
+  SubmissionDetail submission = 1;
+  bytes source_bytes = 2;
+}
+
+message ListSubmissionsRequest {
+  string principal_id = 1;
+  string task_id = 2;
+  string classroom_id = 3;
+  string assignment_id = 4;
+  PageRequest page = 5;
+}
+
+message ListSubmissionsResponse {
+  repeated SubmissionDetail submissions = 1;
+  PageInfo page_info = 2;
+}
+
+message TriggerRejudgeRequest {
+  string idempotency_key = 1;
+  string submission_id = 2;
+  TaskVersionRef target_task_ref = 3;
+  string reason = 4;
+}
+
+message TriggerRejudgeResponse {
+  string run_id = 1;
+  int32 run_number = 2;
+}
+
+message SetScoringPolicyRequest {
+  string idempotency_key = 1;
+  ScoringScopeKind scope_kind = 2;
+  string scope_id = 3;
+  ScoringMode scoring_mode = 4;
+  bool fail_fast_subtask = 5;
+  bool expose_full_test_diagnostics = 6;
+  string subtask_weights_json = 7;
+}
+
+message SetScoringPolicyResponse {
+  string policy_id = 1;
+}
+
+// Published on CMS_DOMAIN_EVENTS subject "cms.domain.submission.graded".
+message SubmissionGradedEvent {
+  string submission_id = 1;
+  string run_id = 2;
+  string principal_id = 3;
+  TaskVersionRef task_ref = 4;
+  string classroom_id = 5;
+  string assignment_id = 6;
+  bool in_olympiad_window = 7;
+  Verdict verdict = 8;
+  double total_score = 9;
+  double max_score = 10;
+  google.protobuf.Timestamp finished_at = 11;
+}

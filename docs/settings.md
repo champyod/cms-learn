@@ -10,7 +10,7 @@ three sentences are not settings, and the second section says where they live in
 | Not a setting | Where it lives | Why not |
 |---|---|---|
 | table and column definitions | `deploy/schema/`, rendered into `deploy/plan/` | a change needs a migration, and a migration needs review |
-| image tags and digests, container CPU and memory | `release.toml`, rendered into `deploy/docker-compose.yml` | the value describes a release, and two servers on one release must agree |
+| image tags and digests, container CPU and memory | `deploy/docker-compose.yml`, pinned by digest | the value describes a release, and two servers on one release must agree |
 | the plan integrity digest | `deploy/plan/CHECKSUMS`, checked by `tools/apply-plan.sh` | a value that can switch the check off is not a control |
 | the database connection and its credentials | a root-owned file read at startup | a compromised admin session must not be able to point the application at another database |
 | database credential rotation | an audited operation, not a stored value | rotation rewrites that file and reloads; the value itself is never readable through the panel |

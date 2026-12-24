@@ -1,7 +1,9 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -9,10 +11,12 @@
 #include <cms/db/connection.hpp>
 #include <cms/error.hpp>
 #include <cms/generate/artefact.hpp>
+#include <cms/generate/bank.hpp>
 #include <cms/generate/brief.hpp>
 #include <cms/generate/candidates.hpp>
 #include <cms/generate/certify.hpp>
 #include <cms/generate/claim.hpp>
+#include <cms/generate/control_client.hpp>
 #include <cms/generate/model.hpp>
 #include <cms/generate/solution.hpp>
 #include <cms/generate/specification.hpp>
@@ -36,10 +40,8 @@ struct PipelineReport {
 
 /// @brief The certifier the runner asks for its ending.
 ///
-/// It holds the connection of the role that may decide one: cmslearn_certifier owns INSERT on generation_certificates
-/// and UPDATE (verification) on tasks, and the generator's role holds neither. A certifier that shared the worker's
-/// connection would be a privilege escalation at runtime that those grants exist to prevent, so this is an interface
-/// the caller implements on its own connection rather than a function the runner calls on the worker's.
+/// It decides the ending through the Bank service boundary: the generator's role holds no task table, so the
+/// certification outcome crosses BankService::RecordCertification rather than a local write.
 class Certifier {
  public:
   virtual ~Certifier() = default;
@@ -51,21 +53,24 @@ class Certifier {
 
 /// @brief The certifier the worker uses: `certify_job` in one transaction of its own.
 ///
-/// The certificate row and the task's verification commit together, which is what ADR 0046 requires of one decisive
-/// step: they are written on this connection, in this transaction, so no reader can see a certificate that did not move
-/// the task or a task that moved without one.
+/// The certificate outcome and the task's verification move together through BankService::RecordCertification, which
+/// is what ADR 0046 requires of one decisive step across the service boundary.
 class SqlCertifier final : public Certifier {
  public:
-  /// @param client The pool of the certifier's own role; the transaction this writes in opens on it.
+  /// @param client The pool of the worker's own role.
   /// @param store The store every recorded artefact is read back through.
+  /// @param bank The Bank service boundary that records the certification.
   /// @param commit_id The commit the evidence was produced from, recorded so a later reader knows what was checked.
-  SqlCertifier(::drogon::orm::DbClient& client, const cms::store::ObjectStore& store, std::string_view commit_id);
+  SqlCertifier(std::shared_ptr<const cms::db::connection_config> config,
+               const cms::store::ObjectStore& store, BankClient& bank,
+               std::string_view commit_id);
 
   [[nodiscard]] auto certify(std::int64_t job_id) -> Result<Certificate> override;
 
  private:
-  ::drogon::orm::DbClient& client_;
+  std::shared_ptr<const cms::db::connection_config> config_;
   const cms::store::ObjectStore& store_;
+  BankClient& bank_;
   std::string commit_id_;
 };
 
@@ -82,12 +87,18 @@ struct PipelinePorts {
   SolutionSink& solutions;
   TestPlanSink& test_plans;
   Certifier& certifier;
+  /// The Bank service boundary the brief and certification read and write through.
+  BankClient& bank;
+  /// The Control service boundary the judge time base is read from.
+  ControlClient& control;
   /// The kernel check, or nothing when this deployment has no prover: a job without one records no proof and its
   /// certificate claims nothing about the algorithm's properties, which is a fact a reader can see.
   Prover* prover{nullptr};
   /// The model a proof is asked of, when a deployment needs a different one for that stage; absent means the model
   /// every other stage uses.
   ModelClient* proof_model{nullptr};
+  /// Renews the worker's claim lease while a long step runs; absent leaves the claim to its original lease.
+  std::function<Result<void>(std::int64_t, std::string_view)> renew_lease{};
 };
 
 /// @brief What the runner needs that is neither a model call nor a row: the content root it reads two files from,
@@ -101,6 +112,8 @@ struct RunnerFacts {
   /// of 1000 changes nothing and a different base moves every generated limit predictably; the allowed band does not
   /// move. The pipeline reads it once per job from the settings snapshot.
   std::int64_t base_time_ms{1000};
+  /// How often the claim lease is renewed while a job runs.
+  std::chrono::milliseconds lease_renew_interval{120000};
 };
 
 /// @brief The brief step 1 reads, assembled from the job row and the task it belongs to.
@@ -112,8 +125,10 @@ struct RunnerFacts {
 ///
 /// @param database The worker's connection.
 /// @param claim The job the worker holds.
+/// @param bank The Bank service boundary the task's facts come from.
 /// @return The brief, or a refusal naming the job, the task or the empty list it could not read.
-[[nodiscard]] auto load_brief(cms::db::connection& database, const JobClaim& claim) -> Result<Brief>;
+[[nodiscard]] auto load_brief(cms::db::connection& database, const JobClaim& claim, BankClient& bank)
+    -> Result<Brief>;
 
 /// @brief Reads the locales `content/locales.json` declares: each tag with the name a prompt says.
 ///
@@ -152,5 +167,17 @@ struct RunnerFacts {
 /// words.
 [[nodiscard]] auto run_pipeline(ModelClient& client, cms::db::connection& database, std::string_view worker,
                                 PipelinePorts ports, const RunnerFacts& facts) -> Result<PipelineReport>;
+
+/// @brief Drives a claim the caller already holds through all seven steps.
+[[nodiscard]] auto run_claimed_job(ModelClient& client, cms::db::connection& database, std::string_view worker,
+                                   const JobClaim& claim, PipelinePorts ports, const RunnerFacts& facts)
+    -> Result<PipelineReport>;
+
+/// @brief Claims one named queued job and drives it through all seven steps.
+///
+/// The daemon's fork/exec child passes the job id the command named, so a dispatched job is the one that runs.
+[[nodiscard]] auto run_job(ModelClient& client, cms::db::connection& database, std::string_view worker,
+                           std::int64_t job_id, PipelinePorts ports, const RunnerFacts& facts)
+    -> Result<PipelineReport>;
 
 }  // namespace cms::generate

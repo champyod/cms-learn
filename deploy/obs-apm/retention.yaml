@@ -1,0 +1,3 @@
+logs_days: 14
+traces_days: 14
+metrics_days: 30

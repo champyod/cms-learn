@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "description": "Scoped CrowdSec AppSec exemptions and their compensating controls (ADR 0084, backend-spec section 4).",
+  "appsec_rules": "crowdsecurity/appsec-virtual-patching",
+  "exempt_bouncer": true,
+  "exempt_appsec": false,
+  "exemptions": [
+    {
+      "matcher": "@exempt_source",
+      "routes": ["POST /submissions", "POST /api/v1/submissions", "POST /api/v1/submissions/*"],
+      "body_size_cap": "1MiB",
+      "rate_limit_zone": "exempt_source",
+      "mime_validation": "gateway",
+      "utf8_validation": "gateway",
+      "sanitization": "gateway"
+    },
+    {
+      "matcher": "@exempt_roster",
+      "routes": [
+        "POST /classrooms/*/roster",
+        "POST /api/v1/classrooms/*/roster",
+        "POST /api/v1/classrooms/*/roster.csv"
+      ],
+      "body_size_cap": "2MiB",
+      "rate_limit_zone": "exempt_roster",
+      "mime_validation": "gateway",
+      "utf8_validation": "gateway",
+      "sanitization": "gateway"
+    },
+    {
+      "matcher": "@exempt_authoring",
+      "routes": [
+        "POST /api/v1/tasks/*/statement",
+        "PUT /api/v1/tasks/*/statement",
+        "POST /api/v1/announcements",
+        "PUT /api/v1/announcements/*",
+        "POST /classrooms/*/announcements"
+      ],
+      "body_size_cap": "1MiB",
+      "rate_limit_zone": "exempt_authoring",
+      "mime_validation": "gateway",
+      "utf8_validation": "gateway",
+      "sanitization": "gateway"
+    }
+  ]
+}

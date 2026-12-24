@@ -1,0 +1,107 @@
+syntax = "proto3";
+
+package cms.v1;
+
+import "cms/v1/common.proto";
+import "google/protobuf/timestamp.proto";
+
+// Generator orchestration contract preserving the existing 7-step LLM/spec/proof/test-plan
+// pipeline without adding new generation stages. RecordApproval preserves the existing ADR 0073
+// approval gate inside isolated cms_generator. Workers run as isolated fork/exec child processes
+// spawned by a NATS JetStream daemon listening on CMS_GENERATOR_JOBS and CMS_GENERATOR_CANCEL.
+//
+// gRPC metadata: x-cms-assertion, x-request-id, traceparent.
+// Limits: brief <= 2000 chars, description <= 16000 chars, per-org LLM budget and concurrency caps.
+service GeneratorService {
+  rpc EnqueueGenerationJob(EnqueueGenerationJobRequest) returns (EnqueueGenerationJobResponse);
+  rpc GetGenerationJob(GetGenerationJobRequest) returns (GetGenerationJobResponse);
+  rpc CancelGenerationJob(CancelGenerationJobRequest) returns (CancelGenerationJobResponse);
+  rpc RecordApproval(RecordApprovalRequest) returns (RecordApprovalResponse);
+}
+
+enum GenerationJobState {
+  GENERATION_JOB_STATE_UNSPECIFIED = 0;
+  GENERATION_JOB_STATE_QUEUED = 1;
+  GENERATION_JOB_STATE_RUNNING = 2;
+  GENERATION_JOB_STATE_AWAITING_EVIDENCE = 3;
+  GENERATION_JOB_STATE_DONE = 4;
+  GENERATION_JOB_STATE_FAILED = 5;
+  GENERATION_JOB_STATE_CANCELLED = 6;
+}
+
+message EnqueueGenerationJobRequest {
+  string idempotency_key = 1;
+  TaskVersionRef task_ref = 2;
+  string brief = 3;
+  string description = 4;
+}
+
+message EnqueueGenerationJobResponse {
+  int64 job_id = 1;
+  GenerationJobState state = 2;
+}
+
+message GenerationStepSummary {
+  int32 step = 1;
+  string kind = 2;
+  string digest_sha256 = 3;
+  google.protobuf.Timestamp created_at = 4;
+}
+
+message GetGenerationJobRequest {
+  int64 job_id = 1;
+}
+
+message GetGenerationJobResponse {
+  int64 job_id = 1;
+  TaskVersionRef task_ref = 2;
+  GenerationJobState state = 3;
+  int32 attempts = 4;
+  repeated GenerationStepSummary artefacts = 5;
+  google.protobuf.Timestamp created_at = 6;
+  google.protobuf.Timestamp updated_at = 7;
+}
+
+message CancelGenerationJobRequest {
+  string idempotency_key = 1;
+  int64 job_id = 2;
+  string reason = 3;
+}
+
+message CancelGenerationJobResponse {
+  bool cancelled = 1;
+}
+
+message RecordApprovalRequest {
+  string idempotency_key = 1;
+  int64 job_id = 2;
+  bool approved = 3;
+  string note = 4;
+}
+
+message RecordApprovalResponse {
+  string approval_id = 1;
+  google.protobuf.Timestamp decided_at = 2;
+}
+
+// Published on CMS_GENERATOR_JOBS subject "cms.generator.jobs.run".
+message GeneratorJobCommand {
+  string idempotency_key = 1;
+  int64 job_id = 2;
+  TaskVersionRef task_ref = 3;
+  string request_id = 4;
+  string traceparent = 5;
+  google.protobuf.Timestamp deadline_at = 6;
+  google.protobuf.Timestamp enqueued_at = 7;
+}
+
+// Published on broadcast stream CMS_GENERATOR_CANCEL subject "cms.generator.cancel.<job_id>"
+// so every daemon replica receives cancellation immediately without workqueue head-of-line blocking.
+message GeneratorCancelCommand {
+  string idempotency_key = 1;
+  int64 job_id = 2;
+  string cancel_reason = 3;
+  string request_id = 4;
+  string traceparent = 5;
+  google.protobuf.Timestamp requested_at = 6;
+}

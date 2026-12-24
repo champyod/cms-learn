@@ -121,15 +121,8 @@ fi
   -DVCPKG_MANIFEST_FEATURES=tests \
   >/dev/null || fail "cmake could not configure the workspace"
 
-if command -v cargo >/dev/null; then
-  note "the CLI crate is well formed"
-  "${CARGO:-cargo}" metadata --no-deps --format-version 1 --manifest-path "$repo/Cargo.toml" \
-    >/dev/null || fail "Cargo.toml is not a valid workspace"
-  if command -v rustfmt >/dev/null; then
-    "${CARGO:-cargo}" fmt --check --manifest-path "$repo/Cargo.toml" \
-      || fail "the crate is not formatted"
-  fi
-fi
+note "the C++26 CLI target stays free of Rust manifests and database drivers"
+bash "$repo/tools/check-cli.sh" >/dev/null || fail "check-cli.sh failed"
 
 note "falsification: a header that needs an include must fail"
 cat > "$work/broken.hpp" <<'CPP'

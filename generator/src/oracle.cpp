@@ -16,10 +16,12 @@
 #include <vector>
 
 #include <fcntl.h>
-#include <sys/resource.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <charconv>
 #include <unistd.h>
+
+#include <cms/generate/sandbox.hpp>
 
 namespace cms::generate {
 namespace {
@@ -45,6 +47,7 @@ constexpr long POLL_NANOSECONDS = 100'000;
 /// parent's sampler alone could report a fast program's footprint as unreadable. The sampler stays as the fallback
 /// for a program that leaves through _exit or a signal and never runs the destructor.
 constexpr std::string_view MEASURE_GUARD_SOURCE = R"(#include <cstdio>
+#include <unistd.h>
 namespace {
 __attribute__((destructor)) void cms_report_peaks() {
   auto status = std::fopen("/proc/self/status", "r");
@@ -63,12 +66,8 @@ __attribute__((destructor)) void cms_report_peaks() {
   if (hwm <= 0 || peak <= 0) {
     return;
   }
-  auto out = std::fopen("peak.txt", "w");
-  if (out == nullptr) {
-    return;
-  }
-  std::fprintf(out, "%lld %lld\n", hwm, peak);
-  std::fclose(out);
+  const auto written = ::dprintf(3, "%lld %lld\n", hwm, peak);
+  (void)written;
 }
 }
 )";
@@ -146,41 +145,25 @@ auto is_running(pid_t pid, std::string_view program) -> bool {
 auto run_child(const std::vector<std::string>& arguments, const std::filesystem::path& directory,
                const std::filesystem::path& input, const std::filesystem::path& output,
                int wall_seconds, ProgramMeasurement* measurement, std::string_view program = {}) -> int {
-  const auto child = fork();
-  if (child < 0) {
-    return -1;
-  }
-  if (child == 0) {
-    if (chdir(directory.c_str()) != 0) {
-      _exit(127);
+  const auto is_compile = program.empty();
+  auto limits = default_sandbox_limits();
+  limits.wall_timeout = std::chrono::seconds{wall_seconds};
+  limits.allow_file_writes = is_compile;
+  const auto io = SandboxIo{.working_directory = directory,
+                            .stdin_path = input,
+                            .stdout_path = output,
+                            .stderr_path = is_compile ? output : std::filesystem::path{},
+                            .extra_output_path = measurement == nullptr
+                                                     ? std::filesystem::path{}
+                                                     : std::filesystem::path{directory / PEAK_FILE}};
+  auto running = std::atomic<bool>{false};
+  auto sampler = std::thread{};
+  const auto on_started = [&](pid_t child) {
+    if (measurement == nullptr) {
+      return;
     }
-    const auto input_fd = open(input.c_str(), O_RDONLY);
-    const auto output_fd = open(output.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (input_fd < 0 || output_fd < 0) {
-      _exit(127);
-    }
-    dup2(input_fd, STDIN_FILENO);
-    dup2(output_fd, STDOUT_FILENO);
-    alarm(static_cast<unsigned int>(wall_seconds));
-    auto argv = std::vector<char*>{};
-    argv.reserve(arguments.size() + 1);
-    for (const auto& argument : arguments) {
-      argv.push_back(const_cast<char*>(argument.c_str()));
-    }
-    argv.push_back(nullptr);
-    execvp(argv.front(), argv.data());
-    _exit(127);
-  }
-  auto status = 0;
-  if (measurement == nullptr) {
-    while (waitpid(child, &status, 0) < 0) {
-      if (errno != EINTR) {
-        return -1;
-      }
-    }
-  } else {
-    auto running = std::atomic<bool>{true};
-    auto sampler = std::thread([&]() {
+    running.store(true);
+    sampler = std::thread([&, child]() {
       const auto interval = timespec{.tv_sec = 0, .tv_nsec = POLL_NANOSECONDS};
       while (running.load()) {
         if (is_running(child, program)) {
@@ -196,20 +179,16 @@ auto run_child(const std::vector<std::string>& arguments, const std::filesystem:
         nanosleep(&interval, nullptr);
       }
     });
-    while (waitpid(child, &status, 0) < 0) {
-      if (errno != EINTR) {
-        running.store(false);
-        sampler.join();
-        return -1;
-      }
-    }
-    running.store(false);
+  };
+  const auto outcome = run_sandboxed(arguments, limits, io, on_started);
+  running.store(false);
+  if (sampler.joinable()) {
     sampler.join();
   }
-  if (WIFEXITED(status)) {
-    return WEXITSTATUS(status);
+  if (!outcome || outcome->is_timed_out || outcome->is_signaled) {
+    return -1;
   }
-  return -1;
+  return outcome->exit_code;
 }
 
 auto scratch_directory() -> std::filesystem::path {
@@ -257,6 +236,7 @@ auto run_program_measured(std::string_view source, std::string_view input, std::
         ErrorCode::invalid_argument,
         "does not compile: " + first_line(read_text(directory / COMPILE_ERROR))));
   }
+  (void)::chmod((directory / PROGRAM).c_str(), 0755);
   const auto wall = std::max<std::int64_t>(FLOOR_WALL_SECONDS,
                                            time_limit_ms / MILLISECONDS_PER_SECOND + GRACE_SECONDS);
   auto measurement_value = ProgramMeasurement{};
@@ -338,6 +318,7 @@ auto run_program_over(std::string_view source, const std::vector<std::string>& i
         ErrorCode::invalid_argument,
         "does not compile: " + first_line(read_text(directory / COMPILE_ERROR))));
   }
+  (void)::chmod((directory / PROGRAM).c_str(), 0755);
   const auto wall = std::max<std::int64_t>(FLOOR_WALL_SECONDS,
                                            time_limit_ms / MILLISECONDS_PER_SECOND + GRACE_SECONDS);
   auto runs = std::vector<ProgramRun>{};

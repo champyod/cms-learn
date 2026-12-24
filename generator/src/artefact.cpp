@@ -44,9 +44,7 @@ constexpr std::string_view RECORD_ARTEFACT = R"(
 INSERT INTO generation_artefacts (job_id, step, kind, locale, object_key, inline_text, digest, model_id,
                                   prompt_version, seed, call_index)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-ON CONFLICT (job_id, step, kind, locale, call_index) DO UPDATE
-SET object_key = excluded.object_key, inline_text = excluded.inline_text, digest = excluded.digest,
-    model_id = excluded.model_id, prompt_version = excluded.prompt_version, seed = excluded.seed
+ON CONFLICT (job_id, step, kind, locale, call_index) DO NOTHING
 )";
 
 auto text_or_null(const std::string& value) -> cms::db::bound_value {

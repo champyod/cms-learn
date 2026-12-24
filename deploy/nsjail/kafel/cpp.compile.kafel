@@ -1,0 +1,14 @@
+POLICY cpp_compile {
+  ALLOW {
+    read, write, openat, close, fstat, newfstatat, statx, lseek, access, pread64, pwrite64,
+    mmap, munmap, mprotect, mremap, madvise, brk, fadvise64, ftruncate,
+    rt_sigaction, rt_sigprocmask, rt_sigreturn, rt_sigsuspend, sigaltstack,
+    execve, clone, vfork, wait4, pipe, pipe2, dup, dup2, dup3, fcntl, ioctl,
+    getpid, gettid, getppid, getuid, geteuid, getgid, getegid, getcwd, chdir,
+    getdents64, mkdir, unlink, unlinkat, rename, renameat, renameat2,
+    uname, sysinfo, clock_gettime, sched_getaffinity, sched_yield,
+    arch_prctl, set_tid_address, set_robust_list, rseq, prlimit64, getrlimit,
+    setrlimit, getrandom, futex, exit, exit_group
+  }
+}
+USE cpp_compile DEFAULT

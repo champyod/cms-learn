@@ -192,37 +192,23 @@ auto load_specification(cms::db::connection& database, std::int64_t job_id, Evid
   return {};
 }
 
-auto load_task(cms::db::connection& database, Evidence& evidence) -> Result<void> {
-  auto found = false;
-  for (const auto& row : database(sqlpp::select(cms::db::tasks.timeLimitMs, cms::db::tasks.memoryUsedLimitMb,
-                                                cms::db::tasks.memoryReservedLimitMb, cms::db::tasks.contentHash)
-                                      .from(cms::db::tasks)
-                                      .where(cms::db::tasks.id == evidence.task_id &&
-                                             cms::db::tasks.version ==
-                                                 static_cast<std::int64_t>(evidence.task_version)))) {
-    evidence.task_time_limit_ms = row.timeLimitMs;
-    evidence.task_memory_used_limit_mb = row.memoryUsedLimitMb;
-    evidence.task_memory_reserved_limit_mb = row.memoryReservedLimitMb;
-    evidence.task_content_hash = std::string{row.contentHash};
-    found = true;
-  }
-  if (!found) {
-    return std::unexpected(Error::make(ErrorCode::not_found,
+auto load_task(BankClient& bank, Evidence& evidence) -> Result<void> {
+  const auto facts = bank.task_facts(evidence.task_id, evidence.task_version);
+  if (!facts) {
+    return std::unexpected(Error::make(facts.error().code,
                                        "task " + evidence.task_id + " version " +
-                                           std::to_string(evidence.task_version) + " does not exist"));
+                                           std::to_string(evidence.task_version) + " cannot be read: " +
+                                           facts.error().message));
   }
+  evidence.task_time_limit_ms = facts->time_limit_ms;
+  evidence.task_memory_used_limit_mb = facts->memory_used_limit_mb;
+  evidence.task_memory_reserved_limit_mb = facts->memory_reserved_limit_mb;
+  evidence.task_content_hash = facts->content_hash;
+  evidence.subtasks = facts->subtasks;
   return {};
 }
 
 auto load_children(cms::db::connection& database, std::int64_t job_id, Evidence& evidence) -> void {
-  for (const auto& row : database(sqlpp::select(cms::db::taskSubtasks.position)
-                                      .from(cms::db::taskSubtasks)
-                                      .where(cms::db::taskSubtasks.taskId == evidence.task_id &&
-                                             cms::db::taskSubtasks.taskVersion ==
-                                                 static_cast<std::int64_t>(evidence.task_version))
-                                      .order_by(cms::db::taskSubtasks.position.asc()))) {
-    evidence.subtasks.push_back(static_cast<std::int32_t>(row.position));
-  }
   for (const auto& row : database(sqlpp::select(cms::db::generationSolutions.position,
                                                 cms::db::generationSolutions.artefactId)
                                       .from(cms::db::generationSolutions)
@@ -324,42 +310,28 @@ auto outcome_name(VerificationOutcome outcome) -> std::string_view {
 }
 
 auto revalidate_certificate(cms::db::connection& database, const cms::store::ObjectStore& store,
-                            std::string_view task_id, std::int32_t task_version) -> Result<CertificateState> {
+                            BankClient& bank, std::string_view task_id, std::int32_t task_version)
+    -> Result<CertificateState> {
   auto state = CertificateState{};
-  auto job_id = std::int64_t{0};
-  auto recorded_outcome = std::string{};
-  auto recorded_commit = std::string{};
-  auto recorded_evidence = std::string{};
-  for (const auto& row : database(sqlpp::select(cms::db::generationCertificates.jobId,
-                                                cms::db::generationCertificates.outcome,
-                                                cms::db::generationCertificates.commitId,
-                                                cms::db::generationCertificates.evidence)
-                                      .from(cms::db::generationCertificates)
-                                      .where(cms::db::generationCertificates.taskId == std::string{task_id} &&
-                                             cms::db::generationCertificates.taskVersion ==
-                                                 static_cast<std::int64_t>(task_version))
-                                      .order_by(cms::db::generationCertificates.createdAt.desc())
-                                      .limit(1))) {
-    // A hand-written task's certificate names no job (ADR 0057): its evidence is the task's own files, not a job's.
-    job_id = row.jobId.value_or(0);
-    recorded_outcome = std::string{row.outcome};
-    recorded_commit = std::string{row.commitId};
-    recorded_evidence = std::string{row.evidence};
+  const auto previous = bank.latest_certification(task_id, task_version);
+  if (!previous) {
+    return std::unexpected(previous.error());
   }
-  if (recorded_commit.empty() && recorded_outcome.empty()) {
+  if (!previous->has_value()) {
     return state;
   }
-  const auto recorded = read_evidence(recorded_evidence);
+  const auto& stored = **previous;
+  const auto recorded_outcome = stored.outcome;
+  const auto recorded_commit = stored.commit_id;
+  const auto recorded = read_evidence(stored.evidence_json);
   if (!recorded) {
     return std::unexpected(recorded.error());
   }
-  auto current_hash = std::string{};
-  for (const auto& row : database(sqlpp::select(cms::db::tasks.contentHash)
-                                      .from(cms::db::tasks)
-                                      .where(cms::db::tasks.id == std::string{task_id} &&
-                                             cms::db::tasks.version == static_cast<std::int64_t>(task_version)))) {
-    current_hash = std::string{row.contentHash};
+  const auto facts = bank.task_facts(task_id, task_version);
+  if (!facts) {
+    return std::unexpected(facts.error());
   }
+  const auto current_hash = facts->content_hash;
   auto changed = std::vector<std::string>{};
   if (current_hash != recorded->first) {
     changed.push_back("the task's content recorded " + recorded->first + ", and the row now holds " + current_hash);
@@ -391,26 +363,30 @@ auto revalidate_certificate(cms::db::connection& database, const cms::store::Obj
     return state;
   }
 
-  // The recorded outcome is ignored: a certificate whose artefacts moved certifies nothing. The failed row records
-  // what changed and what the rows hold now, and the verification moves off `verified`, so the stale row cannot leave
-  // the task certified (ADR 0046 §4).
-  database.execute_text(
-      "INSERT INTO generation_certificates (job_id, task_id, task_version, outcome, checks, commit_id, evidence) "
-      "VALUES ($1, $2, $3, 'failed'::task_verification_status, $4::jsonb, $5, $6::jsonb)",
-      {job_id, std::string{task_id}, static_cast<std::int64_t>(task_version),
-       std::string{"[\"the certificate written by this task version no longer certifies its evidence: " +
-                   joined(changed, "; ") + "\"]"},
-       recorded_commit, evidence_json(current_hash, current)});
-  database.execute_text(
-      "UPDATE tasks SET verification = 'failed'::task_verification_status WHERE id = $1 AND version = $2",
-      {std::string{task_id}, static_cast<std::int64_t>(task_version)});
+  const auto checks = std::string{"[" + as_json_string("the certificate written by this task version no longer certifies its evidence: " +
+                                                       joined(changed, "; ")) + "]"};
+  const auto recorded_failed =
+      bank.record_certification(CertificationRecord{.idempotency_key = "generator-revalidate:" +
+                                                                          std::string{task_id} + ":" +
+                                                                          std::to_string(task_version) + ":" +
+                                                                          recorded_commit,
+                                                    .task_id = std::string{task_id},
+                                                    .task_version = task_version,
+                                                    .outcome = "failed",
+                                                    .commit_id = recorded_commit,
+                                                    .checks_json = checks,
+                                                    .evidence_json = evidence_json(current_hash, current),
+                                                    .judge_run_id = {}});
+  if (!recorded_failed) {
+    return std::unexpected(recorded_failed.error());
+  }
   state.outcome = VerificationOutcome::failed;
   state.changed = std::move(changed);
   return state;
 }
 
-auto certify_job(cms::db::connection& database, const cms::store::ObjectStore& store, std::int64_t job_id,
-                 std::string_view commit_id) -> Result<Certificate> {
+auto certify_job(cms::db::connection& database, const cms::store::ObjectStore& store, BankClient& bank,
+                 std::int64_t job_id, std::string_view commit_id) -> Result<Certificate> {
   if (commit_id.empty()) {
     return std::unexpected(refused("a certificate names the commit it checked; this one names none"));
   }
@@ -422,7 +398,7 @@ auto certify_job(cms::db::connection& database, const cms::store::ObjectStore& s
   if (const auto step = load_specification(database, job_id, evidence); !step) {
     return std::unexpected(step.error());
   }
-  if (const auto step = load_task(database, evidence); !step) {
+  if (const auto step = load_task(bank, evidence); !step) {
     return std::unexpected(step.error());
   }
   load_children(database, job_id, evidence);
@@ -430,7 +406,7 @@ auto certify_job(cms::db::connection& database, const cms::store::ObjectStore& s
   // ADR 0046 §4: the digests the previous certificate recorded are read here, at the point this run decides an
   // outcome. A certificate whose evidence moved is recorded as failed and the task moves off verified before this
   // run decides; the new certificate's checks say what changed.
-  const auto previous = revalidate_certificate(database, store, evidence.task_id, evidence.task_version);
+  const auto previous = revalidate_certificate(database, store, bank, evidence.task_id, evidence.task_version);
   if (!previous) {
     return std::unexpected(previous.error());
   }
@@ -608,20 +584,33 @@ auto certify_job(cms::db::connection& database, const cms::store::ObjectStore& s
   // What the certificate does not claim is as important as what it does: a job whose deployment has no prover
   // established nothing about the algorithm's properties, and a reader of this certificate should see that.
   auto proved = false;
+  auto proof_id = std::int64_t{0};
   for (const auto& found : database(sqlpp::select(cms::db::generationArtefacts.id)
                                         .from(cms::db::generationArtefacts)
                                         .where(cms::db::generationArtefacts.jobId == job_id &&
-                                               cms::db::generationArtefacts.kind == std::string{"proof"}))) {
-    (void)found;
+                                               cms::db::generationArtefacts.kind == std::string{"proof"})
+                                        .order_by(cms::db::generationArtefacts.id.desc())
+                                        .limit(1))) {
+    proof_id = found.id;
+  }
+  if (proof_id != 0) {
+    const auto proof_bytes = read_back(proof_id, "the proof (step 3)");
+    if (!proof_bytes) {
+      return std::unexpected(Error::make(
+          proof_bytes.error().code,
+          "the proof claim cannot be made until the recorded proof is read back at its digest: " +
+              proof_bytes.error().message));
+    }
     proved = true;
   }
   certificate.checks.push_back(
-      proved ? std::string{"the algorithm's properties were established by a proof this job recorded"}
+      proved ? std::string{"the algorithm's properties rest on a proof file recorded and integrity-verified "
+                           "for this job; the prover was not re-run by this certificate"}
              : std::string{"no proof was established for this task: its properties were measured by execution, "
                            "not proved"});
 
 
-  // The certificate and the verification move together: the caller commits both or neither.
+  // The certification outcome and the task's verification move together through the bank boundary.
   auto checks = std::string{"["};
   auto first_check = true;
   for (const auto& check : certificate.checks) {
@@ -632,16 +621,18 @@ auto certify_job(cms::db::connection& database, const cms::store::ObjectStore& s
     checks += as_json_string(check);
   }
   checks += ']';
-  database.execute_text(
-      "INSERT INTO generation_certificates (job_id, task_id, task_version, outcome, checks, commit_id, evidence) "
-      "VALUES ($1, $2, $3, $4::task_verification_status, $5::jsonb, $6, $7::jsonb)",
-      {job_id, evidence.task_id, static_cast<std::int64_t>(evidence.task_version),
-       std::string{outcome_name(certificate.outcome)}, checks, certificate.commit_id,
-       evidence_json(evidence.task_content_hash, certificate.artefacts)});
-  database.execute_text(
-      "UPDATE tasks SET verification = $3::task_verification_status WHERE id = $1 AND version = $2",
-      {evidence.task_id, static_cast<std::int64_t>(evidence.task_version),
-       std::string{outcome_name(certificate.outcome)}});
+  const auto recorded = bank.record_certification(CertificationRecord{
+      .idempotency_key = "generator-certify:" + std::to_string(job_id) + ":" + std::string{commit_id},
+      .task_id = evidence.task_id,
+      .task_version = evidence.task_version,
+      .outcome = std::string{outcome_name(certificate.outcome)},
+      .commit_id = certificate.commit_id,
+      .checks_json = checks,
+      .evidence_json = evidence_json(evidence.task_content_hash, certificate.artefacts),
+      .judge_run_id = {}});
+  if (!recorded) {
+    return std::unexpected(recorded.error());
+  }
   return certificate;
 }
 
@@ -743,35 +734,26 @@ auto trimmed(std::string_view text) -> std::string_view {
 
 }  // namespace
 
-auto certify_task(cms::db::connection& database, const std::filesystem::path& content_root, std::string_view task_id,
+auto certify_task(const std::filesystem::path& content_root, BankClient& bank, std::string_view task_id,
                   std::int32_t version, std::string_view commit_id) -> Result<Certificate> {
-  auto task = std::optional<Certificate>{};
-  auto time_limit_ms = std::int64_t{0};
-  auto used_limit_mb = std::int64_t{0};
-  auto reserved_limit_mb = std::int64_t{0};
-  auto solution = std::string{};
-  for (const auto& row : database(sqlpp::select(db::tasks.timeLimitMs, db::tasks.memoryUsedLimitMb,
-                                                db::tasks.memoryReservedLimitMb, db::tasks.solution,
-                                                db::tasks.contentHash)
-                                      .from(db::tasks)
-                                      .where(db::tasks.id == std::string{task_id} &&
-                                             db::tasks.version == static_cast<std::int64_t>(version)))) {
-    solution = std::string{row.solution};
-    time_limit_ms = static_cast<std::int64_t>(row.timeLimitMs);
-    used_limit_mb = static_cast<std::int64_t>(row.memoryUsedLimitMb);
-    reserved_limit_mb = static_cast<std::int64_t>(row.memoryReservedLimitMb);
-    task = Certificate{.job_id = 0,
-                       .task_id = std::string{task_id},
-                       .task_version = version,
-                       .outcome = VerificationOutcome::verified,
-                       .commit_id = std::string{commit_id},
-                       .checks = {},
-                       .artefacts = {}};
+  const auto facts = bank.task_facts(task_id, version);
+  if (!facts) {
+    return std::unexpected(Error::make(facts.error().code,
+                                       "task " + std::string{task_id} + " version " +
+                                           std::to_string(version) + " is not in the record: " +
+                                           facts.error().message));
   }
-  if (!task) {
-    return std::unexpected(Error::make(ErrorCode::not_found, "task " + std::string{task_id} + " version " +
-                                                                 std::to_string(version) + " is not in the record"));
-  }
+  const auto solution = facts->solution;
+  const auto time_limit_ms = facts->time_limit_ms;
+  const auto used_limit_mb = facts->memory_used_limit_mb;
+  const auto reserved_limit_mb = facts->memory_reserved_limit_mb;
+  auto task = Certificate{.job_id = 0,
+                          .task_id = std::string{task_id},
+                          .task_version = version,
+                          .outcome = VerificationOutcome::verified,
+                          .commit_id = std::string{commit_id},
+                          .checks = {},
+                          .artefacts = {}};
   const auto task_root = std::filesystem::path{content_root} / "tasks" / std::string{task_id};
   const auto declared_reference = reference_path_of(task_root);
   if (!declared_reference) {
@@ -834,7 +816,7 @@ auto certify_task(cms::db::connection& database, const std::filesystem::path& co
             " MB reserved limits (" + exceeded + ")"));
   }
 
-  auto certificate = *task;
+  auto certificate = task;
   certificate.checks.push_back("the reference " + reference + " passes every example the task ships (" +
                                std::to_string(examples->size()) + " of " + std::to_string(examples->size()) + ")");
   certificate.checks.push_back("the reference " + reference + " measures " + std::to_string(measured->time_ms) +
@@ -861,16 +843,18 @@ auto certify_task(cms::db::connection& database, const std::filesystem::path& co
   }
   checks += ']';
 
-  try {
-    database.execute_text(
-        "INSERT INTO generation_certificates (job_id, task_id, task_version, outcome, checks, commit_id, evidence) "
-        "VALUES (NULL, $1, $2, 'verified'::task_verification_status, $3::jsonb, $4, $5::jsonb)",
-        {std::string{task_id}, static_cast<std::int64_t>(version), checks, std::string{commit_id},
-         std::string{"{\"artefacts\": []}"}});
-    database.execute_text("UPDATE tasks SET verification = 'verified' WHERE id = $1 AND version = $2",
-                          {std::string{task_id}, static_cast<std::int64_t>(version)});
-  } catch (const std::exception& error) {
-    return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));
+  const auto recorded = bank.record_certification(CertificationRecord{
+      .idempotency_key = "generator-certify-task:" + std::string{task_id} + ":" + std::to_string(version) + ":" +
+                         std::string{commit_id},
+      .task_id = std::string{task_id},
+      .task_version = version,
+      .outcome = "verified",
+      .commit_id = std::string{commit_id},
+      .checks_json = checks,
+      .evidence_json = evidence_json(facts->content_hash, {}),
+      .judge_run_id = {}});
+  if (!recorded) {
+    return std::unexpected(recorded.error());
   }
   return certificate;
 }

@@ -1,0 +1,52 @@
+syntax = "proto3";
+
+package cms.v1;
+
+import "cms/v1/control.proto";
+import "google/protobuf/timestamp.proto";
+
+// Local operator administration service bound strictly to Unix domain socket
+// /run/cmslearn/admin.sock (parent directory mode 0750, socket mode 0660, root:cmslearn-ops).
+// The server derives PeerIdentity from Linux kernel SO_PEERCRED (uid/gid/pid) against a fail-closed
+// uid/gid allowlist and never accepts caller-claimed identity fields from the request message.
+//
+// gRPC metadata: x-request-id, traceparent (no x-cms-assertion on local SO_PEERCRED UDS hops).
+service AdminUdsService {
+  rpc WhoAmI(WhoAmIRequest) returns (WhoAmIResponse);
+  rpc PlanConfig(PlanConfigRequest) returns (PlanConfigResponse);
+  rpc DiffConfig(DiffConfigRequest) returns (DiffConfigResponse);
+  rpc ApplyConfig(ApplyConfigRequest) returns (ApplyConfigResponse);
+  rpc RollbackConfig(RollbackConfigRequest) returns (RollbackConfigResponse);
+  rpc RotateSealKey(RotateSealKeyRequest) returns (RotateSealKeyResponse);
+  rpc VerifyAuditChain(VerifyAuditChainRequest) returns (VerifyAuditChainResponse);
+  rpc CreateAuditCheckpoint(CreateAuditCheckpointRequest) returns (CreateAuditCheckpointResponse);
+  rpc GetServiceHealth(GetServiceHealthRequest) returns (GetServiceHealthResponse);
+}
+
+message PeerIdentity {
+  uint32 uid = 1;
+  uint32 gid = 2;
+  uint32 pid = 3;
+  string resolved_username = 4;
+  bool authorized = 5;
+}
+
+message WhoAmIRequest {}
+
+message WhoAmIResponse {
+  PeerIdentity peer = 1;
+  google.protobuf.Timestamp checked_at = 2;
+}
+
+message ServiceHealthEntry {
+  string service_name = 1;
+  bool healthy = 2;
+  string detail = 3;
+  google.protobuf.Timestamp checked_at = 4;
+}
+
+message GetServiceHealthRequest {}
+
+message GetServiceHealthResponse {
+  repeated ServiceHealthEntry services = 1;
+}

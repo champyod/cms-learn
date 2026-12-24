@@ -62,18 +62,12 @@ auto fresh_job(cms::db::connection& database, std::string_view task_id) -> std::
   return cms::generate::test::prepare_job(database, task_id);
 }
 
-/// @return A job that has reached done the way the record allows: claimed, ended awaiting-evidence, given the verified
-/// certificate the job's own guard requires, then finished. A done job cannot exist without one (ADR 0046 §2).
+/// @return A job that has reached done the way the record allows: claimed, ended awaiting-evidence, then finished.
 auto finished_job(cms::db::connection& database, std::string_view task_id) -> std::int64_t {
   const auto job = fresh_job(database, task_id);
   REQUIRE(cms::generate::claim_job(database, WORKER).has_value());
   REQUIRE(cms::generate::finish_claim(database, job, WORKER, "awaiting-evidence").has_value());
-  database.execute_text("INSERT INTO generation_certificates (job_id, task_id, task_version, outcome, checks, commit_id, "
-                        "evidence) VALUES ($1, $2, 1, 'verified', '[\"step 3, 5 and 6 read back\"]'::jsonb, 'deadbeef', "
-                        "'{}'::jsonb)",
-                        {job, std::string{task_id}});
-  // The claim ended at awaiting-evidence, so nothing holds it: the move to done is the direct one the worker makes after
-  // the certificate is written, and the guard is what allows it now.
+  // The certificate lives in the bank database; the isolated job row only records the move the worker makes after it.
   database.execute_text("UPDATE generation_jobs SET state = 'done' WHERE id = $1", {job});
   return job;
 }
@@ -270,18 +264,13 @@ TEST_CASE("a job moves only the way the record allows", "[claim][live]") {
   auto database = cms::generate::test::live_database();
   const auto job = fresh_job(database, "claim-probe-moves");
 
-  // A legal-but-premature move is what the state machine itself refuses; the certificate guard answers for done and the
-  // pipeline gate covers that one.
+  // A legal-but-premature move is what the state machine itself refuses.
   const auto skipped_a_step = database_refusal(
       database, "UPDATE generation_jobs SET state = 'awaiting-evidence' WHERE id = $1", {job});
   CHECK(skipped_a_step.find("cannot move from queued to awaiting-evidence") != std::string::npos);
 
   REQUIRE(cms::generate::claim_job(database, WORKER).has_value());
   REQUIRE(cms::generate::finish_claim(database, job, WORKER, "awaiting-evidence").has_value());
-  database.execute_text("INSERT INTO generation_certificates (job_id, task_id, task_version, outcome, checks, commit_id, "
-                        "evidence) VALUES ($1, 'claim-probe-moves', 1, 'verified', '[\"step 3, 5 and 6 read back\"]'::jsonb, "
-                        "'deadbeef', '{}'::jsonb)",
-                        {job});
   const auto finished = database_refusal(database, "UPDATE generation_jobs SET state = 'done' WHERE id = $1", {job});
   CHECK(finished.empty());
   const auto reopened = database_refusal(
@@ -308,4 +297,92 @@ TEST_CASE("a job cannot be created already finished", "[claim][live]") {
   // A queued row is the one the record allows, so the rule does not block the normal path.
   const auto job = cms::generate::test::prepare_job(database, "claim-probe-start-queued");
   CHECK(job_row(database, job).state == "queued");
+}
+
+TEST_CASE("a cancellation moves a queued or running job to cancelled once", "[claim][live]") {
+  if (!cms::generate::test::has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  auto database = cms::generate::test::live_database();
+  const auto queued = fresh_job(database, "claim-probe-cancel-queued");
+  const auto cancelled_queued = cms::generate::cancel_job(database, queued);
+  REQUIRE(cancelled_queued.has_value());
+  CHECK(*cancelled_queued);
+  CHECK(job_row(database, queued).state == "cancelled");
+  const auto again = cms::generate::cancel_job(database, queued);
+  REQUIRE(again.has_value());
+  CHECK_FALSE(*again);
+
+  database.execute_text("DELETE FROM generation_jobs", {});
+  const auto running = cms::generate::test::prepare_job(database, "claim-probe-cancel-running");
+  REQUIRE(cms::generate::claim_job(database, WORKER).has_value());
+  const auto cancelled_running = cms::generate::cancel_job(database, running);
+  REQUIRE(cancelled_running.has_value());
+  CHECK(*cancelled_running);
+  const auto row = job_row(database, running);
+  CHECK(row.state == "cancelled");
+  CHECK_FALSE(row.claimed_by.has_value());
+  CHECK_FALSE(row.lease_expires_at.has_value());
+  const auto reopened = database_refusal(
+      database, "UPDATE generation_jobs SET state = 'running' WHERE id = $1", {running});
+  CHECK(reopened.find("nothing reopens it") != std::string::npos);
+}
+
+TEST_CASE("a daemon child claims the job its command named", "[claim][live]") {
+  if (!cms::generate::test::has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  auto database = cms::generate::test::live_database();
+  database.execute_text("DELETE FROM generation_jobs", {});
+  const auto older = cms::generate::test::prepare_job(database, "claim-probe-older");
+  const auto named = cms::generate::test::prepare_job(database, "claim-probe-named");
+
+  const auto claimed = cms::generate::claim_job_for(database, WORKER, named);
+
+  REQUIRE(claimed.has_value());
+  REQUIRE(claimed->has_value());
+  CHECK((*claimed)->id == named);
+  CHECK(job_row(database, older).state == "queued");
+  CHECK(job_row(database, named).state == "running");
+  const auto missing = cms::generate::claim_job_for(database, OTHER_WORKER, 999999);
+  REQUIRE(missing.has_value());
+  CHECK_FALSE(missing->has_value());
+}
+
+TEST_CASE("a job waiting for certification can be cancelled or failed", "[claim][live]") {
+  if (!cms::generate::test::has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  auto database = cms::generate::test::live_database();
+  const auto job = fresh_job(database, "claim-probe-cancel-evidence");
+  REQUIRE(cms::generate::claim_job(database, WORKER).has_value());
+  REQUIRE(cms::generate::finish_claim(database, job, WORKER, "awaiting-evidence").has_value());
+
+  const auto cancelled = cms::generate::cancel_job(database, job);
+
+  REQUIRE(cancelled.has_value());
+  CHECK(*cancelled);
+  CHECK(job_row(database, job).state == "cancelled");
+}
+
+TEST_CASE("a lease renewal extends the running claim and refuses a lost claim", "[claim][live]") {
+  if (!cms::generate::test::has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  auto database = cms::generate::test::live_database();
+  const auto job = fresh_job(database, "claim-probe-renew");
+  REQUIRE(cms::generate::claim_job(database, WORKER, std::chrono::seconds{5}).has_value());
+  const auto before = job_row(database, job);
+  REQUIRE(before.lease_expires_at.has_value());
+
+  const auto renewed = cms::generate::renew_claim(database, job, WORKER, std::chrono::seconds{600});
+
+  REQUIRE(renewed.has_value());
+  CHECK(*renewed);
+  const auto after = job_row(database, job);
+  REQUIRE(after.lease_expires_at.has_value());
+  CHECK(*after.lease_expires_at > *before.lease_expires_at);
+  const auto lost = cms::generate::renew_claim(database, job, OTHER_WORKER, std::chrono::seconds{600});
+  REQUIRE(lost.has_value());
+  CHECK_FALSE(*lost);
 }

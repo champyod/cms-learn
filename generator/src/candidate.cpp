@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "json.hpp"
 #include "text.hpp"
@@ -27,6 +29,27 @@ auto required_text(const simdjson::dom::object& answer, std::string_view name, s
   return value ? std::string{trimmed(*value)} : std::string{};
 }
 
+auto required_topics(const simdjson::dom::object& answer, std::string& wrong) -> std::vector<std::string> {
+  const auto listed = detail::field_string_array(answer, "topics_used");
+  auto topics = std::vector<std::string>{};
+  if (!listed) {
+    named(wrong, "topics_used");
+    return topics;
+  }
+  for (const auto& entry : *listed) {
+    const auto topic = trimmed(entry);
+    if (topic.empty()) {
+      named(wrong, "topics_used");
+      return {};
+    }
+    topics.emplace_back(topic);
+  }
+  if (topics.empty()) {
+    named(wrong, "topics_used");
+  }
+  return topics;
+}
+
 auto read_candidate(const simdjson::dom::object& answer, CandidatePlan& candidate,
                     std::string_view what) -> Result<void> {
   auto wrong = std::string{};
@@ -43,13 +66,14 @@ auto read_candidate(const simdjson::dom::object& answer, CandidatePlan& candidat
   if (!fits) {
     named(wrong, "fits_bounds");
   }
+  const auto topics = required_topics(answer, wrong);
   if (!wrong.empty()) {
     return std::unexpected(Error::make(
         ErrorCode::invalid_argument,
         std::string{what} +
             " must carry a non-blank approach, technique_concept, setting, setting_names and why_distinct, an "
-            "intended_complexity that names one of the ten forms and a boolean fits_bounds; this "
-            "one is missing or has wrong: " +
+            "intended_complexity that names one of the ten forms, a boolean fits_bounds and a non-empty "
+            "topics_used array of topic names; this one is missing or has wrong: " +
             wrong));
   }
   candidate.approach = approach;
@@ -59,6 +83,7 @@ auto read_candidate(const simdjson::dom::object& answer, CandidatePlan& candidat
   candidate.setting = setting;
   candidate.setting_names = setting_names;
   candidate.why_distinct = distinctive;
+  candidate.topics_used = std::move(topics);
   candidate.plan_json = detail::minified(answer);
   return {};
 }
@@ -73,6 +98,7 @@ auto parse_candidate(const Completion& completion) -> Result<CandidatePlan> {
                                  .setting = {},
                                  .setting_names = {},
                                  .why_distinct = {},
+                                 .topics_used = {},
                                  .plan_json = {},
                                  .call = completion.call};
   const auto what = "the planner's answer for call " + std::to_string(completion.call.call_index + 1);

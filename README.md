@@ -28,55 +28,59 @@ A competitive-programming learning platform: one shared task bank, two student-c
 | Seed tasks | **2 drafts**, bilingual, references reproduce their own examples | `content/tasks/` |
 | Design tokens | **shipped** — `judge mono`, contrast measured, Thai rules in the token layer | `web/tokens.css` |
 | Identity | **shipped** — the mark, its favicon, mono and tile builds | `design/logo.svg` |
-| Database schema | **written and exercised** — authority, audit, settings; applies clean on PostgreSQL 18.6 and every invariant is proven by a query | `deploy/schema/` |
-| C++ workspace | **configured** — CMake project, vcpkg manifest with two overlay ports, capability and settings-snapshot headers, core tests | `CMakeLists.txt`, `core/` |
-| `cmsctl` | **skeleton** — crate builds, no commands yet | `cmsctl/` |
-| Deployment stack | **specified and gated** — 10 services, Caddy TLS, CrowdSec in-band CRS, encrypted backup with a drill | `deploy/`, `docs/infra/` |
-| Web, api, judge binaries | **not built** — decisions recorded, no code | `docs/decisions/0004` |
-| Schema *tooling* | **pending** — `pgschema` is not installed, so `plan` and `apply --plan` are unproven | `deploy/schema/` |
+| Backend services | **partly built** — C++26 libraries and tests for all eight services, gateway routes, judge worker, generator daemon; auth/control/bank/classroom/submission have no executable target yet | `services/`, `core/`, `db/`, `generator/` |
+| `cmsctl` | **C++26** — CMake target; the Rust `Cargo.toml` tooling is retired (ADR 0075) | `cmsctl/` |
+| Deployment contract | **gated** — single-server compose, digest pins, per-service step-ca 24h mTLS, Caddy bouncer + separate AppSec, Garage v2, Valkey, NATS JetStream, PostgreSQL 18, per-profile OTel routing, WAL-G time-based PITR + restic data/meta backups + real PITR drill | `deploy/`, `tools/check-deploy.sh` |
+| Schema *tooling* | **legacy** — `deploy/schema/` and `deploy/plan/` serve the retired monolith tools; per-service `dbmate` migrations live under `services/*/migrations/` | `services/*/migrations/` |
 
-The data layer, the design foundation and the deployment contract are real and gated. The services
-are decisions, not code. A document claiming otherwise is wrong.
+The data layer, the design foundation, the backend service libraries, and the deployment contract
+are real and gated. Service image buildability is tracked in `deploy/services/targets.json`: only
+gateway, judge, and generator have executable targets today. A document claiming more is wrong.
 
 ## Architecture
 
 ```
   student · teacher (TH/EN)
-        │  HTTPS
-  ┌─────▼──────────────┐  proxy   Caddy 2.11.7 — TLS, rate limits, CrowdSec bouncer
-  └─────┬──────────────┘
-        │  internal network, no gateway
-  ┌─────▼──────────────┐  web + api   C++26 · Drogon 1.9.14 · Inja · htmx
+        │  HTTPS (TLS 1.3)
+  ┌─────▼──────────────┐  proxy    Caddy 2.11.7 + CrowdSec bouncer, rate limits, scoped WAF exemptions
+  └─────┬──────────────┘  crowdsec CrowdSec LAPI + appsec-virtual-patching (inline 7422)
+        │  edge network
+  ┌─────▼──────────────┐  gateway  C++26 Drogon BFF, typed HTML + /api/v1, zero DB credentials
   └──┬──────────────┬──┘
-     │              │
-     │   ┌──────────▼─────────────┐  judge   C++ supervisor · isolate v2.7 · testlib
-     │   │  no egress, cgroup v2  │          reached by the database and nothing else
-     │   └──────────▲─────────────┘
-  ┌──▼──────────────▼──┐  database   PostgreSQL 18.6 — settings, content, progress, verdicts
-  └────────────────────┘
-        ▲
+     │  step-ca 24h mTLS + PASETO assertions (gRPC)
+     │  ┌───────────▼──────────┐  auth · control · bank · classroom · submission · generator
+     │  │  one PostgreSQL 18 DB each, via NATS JetStream outbox and Valkey cache
+     │  └───────────┬──────────┘
+     │  ┌───────────▼──────────┐  judge    nsjail + Kafel + cgroups v2, zero DB credentials, no egress
+     │  │  internal network    │           consumes CMS_JUDGE_JOBS, reads Garage S3
+     │  └──────────────────────┘
+  ┌──▼──────────────────────┐  PostgreSQL 18.6 · Garage S3 (3900) · Valkey · NATS JetStream
+  └─────────────────────────┘
         │  /run/cmslearn/admin.sock  (SO_PEERCRED, never public)
-  cmsctl — Rust, no DATABASE_URL
+  cmsctl — C++26, no DATABASE_URL
 ```
 
-Three languages, each for a reason it earns: **C++** for the api, the web layer, the shared domain
-core and the judge, supervisor included; **Rust** for `cmsctl`, which is structurally unable to call a
-C++ internal; **TypeScript** for the content gate and the CodeMirror island. The browser is HTML and CSS, because that is what browsers
-execute — the full comparison is in `docs/decisions/0004`.
+Two languages, each for a reason it earns: **C++** for the eight services, the shared domain core,
+the judge supervisor, and `cmsctl`; **TypeScript** for the content gate and the CodeMirror island.
+The browser is HTML and CSS, because that is what browsers execute. The Rust `Cargo.toml` tooling is
+retired (ADR 0075); the full language comparison is in `docs/decisions/0004`.
 
 ## Repository layout
 
 ```
 core/       the shared C++ library: capabilities, settings, schema access, errors
+db/         sqlpp23/libpq access and migrations helpers
+services/   the eight C++26 services: gateway, auth, control, bank, classroom, submission, judge, generator
+generator/  the preserved 7-step task generation pipeline
 references/ testlib checkers and reference solutions, built and run by check:cpp
 cmake/      compiler options and sanitizer configuration, declared once
-cmsctl/     Rust crate — the administrative client
-web/        templates, tokens.css, fonts, static assets
+cmsctl/     C++26 administrative client over the admin UDS
+web/        tokens.css, fonts, static assets and islands
 content/    the bank: tags, routes, stages, tasks — data, not code
-deploy/     schema/, compose, Caddyfile, CrowdSec, backup, runbook
+deploy/     compose, Caddyfile, CrowdSec, step-ca, Garage, Valkey, NATS, otel, obs profiles, backup
 tools/      the gates and their falsification harnesses
 design/     the mark, its usage variants, and the brief behind them
-docs/       plan, decisions, dependencies, schema, content model, infra
+docs/       plan, decisions, dependencies, schema, content model, architecture, infra
 ```
 
 `content/` is the single source of truth. No tag label, stage order or time limit is
@@ -85,9 +89,9 @@ hardcoded in a service.
 ## Getting started
 
 Requirements: **Bun 1.3.14** (the gates and their falsification harnesses are TypeScript), `python3`
-for the four shell gates that read JSON — `check-deploy.sh`, `check-content-db.sh`, `check-scaffold.sh`
-and `falsify-vocab-gate.sh` — `g++` to build seed references, plus `cmake`, `ninja` and `vcpkg` for
-the C++ workspace.
+for the shell gates that read JSON — `check-deploy.sh` and the legacy shell gates — `docker` with
+Compose v2 for `check:deploy`, `g++` to build seed references, plus `cmake`, `ninja` and `vcpkg`
+for the C++ workspace.
 
 ```bash
 git clone https://github.com/champyod/cms-learn.git
@@ -101,7 +105,7 @@ What runs today:
 ```bash
 bun run validate            # content integrity, with the counts it scanned
 bun run check:references    # every reference builds under -Werror and reproduces its examples
-bun run check:deploy        # exposure, isolation, pinning, Caddyfile, Prometheus
+bun run check:deploy        # compose topology, digest pins, profiles guard, WAF exemptions, PITR/backup contract
 bun run check:security      # secrets, fixable CVEs, deployment hardening
 bun run check:cpp           # every C++ unit in the preset under ASan + UBSan, warnings fatal, runnable ones executed
 bun run check:live          # every [live] case runs against a scratch PostgreSQL cluster
@@ -125,7 +129,7 @@ with `logo-16`, `logo-mono` and `logo-tile` beside it for the favicon, single-co
 | `bun run validate` | every reference resolves; no tag twice in a stage; every tag placed by a stage; no published task without machine evidence; every task reachable by a stage |
 | `bun run validate:falsify` | the gate exits non-zero on 14 real defects, including an empty bank |
 | `bun run check:references` | every reference compiles under `-Werror` and reproduces its own examples |
-| `bun run check:deploy` | only the proxy is public, the judge has no egress, every image is pinned, and the Caddyfile and Prometheus config are valid for the exact versions in compose |
+| `bun run check:deploy` | single-server topology: digest pins, only proxy public, judge internal-only, zero docker.sock, per-service step-ca 24h mTLS + issuance/renewal, Caddy bouncer + separate AppSec on non-exempt routes, scoped exemptions with compensating controls, Garage/Valkey/NATS/PostgreSQL 18/OTLP 4317, obs-guard startup wiring + budgets + per-signal routing + retention, WAL-G time-based PITR + restic data/meta backups + isolated real-PITR drill, bootstrap roles/migrations |
 | `bun run check:security` | no secret in the tree, no dependency with a fixed CVE, no deployment misconfiguration at MEDIUM+ |
 | `bun run check:cpp` | every unit in the chosen preset compiles under ASan + UBSan with `-Werror` and `_GLIBCXX_ASSERTIONS`, and every runnable one is executed — the `safety-core` lane, no api build, on a pull request; the `safety` lane, api built, on a push, the nightly run and a manual run |
 | `bun run check:cpp:falsify` | a use-after-free, a signed overflow, an out-of-bounds read and a warning each fail with the right reason; a clean file stays green |
@@ -160,6 +164,7 @@ Model, cache key and serving policy: [`docs/content-model.md`](docs/content-mode
 
 ## Status
 
+The backend architecture is frozen in `docs/architecture/backend-spec.md` and ADRs 0075–0085.
 Open decisions: the judge host provider, whether teacher approval is on for the pilot cohort, and the
 project licence.
 

@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "description": "Backup and PITR contract (ADR 0085, backend-spec section 8).",
+  "postgres": {
+    "archive_mode": "on",
+    "archive_timeout_seconds": 300,
+    "rpo_seconds": 300,
+    "rto_seconds": 1800,
+    "pitr_retention_days": 30,
+    "monthly_retention_days": 90,
+    "encryption": "pgp-public-key-only",
+    "private_key_location": "offline"
+  },
+  "garage": {
+    "snapshot_before_postgres_basebackup": true,
+    "tool": "restic",
+    "repository_password_location": "backup-host-secret-file",
+    "offsite_credentials": "append-only",
+    "prune_location": "offline-maintenance-host",
+    "target_distinct_from_garage": true
+  },
+  "restore_drill": {
+    "isolated_verifier_host": true,
+    "operator_unlocked_offline_key": true,
+    "logical_databases": [
+      "cms_auth",
+      "cms_control",
+      "cms_bank",
+      "cms_classroom",
+      "cms_submission",
+      "cms_generator"
+    ],
+    "checks": [
+      "logical-databases",
+      "audit-hash-chain",
+      "closed-account-submissions-zero",
+      "garage-sha256-consistency"
+    ]
+  }
+}

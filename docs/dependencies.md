@@ -8,10 +8,14 @@ carries. A dependency that is not in this table is not allowed in the build.
 | Package | Version | Licence | Used for |
 |---|---|---|---|
 | drogon | **1.9.14** (overlay port) | MIT | HTTP server, routing, `orm::DbClient` Postgres pool, sessions |
-| inja | baseline `ab9a05e7` | MIT | template rendering — declared, not yet included by any source file |
+| inja | baseline `ab9a05e7` | MIT | retired runtime template engine (ADR 0076); typed C++26 components render HTML |
 | simdjson | **5.1.0** (overlay port, `default-features: false`, `utf8-validation`) | Apache-2.0 | JSON parsing in the api's settings and manifest readers, and in the generator's candidate reader (`generator/src/candidate.cpp`) |
-| libsodium | baseline `ab9a05e7` | ISC | sealing credentials with `CMSLEARN_SEAL_KEY` — declared; the sealing code is not written |
+| libsodium | baseline `ab9a05e7` | ISC | envelope encryption for sealed secrets, SHA-256 source digests, signature checks in services |
 | spdlog | baseline `ab9a05e7` | MIT | structured logging — declared, not yet included by any source file |
+| tree-sitter | **0.26.9** (system package; standalone build) | MIT | incremental AST parsing for the classroom similarity engine |
+| tree-sitter-c | **0.24.1** (system package; standalone build) | MIT | C grammar linked by the classroom similarity engine |
+| nsjail | **3.4** (host prerequisite; not installed in the build runner) | Apache-2.0 | judge compile, run, checker, and interactor sandbox |
+| Kafel | bundled with nsjail **3.4** | Apache-2.0 | seccomp-BPF allowlists for judge sandbox profiles |
 | sqlpp23 | **0.70**, the version the pinned baseline resolves | BSD-2-Clause | compile-time-checked SQL; executed through the connector in `db/` |
 | catch2 | baseline `ab9a05e7`, `tests` feature only | BSL-1.0 | core, db and judge tests |
 | aws-sdk-cpp | baseline `ab9a05e7`, `default-features: false`, `s3` feature only | Apache-2.0 | the one object-store client in `core/src/object_store.cpp`: `GetObject` to read, `PutObject` to write; nothing else in the tree speaks S3 |
@@ -117,16 +121,11 @@ builds from source once the list is installed, and the same build stops at
 `ports/libpq/portfile.cmake` with `Could not find bison` when it is not. On a development host, install
 the same list from the distribution before the first configure.
 
-## Rust — `cmsctl` only
+## Rust — retired
 
-| Crate | Version | Licence | Used for |
-|---|---|---|---|
-| clap | 4.5 | MIT / Apache-2.0 | argument parsing |
-| serde | 1 | MIT / Apache-2.0 | wire types |
-| serde_json | 1 | MIT / Apache-2.0 | control-socket payloads |
-
-No database crate is permitted: `cmsctl` holds no `DATABASE_URL`, and the build gate fails if one is
-added.
+The Rust `Cargo.toml` / Rust `cmsctl` tooling is retired (ADR 0075). `cmsctl` is a C++26 CMake target
+under `cmsctl/`; no crate is built or shipped by this repository. Rust remains a judge task language
+inside the isolated judge toolchain only, never a build-time dependency of the platform.
 
 ## TypeScript
 
@@ -146,36 +145,72 @@ added.
 
 | Image | Tag | Licence | Role |
 |---|---|---|---|
-| `postgres` | 18.6 | PostgreSQL | database |
-| `caddy` | 2.11.7 | Apache-2.0 | TLS, routing, rate limits |
-| `crowdsecurity/crowdsec` | v1.8.2 | MIT | in-band CRS AppSec and IP reputation |
-| `prom/prometheus` | v3.15.1 | Apache-2.0 | metrics |
-| `grafana/grafana` | 13.3.0 | AGPL-3.0 | dashboards, operator only |
-| `prom/node-exporter` | v1.9.1 | Apache-2.0 | host metrics |
-| `seaweedfs` | 4.51 | Apache-2.0 | S3-compatible object store for task text, source and test data |
+| `postgres` | 18.6 | PostgreSQL | 6 logical databases on one PostgreSQL 18 cluster |
+| `caddy` | 2.11.7 | Apache-2.0 | TLS 1.3, routing, rate limits, CrowdSec bouncer (`deploy/proxy` build) |
+| `crowdsecurity/crowdsec` | v1.8.2 | MIT | LAPI and in-band `crowdsecurity/appsec-virtual-patching` |
+| `smallstep/step-ca` | 0.29.0 | Apache-2.0 | internal PKI, 24h mTLS leaf certificates |
+| `dxflrs/garage` | v2.1.0 | AGPL-3.0 | unmodified S3-compatible object store on 3900 |
+| `valkey/valkey` | 9.0.3 | BSD-3-Clause | shared read cache, `allkeys-lfu` |
+| `nats` | 2.12.2-alpine | Apache-2.0 | JetStream over the 7 streams in `deploy/nats/streams.json` |
+| `otel/opentelemetry-collector-contrib` | 0.141.0 | Apache-2.0 | OTLP 4317/4318 receiver; one collector per profile (`otel-collector-lean`, `otel-collector-apm`, 4317) |
+| `victoriametrics/victoria-metrics` | v1.130.0 | Apache-2.0 | obs-lean metrics (30d retention) |
+| `victoriametrics/victoria-logs` | v1.35.0 | Apache-2.0 | obs-lean logs (14d retention) |
+| `victoriametrics/victoria-traces` | v0.9.0 | Apache-2.0 | obs-lean traces (14d retention) |
+| `grafana/grafana` | 13.3.0 | AGPL-3.0 | obs-lean dashboards, loopback only |
+| `signoz/signoz` | v0.144.0 | MIT (Enterprise licence applies only to `ee/` directories; no Enterprise code enabled) | obs-apm UI/API |
+| `signoz/signoz-otel-collector` | v0.144.0 | MIT | obs-apm OTLP receiver -> ClickHouse exporters (`clickhousetraces`, `signozclickhousemetrics`, `clickhouselogsexporter`) |
+| `signoz/signoz-schema-migrator` | v0.144.0 | MIT | creates/updates ClickHouse tables before SigNoz starts |
+| `clickhouse/clickhouse-server` | 25.8 | Apache-2.0 | obs-apm traces/logs/metrics store; also runs retention verification |
+| `restic/restic` | 0.18.0 | BSD-2-Clause | encrypted Garage data + meta snapshots (base of `deploy/backup`); repository password lives in a backup-host secret file and offsite credentials are append-only |
+| `busybox` | 1.37.0 | GPL-2.0-only | `obs-guard` profile guard |
 
-Every one of these is pinned by digest in `release.toml`, and the `FROM` lines in `deploy/` carry digests too. A tag without its matching digest changes nothing: the digest is what runs.
+Every one of these is pinned by digest in `deploy/docker-compose.yml`, and the `FROM` lines in
+`deploy/` carry digests too. A tag without its matching digest changes nothing: the digest is what
+runs.
 
-Application images (`web`, `api`, `judge`, `schema`, `backup`) are built here and pinned by digest in
-`release.toml`; none exists yet.
+Application images (`gateway`, `auth`, `control`, `bank`, `classroom`, `submission`, `judge`,
+`generator`, `database`, `backup`, `proxy`) are built from this repository by
+`deploy/services/Dockerfile`, `deploy/postgres/Dockerfile`, `deploy/backup/Dockerfile`, and
+`deploy/proxy/Dockerfile`; their bases are digest-pinned and no public registry tag is required.
+Only `gateway`, `judge`, and `generator` have executable CMake targets today (`deploy/services/targets.json`);
+the `auth`, `control`, `bank`, `classroom`, and `submission` image build exits with a named gap
+until their server entrypoints exist.
+
+CrowdSec Hub rules (`crowdsecurity/appsec-virtual-patching` and the Caddy collection) are fetched
+by `cscli` at container start because the pinned `cscli` has no per-item version pin; the engine
+image is digest-pinned and the rule set is scoped. This floating-rule dependency is an accepted
+residual with a digest-pinned engine and a narrow rule set.
+
+The retired stack's `seaweedfs`, `prom/prometheus`, and `prom/node-exporter` images are no longer
+part of the deployment. Grafana moved under the mutually exclusive `obs-lean` profile.
 
 ## Tools
 
 | Tool | Version | Licence | Used for |
 |---|---|---|---|
-| gcc / g++ | **16.2.0**, from `gcc:16.2.0-trixie`, digest `gcc@sha256:07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb` | GPL-3.0-or-later WITH GCC-exception-3.1 | every C++ translation unit: the workspace build, the gate and the api image |
+| gcc / g++ | **16.2.0**, from `gcc:16.2.0-trixie`, digest `gcc@sha256:07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb` | GPL-3.0-or-later WITH GCC-exception-3.1 | every C++ translation unit: the workspace build, the gate and the service images |
 | pgschema | 1.13.4 | Apache-2.0 | schema plan and apply |
 | ccache | 4.11.3 | GPL-3.0 | compiler cache for the falsification harness |
 | isolate | v2.7 | GPL-2.0 | sandbox |
 | testlib | 0.9.41 | MIT | checker library |
 | Trivy | 0.66.0 | Apache-2.0 | security gate |
 | age | current | BSD-3-Clause | backup encryption |
+| WAL-G | **3.0.10** (`wal-g-pg-22.04-amd64.tar.gz`, sha256 `5dac31ca337fda10a0e22cf722ee751cd64d4b972fb99fe3cedac1f73f5a2fa4`) | Apache-2.0 | PostgreSQL WAL archiving and PITR, PGP public-key encryption, time-based 30d PITR / 90d monthly retention |
+| restic | **0.18.0** | BSD-2-Clause | encrypted offsite snapshots of Garage data + meta; prune runs only on the isolated offline host |
+| step-ca | **0.29.0** | Apache-2.0 | internal CA issuing 24h mTLS leaf certificates |
+| docker compose | v2 (host requirement) | Apache-2.0 | `tools/check-deploy.sh` config validation |
+| python3 | stdlib only (host requirement) | PSF-2.0 | `tools/check-deploy.sh` structured checks |
+| aws CLI | host requirement on the isolated verifier host | Apache-2.0 | restore drill S3 fetch of every submission object for SHA-256 comparison |
+| garage CLI | from `dxflrs/garage:v2.1.0` on the verifier host | AGPL-3.0 | restart the restored Garage server during the restore drill |
+| curl | host/backup requirement | curl | WAL-G download, restored Garage health probe |
+| dbmate | not yet pinned in this tree | MIT | per-service forward migrations (planned; absent from the deploy pin set) |
+| squawk | not yet pinned in this tree | Apache-2.0 | migration lock linter (planned; absent from the deploy pin set) |
 | Arundina Sans Mono | — | GPL-2+ | monospace for code and for digits that must line up, licence text beside the file |
 | Inter | 21 | OFL-1.1 | Latin prose face, licence text beside the file |
 | Prompt | 12 | OFL-1.1 | Thai face, licence text beside the file |
 | Trirong | 17 | OFL-1.1 | display face for titles, licence text beside the file |
 
-The compiler is pinned by image tag rather than by a distribution package: the api image builds on
+The compiler is pinned by image tag rather than by a distribution package: the service image builds on
 `gcc:16.2.0-trixie`, CI runs that same tag, and `cmake/ProjectSettings.cmake` refuses to configure under a
 compiler that is not GNU or is older than `CMS_MIN_GCC_MAJOR` (16). A development host therefore needs
 g++ 16 or newer; the gate's own run reports `g++ (GCC) 16.2.1`.
@@ -238,7 +273,7 @@ job, which runs nightly and on demand. The cost, stated rather than hidden: a Do
 non-root user is reported by the nightly proof, not by the push that adds it.
 
 The runner image `check:cpp` uses declares `USER runner` (uid/gid 1000). Every path its gate legitimately writes
-is named in the image — `/home/runner` and the caches below it — plus the build tree inside the mounted checkout;
+is named in the image — the runner user home and the caches below it — plus the build tree inside the mounted checkout;
 a write anywhere else is refused. The analyser version is still read from `clang-tidy --version`, which the gate
 prints beside its verdict.
 

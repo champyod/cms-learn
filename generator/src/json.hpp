@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <simdjson.h>
 
@@ -51,6 +52,25 @@ auto with_object(std::string_view text, std::string_view what, Use&& use) -> Res
     return std::nullopt;
   }
   return value;
+}
+
+/// @return The strings @p name holds, or nothing when the key is absent, not an array, or any entry is not a
+/// string.
+[[nodiscard]] inline auto field_string_array(const simdjson::dom::object& object, std::string_view name)
+    -> std::optional<std::vector<std::string>> {
+  auto entries = simdjson::dom::array{};
+  if (object.at_key(name).get_array().get(entries) != simdjson::SUCCESS) {
+    return std::nullopt;
+  }
+  auto values = std::vector<std::string>{};
+  for (const auto entry : entries) {
+    auto view = std::string_view{};
+    if (entry.get_string().get(view) != simdjson::SUCCESS) {
+      return std::nullopt;
+    }
+    values.emplace_back(view);
+  }
+  return values;
 }
 
 /// @return The integer @p name holds, or nothing when the key is absent or not an integer.

@@ -29,13 +29,14 @@ auto brief() -> cms::generate::Brief {
 }
 
 auto answer(std::string_view approach, bool fits = true,
-            std::string_view concept_text = "positions are objects and a running total is computed over them") -> std::string {
+            std::string_view concept_text = "positions are objects and a running total is computed over them",
+            std::string_view topics = "[\"prefix-sums\", \"range-query\"]") -> std::string {
   return "{\"approach\": \"" + std::string{approach} +
          "\", \"intended_complexity\": \"O(n log n)\", \"fits_bounds\": " + (fits ? "true" : "false") +
          ", \"technique_concept\": \"" + std::string{concept_text} +
          "\", \"setting\": \"a market stall\", \"setting_names\": \"stall, price, scale\", "
-         "\"why_distinct\": \"it treats positions as objects\", "
-         "\"constraints\": {\"n\": 200000}}";
+         "\"why_distinct\": \"it treats positions as objects\", \"topics_used\": " + std::string{topics} +
+         ", \"constraints\": {\"n\": 200000}}";
 }
 
 auto four_answers() -> std::vector<std::string> {
@@ -84,7 +85,8 @@ TEST_CASE("the plan body is kept as one minified JSON object", "[generate]") {
                "\"fits_bounds\": true, \"technique_concept\": \"positions are objects and a running total is computed "
                "over them\", "
                "\"setting\": \"a market stall\", \"setting_names\": \"stall, price\", "
-               "\"why_distinct\": \"positions as objects\"}";
+               "\"why_distinct\": \"positions as objects\", "
+               "\"topics_used\": [\"prefix-sums\", \"range-query\"]}";
   auto client = planner_for(answers);
 
   const auto planned = cms::generate::plan_candidates(client, brief());
@@ -220,6 +222,53 @@ TEST_CASE("an answer that stays prose names the call it arrived in", "[generate]
   REQUIRE(!planned.has_value());
   CHECK(planned.error().message.find("the planner's answer for call ") != std::string::npos);
   CHECK(planned.error().message.find("not valid JSON") != std::string::npos);
+}
+
+TEST_CASE("a candidate that omits a brief topic is asked again naming the missing topic", "[generate]") {
+  auto answers = four_answers();
+  answers.push_back(answer("fenwick tree", true,
+                           "cells of a binary indexed tree are objects and each keeps a partial total"));
+  answers[1] = answer("segment tree", true,
+                      "nodes of a binary tree are objects and intervals are combined over nodes",
+                      "[\"prefix-sums\"]");
+  auto client = planner_for(answers);
+
+  const auto planned = cms::generate::plan_candidates(client, brief());
+
+  REQUIRE(planned.has_value());
+  REQUIRE(client.prompts().size() == 5);
+  CHECK(client.prompts()[1].find("Your previous answer was refused") == std::string::npos);
+  CHECK(client.prompts()[4].find("Your previous answer was refused") != std::string::npos);
+  CHECK(client.prompts()[4].find("range-query") != std::string::npos);
+  CHECK((*planned)[1].topics_used == std::vector<std::string>{"prefix-sums", "range-query"});
+}
+
+TEST_CASE("an answer without topics_used is refused at the parse", "[generate]") {
+  auto answers = four_answers();
+  answers[0] =
+      "{\"approach\": \"prefix sums\", \"intended_complexity\": \"O(n log n)\", \"fits_bounds\": true, "
+      "\"technique_concept\": \"positions are objects and a running total is computed over them\", "
+      "\"setting\": \"a market stall\", \"setting_names\": \"stall, price\", "
+      "\"why_distinct\": \"positions as objects\"}";
+  auto client = planner_for(answers);
+
+  const auto planned = cms::generate::plan_candidates(client, brief());
+
+  REQUIRE(!planned.has_value());
+  CHECK(planned.error().message.find("topics_used") != std::string::npos);
+  CHECK(planned.error().message.find("missing or has wrong") != std::string::npos);
+}
+
+TEST_CASE("an answer whose topics_used is not a JSON array of strings is refused at the parse", "[generate]") {
+  auto answers = four_answers();
+  answers[0] = answer("prefix sums", true,
+                      "positions are objects and a running total is computed over them", "\"prefix-sums\"");
+  auto client = planner_for(answers);
+
+  const auto planned = cms::generate::plan_candidates(client, brief());
+
+  REQUIRE(!planned.has_value());
+  CHECK(planned.error().message.find("topics_used") != std::string::npos);
 }
 
 TEST_CASE("a recording that runs out ends the step on the call that was not recorded", "[generate]") {

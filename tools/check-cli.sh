@@ -1,44 +1,60 @@
 #!/usr/bin/env bash
-# The control client must not be able to reach the database.
+# The control client must remain pure C++26 with zero Rust manifests and zero database driver links.
 #
-# cmsctl talks to the admin socket, and the socket is the only place authority is checked. A database
-# crate in this binary would let a future edit read or write rows while every capability check stayed in
-# the api — so the dependency list is the gate, not a comment in a document.
+# cmsctl talks exclusively to the admin Unix domain socket where authority is checked. Keeping
+# libpq and database layer targets out of cmsctl ensures no future edit can bypass the server.
 set -euo pipefail
 
-repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-manifest="$repo/cmsctl/Cargo.toml"
-lock="$repo/Cargo.lock"
+default_repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo="${CMS_CLI_REPO_ROOT:-$default_repo}"
+cmsctl_dir="$repo/cmsctl"
+cmake_file="$cmsctl_dir/CMakeLists.txt"
 
 note() { printf '  %s\n' "$*"; }
 fail() { printf 'cli gate FAILED: %s\n' "$*" >&2; exit 1; }
 
-[ -f "$manifest" ] || fail "cmsctl/Cargo.toml is missing"
+note "zero Rust manifests or lockfiles at repo root and cmsctl/"
+for rust_file in "$repo/Cargo.toml" "$repo/Cargo.lock" "$cmsctl_dir/Cargo.toml" "$cmsctl_dir/Cargo.lock"; do
+  if [ -e "$rust_file" ]; then
+    fail "retired Rust artifact present: ${rust_file#"$repo"/}"
+  fi
+done
 
-FORBIDDEN='sqlx|diesel|tokio-postgres|postgres|postgresql|rusqlite|mysql|mongodb|redis'
+[ -f "$cmake_file" ] || fail "cmsctl/CMakeLists.txt is missing"
 
-note "no database crate in the manifest"
-if grep -Eq "^[[:space:]]*($FORBIDDEN)[[:space:]]*=" "$manifest"; then
-  fail "cmsctl names a database crate: $(grep -E "^[[:space:]]*($FORBIDDEN)[[:space:]]*=" "$manifest" | tr -d ' ')"
+CMAKE_FORBIDDEN='libpq|cms::wave1_db|cms::db|pq_pool|PQconnectdb|PostgreSQL'
+note "cmsctl/CMakeLists.txt references zero database drivers or targets"
+if grep -Eq "($CMAKE_FORBIDDEN)" "$cmake_file"; then
+  match="$(grep -E "($CMAKE_FORBIDDEN)" "$cmake_file" | head -1)"
+  fail "cmsctl/CMakeLists.txt references a forbidden database dependency: $match"
 fi
 
-if [ -f "$lock" ]; then
-  note "no database crate in the resolved tree"
-  if grep -Eq "^name = \"($FORBIDDEN)\"" "$lock"; then
-    fail "a database crate reached the lock file: $(grep -E "^name = \"($FORBIDDEN)\"" "$lock" | head -1)"
+SRC_FORBIDDEN='libpq-fe\.h|libpq|cms::wave1_db|cms::db|pq_pool|PQconnectdb|PQexecParams'
+note "cmsctl sources and headers reference zero database headers or symbols"
+while IFS= read -r -d '' src_file; do
+  if grep -Eq "($SRC_FORBIDDEN)" "$src_file"; then
+    match="$(grep -E "($SRC_FORBIDDEN)" "$src_file" | head -1)"
+    fail "${src_file#"$repo"/} references a forbidden database dependency: $match"
+  fi
+done < <(find "$cmsctl_dir" -type f \( -name '*.hpp' -o -name '*.h' -o -name '*.cpp' -o -name '*.cc' \) -print0)
+
+binary_path="${CMS_CTL_BINARY:-}"
+if [ -n "$binary_path" ] && [ ! -f "$binary_path" ]; then
+  fail "CMS_CTL_BINARY is set but does not exist: $binary_path"
+fi
+if [ -z "$binary_path" ] && [ -n "${CMS_WAVE1_BUILD_DIR:-}" ]; then
+  binary_path="$CMS_WAVE1_BUILD_DIR/cmsctl/cmsctl"
+fi
+if [ -n "$binary_path" ] && [ -f "$binary_path" ]; then
+  command -v ldd >/dev/null 2>&1 || fail "ldd is required to verify linked libraries of $binary_path"
+  note "linked cmsctl binary carries zero libpq dependency"
+  if ! ldd_out="$(ldd "$binary_path" 2>&1)"; then
+    fail "ldd failed on $binary_path: $ldd_out"
+  fi
+  if printf '%s\n' "$ldd_out" | grep -Eiq 'libpq'; then
+    match="$(printf '%s\n' "$ldd_out" | grep -Ei 'libpq' | head -1)"
+    fail "cmsctl binary links against libpq: $match"
   fi
 fi
-
-note "the client declares the transports it is allowed"
-grep -Eq "^serde_json[[:space:]]*=" "$manifest" || fail "cmsctl no longer declares serde_json"
-grep -Eq "^clap[[:space:]]*=" "$manifest" || fail "cmsctl no longer declares clap"
-
-command -v cargo >/dev/null 2>&1 || fail "cargo is not on PATH, so the client cannot be built"
-
-note "the client formats, lints and passes its contract tests"
-(cd "$repo/cmsctl" && cargo fmt --check >/dev/null) || fail "cargo fmt --check reports unformatted code"
-(cd "$repo/cmsctl" && cargo clippy --all-targets -- -D warnings >/dev/null 2>&1) ||
-  fail "cargo clippy reports a warning"
-(cd "$repo/cmsctl" && cargo test >/dev/null 2>&1) || fail "cargo test fails"
 
 printf 'cli gate: OK\n'

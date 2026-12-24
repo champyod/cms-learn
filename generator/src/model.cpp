@@ -1,7 +1,7 @@
 #include <cms/generate/model.hpp>
 
+#include <algorithm>
 #include <cstddef>
-#include <exception>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -11,37 +11,12 @@
 #include <utility>
 #include <vector>
 
-#include <sqlpp23/sqlpp23.h>
-
-#include <cms/db/tables.hpp>
 #include <cms/seal.hpp>
 
 namespace cms::generate {
-namespace {
 
-constexpr std::string_view NO_RECORD =
-    "no enabled model record: an operator has to add one on the models page and pick it as the default";
-
-}  // namespace
-
-auto read_effective_model(cms::db::connection& database) -> Result<ModelRecord> {
-  try {
-    // The effective record is the enabled default, and the partial unique index makes that at most one row. A disabled
-    // default is not effective: an operator turning it off is asking the worker to stop calling it.
-    for (const auto& row : database(sqlpp::select(db::models.name, db::models.baseUrl, db::models.protocol,
-                                                  db::models.modelId, db::models.sealedKey)
-                                        .from(db::models)
-                                        .where(db::models.enabled == true && db::models.isDefault == true))) {
-      return ModelRecord{.name = std::string{row.name},
-                         .base_url = std::string{row.baseUrl},
-                         .protocol = std::string{row.protocol},
-                         .model_id = std::string{row.modelId},
-                         .sealed_key = std::string{row.sealedKey}};
-    }
-  } catch (const std::exception& error) {
-    return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));
-  }
-  return std::unexpected(Error::make(ErrorCode::not_found, NO_RECORD));
+auto read_effective_model(ModelRecordSource& source) -> Result<ModelRecord> {
+  return source.effective_model();
 }
 
 auto make_model_client(const ModelRecord& record, std::string_view prompt_version, std::int64_t seed)
@@ -69,9 +44,9 @@ auto make_model_client(const ModelRecord& record, std::string_view prompt_versio
 
 namespace cms::generate {
 
-RecordBackedClient::RecordBackedClient(std::shared_ptr<const cms::db::connection_config> config,
+RecordBackedClient::RecordBackedClient(std::shared_ptr<ModelRecordSource> source,
                                        std::string prompt_version, std::int64_t seed)
-    : config_(std::move(config)), prompt_version_(std::move(prompt_version)), seed_(seed) {}
+    : source_(std::move(source)), prompt_version_(std::move(prompt_version)), seed_(seed) {}
 
 auto RecordBackedClient::reserve_call_index() -> Result<std::int32_t> {
   return next_call_index_.fetch_add(1);
@@ -80,8 +55,7 @@ auto RecordBackedClient::reserve_call_index() -> Result<std::int32_t> {
 auto RecordBackedClient::adapter() -> Result<ModelClient*> {
   const auto lock = std::scoped_lock{lock_};
   if (adapter_ == nullptr) {
-    auto database = cms::db::connection{*config_};
-    const auto record = read_effective_model(database);
+    const auto record = read_effective_model(*source_);
     if (!record) {
       return std::unexpected(record.error());
     }
@@ -105,8 +79,8 @@ auto RecordBackedClient::complete(std::string_view prompt, std::int32_t call_ind
 namespace {
 
 /// @brief Reads the effective record and replaces its model, keeping every other fact.
-auto overridden_record(cms::db::connection& database, std::string model_id) -> Result<ModelRecord> {
-  const auto record = read_effective_model(database);
+auto overridden_record(ModelRecordSource& source, std::string model_id) -> Result<ModelRecord> {
+  const auto record = read_effective_model(source);
   if (!record) {
     return std::unexpected(record.error());
   }
@@ -117,17 +91,16 @@ auto overridden_record(cms::db::connection& database, std::string model_id) -> R
 
 }  // namespace
 
-auto RecordBackedClient::with_model(const std::shared_ptr<const cms::db::connection_config>& config,
+auto RecordBackedClient::with_model(const std::shared_ptr<ModelRecordSource>& source,
                                     const std::string& prompt_version, std::int64_t seed, std::string model_id)
-    -> std::unique_ptr<ModelClient> {
-  auto database = cms::db::connection{*config};
-  const auto record = overridden_record(database, std::move(model_id));
+    -> Result<std::unique_ptr<ModelClient>> {
+  const auto record = overridden_record(*source, std::move(model_id));
   if (!record) {
-    return nullptr;
+    return std::unexpected(record.error());
   }
   auto built = make_model_client(*record, prompt_version, seed);
   if (!built) {
-    return nullptr;
+    return std::unexpected(built.error());
   }
   return std::move(*built);
 }
@@ -141,6 +114,12 @@ auto ask_again(ModelClient& client, std::string_view prompt) -> Result<Completio
 }
 
 auto ask_again(ModelClient& client, std::string_view prompt, std::int32_t call_index) -> Result<Completion> {
+  if (call_index < 0 || call_index >= MAX_CALLS_PER_JOB) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                       "call index " + std::to_string(call_index) +
+                                           " is outside the per-job cap of " +
+                                           std::to_string(MAX_CALLS_PER_JOB) + " model call(s)"));
+  }
   auto last = client.complete(prompt, call_index);
   for (std::size_t attempt = 1; !last && attempt < MAX_CALL_ATTEMPTS; ++attempt) {
     last = client.complete(prompt, call_index);
@@ -156,23 +135,32 @@ auto ask_all(ModelClient& client, const std::vector<std::string>& prompts) -> Re
     if (!index) {
       return std::unexpected(index.error());
     }
+    if (*index < 0 || *index >= MAX_CALLS_PER_JOB) {
+      return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                         "the job would make call " + std::to_string(*index + 1) +
+                                             ", above the per-job cap of " +
+                                             std::to_string(MAX_CALLS_PER_JOB) + " model call(s)"));
+    }
     indices.push_back(*index);
-  }
-  auto answers = std::vector<std::future<Result<Completion>>>{};
-  answers.reserve(prompts.size());
-  for (std::size_t at = 0; at < prompts.size(); ++at) {
-    answers.push_back(std::async(std::launch::async, [&client, prompt = prompts[at], index = indices[at]] {
-      return ask_again(client, prompt, index);
-    }));
   }
   auto completions = std::vector<Completion>{};
   completions.reserve(prompts.size());
-  for (auto& answer : answers) {
-    auto completion = answer.get();
-    if (!completion) {
-      return std::unexpected(completion.error());
+  for (auto base = std::size_t{0}; base < prompts.size(); base += MAX_CONCURRENT_MODEL_CALLS) {
+    auto answers = std::vector<std::future<Result<Completion>>>{};
+    const auto end = std::min(prompts.size(), base + MAX_CONCURRENT_MODEL_CALLS);
+    answers.reserve(end - base);
+    for (auto at = base; at < end; ++at) {
+      answers.push_back(std::async(std::launch::async, [&client, prompt = prompts[at], index = indices[at]] {
+        return ask_again(client, prompt, index);
+      }));
     }
-    completions.push_back(std::move(*completion));
+    for (auto& answer : answers) {
+      auto completion = answer.get();
+      if (!completion) {
+        return std::unexpected(completion.error());
+      }
+      completions.push_back(std::move(*completion));
+    }
   }
   return completions;
 }

@@ -6,10 +6,13 @@
 
 #include <algorithm>
 #include <charconv>
+#include <condition_variable>
 #include <cstdint>
 #include <fstream>
 #include <sstream>
 #include <exception>
+#include <mutex>
+#include <thread>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -21,7 +24,6 @@
 #include <cms/db/connection.hpp>
 #include <cms/db/tables.hpp>
 #include <cms/db/transaction.hpp>
-#include <cms/db/settings_query.hpp>
 #include <cms/generate/planner.hpp>
 #include "json.hpp"
 #include "text.hpp"
@@ -30,8 +32,6 @@
 namespace cms::generate {
 namespace {
 
-constexpr std::string_view SCORE_MODE_FIELD = "score_mode";
-constexpr std::string_view LANGUAGES_FIELD = "languages";
 constexpr std::string_view SCORE_MODE_BY_GROUPS = "subtasks";
 constexpr std::int16_t PLAN_STEP = 1;
 constexpr std::int16_t JUDGE_STEP = 2;
@@ -56,24 +56,38 @@ auto refused(std::string_view message) -> Error {
   return Error::make(ErrorCode::invalid_argument, message);
 }
 
-/// @brief The configured judge base, read once per job from the settings snapshot.
-auto read_base_time(cms::db::connection& database) -> Result<std::int64_t> {
+auto trimmed_view(std::string_view text) -> std::string_view {
+  const auto first = text.find_first_not_of(" \t\r\n");
+  if (first == std::string_view::npos) {
+    return {};
+  }
+  const auto last = text.find_last_not_of(" \t\r\n");
+  return text.substr(first, last - first + 1);
+}
+
+/// @brief The configured judge base, read once per job from the control service snapshot.
+auto read_base_time(ControlClient& control) -> Result<std::int64_t> {
   const auto key = std::string{"judge.time_limit_ms"};
-  try {
-    for (const auto& row : database(cms::db::settings_snapshot_query())) {
-      if (std::string{row.key} == key) {
-        auto value = std::int64_t{0};
-        const auto text = std::string{row.valueText};
-        const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
-        if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size()) {
-          return std::unexpected(refused("setting judge.time_limit_ms holds " + text +
-                                         ", which is not a whole number of milliseconds"));
-        }
-        return value;
-      }
+  const auto snapshot = control.active_snapshot();
+  if (!snapshot) {
+    return std::unexpected(Error::make(snapshot.error().code,
+                                       "the control snapshot could not be read: " + snapshot.error().message));
+  }
+  for (const auto& setting : snapshot->settings) {
+    if (setting.key != key) {
+      continue;
     }
-  } catch (const std::exception& error) {
-    return std::unexpected(Error::make(ErrorCode::unavailable, error.what()));
+    auto text = std::string{trimmed_view(setting.value_json)};
+    if (text.size() >= 2 && text.front() == '"' && text.back() == '"') {
+      text = text.substr(1, text.size() - 2);
+    }
+    auto value = std::int64_t{0};
+    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size()) {
+      return std::unexpected(refused("setting judge.time_limit_ms holds " + text +
+                                     ", which is not a whole number of milliseconds"));
+    }
+    return value;
   }
   return std::int64_t{1000};
 }
@@ -186,20 +200,66 @@ auto leak_subjects(const Step4Answer& answer) -> std::vector<LeakSubject> {
 
 }  // namespace
 
-SqlCertifier::SqlCertifier(::drogon::orm::DbClient& client, const cms::store::ObjectStore& store,
+namespace {
+
+class LeaseRenewalGuard {
+ public:
+  LeaseRenewalGuard(std::function<Result<void>(std::int64_t, std::string_view)> renew,
+                    std::chrono::milliseconds interval, std::int64_t job_id, std::string_view worker)
+      : renew_(std::move(renew)), interval_(interval), job_id_(job_id), worker_(worker) {
+    if (!renew_) {
+      return;
+    }
+    thread_ = std::thread([this]() {
+      auto lock = std::unique_lock{mutex_};
+      while (!stopped_) {
+        changed_.wait_for(lock, interval_, [this] { return stopped_; });
+        if (stopped_) {
+          return;
+        }
+        lock.unlock();
+        (void)renew_(job_id_, worker_);
+        lock.lock();
+      }
+    });
+  }
+
+  LeaseRenewalGuard(const LeaseRenewalGuard&) = delete;
+  auto operator=(const LeaseRenewalGuard&) -> LeaseRenewalGuard& = delete;
+
+  ~LeaseRenewalGuard() {
+    {
+      const auto lock = std::scoped_lock{mutex_};
+      stopped_ = true;
+    }
+    changed_.notify_all();
+    if (thread_.joinable()) {
+      thread_.join();
+    }
+  }
+
+ private:
+  std::function<Result<void>(std::int64_t, std::string_view)> renew_;
+  std::chrono::milliseconds interval_;
+  std::int64_t job_id_{0};
+  std::string worker_;
+  std::mutex mutex_;
+  std::condition_variable changed_;
+  bool stopped_{false};
+  std::thread thread_;
+};
+
+}  // namespace
+
+SqlCertifier::SqlCertifier(std::shared_ptr<const cms::db::connection_config> config,
+                           const cms::store::ObjectStore& store, BankClient& bank,
                            std::string_view commit_id)
-    : client_(client), store_(store), commit_id_(commit_id) {}
+    : config_(std::move(config)), store_(store), bank_(bank), commit_id_(commit_id) {}
 
 auto SqlCertifier::certify(std::int64_t job_id) -> Result<Certificate> {
   try {
-    auto transaction = cms::db::Transaction{client_};
-    const auto certificate = certify_job(transaction.connection(), store_, job_id, commit_id_);
-    if (!certificate) {
-      transaction.rollback();
-      return std::unexpected(certificate.error());
-    }
-    transaction.commit();
-    return *certificate;
+    auto database = cms::db::connection{config_};
+    return certify_job(database, store_, bank_, job_id, commit_id_);
   } catch (const std::exception& failure) {
     return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
   }
@@ -248,7 +308,7 @@ auto read_locale_declarations(const std::filesystem::path& content_root) -> Resu
   return declared;
 }
 
-auto load_brief(cms::db::connection& database, const JobClaim& claim) -> Result<Brief> {
+auto load_brief(cms::db::connection& database, const JobClaim& claim, BankClient& bank) -> Result<Brief> {
   auto brief = Brief{};
   auto found = false;
   for (const auto& row : database(sqlpp::select(cms::db::generationJobs.brief, cms::db::generationJobs.description)
@@ -261,85 +321,41 @@ auto load_brief(cms::db::connection& database, const JobClaim& claim) -> Result<
   if (!found) {
     return std::unexpected(refused("generation job " + std::to_string(claim.id) + " does not exist"));
   }
-
-  for (const auto& row : database(sqlpp::select(cms::db::tasks.difficulty)
-                                      .from(cms::db::tasks)
-                                      .where(cms::db::tasks.id == claim.task_id &&
-                                             cms::db::tasks.version == static_cast<std::int64_t>(claim.task_version)))) {
-    brief.difficulty = std::to_string(row.difficulty);
+  const auto facts = bank.task_facts(claim.task_id, claim.task_version);
+  if (!facts) {
+    return std::unexpected(refused("generation job " + std::to_string(claim.id) + ": task " + claim.task_id +
+                                   " version " + std::to_string(claim.task_version) +
+                                   " cannot be read through the bank boundary: " + facts.error().message));
   }
-
-  for (const auto& row : database(sqlpp::select(cms::db::taskTopics.topic)
-                                      .from(cms::db::taskTopics)
-                                      .where(cms::db::taskTopics.taskId == claim.task_id &&
-                                             cms::db::taskTopics.taskVersion ==
-                                                 static_cast<std::int64_t>(claim.task_version))
-                                      .order_by(cms::db::taskTopics.topic.asc()))) {
-    brief.topics.emplace_back(row.topic);
-  }
+  brief.difficulty = std::to_string(facts->difficulty);
+  brief.topics = facts->topics;
+  std::sort(brief.topics.begin(), brief.topics.end());
+  brief.topics.erase(std::unique(brief.topics.begin(), brief.topics.end()), brief.topics.end());
   if (brief.topics.empty()) {
     return std::unexpected(refused("generation job " + std::to_string(claim.id) + ": task " + claim.task_id +
                                    " version " + std::to_string(claim.task_version) +
                                    " declares no topic, so the brief cannot name the technique it teaches"));
   }
-  for (const auto& row : database(sqlpp::select(cms::db::taskFieldValues.value)
-                                      .from(cms::db::taskFieldValues)
-                                      .where(cms::db::taskFieldValues.taskId == claim.task_id &&
-                                             cms::db::taskFieldValues.taskVersion ==
-                                                 static_cast<std::int64_t>(claim.task_version) &&
-                                             cms::db::taskFieldValues.fieldKey == SCORE_MODE_FIELD))) {
-    // The field's value is JSON, so a chosen value arrives quoted: unwrap it, because the score mode compares against
-    // the name the form's choices carry and not against a JSON literal.
-    auto text = std::string{row.value};
-    if (text.size() >= 2 && text.front() == '"' && text.back() == '"') {
-      text = text.substr(1, text.size() - 2);
-    }
-    brief.score_mode = text;
+
+  brief.score_mode = facts->score_mode;
+  if (brief.score_mode.size() >= 2 && brief.score_mode.front() == '"' && brief.score_mode.back() == '"') {
+    brief.score_mode = brief.score_mode.substr(1, brief.score_mode.size() - 2);
   }
-  // A task that declares no score mode is not this step's to refuse: absence is caught where the score is actually
-  // written, and only a declared mode that contradicts the groups this pipeline builds is refused here.
   if (!brief.score_mode.empty() && brief.score_mode != SCORE_MODE_BY_GROUPS) {
     return std::unexpected(refused("task " + claim.task_id + " version " + std::to_string(claim.task_version) +
                                    " counts its marks by " + brief.score_mode + ", and this pipeline builds a task " +
                                    "from its groups: set the score mode to " + std::string{SCORE_MODE_BY_GROUPS} +
                                    " to generate one"));
   }
-
-  // The languages a draft declares are its own: a tag list on the task, so a task can be written in more than the
-  // languages its statement rows happen to be in. Each tag is resolved against the content below, which is what
-  // keeps a language's name out of this binary.
-  for (const auto& row : database(sqlpp::select(cms::db::taskFieldValues.value)
-                                      .from(cms::db::taskFieldValues)
-                                      .where(cms::db::taskFieldValues.taskId == claim.task_id &&
-                                             cms::db::taskFieldValues.taskVersion ==
-                                                 static_cast<std::int64_t>(claim.task_version) &&
-                                             cms::db::taskFieldValues.fieldKey == LANGUAGES_FIELD))) {
-    auto text = std::string{row.value};
-    if (text.size() >= 2 && text.front() == '"' && text.back() == '"') {
-      text = text.substr(1, text.size() - 2);
-    }
-    auto start = std::size_t{0};
-    while (start <= text.size()) {
-      const auto comma = text.find(',', start);
-      const auto piece = std::string{text.substr(start, comma == std::string::npos ? std::string::npos : comma - start)};
-      const auto tag = std::string{cms::generate::detail::trimmed(piece)};
-      if (!tag.empty() && std::find(brief.locales.begin(), brief.locales.end(), tag) == brief.locales.end()) {
-        brief.locales.emplace_back(tag);
-      }
-      if (comma == std::string::npos) {
-        break;
-      }
-      start = comma + 1;
+  for (const auto& language : facts->languages) {
+    const auto tag = std::string{cms::generate::detail::trimmed(language)};
+    if (!tag.empty() && std::find(brief.locales.begin(), brief.locales.end(), tag) == brief.locales.end()) {
+      brief.locales.emplace_back(tag);
     }
   }
-
-  for (const auto& row : database(sqlpp::select(cms::db::taskStatements.locale)
-                                      .from(cms::db::taskStatements)
-                                      .where(cms::db::taskStatements.taskId == claim.task_id &&
-                                             cms::db::taskStatements.taskVersion ==
-                                                 static_cast<std::int64_t>(claim.task_version))
-                                      .order_by(cms::db::taskStatements.locale.asc()))) {
-    const auto locale = std::string{row.locale};
+  auto locales = facts->locales;
+  std::sort(locales.begin(), locales.end());
+  for (const auto& locale : locales) {
     if (std::find(brief.locales.begin(), brief.locales.end(), locale) == brief.locales.end()) {
       brief.locales.emplace_back(locale);
     }
@@ -356,7 +372,34 @@ auto run_pipeline(ModelClient& client, cms::db::connection& database, std::strin
   if (!claimed->has_value()) {
     return PipelineReport{};
   }
-  const auto claim = **claimed;
+  return run_claimed_job(client, database, worker, **claimed, ports, facts);
+}
+
+auto run_job(ModelClient& client, cms::db::connection& database, std::string_view worker,
+             std::int64_t job_id, PipelinePorts ports, const RunnerFacts& facts)
+    -> Result<PipelineReport> {
+  const auto claimed = claim_job_for(database, worker, job_id);
+  if (!claimed) {
+    return std::unexpected(claimed.error());
+  }
+  if (!claimed->has_value()) {
+    return std::unexpected(Error::make(ErrorCode::conflict,
+                                       "generation job " + std::to_string(job_id) +
+                                           " is not claimable by worker \"" + std::string{worker} + "\""));
+  }
+  return run_claimed_job(client, database, worker, **claimed, ports, facts);
+}
+
+auto run_claimed_job(ModelClient& client, cms::db::connection& database, std::string_view worker,
+                     const JobClaim& claim, PipelinePorts ports, const RunnerFacts& facts)
+    -> Result<PipelineReport> {
+  auto renewal = LeaseRenewalGuard{ports.renew_lease, facts.lease_renew_interval, claim.id, worker};
+  if (const auto job_facts = ports.bank.task_facts(claim.task_id, claim.task_version); job_facts) {
+    client.begin_job(job_facts->organization_id);
+    if (ports.proof_model != nullptr) {
+      ports.proof_model->begin_job(job_facts->organization_id);
+    }
+  }
   auto report = PipelineReport{.job_id = claim.id, .state = {}, .steps = {}};
 
   // A refusal ends the attempt, never leaves the job running: the step's words go into the record as one inline
@@ -382,7 +425,7 @@ auto run_pipeline(ModelClient& client, cms::db::connection& database, std::strin
     return Error::make(error.code, message);
   };
 
-  const auto brief = load_brief(database, claim);
+  const auto brief = load_brief(database, claim, ports.bank);
   if (!brief) {
     return std::unexpected(refuse(PLAN_STEP, "the brief", brief.error()));
   }
@@ -401,7 +444,7 @@ auto run_pipeline(ModelClient& client, cms::db::connection& database, std::strin
     return std::unexpected(refuse(JUDGE_STEP, "judge", recorded_candidates.error()));
   }
   report.steps.emplace_back("judge");
-  const auto base_time = read_base_time(database);
+  const auto base_time = read_base_time(ports.control);
   if (!base_time) {
     return std::unexpected(refuse(SPECIFICATION_STEP, "the judge base", base_time.error()));
   }
@@ -513,7 +556,7 @@ auto run_second_half(ModelClient& client, cms::db::connection& database, std::st
   if (!oracle) {
     return std::unexpected(refuse(STATEMENT_STEP, "the oracle", oracle.error()));
   }
-  const auto brief = load_brief(database, claim);
+  const auto brief = load_brief(database, claim, ports.bank);
   if (!brief) {
     return std::unexpected(refuse(STATEMENT_STEP, "the brief", brief.error()));
   }

@@ -21,8 +21,6 @@ STAGES=(
   "check:cli:falsify|check:cli:falsify|"
   "check:db|check:db|"
   "check:db:falsify|check:db:falsify|"
-  "check:restore|check:restore|"
-  "check:restore:falsify|check:restore:falsify|"
   "check:content:db|check:content:db|gate:cpp"
   "falsify:content-db|falsify:content-db|gate:cpp"
   "check:unseen|check:unseen|gate:cpp"
@@ -62,12 +60,21 @@ STAGES=(
   "falsify:claim|falsify:claim|"
   "check:live|check:live|gate:cpp"
   "check:live:falsify|check:live:falsify|gate:cpp"
+  "check:security-matrix|check:security-matrix|"
+  "check:security-matrix:falsify|check:security-matrix:falsify|"
+  "check:e2e|check:e2e|"
+  "check:e2e:falsify|check:e2e:falsify|"
+  "check:bench|check:bench|"
+  "check:bench:falsify|check:bench:falsify|"
+  "check:supply-chain|check:supply-chain|"
+  "check:supply-chain:falsify|check:supply-chain:falsify|"
+  "check:supply-chain:scan|check:supply-chain:scan|"
 )
 
 # The stages as tools/check-gate-reach.ts reads them: each name below is one the runner executes above.
 # bun run gate, bun run gate:deploy, bun run gate:cpp, bun run check:pm, bun run check:pm:falsify,
 # bun run falsify:runner-selfcheck, bun run check:cli, bun run check:cli:falsify, bun run check:db,
-# bun run check:db:falsify, bun run check:restore, bun run check:restore:falsify, bun run check:content:db, bun run falsify:content-db, bun run check:unseen,
+# bun run check:db:falsify, bun run check:content:db, bun run falsify:content-db, bun run check:unseen,
 # bun run falsify:unseen, bun run check:objects, bun run check:objects:falsify, bun run check:verify,
 # bun run check:templates, bun run falsify:templates, bun run check:island, bun run falsify:island,
 # bun run check:settings, bun run falsify:settings, bun run check:catalogue, bun run check:generator,
@@ -76,6 +83,9 @@ STAGES=(
 # bun run check:pipeline:falsify, bun run check:isolation, bun run check:isolation:falsify, bun run check:security,
 # bun run check:security:falsify, bun run check:render, bun run falsify:render, bun run check:scaffold,
 # bun run check:visibility, bun run check:visibility:falsify, bun run check:judge, bun run check:judge:falsify,
-# bun run check:claim, bun run falsify:claim, bun run check:live, bun run check:live:falsify
+# bun run check:claim, bun run falsify:claim, bun run check:live, bun run check:live:falsify,
+# bun run check:security-matrix, bun run check:security-matrix:falsify, bun run check:e2e,
+# bun run check:e2e:falsify, bun run check:bench, bun run check:bench:falsify, bun run check:supply-chain,
+# bun run check:supply-chain:falsify, bun run check:supply-chain:scan
 
 bash "$repo/tools/gate-stages.sh" gate:all "${STAGES[@]}"

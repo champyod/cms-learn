@@ -1,6 +1,7 @@
 #include <cms/generate/proof.hpp>
 
 #include <cerrno>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -13,6 +14,7 @@
 #include <unistd.h>
 
 #include <cms/error.hpp>
+#include <cms/generate/sandbox.hpp>
 
 namespace cms::generate {
 namespace {
@@ -88,40 +90,18 @@ auto command_with_file(std::string_view command, std::string_view file) -> std::
 
 auto run_checking(const std::vector<std::string>& arguments, const std::filesystem::path& directory)
     -> int {
-  const auto child = fork();
-  if (child < 0) {
+  auto limits = default_sandbox_limits();
+  limits.wall_timeout = std::chrono::seconds{CHECK_WALL_SECONDS};
+  limits.allow_file_writes = true;
+  const auto verdict = directory / VERDICT_FILE;
+  const auto outcome = run_sandboxed(arguments, limits,
+                                     SandboxIo{.working_directory = directory,
+                                               .stdout_path = verdict,
+                                               .stderr_path = verdict});
+  if (!outcome || outcome->is_timed_out || outcome->is_signaled) {
     return -1;
   }
-  if (child == 0) {
-    if (chdir(directory.c_str()) != 0) {
-      _exit(127);
-    }
-    const auto verdict = open((directory / VERDICT_FILE).c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (verdict < 0) {
-      _exit(127);
-    }
-    dup2(verdict, STDOUT_FILENO);
-    dup2(verdict, STDERR_FILENO);
-    alarm(static_cast<unsigned int>(CHECK_WALL_SECONDS));
-    auto argv = std::vector<char*>{};
-    argv.reserve(arguments.size() + 1);
-    for (const auto& argument : arguments) {
-      argv.push_back(const_cast<char*>(argument.c_str()));
-    }
-    argv.push_back(nullptr);
-    execvp(argv.front(), argv.data());
-    _exit(127);
-  }
-  auto status = 0;
-  while (waitpid(child, &status, 0) < 0) {
-    if (errno != EINTR) {
-      return -1;
-    }
-  }
-  if (!WIFEXITED(status)) {
-    return -1;
-  }
-  return WEXITSTATUS(status);
+  return outcome->exit_code;
 }
 
 }  // namespace

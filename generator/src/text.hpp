@@ -7,6 +7,8 @@
 #include <string_view>
 #include <vector>
 
+#include <cms/generate/data_frame.hpp>
+
 namespace cms::generate::detail {
 
 /// @return @p text without the spaces, tabs and newlines at either end.
@@ -38,10 +40,40 @@ namespace cms::generate::detail {
   return std::string{trimmed(body)};
 }
 
-/// @return @p prompt carrying the reason the previous answer was refused, so the next ask states the same contract
-/// plus what broke. A retry that re-sends the identical prompt is a second guess, not a repair.
+/// @return @p text as bounded data: a refusal may quote model output, so it is truncated and never pasted into
+/// an instruction as wording of our own.
+[[nodiscard]] inline auto bounded_refusal_text(std::string_view text) -> std::string {
+  constexpr std::size_t MAX_REFUSAL_CHARACTERS = 600;
+  auto bounded = std::string{};
+  auto count = std::size_t{0};
+  for (std::size_t index = 0; index < text.size();) {
+    const auto byte = static_cast<unsigned char>(text[index]);
+    const auto width = byte < 0x80U ? std::size_t{1} : (byte & 0xE0U) == 0xC0U ? std::size_t{2}
+                       : (byte & 0xF0U) == 0xE0U ? std::size_t{3}
+                       : (byte & 0xF8U) == 0xF0U ? std::size_t{4}
+                                                  : std::size_t{1};
+    if (count >= MAX_REFUSAL_CHARACTERS) {
+      break;
+    }
+    const auto end = std::min(text.size(), index + width);
+    if (text[index] == '<') {
+      bounded.append("< ");
+    } else {
+      bounded.append(text.substr(index, end - index));
+    }
+    index = end;
+    ++count;
+  }
+  return bounded;
+}
+
+/// @return @p prompt carrying the reason the previous answer was refused as framed data, so the next ask states the
+/// same contract plus what broke. A retry that re-sends the identical prompt is a second guess, not a repair.
 [[nodiscard]] inline auto with_refusal(std::string_view prompt, std::string_view refusal) -> std::string {
-  return std::string{prompt} + "\n\nYour previous answer was refused: " + std::string{refusal} +
+  const auto framed = frame_data(ModelData{.label = "the previous answer's refusal",
+                                           .text = bounded_refusal_text(refusal)});
+  return std::string{prompt} + "\n\nYour previous answer was refused. The reason is below as data.\n\n" +
+         (framed ? *framed : std::string{"<<<BEGIN DATA: the previous answer's refusal>>>\nrefused\n<<<END DATA>>>"}) +
          "\nAnswer the same question again, and fix exactly that.";
 }
 

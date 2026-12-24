@@ -51,8 +51,8 @@ backdate=$((lease * 3))
 pg_cluster_prepare "$work" || die "the scratch cluster cannot be handed to the postgres user"
 pg_cluster_init "$work" >"$work/initdb.log" 2>&1 || die "initdb failed; see $work/initdb.log"
 pg_cluster_start "$work" "$port" "$work/server.log" >/dev/null 2>&1 || die "the scratch cluster did not start; see $work/server.log"
-psql -X -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$repo/deploy/roles.sql" >/dev/null \
-  || die "deploy/roles.sql failed"
+psql -X -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$repo/deploy/postgres/roles.sql" >/dev/null \
+  || die "deploy/postgres/roles.sql failed"
 createdb -h "$work" -p "$port" -U postgres "$database" || die "could not create $database"
 PGHOST="$work" PGPORT="$port" PGDATABASE="$database" PGUSER=postgres \
   bash "$repo/tools/apply-plan.sh" >"$work/apply.log" 2>&1 \

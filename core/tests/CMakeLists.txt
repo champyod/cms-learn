@@ -1,6 +1,16 @@
+add_executable(cms_wave1_core_tests wave1_core_test.cpp)
+target_link_libraries(cms_wave1_core_tests PRIVATE cms::wave1_core)
+cms_apply_warnings(cms_wave1_core_tests PRIVATE)
+cms_apply_hardening(cms_wave1_core_tests)
+cms_apply_sanitizers(cms_wave1_core_tests)
+add_test(NAME cms_wave1_core_tests COMMAND cms_wave1_core_tests)
+if(DEFINED CMS_LEARN_TEST_ENVIRONMENT)
+  set_tests_properties(cms_wave1_core_tests PROPERTIES ENVIRONMENT "${CMS_LEARN_TEST_ENVIRONMENT}")
+endif()
+
 find_package(Catch2 3 CONFIG QUIET)
 if(NOT Catch2_FOUND)
-  message(STATUS "Catch2 not found; core tests are skipped (install the 'tests' manifest feature)")
+  message(STATUS "Catch2 not found; core Catch2 tests are skipped (install the 'tests' manifest feature)")
   return()
 endif()
 

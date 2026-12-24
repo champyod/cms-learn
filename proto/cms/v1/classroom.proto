@@ -1,0 +1,352 @@
+syntax = "proto3";
+
+package cms.v1;
+
+import "cms/v1/common.proto";
+import "google/protobuf/timestamp.proto";
+
+// LMS-lite classroom service: organizations, classroom pages (Stream/Announcements, Assignments,
+// People, Grades, Similarity), late policies, accommodations, bulk CSV/SSO rosters, gradebook
+// export, 5h simulated personal Olympiad timers, and Tree-sitter + Winnowing similarity analysis.
+//
+// gRPC metadata: x-cms-assertion, x-request-id, traceparent.
+// Safety caps:
+//   - BulkImportRosterCsvRequest.csv_bytes: max 2 MiB and max 5,000 rows per import.
+//   - ExportGradebookCsvResponse.csv_bytes: neutralize formula-injection prefixes (=, +, -, @, \t, \r).
+//   - PostAnnouncementRequest.body_markdown: sanitized into body_html with zero inline style= attrs.
+//   - TriggerSimilarityRun: max cohort 500 submissions, max 2 concurrent runs per organization.
+service ClassroomService {
+  rpc CreateOrganization(CreateOrganizationRequest) returns (CreateOrganizationResponse);
+  rpc CreateClassroom(CreateClassroomRequest) returns (CreateClassroomResponse);
+  rpc GetClassroom(GetClassroomRequest) returns (GetClassroomResponse);
+  rpc UpsertMember(UpsertMemberRequest) returns (UpsertMemberResponse);
+  rpc BulkImportRosterCsv(BulkImportRosterCsvRequest) returns (BulkImportRosterCsvResponse);
+
+  rpc PostAnnouncement(PostAnnouncementRequest) returns (PostAnnouncementResponse);
+  rpc ListAnnouncements(ListAnnouncementsRequest) returns (ListAnnouncementsResponse);
+
+  rpc CreateAssignment(CreateAssignmentRequest) returns (CreateAssignmentResponse);
+  rpc ListAssignments(ListAssignmentsRequest) returns (ListAssignmentsResponse);
+  rpc SetStudentAccommodation(SetStudentAccommodationRequest) returns (SetStudentAccommodationResponse);
+
+  rpc StartOlympiadTimer(StartOlympiadTimerRequest) returns (StartOlympiadTimerResponse);
+  rpc GetOlympiadTimer(GetOlympiadTimerRequest) returns (GetOlympiadTimerResponse);
+
+  rpc GetGradebook(GetGradebookRequest) returns (GetGradebookResponse);
+  rpc ExportGradebookCsv(ExportGradebookCsvRequest) returns (ExportGradebookCsvResponse);
+
+  rpc TriggerSimilarityRun(TriggerSimilarityRunRequest) returns (TriggerSimilarityRunResponse);
+  rpc GetSimilarityRun(GetSimilarityRunRequest) returns (GetSimilarityRunResponse);
+  rpc RecordSimilarityReviewDecision(RecordSimilarityReviewDecisionRequest) returns (RecordSimilarityReviewDecisionResponse);
+}
+
+enum ClassroomRole {
+  CLASSROOM_ROLE_UNSPECIFIED = 0;
+  CLASSROOM_ROLE_OWNER = 1;
+  CLASSROOM_ROLE_TEACHER = 2;
+  CLASSROOM_ROLE_LEARNER = 3;
+}
+
+enum LatePolicyKind {
+  LATE_POLICY_KIND_UNSPECIFIED = 0;
+  LATE_POLICY_KIND_DISALLOW = 1;
+  LATE_POLICY_KIND_ALLOW_FULL = 2;
+  LATE_POLICY_KIND_PENALTY_PER_DAY = 3;
+}
+
+enum SimilarityRunStatus {
+  SIMILARITY_RUN_STATUS_UNSPECIFIED = 0;
+  SIMILARITY_RUN_STATUS_QUEUED = 1;
+  SIMILARITY_RUN_STATUS_RUNNING = 2;
+  SIMILARITY_RUN_STATUS_COMPLETED = 3;
+  SIMILARITY_RUN_STATUS_FAILED = 4;
+}
+
+enum SimilarityReviewStatus {
+  SIMILARITY_REVIEW_STATUS_UNSPECIFIED = 0;
+  SIMILARITY_REVIEW_STATUS_UNREVIEWED = 1;
+  SIMILARITY_REVIEW_STATUS_CLEARED = 2;
+  SIMILARITY_REVIEW_STATUS_FLAGGED = 3;
+  SIMILARITY_REVIEW_STATUS_CONFIRMED = 4;
+}
+
+message CreateOrganizationRequest {
+  string idempotency_key = 1;
+  string slug = 2;
+  string name = 3;
+  string oidc_domain = 4;
+}
+
+message CreateOrganizationResponse {
+  string organization_id = 1;
+}
+
+message CreateClassroomRequest {
+  string idempotency_key = 1;
+  string organization_id = 2;
+  string slug = 3;
+  string title = 4;
+  string term_label = 5;
+}
+
+message CreateClassroomResponse {
+  string classroom_id = 1;
+}
+
+message GetClassroomRequest {
+  string classroom_id = 1;
+}
+
+message GetClassroomResponse {
+  string classroom_id = 1;
+  string organization_id = 2;
+  string slug = 3;
+  string title = 4;
+  string term_label = 5;
+  int32 member_count = 6;
+}
+
+message UpsertMemberRequest {
+  string idempotency_key = 1;
+  string classroom_id = 2;
+  string principal_id = 3;
+  ClassroomRole role = 4;
+}
+
+message UpsertMemberResponse {
+  bool created = 1;
+}
+
+message BulkImportRosterCsvRequest {
+  string idempotency_key = 1;
+  string classroom_id = 2;
+  // Max 2 MiB and 5,000 rows per request.
+  bytes csv_bytes = 3;
+  bool dry_run = 4;
+}
+
+message BulkImportRosterCsvResponse {
+  int32 processed_rows = 1;
+  int32 added_count = 2;
+  int32 updated_count = 3;
+  repeated string row_errors = 4;
+}
+
+message PostAnnouncementRequest {
+  string idempotency_key = 1;
+  string classroom_id = 2;
+  string title = 3;
+  string body_markdown = 4;
+  bool pinned = 5;
+}
+
+message PostAnnouncementResponse {
+  string announcement_id = 1;
+  google.protobuf.Timestamp posted_at = 2;
+}
+
+message Announcement {
+  string announcement_id = 1;
+  string author_principal_id = 2;
+  string title = 3;
+  // Pre-sanitized HTML fragment with zero inline style= attributes.
+  string body_html = 4;
+  bool pinned = 5;
+  google.protobuf.Timestamp posted_at = 6;
+}
+
+message ListAnnouncementsRequest {
+  string classroom_id = 1;
+  PageRequest page = 2;
+}
+
+message ListAnnouncementsResponse {
+  repeated Announcement announcements = 1;
+  PageInfo page_info = 2;
+}
+
+message CreateAssignmentRequest {
+  string idempotency_key = 1;
+  string classroom_id = 2;
+  string title = 3;
+  TaskVersionRef task_ref = 4;
+  ScoringMode scoring_mode = 5;
+  google.protobuf.Timestamp open_at = 6;
+  google.protobuf.Timestamp due_at = 7;
+  LatePolicyKind late_policy = 8;
+  double late_penalty_percent_per_day = 9;
+  optional int32 olympiad_window_seconds = 10;
+}
+
+message CreateAssignmentResponse {
+  string assignment_id = 1;
+}
+
+message Assignment {
+  string assignment_id = 1;
+  string classroom_id = 2;
+  string title = 3;
+  TaskVersionRef task_ref = 4;
+  ScoringMode scoring_mode = 5;
+  google.protobuf.Timestamp open_at = 6;
+  google.protobuf.Timestamp due_at = 7;
+  LatePolicyKind late_policy = 8;
+  double late_penalty_percent_per_day = 9;
+  optional int32 olympiad_window_seconds = 10;
+}
+
+message ListAssignmentsRequest {
+  string classroom_id = 1;
+  PageRequest page = 2;
+}
+
+message ListAssignmentsResponse {
+  repeated Assignment assignments = 1;
+  PageInfo page_info = 2;
+}
+
+message SetStudentAccommodationRequest {
+  string idempotency_key = 1;
+  string assignment_id = 2;
+  string principal_id = 3;
+  optional int32 extra_time_seconds = 4;
+  google.protobuf.Timestamp extended_due_at = 5;
+  // Sensitive educational/health accommodation note; restricted to classroom:manage and redacted from audit_log.
+  string reason = 6;
+}
+
+message SetStudentAccommodationResponse {
+  string accommodation_id = 1;
+}
+
+message StartOlympiadTimerRequest {
+  string idempotency_key = 1;
+  string assignment_id = 2;
+  string principal_id = 3;
+}
+
+message StartOlympiadTimerResponse {
+  string timer_session_id = 1;
+  google.protobuf.Timestamp started_at = 2;
+  google.protobuf.Timestamp ends_at = 3;
+}
+
+message GetOlympiadTimerRequest {
+  string assignment_id = 1;
+  string principal_id = 2;
+}
+
+message GetOlympiadTimerResponse {
+  string timer_session_id = 1;
+  google.protobuf.Timestamp started_at = 2;
+  google.protobuf.Timestamp ends_at = 3;
+  bool active = 4;
+}
+
+message GradebookCell {
+  string assignment_id = 1;
+  double in_window_score = 2;
+  double upsolve_score = 3;
+  double final_score = 4;
+  bool late = 5;
+}
+
+message GradebookRow {
+  string principal_id = 1;
+  string display_name = 2;
+  repeated GradebookCell cells = 3;
+}
+
+message GetGradebookRequest {
+  string classroom_id = 1;
+  PageRequest page = 2;
+}
+
+message GetGradebookResponse {
+  repeated Assignment assignments = 1;
+  repeated GradebookRow rows = 2;
+  PageInfo page_info = 3;
+}
+
+message ExportGradebookCsvRequest {
+  string classroom_id = 1;
+}
+
+message ExportGradebookCsvResponse {
+  bytes csv_bytes = 1;
+  string filename = 2;
+}
+
+message TriggerSimilarityRunRequest {
+  string idempotency_key = 1;
+  string classroom_id = 2;
+  string assignment_id = 3;
+  repeated LanguageId languages = 4;
+  double min_score_threshold = 5;
+  optional int32 winnow_kgram = 6;
+  optional int32 winnow_window = 7;
+}
+
+message TriggerSimilarityRunResponse {
+  string run_id = 1;
+  SimilarityRunStatus status = 2;
+}
+
+message LineHighlight {
+  int32 left_start_line = 1;
+  int32 left_end_line = 2;
+  int32 right_start_line = 3;
+  int32 right_end_line = 4;
+}
+
+message SimilarityPair {
+  string pair_id = 1;
+  string left_submission_id = 2;
+  string right_submission_id = 3;
+  string left_principal_id = 4;
+  string right_principal_id = 5;
+  double similarity_score = 6;
+  double idf_filtered_overlap = 7;
+  SimilarityReviewStatus review_status = 8;
+  repeated LineHighlight highlights = 9;
+}
+
+message SimilarityCluster {
+  string cluster_id = 1;
+  repeated string principal_ids = 2;
+  double max_pair_score = 3;
+}
+
+message GetSimilarityRunRequest {
+  string run_id = 1;
+  PageRequest page = 2;
+}
+
+message GetSimilarityRunResponse {
+  string run_id = 1;
+  SimilarityRunStatus status = 2;
+  repeated SimilarityPair pairs = 3;
+  repeated SimilarityCluster clusters = 4;
+  PageInfo page_info = 5;
+}
+
+message RecordSimilarityReviewDecisionRequest {
+  string idempotency_key = 1;
+  string pair_id = 2;
+  SimilarityReviewStatus review_status = 3;
+  string note = 4;
+}
+
+message RecordSimilarityReviewDecisionResponse {
+  bool recorded = 1;
+}
+
+// Published on CMS_DOMAIN_EVENTS subject "cms.domain.classroom.similarity_completed".
+message SimilarityRunCompletedEvent {
+  string run_id = 1;
+  string classroom_id = 2;
+  string assignment_id = 3;
+  int32 pair_count = 4;
+  int32 cluster_count = 5;
+  google.protobuf.Timestamp completed_at = 6;
+}

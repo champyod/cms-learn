@@ -1,0 +1,307 @@
+syntax = "proto3";
+
+package cms.v1;
+
+import "cms/v1/common.proto";
+import "google/protobuf/timestamp.proto";
+
+// Auth service contract backing Layer 1 (browser opaque __Host- sessions), Layer 2 (/api/v1 PATs
+// and OAuth 2.1 + PKCE S256 + EdDSA JWT/JWKS), and Layer 3 (PASETO v4.public minting).
+//
+// gRPC metadata: x-cms-assertion, x-request-id, traceparent.
+// Abuse controls: CreateBrowserSession, VerifyTotpOrRecovery, VerifyPasskeyAssertion, and
+// ExchangeOAuthToken enforce per-IP and per-principal rate limiting with exponential backoff/lockout.
+service AuthService {
+  rpc VerifyBrowserSession(VerifyBrowserSessionRequest) returns (VerifyBrowserSessionResponse);
+  rpc CreateBrowserSession(CreateBrowserSessionRequest) returns (CreateBrowserSessionResponse);
+  rpc RotateBrowserSession(RotateBrowserSessionRequest) returns (RotateBrowserSessionResponse);
+  rpc RevokeBrowserSession(RevokeBrowserSessionRequest) returns (RevokeBrowserSessionResponse);
+  rpc ElevateStepUp(ElevateStepUpRequest) returns (ElevateStepUpResponse);
+
+  rpc RegisterPasskey(RegisterPasskeyRequest) returns (RegisterPasskeyResponse);
+  rpc VerifyPasskeyAssertion(VerifyPasskeyAssertionRequest) returns (VerifyPasskeyAssertionResponse);
+  rpc VerifyTotpOrRecovery(VerifyTotpOrRecoveryRequest) returns (VerifyTotpOrRecoveryResponse);
+  // Requires email_verified == true and matching organization oidc_domain before linking to an
+  // existing principal (prevents pre-account takeover).
+  rpc ExchangeOidcCallback(ExchangeOidcCallbackRequest) returns (ExchangeOidcCallbackResponse);
+
+  rpc CreatePersonalAccessToken(CreatePersonalAccessTokenRequest) returns (CreatePersonalAccessTokenResponse);
+  rpc RevokePersonalAccessToken(RevokePersonalAccessTokenRequest) returns (RevokePersonalAccessTokenResponse);
+  // Returns effective capabilities strictly as the intersection of live principal capabilities
+  // AND the token's granted scopes.
+  rpc IntrospectApiCredential(IntrospectApiCredentialRequest) returns (IntrospectApiCredentialResponse);
+
+  rpc ExchangeOAuthToken(ExchangeOAuthTokenRequest) returns (ExchangeOAuthTokenResponse);
+  rpc GetJwks(GetJwksRequest) returns (GetJwksResponse);
+  // Caller allowlist strictly restricted to mTLS peer SANs {"gateway", "control", "generator"};
+  // ttl_seconds is server-capped to 300s (default 60s).
+  rpc MintServiceAssertion(MintServiceAssertionRequest) returns (MintServiceAssertionResponse);
+
+  rpc ResolvePrincipal(ResolvePrincipalRequest) returns (ResolvePrincipalResponse);
+  rpc CloseAccount(CloseAccountRequest) returns (CloseAccountResponse);
+}
+
+enum CredentialKind {
+  CREDENTIAL_KIND_UNSPECIFIED = 0;
+  CREDENTIAL_KIND_PAT = 1;
+  CREDENTIAL_KIND_OAUTH_JWT = 2;
+}
+
+enum PrincipalStatus {
+  PRINCIPAL_STATUS_UNSPECIFIED = 0;
+  PRINCIPAL_STATUS_PENDING = 1;
+  PRINCIPAL_STATUS_ACTIVE = 2;
+  PRINCIPAL_STATUS_SUSPENDED = 3;
+  PRINCIPAL_STATUS_CLOSED = 4;
+}
+
+message SessionContext {
+  string session_id = 1;
+  string family_id = 2;
+  ActorRef actor = 3;
+  google.protobuf.Timestamp expires_at = 4;
+  google.protobuf.Timestamp step_up_expires_at = 5;
+  bool rotation_recommended = 6;
+  bool theft_detected = 7;
+}
+
+message VerifyBrowserSessionRequest {
+  string opaque_session_token = 1;
+  string csrf_token = 2;
+  string sec_fetch_site = 3;
+  // Used strictly as a fallback CSRF check when Sec-Fetch-Site is absent on older clients.
+  string origin = 4;
+  bool is_state_changing = 5;
+}
+
+message VerifyBrowserSessionResponse {
+  bool valid = 1;
+  SessionContext session = 2;
+  string paseto_assertion = 3;
+  string failure_reason = 4;
+}
+
+message CreateBrowserSessionRequest {
+  string idempotency_key = 1;
+  string email = 2;
+  string password = 3;
+  string user_agent = 4;
+  string client_ip = 5;
+}
+
+message CreateBrowserSessionResponse {
+  string opaque_session_token = 1;
+  string csrf_token = 2;
+  SessionContext session = 3;
+}
+
+message RotateBrowserSessionRequest {
+  string idempotency_key = 1;
+  string opaque_session_token = 2;
+  bool privilege_change = 3;
+  string user_agent = 4;
+  string client_ip = 5;
+}
+
+message RotateBrowserSessionResponse {
+  string opaque_session_token = 1;
+  string csrf_token = 2;
+  SessionContext session = 3;
+  bool grace_window_hit = 4;
+}
+
+message RevokeBrowserSessionRequest {
+  string idempotency_key = 1;
+  string session_id = 2;
+  bool revoke_entire_family = 3;
+}
+
+message RevokeBrowserSessionResponse {
+  int32 revoked_count = 1;
+}
+
+message ElevateStepUpRequest {
+  string idempotency_key = 1;
+  string session_id = 2;
+  oneof proof {
+    string webauthn_assertion_json = 3;
+    string totp_code = 4;
+    string recovery_code = 5;
+  }
+}
+
+message ElevateStepUpResponse {
+  google.protobuf.Timestamp step_up_expires_at = 1;
+  string rotated_session_token = 2;
+  string rotated_csrf_token = 3;
+}
+
+message RegisterPasskeyRequest {
+  string idempotency_key = 1;
+  string principal_id = 2;
+  string attestation_json = 3;
+  string friendly_name = 4;
+}
+
+message RegisterPasskeyResponse {
+  string credential_id = 1;
+}
+
+message VerifyPasskeyAssertionRequest {
+  string idempotency_key = 1;
+  string assertion_json = 2;
+  string user_agent = 3;
+  string client_ip = 4;
+}
+
+message VerifyPasskeyAssertionResponse {
+  string opaque_session_token = 1;
+  string csrf_token = 2;
+  SessionContext session = 3;
+}
+
+message VerifyTotpOrRecoveryRequest {
+  string idempotency_key = 1;
+  string challenge_id = 2;
+  string code = 3;
+  bool is_recovery_code = 4;
+}
+
+message VerifyTotpOrRecoveryResponse {
+  string opaque_session_token = 1;
+  string csrf_token = 2;
+  SessionContext session = 3;
+}
+
+message ExchangeOidcCallbackRequest {
+  string idempotency_key = 1;
+  string provider_id = 2;
+  string authorization_code = 3;
+  string state = 4;
+  string nonce = 5;
+  string pkce_verifier = 6;
+  string user_agent = 7;
+  string client_ip = 8;
+}
+
+message ExchangeOidcCallbackResponse {
+  string opaque_session_token = 1;
+  string csrf_token = 2;
+  SessionContext session = 3;
+  bool newly_provisioned = 4;
+}
+
+message CreatePersonalAccessTokenRequest {
+  string idempotency_key = 1;
+  string label = 2;
+  repeated Capability scopes = 3;
+  // Server enforces max lifetime <= 366 days from creation.
+  google.protobuf.Timestamp expires_at = 4;
+}
+
+message CreatePersonalAccessTokenResponse {
+  string token_id = 1;
+  // Returned exactly once at creation; prefixed with cmsl_pat_ and checksummed.
+  string plaintext_token = 2;
+  string token_prefix = 3;
+  google.protobuf.Timestamp expires_at = 4;
+}
+
+message RevokePersonalAccessTokenRequest {
+  string idempotency_key = 1;
+  string token_id = 2;
+}
+
+message RevokePersonalAccessTokenResponse {
+  bool revoked = 1;
+}
+
+message IntrospectApiCredentialRequest {
+  string bearer_token = 1;
+  CredentialKind expected_kind = 2;
+}
+
+message IntrospectApiCredentialResponse {
+  bool active = 1;
+  ActorRef actor = 2;
+  string token_id = 3;
+  repeated Capability scopes = 4;
+  string paseto_assertion = 5;
+  google.protobuf.Timestamp expires_at = 6;
+}
+
+message ExchangeOAuthTokenRequest {
+  string idempotency_key = 1;
+  string grant_type = 2;
+  string client_id = 3;
+  string code = 4;
+  string redirect_uri = 5;
+  string code_verifier = 6;
+  string refresh_token = 7;
+  repeated string scopes = 8;
+}
+
+message ExchangeOAuthTokenResponse {
+  string access_token = 1;
+  string refresh_token = 2;
+  string token_type = 3;
+  int64 expires_in_seconds = 4;
+  string scope = 5;
+}
+
+message GetJwksRequest {}
+
+message GetJwksResponse {
+  string jwks_json = 1;
+  string active_kid = 2;
+}
+
+message MintServiceAssertionRequest {
+  string target_service = 1;
+  ActorRef subject = 2;
+  // Capped server-side to <= 300 seconds.
+  int32 ttl_seconds = 3;
+}
+
+message MintServiceAssertionResponse {
+  string paseto_assertion = 1;
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+message ResolvePrincipalRequest {
+  string principal_id = 1;
+}
+
+message ResolvePrincipalResponse {
+  ActorRef actor = 1;
+  string display_name = 2;
+  string email = 3;
+  PrincipalStatus status = 4;
+  Locale preferred_locale = 5;
+}
+
+message CloseAccountRequest {
+  string idempotency_key = 1;
+  string principal_id = 2;
+  string reason = 3;
+}
+
+message CloseAccountResponse {
+  bool closed = 1;
+  google.protobuf.Timestamp closed_at = 2;
+}
+
+// Published on CMS_DOMAIN_EVENTS subject "cms.domain.auth.account_closed".
+message AccountClosedEvent {
+  string principal_id = 1;
+  ActorRef requested_by = 2;
+  string reason = 3;
+  google.protobuf.Timestamp closed_at = 4;
+}
+
+// Published on CMS_DOMAIN_EVENTS subject "cms.domain.auth.session_theft".
+message SessionTheftDetectedEvent {
+  string principal_id = 1;
+  string family_id = 2;
+  google.protobuf.Timestamp detected_at = 3;
+}

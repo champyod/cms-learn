@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "description": "Mutually exclusive observability profiles and their resource/retention budgets (ADR 0084, backend-spec section 8).",
+  "allowed_profiles": ["obs-lean", "obs-apm"],
+  "shared_services": ["obs-guard"],
+  "profiles": {
+    "obs-lean": {
+      "description": "VictoriaMetrics/VictoriaLogs/VictoriaTraces Community Edition (Apache-2.0) plus Grafana OSS (AGPL-3.0)",
+      "services": ["victoriametrics", "victorialogs", "victoriatraces", "grafana", "otel-collector-lean"],
+      "memory_budget_bytes": 2684354560,
+      "memory_budget_label": "2.5 GiB",
+      "logs_retention_days": 14,
+      "traces_retention_days": 14,
+      "metrics_retention_days": 30
+    },
+    "obs-apm": {
+      "description": "SigNoz plus ClickHouse",
+      "services": ["signoz", "clickhouse", "signoz-otel-collector", "signoz-schema-migrator", "signoz-retention", "otel-collector-apm"],
+      "memory_budget_bytes": 8589934592,
+      "memory_budget_label": "8 GiB",
+      "logs_retention_days": 14,
+      "traces_retention_days": 14,
+      "metrics_retention_days": 30
+    }
+  }
+}

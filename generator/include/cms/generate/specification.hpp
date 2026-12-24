@@ -74,6 +74,7 @@ inline constexpr std::int64_t MEMORY_LIMIT_CEILING_MB = 1024;
 /// The machine fact the derivation is made of: a competitive-programming judge allows roughly this many simple
 /// operations per millisecond, so a plan's complexity at a bound converts to a time limit without a human.
 inline constexpr std::int64_t OPERATIONS_PER_MILLISECOND = 100'000;
+inline constexpr std::size_t MAX_SUBSTASKS = 16;
 
 /// @brief The operations a complexity names at @p n, or a refusal naming the form this step cannot read.
 [[nodiscard]] auto operations_at(std::string_view complexity, std::int64_t n) -> Result<double>;

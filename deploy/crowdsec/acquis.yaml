@@ -1,8 +1,4 @@
-# CrowdSec reads Caddy's JSON access log.
-#
-# The log is shared as a volume rather than through the Docker socket: mounting
-# /var/run/docker.sock into an internet-facing decision engine would hand it the host, and it does not
-# need it. The file is mounted read-only.
+# CrowdSec reads Caddy's JSON access log from a shared volume; no docker.sock is mounted.
 source: file
 
 filenames:

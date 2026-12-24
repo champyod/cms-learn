@@ -1,0 +1,158 @@
+syntax = "proto3";
+
+package cms.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Common wire contract shared across all cms-learn gRPC services and NATS JetStream payloads.
+//
+// Required East-West gRPC metadata on every RPC (enforced by server interceptors):
+//   - x-cms-assertion: PASETO v4.public (Ed25519 via libsodium + audited v4 framing module)
+//                      short-lived caller assertion carrying claims {iss, aud, sub, actor_kind,
+//                      caps, iat, exp, jti, peer_san, kid}, bound to the step-ca 24h mTLS peer SAN
+//                      (TTL <= 300s, max clock skew 5s).
+//   - x-request-id:    Opaque correlation UUID propagated across gateway, gRPC, and NATS headers.
+//   - traceparent:     W3C Trace Context header for OpenTelemetry span propagation.
+//
+// NATS JetStream wire framing: payloads are raw serialized cms.v1.<Message> protobuf bytes
+// accompanied by mandatory headers: Nats-Msg-Id, traceparent, x-request-id, x-cms-proto-type.
+//
+// Mutating RPCs accept an explicit idempotency_key field in the request message. Services persist
+// (caller_service, rpc_name, idempotency_key, expires_at) inside the same PostgreSQL transaction
+// as the domain write.
+
+enum Locale {
+  LOCALE_UNSPECIFIED = 0;
+  LOCALE_EN = 1;
+  LOCALE_TH = 2;
+}
+
+enum ActorKind {
+  ACTOR_KIND_UNSPECIFIED = 0;
+  ACTOR_KIND_LEARNER = 1;
+  ACTOR_KIND_ADMIN = 2;
+  ACTOR_KIND_SERVICE = 3;
+  ACTOR_KIND_PEER_UNIX = 4;
+}
+
+// Mirrors core Capability-RBAC bits without leaking raw internal integer bit positions over the wire.
+enum Capability {
+  CAPABILITY_UNSPECIFIED = 0;
+  CAPABILITY_CONTENT_READ = 1;
+  CAPABILITY_CONTENT_WRITE = 2;
+  CAPABILITY_CONTENT_PUBLISH = 3;
+  CAPABILITY_SUBMISSION_READ = 4;
+  CAPABILITY_SUBMISSION_GRADE = 5;
+  CAPABILITY_USER_READ = 6;
+  CAPABILITY_USER_WRITE = 7;
+  CAPABILITY_USER_APPROVE = 8;
+  CAPABILITY_SETTINGS_READ = 9;
+  CAPABILITY_SETTINGS_WRITE = 10;
+  CAPABILITY_SETTINGS_SECRET_WRITE = 11;
+  CAPABILITY_INFRA_READ = 12;
+  CAPABILITY_INFRA_WRITE = 13;
+  CAPABILITY_AUDIT_READ = 14;
+  CAPABILITY_SCHEMA_APPLY = 15;
+  CAPABILITY_GENERATION_WRITE = 16;
+  CAPABILITY_CLASSROOM_READ = 17;
+  CAPABILITY_CLASSROOM_MANAGE = 18;
+  CAPABILITY_SIMILARITY_REVIEW = 19;
+}
+
+enum TaskKind {
+  TASK_KIND_UNSPECIFIED = 0;
+  TASK_KIND_BATCH = 1;
+  TASK_KIND_INTERACTIVE = 2;
+  TASK_KIND_GRADER_LINKED = 3;
+  TASK_KIND_OUTPUT_ONLY = 4;
+}
+
+enum CheckerKind {
+  CHECKER_KIND_UNSPECIFIED = 0;
+  CHECKER_KIND_STANDARD = 1;
+  CHECKER_KIND_TOKEN = 2;
+  CHECKER_KIND_TESTLIB = 3;
+  CHECKER_KIND_INTERACTIVE = 4;
+}
+
+enum LanguageId {
+  LANGUAGE_ID_UNSPECIFIED = 0;
+  LANGUAGE_ID_C17 = 1;
+  LANGUAGE_ID_CPP11 = 2;
+  LANGUAGE_ID_CPP14 = 3;
+  LANGUAGE_ID_CPP17 = 4;
+  LANGUAGE_ID_CPP20 = 5;
+  LANGUAGE_ID_CPP23 = 6;
+  LANGUAGE_ID_PYTHON3_CPYTHON = 7;
+  LANGUAGE_ID_PYTHON3_PYPY = 8;
+  LANGUAGE_ID_JAVA_LTS = 9;
+  LANGUAGE_ID_RUST = 10;
+}
+
+enum Verdict {
+  VERDICT_UNSPECIFIED = 0;
+  VERDICT_OK = 1;
+  VERDICT_WRONG_ANSWER = 2;
+  VERDICT_WRONG_FORMAT = 3;
+  VERDICT_PARTIALLY_CORRECT = 4;
+  VERDICT_TIME_LIMIT_EXCEEDED = 5;
+  VERDICT_MEMORY_LIMIT_EXCEEDED = 6;
+  VERDICT_RUNTIME_ERROR = 7;
+  VERDICT_COMPILATION_ERROR = 8;
+  VERDICT_OUTPUT_LIMIT_EXCEEDED = 9;
+  VERDICT_SECURITY_VIOLATION = 10;
+  VERDICT_CHECK_FAILED = 11;
+  VERDICT_SYSTEM_FAILED = 12;
+}
+
+enum ScoringMode {
+  SCORING_MODE_UNSPECIFIED = 0;
+  SCORING_MODE_BEST_PER_SUBTASK = 1;
+  SCORING_MODE_BEST_SINGLE_SUBMISSION = 2;
+  SCORING_MODE_BINARY = 3;
+}
+
+message ActorRef {
+  ActorKind kind = 1;
+  string id = 2;
+  string organization_id = 3;
+  repeated Capability capabilities = 4;
+  bool step_up_elevated = 5;
+}
+
+message TaskVersionRef {
+  string task_id = 1;
+  int32 task_version = 2;
+}
+
+message ObjectRef {
+  string bucket = 1;
+  string key = 2;
+  string sha256_hex = 3;
+  int64 size_bytes = 4;
+}
+
+message PageRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message PageInfo {
+  string next_page_token = 1;
+  bool has_more = 2;
+}
+
+// Published to CMS_DLQ ("cms.dlq.<stream>") when a consumer rejects a poison message or the
+// JetStream max-delivery advisory bridge records exhausted deliveries.
+message DeadLetterEnvelope {
+  string original_stream = 1;
+  string original_subject = 2;
+  string original_proto_type = 3;
+  string original_msg_id = 4;
+  bytes original_payload_bytes = 5;
+  string failure_reason = 6;
+  int32 delivery_count = 7;
+  string request_id = 8;
+  string traceparent = 9;
+  google.protobuf.Timestamp dead_lettered_at = 10;
+}

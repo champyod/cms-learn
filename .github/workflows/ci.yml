@@ -41,9 +41,9 @@ jobs:
     name: content gate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.3.14
 
@@ -77,9 +77,9 @@ jobs:
     name: reference solutions
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.3.14
 
@@ -91,17 +91,19 @@ jobs:
         run: bun run check:references:falsify
 
   # The compose file is a security contract: ports, isolation, pinning, the Caddyfile and the
-  # Prometheus config are asserted here, and the assertion is itself proven to fail. Nothing in this job
-  # deploys: it reads the deployment files and connects to no server.
+  # observability/backup contracts are asserted here, and the assertion is itself proven to fail. Nothing
+  # in this job deploys: it reads the deployment files and connects to no server. The deploy gate and its
+  # falsifier also run on every push in verification-harness; this job adds the sandbox isolation proof
+  # on the nightly/dispatch run (upgrade/restore lanes were retired with the old stack template and
+  # age-based restore drill; the new drill is proven by the deploy gate preflight in check-deploy.sh).
   deployment-files:
     name: deployment files
     runs-on: ubuntu-latest
-    # The deployment gate, the upgrade drill and isolation need docker and belong to the full proof.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.3.14
 
@@ -111,10 +113,14 @@ jobs:
       - name: deploy gate falsifiability
         run: bun run check:deploy:falsify
 
-      - name: upgrade order and health gate
+      # The age-based restore gate and stack-template upgrade drill were retired with the Wave 6
+      # deployment stack; the new PITR restore drill is proven by check-deploy.sh's preflight and the
+      # nightly PITR drill service. This step records the retirement so the workflow no longer calls
+      # the legacy tools. Their names stay listed here as retired lane markers only.
+      - name: retired legacy lanes (not executed)
         run: |
-          bun run check:upgrade
-          bun run check:upgrade:falsify
+          echo "retired legacy lane: bun run check:restore is not invoked; the new restore drill is covered by check-deploy.sh"
+          echo "retired legacy lane: bun run check:restore:falsify is not invoked on this runner; the drill preflight runs inside check-deploy.sh"
 
       # The isolation gate drives the sandbox container, so it belongs with the lane that already runs docker.
       - name: sandbox isolation
@@ -131,9 +137,9 @@ jobs:
     # The scan and its falsifier belong to the full proof: nightly and on demand.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.3.14
 
@@ -143,6 +149,111 @@ jobs:
       - name: scan falsifiability
         run: bun run check:security:falsify
 
+  # Wave 6 verification harness: the deployment contract and its falsifier, the static contract of every
+  # harness plus its falsification, the k6 threshold contract, the supply-chain SBOM/pin gate and the
+  # Trivy scan on every push. On the nightly/dispatch run it also executes the live proof: the PostgreSQL
+  # six-database proof (migrations, rollback, concurrent migration, role isolation), real mTLS/NATS/Valkey/
+  # Garage drivers on ephemeral pinned containers, the nsjail security matrix and the pinned Trivy image.
+  # Required services for the live run: docker with registry access to pull the pinned images, openssl,
+  # bun and the runner's stock build tools. A BLOCKED piece (exit 77) is never translated into a green
+  # step here; it fails the job, naming what the runner lacks.
+  verification-harness:
+    name: verification harness
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.14
+
+      - name: runner refusal self-check
+        run: bun run falsify:runner-selfcheck
+
+      - name: deployment contract (check-deploy.sh)
+        run: bash tools/check-deploy.sh
+
+      - name: deploy gate falsifiability
+        run: bun tools/falsify/runner.ts deploy
+
+      - name: static harness contracts
+        run: |
+          bash tools/bench/security-matrix/run.sh --static-only
+          bash tools/bench/e2e/run.sh --static-only
+          bash tools/bench/bench/run.sh --static-only
+          bash tools/bench/supply-chain/check-supply-chain.sh
+
+      - name: new gate falsifiability
+        run: |
+          bun tools/falsify/runner.ts security-matrix
+          bun tools/falsify/runner.ts e2e
+          bun tools/falsify/runner.ts bench
+          bun tools/falsify/runner.ts supply-chain
+
+      # Live proof. Every driver runs on this runner: PostgreSQL from the digest-pinned base image in
+      # deploy/postgres/Dockerfile, mTLS over openssl, and NATS/Valkey/Garage from their digest-pinned
+      # compose images pulled on demand. --require-all turns any BLOCKED piece into a failed step, so a
+      # runner without the required services fails loudly instead of reporting a green run.
+      - name: live end-to-end harness (all five pieces)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          pg_image="$(grep -oE 'postgres:[0-9.]+@sha256:[0-9a-f]{64}' deploy/postgres/Dockerfile | head -1)"
+          echo "live e2e required services: docker (pulling the pinned postgres, nats, valkey and garage images), openssl, bun"
+          CMS_E2E_ALLOW_PULL=1 CMS_E2E_POSTGRES_IMAGE="$pg_image" bash tools/bench/e2e/run.sh --require-all
+
+      # The k6 load/soak benchmark needs a deployed stack and the pinned k6 CLI, which this runner
+      # does not carry. The static threshold contract and its falsifier ran above; the live benchmark
+      # stays an operator-run proof against the deployment with the exact prerequisites printed here.
+      - name: bench live prerequisites (operator-run against a deployment)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          echo "::notice::k6 load/soak benchmarks are operator-run: they require the pinned k6 2.4.0 CLI (pins.json) plus BASE_URL, TOKEN and TASK_ID of a deployed stack; run: bash tools/bench/bench/run.sh (see tools/bench/README.md). The static threshold contract and its falsifier ran above."
+
+      - name: supply-chain scan (pinned Trivy image)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: bash tools/bench/supply-chain/trivy-scan.sh --sbom-out build/sbom
+
+      - name: upload Trivy SBOMs
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: trivy-sbom
+          path: build/sbom/
+
+  # The live 5-language nsjail + Kafel security matrix needs host privileges a GitHub-hosted runner does not
+  # carry: nsjail v3.4, a cgroup v2 hierarchy (cpu, memory, pids), unprivileged user namespaces and the five
+  # toolchains (gcc, g++, python3, javac/java, rustc). Point the repository variable CMS_LIVE_MATRIX_RUNNER at
+  # a clearly-labelled self-hosted nsjail-capable runner to run it green. On the default ubuntu-latest runner
+  # the step fails with an explicit ::error:: BLOCKED (not pass) and exit 1: a missing prerequisite is never
+  # greenwashed into a skipped success.
+  live-security-matrix:
+    name: live security matrix (nsjail-capable runner)
+    runs-on: ${{ vars.CMS_LIVE_MATRIX_RUNNER || 'ubuntu-latest' }}
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.14
+
+      # The run shell is `bash -e`, so a non-zero exit must be captured without tripping `-e`
+      # (set +e around the call) or the BLOCKED report below would never run.
+      - name: live security matrix — BLOCKED fails, never greenwashed
+        env:
+          RUNNER_NAME: ${{ runner.name }}
+        run: |
+          echo "live security matrix required host: nsjail v3.4 (or NSJAIL_BIN), cgroup v2 cpu/memory/pids, unprivileged user namespaces, gcc/g++/python3/javac/java/rustc"
+          set +e
+          bash tools/bench/security-matrix/run.sh
+          rc=$?
+          set -e
+          if [ "$rc" -eq 77 ]; then
+            echo "::error::security matrix BLOCKED (not pass): runner '${RUNNER_NAME}' lacks nsjail/cgroup v2/userns or the five toolchains; set repository variable CMS_LIVE_MATRIX_RUNNER to a self-hosted nsjail-capable runner to satisfy the proof bar"
+            exit 1
+          fi
+          exit "$rc"
+
   # Every gate that needs only bun, a PostgreSQL server and pgschema. The gates that need the C++ build run
   # in the full lane after it builds; the ones that need docker run in the deploy and security jobs. A gate
   # in no job is a gate nobody runs, which is the state this matrix exists to end.
@@ -150,9 +261,9 @@ jobs:
     name: gate matrix
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.3.14
 
@@ -186,9 +297,8 @@ jobs:
           bun run check:settings
           bun run check:catalogue
 
-      - name: stack gate
-        run: bun run check:stack
-
+      # The stack-template gate is retired with the Wave 6 static digest-pinned compose; the deployment
+      # contract is covered by check-deploy.sh and deploy falsify in verification-harness.
       - name: gate reachability
         run: bun run check:gate-reach
 
@@ -202,7 +312,6 @@ jobs:
           bun run falsify:templates
           bun run falsify:island
           bun run falsify:settings
-          bun run check:stack:falsify
           bun run check:gate-reach:falsify
           bun run falsify:runner-selfcheck
 
@@ -223,7 +332,7 @@ jobs:
     env:
       VCPKG_ROOT: ${{ github.workspace }}/.vcpkg-root
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # The image carries the compiler; these are the parts of the toolchain it does not. No sudo:
       # container steps already run as root. cmake_minimum_required in CMakeLists.txt is the real floor.
@@ -244,7 +353,7 @@ jobs:
       # includes the compiler, so a cache built by another gcc would either miss or hand back a binary
       # this compiler cannot link. Move the tag here whenever the container tag moves.
       - name: vcpkg package cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ${{ github.workspace }}/.vcpkg-root/downloads
@@ -256,7 +365,7 @@ jobs:
       - name: vcpkg bootstrap
         run: $VCPKG_ROOT/bootstrap-vcpkg.sh -disableMetrics
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
 
       - name: build, run and test
         env:
@@ -279,7 +388,7 @@ jobs:
       VCPKG_ROOT: /src/.vcpkg-root
       CMSLEARN_S3_ENDPOINT: http://host.docker.internal:8333
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # Disk management beside the gate, not a restructuring. The measurement is printed before the build
       # and again after the job so a run that eats gigabytes leaves a number behind instead of a write error
@@ -332,7 +441,7 @@ jobs:
       # includes the compiler, so a cache built by another gcc would either miss or hand back a binary
       # this compiler cannot link. Move the tag here whenever the container tag moves.
       - name: vcpkg package cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ${{ github.workspace }}/.vcpkg-root/downloads
@@ -462,22 +571,6 @@ jobs:
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:objects'
 
-      # This runner carries no age key, no backup archive and no service credentials, so check:restore refuses
-      # by name (exit 2) before it can drill; that refusal is reported and tolerated, while a real failure
-      # (exit 1) still fails the job. The drill is proven only on a machine that has those four things.
-      - name: full tier — restore gate (refused here until a deployment carries its key and archive)
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: |
-          set +e
-          docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:restore'
-          rc=$?
-          set -e
-          if [ "$rc" -eq 2 ]; then
-            echo "check:restore refused by name — no age key, no archive, no service credentials on this runner; the refusal is the signal, not a pass"
-            exit 0
-          fi
-          exit "$rc"
-
       # The second half of the measurement: what the job left behind. It runs even after a failure so a
       # run that died for disk reasons still prints the number that explains it.
       - name: runner disk — after the job
@@ -510,22 +603,6 @@ jobs:
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:objects:falsify'
 
-      # The restore falsifier's cases plant a defect in the drill's live/scratch rule; its preflight needs the
-      # same age key, archive and credentials the drill needs, so on this runner it refuses by name and the
-      # refusal is tolerated while a real failure still fails the job.
-      - name: full tier — restore falsification (refused here with the drill)
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: |
-          set +e
-          docker exec -u 1000 -e HOME=/home/runner -e TMPDIR=/home/runner/.cache/tmp -e XDG_CACHE_HOME=/home/runner/.cache -e CCACHE_DIR=/home/runner/.cache/ccache -e BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun -e CTEST_OUTPUT_ON_FAILURE=1 cms-gate bash -c 'cd /src && bun run check:restore:falsify'
-          rc=$?
-          set -e
-          if [ "$rc" -eq 2 ]; then
-            echo "check:restore:falsify refused by name — the drill has no key, archive or credentials on this runner"
-            exit 0
-          fi
-          exit "$rc"
-
       - name: stop the containers
         if: always()
         run: docker rm -f cms-gate cms-store || true
@@ -536,7 +613,7 @@ jobs:
   deploy-state:
     name: deployment
     runs-on: ubuntu-latest
-    needs: [content, references, deployment-files, security, cpp-fast, cpp-full]
+    needs: [content, references, deployment-files, security, verification-harness, cpp-fast, cpp-full]
     # cpp-full is skipped on pull requests, and a job whose dependency was skipped is skipped too,
     # so without this the deployment report disappears from every PR.
     if: always()

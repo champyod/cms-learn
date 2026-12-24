@@ -2,271 +2,765 @@ import type { FalsifyCase, Gate } from "../contract.ts";
 
 const red = (message: string): FalsifyCase["expect"] => ({ status: "non-zero", message, messageMatch: "case-insensitive" });
 
-const HARDENING_BLOCK =
-  "  security_opt:\n    - no-new-privileges:true\n  logging:\n    driver: json-file\n    options:\n      max-size: \"10m\"\n      max-file: \"3\"\n";
+const HARDENING_ANCHOR = "x-hardening: &hardening\n  restart: unless-stopped\n  read_only: true\n  cap_drop: [ALL]\n";
+const GUARD_ANCHOR = "x-guard-dep: &guard-dep\n  obs-guard: { condition: service_completed_successfully }\n";
+const NON_EXEMPT_HANDLE = "\thandle {\n\t\tcrowdsec\n\t\tappsec\n\t\treverse_proxy gateway:8080\n\t}\n";
+const JUDGE_NETWORKS =
+  "      - /run/isolate:rw,noexec,nosuid,nodev,size=64m\n    networks: [internal]\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pgrep -f /usr/local/bin/cms_judge >/dev/null\"]\n";
+const BACKUP_RESTIC_ENV =
+  "      WALG_PGP_KEY_PATH: /run/secrets/walg_pg_public_key\n      RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:?set RESTIC_REPOSITORY in .env}";
 
-const JUDGE_CAPABILITIES =
-  "    cap_add:\n      - SYS_ADMIN\n      - SYS_CHROOT\n      - SETUID\n      - SETGID\n      - CHOWN\n      - DAC_OVERRIDE\n      - FOWNER\n      - NET_ADMIN\n";
-
+/// The deployment gate against the Wave 6 single-server contract (ADR 0084/0085 and the t7 repairs).
+/// Every case plants one defect in the staged deploy tree and requires tools/check-deploy.sh to reject
+/// the tree naming that defect: observability guard/startup/profile routing, per-service step-ca
+/// identities and issuance, Caddy bouncer+appsec wiring, Garage/NATS/Valkey config, time-based WAL-G
+/// retention, PITR restore drill, backup health markers, non-root tmpfs, and roles.sql bootstrap.
 export const DEPLOY_GATE: Gate = {
   id: "deploy",
   stage: ["deploy"],
   command: { command: "bash", args: ["{repo}/tools/check-deploy.sh"], env: { DEPLOY_DIR: "{root}/deploy" } },
   cases: [
+    { name: "control", expect: { status: "zero" } },
+    // ── observability guard matrix, startup wiring, profile routing and retention ───────────────
     {
-      // The stack must refuse without the object store's credential: with the compose accepting an empty
-      // value again, the store comes up allow-all and only the network stands in the way.
-      name: "store-credential-not-required",
-      plant: [
-        {
-          kind: "run",
-          script:
-            "sed -i 's|${CMSLEARN_S3_SECRET_ACCESS_KEY:?set CMSLEARN_S3_SECRET_ACCESS_KEY in .env}|${CMSLEARN_S3_SECRET_ACCESS_KEY:-}|' deploy/docker-compose.yml",
-          verify: "grep -q 'CMSLEARN_S3_SECRET_ACCESS_KEY:-' deploy/docker-compose.yml",
-        },
-      ],
-      expect: red("does not require CMSLEARN_S3_SECRET_ACCESS_KEY"),
+      name: "obs-guard-accepts-both-profiles",
+      plant: [{ kind: "patch", path: "deploy/obs-guard.sh", find: 'if [ "$has_lean" -eq 1 ] && [ "$has_apm" -eq 1 ]; then', replace: 'if [ "$has_lean" -eq 1 ] && [ "$has_apm" -eq 1 ] && false; then' }],
+      expect: red("obs-guard accepted both profiles"),
     },
     {
-      // One command is the deployment's entry point: without it the operator is back at the README's
-      // eight steps, and the contract has nothing to assert.
-      name: "first-run-target-removed",
-      command: {
-        command: "bash",
-        args: ["{repo}/tools/check-deploy.sh"],
-        env: { DEPLOY_DIR: "{root}/deploy", FIRST_RUN_MAKEFILE: "{root}/Makefile" },
-      },
-      plant: [{ kind: "write", path: "Makefile", content: "help:\n\t@printf 'no first run\\n'\n" }],
-      expect: red("declares no first-run target"),
+      name: "obs-guard-accepts-empty-in-production",
+      plant: [{ kind: "patch", path: "deploy/obs-guard.sh", find: '  if [ "$ENV_NAME" = "production" ]; then', replace: "  if false; then" }],
+      expect: red("obs-guard accepted empty profile in production"),
     },
     {
-      // A built image without a build block: compose build exits 0 and produces nothing, and the run then
-      // pulls an image that was never made. The gate takes the built set from release.toml, not a hand list.
-      name: "built-service-without-build",
-      plant: [
-        { kind: "patch", path: "deploy/docker-compose.yml", find: "    build:\n      context: ./schema\n", replace: "" },
-      ],
-      expect: red("without a build section"),
+      name: "obs-guard-accepts-unknown-profile",
+      plant: [{ kind: "patch", path: "deploy/obs-guard.sh", find: '    *) unknown="${unknown}${unknown:+, }${entry}" ;;', replace: "    *) has_lean=1 ;;" }],
+      expect: red("obs-guard accepted unknown profile"),
     },
     {
-      name: "db-published-publicly",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "127.0.0.1:5432:5432", replace: "5432:5432" }],
-      expect: red("only proxy may face the internet"),
+      name: "services-do-not-wait-for-obs-guard",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: GUARD_ANCHOR, replace: "x-guard-dep: &guard-dep {}\n" }],
+      expect: red("does not wait for obs-guard (condition service_completed_successfully)"),
     },
     {
-      name: "judge-with-egress",
-      plant: [{ kind: "replaceAll", path: "deploy/docker-compose.yml", find: "networks: [internal]", replace: "networks: [edge]", matches: 6 }],
-      expect: red("could reach the internet"),
+      name: "obs-guard-restarts-instead-of-aborting",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "  obs-guard:\n    <<: *hardening\n    restart: \"no\"\n", replace: "  obs-guard:\n    <<: *hardening\n    restart: unless-stopped\n" }],
+      expect: red("obs-guard must exit without restart so a bad profile aborts startup"),
     },
     {
-      name: "unpinned-image",
-      plant: [
-        {
-          kind: "run",
-          script: "sed -i 's|image: postgres:18.6@sha256:[0-9a-f]*|image: postgres:latest|' deploy/docker-compose.yml",
-          verify: "grep -q 'image: postgres:latest' deploy/docker-compose.yml",
-        },
-      ],
-      expect: red("not pinned"),
+      name: "obs-lean-metrics-pipeline-misrouted",
+      plant: [{ kind: "patch", path: "deploy/otel/collector-lean.yaml", find: "      exporters: [otlphttp/victoriametrics]\n", replace: "      exporters: [otlphttp/victoriatraces]\n" }],
+      expect: red("obs-lean metrics pipeline is not routed to victoriametrics"),
     },
     {
-      name: "no-new-privileges-dropped",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: HARDENING_BLOCK, replace: "  logging:\n    driver: json-file\n" }],
-      expect: red("no-new-privileges"),
-    },
-    {
-      // The judge's security_opt replaces the anchor's list, so its own no-new-privileges line is the only
-      // thing that keeps the sandbox from gaining privileges it did not start with.
-      name: "judge-no-new-privileges-dropped",
-      plant: [
-        { kind: "patch", path: "deploy/docker-compose.yml", find: "      - no-new-privileges:true\n      - seccomp:unconfined\n", replace: "      - seccomp:unconfined\n" },
-      ],
-      expect: red("judge does not set no-new-privileges:true"),
-    },
-    {
-      name: "read-only-rootfs-dropped",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "  read_only: true\n  cap_drop: [ALL]\n", replace: "  cap_drop: [ALL]\n" }],
-      expect: red("read_only: true is the rule"),
-    },
-    {
-      name: "capabilities-not-dropped",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "  cap_drop: [ALL]\n", replace: "" }],
-      expect: red("does not drop every capability"),
-    },
-    {
-      name: "service-adds-an-unneeded-capability",
+      name: "obs-apm-logs-pipeline-misrouted",
       plant: [
         {
           kind: "patch",
-          path: "deploy/docker-compose.yml",
-          find: "  api:\n    <<: *hardening\n    build:",
-          replace: "  api:\n    <<: *hardening\n    cap_add: [SYS_ADMIN]\n    build:",
+          path: "deploy/otel/collector-apm.yaml",
+          find: "    logs:\n      receivers: [otlp]\n      processors: [memory_limiter, batch]\n      exporters: [otlp/signoz]\n",
+          replace: "    logs:\n      receivers: [otlp]\n      processors: [memory_limiter, batch]\n      exporters: [debug]\n",
         },
       ],
-      expect: red("api adds back SYS_ADMIN"),
+      expect: red("obs-apm logs pipeline is not routed to signoz-otel-collector"),
     },
     {
-      name: "judge-loses-a-capability-its-sandbox-needs",
+      name: "obs-apm-log-retention-wrong",
       plant: [
         {
           kind: "patch",
-          path: "deploy/docker-compose.yml",
-          find: JUDGE_CAPABILITIES,
-          replace: JUDGE_CAPABILITIES.replace("      - SYS_ADMIN\n", ""),
+          path: "deploy/obs-apm/retention.sql",
+          find: "ALTER TABLE IF EXISTS signoz_logs.logs_v2\n  MODIFY TTL toDateTime(toUInt64(timestamp) / 1000000000) + INTERVAL 14 DAY;",
+          replace: "ALTER TABLE IF EXISTS signoz_logs.logs_v2\n  MODIFY TTL toDateTime(toUInt64(timestamp) / 1000000000) + INTERVAL 30 DAY;",
         },
       ],
-      expect: red("judge adds back"),
+      expect: red("obs-apm retention.sql does not enforce 14d logs (signoz_logs.logs_v2)"),
     },
     {
-      name: "process-limit-dropped",
+      name: "signoz-retention-does-not-apply-sql",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "    entrypoint: [\"/bin/bash\", \"/etc/cms-learn/apply-retention.sh\"]\n", replace: "    entrypoint: [\"/bin/bash\", \"/etc/cms-learn/noop.sh\"]\n" }],
+      expect: red("signoz-retention does not apply the mounted retention.sql"),
+    },
+    {
+      name: "obs-lean-metrics-retention-shortened",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - -retentionPeriod=30d\n", replace: "      - -retentionPeriod=7d\n" }],
+      expect: red("obs-lean metrics retention is 7d, expected 30d"),
+    },
+    {
+      name: "service-assigned-to-both-observability-profiles",
+      plant: [{ kind: "replaceAll", path: "deploy/docker-compose.yml", find: 'profiles: ["obs-lean"]', replace: 'profiles: ["obs-lean", "obs-apm"]', matches: 5 }],
+      expect: red("is assigned to both observability profiles"),
+    },
+    // ── step-ca: per-service identities, real init flow, 12h renewal ────────────────────────────
+    {
+      name: "step-ca-leaf-ttl-shortened",
+      plant: [{ kind: "patch", path: "deploy/step-ca/claims.json", find: '"maxTLSCertDuration": "24h"', replace: '"maxTLSCertDuration": "12h"' }],
+      expect: red("step-ca leaf certificates are not 24h (claims.json default/max TLSCertDuration)"),
+    },
+    {
+      name: "step-ca-renewal-after-expiry",
+      plant: [{ kind: "patch", path: "deploy/step-ca/claims.json", find: '"renew_interval_hours": 12', replace: '"renew_interval_hours": 48' }],
+      expect: red("step-ca renewal interval does not run before the 24h leaf expiry"),
+    },
+    {
+      name: "step-ca-placeholder-config-tracked",
+      plant: [{ kind: "write", path: "deploy/step-ca/ca.json", content: "{\n  \"key\": \"generated-by-step-ca-init\"\n}\n" }],
+      expect: red("step-ca config tracks placeholder key material"),
+    },
+    {
+      name: "service-wrong-mtls-identity",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_MTLS_IDENTITY: cms-auth\n", replace: "      CMS_MTLS_IDENTITY: cms-bank\n" }],
+      expect: red("auth does not declare its own mTLS identity (cms-auth)"),
+    },
+    {
+      name: "service-mounts-another-services-certificate",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - step-ca-cert-auth:/var/lib/cms-learn/tls:ro\n", replace: "      - step-ca-cert-bank:/var/lib/cms-learn/tls:ro\n" }],
+      expect: red("auth does not mount its own step-ca leaf certificate volume"),
+    },
+    {
+      name: "certificate-issuance-loop-removed",
+      plant: [{ kind: "replaceAll", path: "deploy/step-ca/issue-certs.sh", find: "sleep ", replace: "wait ", matches: 2 }],
+      expect: red("no certificate issuance/renewal loop for per-service identities"),
+    },
+    // ── edge: Caddy bouncer + appsec, exemptions, hidden 404 ────────────────────────────────────
+    {
+      name: "non-exempt-handle-drops-appsec",
+      plant: [{ kind: "patch", path: "deploy/Caddyfile", find: NON_EXEMPT_HANDLE, replace: "\thandle {\n\t\tcrowdsec\n\t\treverse_proxy gateway:8080\n\t}\n" }],
+      expect: red("the non-exempt Caddy handler never invokes the appsec directive"),
+    },
+    {
+      name: "non-exempt-handle-drops-bouncer",
+      plant: [{ kind: "patch", path: "deploy/Caddyfile", find: NON_EXEMPT_HANDLE, replace: "\thandle {\n\t\tappsec\n\t\treverse_proxy gateway:8080\n\t}\n" }],
+      expect: red("the non-exempt Caddy handler does not apply the CrowdSec bouncer"),
+    },
+    {
+      name: "caddy-appsec-not-ordered",
+      plant: [{ kind: "patch", path: "deploy/Caddyfile", find: "\torder appsec after crowdsec\n", replace: "" }],
+      expect: red("Caddyfile does not order the appsec directive"),
+    },
+    {
+      name: "caddy-hard-fails-disabled",
+      plant: [{ kind: "patch", path: "deploy/Caddyfile", find: "\t\tenable_hard_fails\n", replace: "" }],
+      expect: red("Caddyfile does not enable CrowdSec hard fails"),
+    },
+    {
+      name: "caddy-appsec-fail-open-token-rejected",
       plant: [
         {
           kind: "patch",
-          path: "deploy/docker-compose.yml",
-          find: "          cpus: \"0.5\"\n          memory: 512m\n          pids: 256\n",
-          replace: "          cpus: \"0.5\"\n          memory: 512m\n",
+          path: "deploy/Caddyfile",
+          find: "\t\tenable_hard_fails\n\t\tappsec_max_body_bytes 2097152\n",
+          replace: "\t\tenable_hard_fails\n\t\tappsec_fail_open\n\t\tappsec_max_body_bytes 2097152\n",
         },
       ],
-      expect: red("objects sets no process limit"),
+      expect: red("Caddyfile sets appsec_fail_open; AppSec body inspection must remain fail closed"),
     },
     {
-      name: "memory-limit-dropped",
+      name: "exempt-route-drops-bouncer",
       plant: [
         {
           kind: "patch",
-          path: "deploy/docker-compose.yml",
-          find: "          cpus: \"0.1\"\n          memory: 64m\n          pids: 64\n",
-          replace: "          cpus: \"0.1\"\n          pids: 64\n",
+          path: "deploy/Caddyfile",
+          find: "\thandle @exempt_roster {\n\t\tcrowdsec\n\t\trequest_body {\n\t\t\tmax_size 2MiB\n",
+          replace: "\thandle @exempt_roster {\n\t\trequest_body {\n\t\t\tmax_size 2MiB\n",
         },
       ],
-      expect: red("node-exporter sets no memory limit"),
+      expect: red("exempt route group @exempt_roster omits the CrowdSec bouncer"),
     },
     {
-      name: "cpu-limit-dropped",
+      name: "exempt-route-runs-appsec",
       plant: [
         {
           kind: "patch",
-          path: "deploy/docker-compose.yml",
-          find: "          cpus: \"0.2\"\n          memory: 128m\n          pids: 64\n",
-          replace: "          memory: 128m\n          pids: 64\n",
+          path: "deploy/Caddyfile",
+          find: "\thandle @exempt_source {\n\t\tcrowdsec\n\t\trequest_body {\n\t\t\tmax_size 1MiB\n",
+          replace: "\thandle @exempt_source {\n\t\tcrowdsec\n\t\tappsec\n\t\trequest_body {\n\t\t\tmax_size 1MiB\n",
         },
       ],
-      expect: red("backup sets no CPU limit"),
+      expect: red("exempt route group @exempt_source still runs CrowdSec AppSec"),
     },
     {
-      name: "judge-writable-path-not-named",
+      name: "exempt-route-loses-body-size-cap",
+      plant: [{ kind: "patch", path: "deploy/Caddyfile", find: "\t\t\tmax_size 2MiB\n", replace: "" }],
+      expect: red("exempt route group @exempt_roster lacks a compensating body-size cap (2MiB)"),
+    },
+    {
+      name: "hidden-404-handle-removed",
       plant: [
         {
           kind: "patch",
-          path: "deploy/docker-compose.yml",
-          find: "      - /var/lib/isolate:rw,exec,nosuid,nodev,size=512m\n",
+          path: "deploy/Caddyfile",
+          find: "\t# Hidden paths answer 404 before any reverse proxy handle can shadow them.\n\thandle @hidden {\n\t\tcrowdsec\n\t\trespond 404\n\t}\n\n",
           replace: "",
         },
       ],
-      expect: red("judge's writable paths are"),
+      expect: red("the hidden-path 404 handle is missing or shadowed by the catch-all"),
     },
     {
-      name: "bind-mount-writable",
+      name: "crowdsec-unscoped-rules",
+      plant: [{ kind: "patchRegex", path: "deploy/docker-compose.yml", find: "crowdsecurity/appsec-virtual-patching", replace: "crowdsecurity/crs" }],
+      expect: red("crowdsec uses the unscoped crowdsecurity/crs rule set"),
+    },
+    // ── Garage, Valkey, NATS contracts ──────────────────────────────────────────────────────────
+    {
+      name: "garage-legacy-replication-mode",
+      plant: [{ kind: "patch", path: "deploy/garage/garage.toml", find: "replication_factor = 1", replace: "replication_mode = \"1\"" }],
+      expect: red("garage.toml uses legacy replication_mode instead of replication_factor/consistency_mode"),
+    },
+    {
+      name: "garage-web-root-domain-missing",
+      plant: [{ kind: "patch", path: "deploy/garage/garage.toml", find: "[s3_web]\nbind_addr = \"[::]:3902\"\nroot_domain = \".web.cms-learn.internal\"\n", replace: "[s3_web]\nbind_addr = \"[::]:3902\"\n" }],
+      expect: red("garage.toml [s3_web] is missing root_domain"),
+    },
+    {
+      name: "garage-secret-not-bind-mounted",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - ./secrets/garage.rpc:/run/garage-secrets/rpc_secret:ro\n", replace: "      - ./secrets/garage.rpc:/tmp/garage.rpc:ro\n" }],
+      expect: red("garage secrets are not bind-mounted from 0600 host files (rpc)"),
+    },
+    {
+      name: "valkey-policy-not-allkeys-lfu",
+      plant: [{ kind: "patch", path: "deploy/valkey/valkey.conf", find: "maxmemory-policy allkeys-lfu", replace: "maxmemory-policy noeviction" }],
+      expect: red("valkey does not enforce maxmemory-policy allkeys-lfu"),
+    },
+    {
+      name: "valkey-internal-maxmemory-not-below-container",
+      plant: [{ kind: "patch", path: "deploy/valkey/valkey.conf", find: "maxmemory 384mb", replace: "maxmemory 1024mb" }],
+      expect: red("valkey internal maxmemory is not below its container memory limit"),
+    },
+    {
+      name: "valkey-password-in-argv",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "    command: [\"valkey-server\", \"/etc/valkey/valkey.conf\"]\n", replace: "    command: [\"valkey-server\", \"/etc/valkey/valkey.conf\", \"--requirepass\", \"leak\"]\n" }],
+      expect: red("valkey passes its password in argv"),
+    },
+    {
+      name: "nats-file-store-smaller-than-streams",
+      plant: [{ kind: "patch", path: "deploy/nats/nats.conf", find: "max_file_store: 8GB", replace: "max_file_store: 4GB" }],
+      expect: red("nats max_file_store is smaller than the declared stream max_bytes total"),
+    },
+    {
+      name: "nats-auth-include-path-wrong",
+      plant: [{ kind: "patch", path: "deploy/nats/nats.conf", find: 'include "../../run/secrets/nats_auth_conf"', replace: 'include "/run/secrets/nats_auth_conf"' }],
+      expect: red("nats does not load credentials from the mounted secret include"),
+    },
+    {
+      name: "nats-stream-renamed",
+      plant: [{ kind: "patch", path: "deploy/nats/streams.json", find: '"name": "CMS_DLQ"', replace: '"name": "CMS_DLQ_REMOVED"' }],
+      expect: red("nats/streams.json does not declare the 7 JetStream streams"),
+    },
+    // ── WAL-G PITR, restic offsite, markers, restore drill ──────────────────────────────────────
+    {
+      name: "walg-private-key-in-environment",
       plant: [
         {
           kind: "patch",
           path: "deploy/docker-compose.yml",
-          find: "      - ./host.env:/run/cms-learn/host.env:ro",
-          replace: "      - ./host.env:/run/cms-learn/host.env:rw",
+          find: BACKUP_RESTIC_ENV,
+          replace: "      WALG_PGP_PRIVATE_KEY: /run/secrets/walg_private_key\n      WALG_PGP_KEY_PATH: /run/secrets/walg_pg_public_key\n      RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:?set RESTIC_REPOSITORY in .env}",
         },
       ],
-      expect: red("api's writable paths are"),
+      expect: red("production host carries a WAL-G private key (env WALG_PGP_PRIVATE_KEY)"),
     },
     {
-      // A file capability outside the container's bounding set makes exec fail, so the image that drops
-      // every capability must not carry one on the binary.
-      name: "proxy-binary-carries-a-file-capability",
-      plant: [
-        {
-          kind: "patch",
-          path: "deploy/proxy/Dockerfile",
-          find: "USER 10001:10001\n",
-          replace: "RUN setcap cap_net_bind_service=+ep /usr/bin/caddy\n\nUSER 10001:10001\n",
-        },
-      ],
-      expect: red("the proxy binary carries file capabilities"),
+      name: "archive-timeout-exceeds-rpo",
+      plant: [{ kind: "patch", path: "deploy/postgres/postgresql.conf", find: "archive_timeout = 300", replace: "archive_timeout = 600" }],
+      expect: red("archive_timeout is 600s; RPO <= 5 min requires <=300s"),
     },
     {
-      name: "internal-network-gateway",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "  internal:\n    internal: true", replace: "  internal:" }],
-      expect: red("not marked internal"),
+      name: "archive-command-not-wal-g",
+      plant: [{ kind: "patch", path: "deploy/postgres/postgresql.conf", find: "archive_command = 'wal-g wal-push %p'", replace: "archive_command = 'true'" }],
+      expect: red("PostgreSQL archive_command does not ship WAL through WAL-G"),
     },
     {
-      name: "caddy-directive-unordered",
-      plant: [{ kind: "patch", path: "deploy/Caddyfile", find: "\torder crowdsec first\n", replace: "" }],
-      expect: red("Caddyfile is not valid"),
-    },
-    {
-      name: "proxy-port-not-https",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - \"80:8080\"", replace: "      - \"8080:8080\"" }],
-      expect: red("unexpected port"),
-    },
-    {
-      name: "panel-route-removed",
-      plant: [{ kind: "patch", path: "deploy/Caddyfile", find: "\thandle @panel {\n\t\treverse_proxy api:8081\n\t}\n", replace: "" }],
-      expect: red("/admin is not routed to the panel listener"),
-    },
-    {
-      name: "panel-route-to-the-public-listener",
-      plant: [{ kind: "patch", path: "deploy/Caddyfile", find: "\t\treverse_proxy api:8081", replace: "\t\treverse_proxy api:8080" }],
-      expect: red("/admin is not routed to the panel listener"),
-    },
-    {
-      name: "api-mounts-the-checkout",
+      name: "backup-pgdata-mismatch",
       plant: [
         {
           kind: "patch",
           path: "deploy/docker-compose.yml",
-          find: "      - ./host.env:/run/cms-learn/host.env:ro",
-          replace: "      - ./host.env:/run/cms-learn/host.env:ro\n      - ../api/templates:/src/api/templates:ro",
+          find: "      POSTGRES_INITDB_ARGS: \"--auth-host=scram-sha-256\"\n      PGDATA: /var/lib/postgresql/data/pgdata\n",
+          replace: "      POSTGRES_INITDB_ARGS: \"--auth-host=scram-sha-256\"\n      PGDATA: /var/lib/postgresql/data\n",
         },
       ],
-      expect: red("the image must carry what it renders"),
+      expect: red("backup PGDATA does not match the database PGDATA"),
     },
     {
-      // The shape that failed in t16: a world-readable password file, which libpq refuses. The gate must
-      // say so rather than pass a stack that can only authenticate with an environment password.
-      name: "pgpass-world-readable",
+      name: "walg-retention-defaults-wrong",
+      plant: [{ kind: "patch", path: "deploy/backup/wal-g-basebackup.sh", find: 'PITR_RETENTION_DAYS="${PITR_RETENTION_DAYS:-30}"', replace: 'PITR_RETENTION_DAYS="${PITR_RETENTION_DAYS:-7}"' }],
+      expect: red("WAL-G retention is not 30d PITR / 90d monthly"),
+    },
+    {
+      name: "walg-retention-uses-backup-counts",
+      plant: [{ kind: "patch", path: "deploy/backup/wal-g-basebackup.sh", find: 'wal-g delete before FIND_FULL "$PITR_CUTOFF" --confirm', replace: 'wal-g delete retain full "$PITR_RETENTION_DAYS" --confirm' }],
+      expect: red("WAL-G retention uses backup counts instead of time-based delete before"),
+    },
+    {
+      name: "restic-target-is-garage",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/.env.example",
+          find: "RESTIC_REPOSITORY=s3:https://offsite.example.com/cms-learn-garage",
+          replace: "RESTIC_REPOSITORY=s3:https://garage:3900/cms-learn-garage",
+        },
+      ],
+      expect: red("restic target is not distinct from the Garage cluster"),
+    },
+    {
+      name: "restic-snapshot-omits-garage-meta",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/restic-garage.sh", find: '"$GARAGE_META_DIR"', replace: '"$GARAGE_DATA_DIR"', matches: 2 }],
+      expect: red("Garage meta is not included in the restic snapshot"),
+    },
+    {
+      name: "backup-does-not-mount-garage-meta",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - garage-meta:/var/lib/garage/meta:ro\n", replace: "" }],
+      expect: red("backup does not mount garage-meta read-only for restic"),
+    },
+    {
+      name: "restic-backup-runs-prune-on-production",
+      plant: [{ kind: "append", path: "deploy/backup/restic-garage.sh", content: '\nrestic forget --keep-daily 1 --prune\n' }],
+      expect: red("production restic backup runs forget/prune on the backup host"),
+    },
+    {
+      name: "garage-snapshot-after-basebackup",
+      plant: [{ kind: "patch", path: "deploy/backup/run.sh", find: '  if ! bash "${HERE}/restic-garage.sh"; then\n', replace: '  if false; then\n' }],
+      expect: red("Garage snapshot must complete before the PostgreSQL base backup"),
+    },
+    {
+      name: "backup-success-marker-not-written",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/run.sh", find: "last-success", replace: "last-ok", matches: 1 }],
+      expect: red("backup run does not write the health success marker"),
+    },
+    {
+      name: "backup-failure-marker-not-written",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/run.sh", find: "last-failure", replace: "last-failed", matches: 2 }],
+      expect: red("backup run does not write the failure marker"),
+    },
+    {
+      name: "backup-health-accepts-stale-marker",
+      plant: [{ kind: "patch", path: "deploy/backup/health.sh", find: 'if [ "$age_hours" -ge "$MAX_AGE_HOURS" ]; then', replace: "if false; then" }],
+      expect: red("backup health accepted a stale success marker"),
+    },
+    {
+      name: "restore-drill-isolated-gate-defaults-on",
+      plant: [{ kind: "patch", path: "deploy/backup/restore-drill.sh", find: '  [ "${RESTORE_DRILL_ISOLATED_HOST:-0}" = "1" ] \\', replace: '  [ "${RESTORE_DRILL_ISOLATED_HOST:-1}" = "1" ] \\' }],
+      expect: red("restore drill refusal does not name the isolated verifier host"),
+    },
+    {
+      name: "restore-drill-offline-key-gate-defaults-on",
+      plant: [{ kind: "patch", path: "deploy/backup/restore-drill.sh", find: '  [ "${RESTORE_DRILL_UNLOCKED:-0}" = "1" ] \\', replace: '  [ "${RESTORE_DRILL_UNLOCKED:-1}" = "1" ] \\' }],
+      expect: red("restore drill refusal does not name the operator-unlocked offline key"),
+    },
+    {
+      name: "restore-drill-misses-a-logical-database",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/backup/restore-drill.sh",
+          find: "LOGICAL_DATABASES=(cms_auth cms_control cms_bank cms_classroom cms_submission cms_generator)",
+          replace: "LOGICAL_DATABASES=(cms_auth cms_control cms_bank cms_classroom cms_submission)",
+        },
+      ],
+      expect: red("restore drill does not check all six logical databases (missing cms_generator)"),
+    },
+    {
+      name: "restore-drill-drops-audit-chain",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/restore-drill.sh", find: "audit.audit_log", replace: "audit.audit_history", matches: 4 }],
+      expect: red("restore drill does not verify the audit hash chain"),
+    },
+    {
+      name: "restore-drill-drops-source-hash-comparison",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/restore-drill.sh", find: "source_sha256", replace: "source_digest", matches: 3 }],
+      expect: red("restore drill does not compare DB source_sha256 with Garage object hashes"),
+    },
+    {
+      name: "restore-drill-drops-garage-meta",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/backup/restore-drill.sh",
+          find: "  [ -d \"$restored_meta\" ] || { echo \"restore drill FAILED: garage-meta tree missing from restore\" >&2; return 1; }\n",
+          replace: "  true # garage-meta tree check removed\n",
+        },
+      ],
+      expect: red("restore drill does not verify garage-meta"),
+    },
+    {
+      name: "restore-drill-not-real-pitr",
+      plant: [{ kind: "patch", path: "deploy/backup/restore-drill.sh", find: '  timeout "$RTO_DEADLINE_SECONDS" wal-g backup-fetch "$PGDATA" LATEST\n', replace: "" }],
+      expect: red("restore drill does not perform a real PITR restore (backup-fetch + recovery target + WAL replay)"),
+    },
+    {
+      name: "restore-drill-does-not-measure-rto",
+      plant: [{ kind: "patch", path: "deploy/backup/restore-drill.sh", find: "replayed; RTO measured ${elapsed}s", replace: "replayed; elapsed ${elapsed}s" }],
+      expect: red("restore drill does not measure RTO against the deadline"),
+    },
+    {
+      name: "restore-drill-timer-not-weekly",
+      plant: [{ kind: "patch", path: "deploy/backup/cms-restore-drill.timer", find: "OnCalendar=weekly", replace: "OnCalendar=daily" }],
+      expect: red("restore drill has no weekly timer schedule"),
+    },
+    {
+      name: "restore-drill-service-runs-root",
+      plant: [{ kind: "patch", path: "deploy/backup/cms-restore-drill.service", find: "User=cms-drill", replace: "User=root" }],
+      expect: red("restore drill service does not run as an unprivileged user with EnvironmentFile"),
+    },
+    // ── fresh-install bootstrap and shared WAL-G install routine ────────────────────────────────
+    {
+      name: "db-bootstrap-unmounts-roles-sql",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - ./postgres/roles.sql:/bootstrap/roles.sql:ro\n", replace: "" }],
+      expect: red("db-bootstrap does not mount roles.sql and the service migrations"),
+    },
+    {
+      name: "bootstrap-applies-down-migration",
+      plant: [{ kind: "patch", path: "deploy/postgres/bootstrap.sh", find: "    /^-- migrate:down/ { in_up = 0; exit }\n", replace: "" }],
+      expect: red("bootstrap applies the migrate:down section"),
+    },
+    {
+      name: "bootstrap-drops-ledger",
+      plant: [{ kind: "replaceAll", path: "deploy/postgres/bootstrap.sh", find: "schema_migrations", replace: "applied_versions", matches: 4 }],
+      expect: red("bootstrap script has no migration ledger/idempotency"),
+    },
+    {
+      name: "bootstrap-role-password-in-argv",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/postgres/bootstrap.sh",
+          find: '  printf "\\\\set %s_password \'%s\'\\n" "$role" "$(sql_escape "$password")" >> "$roles_stdin"\n',
+          replace: '  args+=(-v "${role}_password=${password}")\n',
+        },
+      ],
+      expect: red("bootstrap script does not pass roles.sql variables via stdin"),
+    },
+    {
+      name: "walg-install-duplicated-in-dockerfiles",
+      plant: [{ kind: "append", path: "deploy/backup/Dockerfile", content: "\nRUN curl -fsSL https://github.com/wal-g/wal-g/releases/download/v3.0.10/wal-g.tar.gz | tar -xz\n" }],
+      expect: red("postgres and backup Dockerfiles duplicate the WAL-G download block"),
+    },
+    {
+      name: "walg-install-skips-checksum",
+      plant: [{ kind: "patch", path: "deploy/walg/install-walg.sh", find: 'echo "${WALG_SHA256}  ${SRC}" | sha256sum -c -\n', replace: 'echo "${WALG_SHA256}  ${SRC}"\n' }],
+      expect: red("the shared WAL-G install routine does not verify the pinned checksum"),
+    },
+    // ── images, hardening, healthchecks, network isolation ─────────────────────────────────────
+    {
+      name: "image-not-pinned-by-digest",
+      plant: [{ kind: "patchRegex", path: "deploy/docker-compose.yml", find: "(crowdsecurity/crowdsec:v1\\.8\\.2)@sha256:[0-9a-f]{64}", replace: "$1" }],
+      expect: red("image for crowdsec is not pinned by digest"),
+    },
+    {
+      name: "built-dockerfile-from-unpinned",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/backup/Dockerfile",
+          find: "FROM restic/restic:0.18.0@sha256:4cf4a61ef9786f4de53e9de8c8f5c040f33830eb0a10bf3d614410ee2fcb6120 AS restic",
+          replace: "FROM restic/restic:0.18.0 AS restic",
+        },
+      ],
+      expect: red("has an unpinned FROM line"),
+    },
+    {
+      name: "read-only-rootfs-dropped",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: HARDENING_ANCHOR, replace: "x-hardening: &hardening\n  restart: unless-stopped\n  cap_drop: [ALL]\n" }],
+      expect: red("does not set read_only: true"),
+    },
+    {
+      name: "capabilities-not-dropped",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: HARDENING_ANCHOR, replace: "x-hardening: &hardening\n  restart: unless-stopped\n  read_only: true\n" }],
+      expect: red("does not drop every capability (cap_drop: ALL)"),
+    },
+    {
+      name: "no-new-privileges-dropped",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "  security_opt:\n    - no-new-privileges:true\n  logging:\n", replace: "  logging:\n" }],
+      expect: red("does not set no-new-privileges:true"),
+    },
+    {
+      name: "tmpfs-not-writable-by-service-user",
       plant: [
         {
           kind: "patch",
           path: "deploy/docker-compose.yml",
-          find: "        install -m 600 /run/secrets/judge_db_password /tmp/judge.pgpass",
-          replace: "        install -m 644 /run/secrets/judge_db_password /tmp/judge.pgpass",
+          find: "      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777\n      - /run/garage-secrets:rw,noexec,nosuid,nodev,size=4m,mode=1777\n    networks: [internal, egress]\n",
+          replace: "      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=0700\n      - /run/garage-secrets:rw,noexec,nosuid,nodev,size=4m,mode=1777\n    networks: [internal, egress]\n",
         },
       ],
-      expect: red("a 0444 secret is ignored by libpq"),
+      expect: red("backup tmpfs /run/cmslearn is not writable by the non-root service user"),
     },
     {
-      name: "pgpass-in-the-environment",
+      name: "judge-cgroup-not-host",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "    cgroup: host\n    security_opt:\n      - no-new-privileges:true\n      - seccomp:unconfined\n", replace: "    security_opt:\n      - no-new-privileges:true\n      - seccomp:unconfined\n" }],
+      expect: red("judge does not set cgroup: host for nsjail accounting"),
+    },
+    {
+      name: "judge-seccomp-not-unconfined",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - no-new-privileges:true\n      - seccomp:unconfined\n", replace: "      - no-new-privileges:true\n" }],
+      expect: red("judge does not set seccomp:unconfined for nsjail clone flags"),
+    },
+    {
+      name: "service-missing-healthcheck",
       plant: [
         {
           kind: "patch",
           path: "deploy/docker-compose.yml",
-          find: "      PGPASSFILE: /tmp/api.pgpass",
-          replace: "      PGPASSFILE: /tmp/api.pgpass\n      PGPASSWORD: leaked",
+          find: "    healthcheck:\n      test: [\"CMD-SHELL\", \"wget --spider -q http://127.0.0.1:2019/config/ || exit 1\"]\n      interval: 30s\n      timeout: 5s\n      retries: 3\n      start_period: 10s\n",
+          replace: "",
         },
       ],
-      expect: red("carries a database password in the environment"),
+      expect: red("proxy has no healthcheck"),
     },
     {
-      // The shape t30 removed: the owner password back inside the backup's connection URL.
-      name: "password-in-a-connection-url",
+      name: "dependency-waits-service-started",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      gateway: { condition: service_healthy }\n", replace: "      gateway: { condition: service_started }\n" }],
+      expect: red("proxy depends on gateway with service_started even though gateway has a healthcheck"),
+    },
+    {
+      name: "judge-can-reach-the-internet",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: JUDGE_NETWORKS, replace: JUDGE_NETWORKS.replace("networks: [internal]", "networks: [internal, egress]") }],
+      expect: red("judge can reach the internet (its networks must be internal only)"),
+    },
+    {
+      name: "gateway-holds-database-credentials",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_GATEWAY_NATS_URL: nats://nats:4222\n", replace: "      CMS_GATEWAY_NATS_URL: nats://nats:4222\n      DATABASE_URL: postgres://cms_auth_app@database:5432/cms_auth\n" }],
+      expect: red("gateway holds database credentials"),
+    },
+    {
+      name: "docker-socket-mounted",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - ./Caddyfile:/etc/caddy/Caddyfile:ro\n", replace: "      - ./Caddyfile:/etc/caddy/Caddyfile:ro\n      - /var/run/docker.sock:/var/run/docker.sock\n" }],
+      expect: red("a service mounts docker.sock; zero docker.sock is the contract"),
+    },
+    {
+      name: "proxy-port-not-published",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - \"80:8080\"\n", replace: "      - \"8080:8080\"\n" }],
+      expect: red("proxy does not publish port 80"),
+    },
+    {
+      name: "edge-exemptions-drop-bouncer",
+      plant: [{ kind: "patch", path: "deploy/edge-exemptions.json", find: '"exempt_bouncer": true', replace: '"exempt_bouncer": false' }],
+      expect: red("edge-exemptions.json must keep the bouncer on and AppSec off for exempt routes"),
+    },
+    // ── t12 repairs: Caddy token syntax, step-ca init/STEPPATH/issuer, obs-apm ClickHouse ───────
+    {
+      name: "caddy-invalid-crowdsec-token",
+      plant: [{ kind: "patch", path: "deploy/Caddyfile", find: "\t\tappsec_timeout 2s\n", replace: "\t\tappsec_max_timeout 2s\n" }],
+      expect: red("Caddyfile uses an invalid crowdsec token: appsec_max_timeout"),
+    },
+    {
+      name: "caddy-appsec-timeout-missing",
+      plant: [{ kind: "patch", path: "deploy/Caddyfile", find: "\t\tappsec_timeout 2s\n", replace: "" }],
+      expect: red("Caddyfile does not set the AppSec timeout (appsec_timeout)"),
+    },
+    {
+      name: "step-ca-provisioner-update-bad-flag",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/step-ca/init.sh",
+          find: 'step ca provisioner update "$PROVISIONER_NAME" \\\n  --ca-config "$CA_CONFIG" \\\n',
+          replace: 'step ca provisioner update "$PROVISIONER_NAME" \\\n  --ca-config "$CA_CONFIG" \\\n  --provisioner-password-file "$PROVISIONER_PASSWORD_FILE" \\\n',
+        },
+      ],
+      expect: red("step-ca bootstrap uses a nonexistent provisioner update flag"),
+    },
+    {
+      name: "step-ca-provisioner-update-no-ca-config",
+      plant: [{ kind: "patch", path: "deploy/step-ca/init.sh", find: '  --ca-config "$CA_CONFIG" \\\n', replace: "  --ca-config /tmp/ca.json \\\n" }],
+      expect: red("step-ca bootstrap does not pass --ca-config to provisioner update"),
+    },
+    {
+      name: "step-ca-volume-not-at-home-step",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - step-ca-data:/home/step\n      - ./step-ca/init.sh:/usr/local/bin/step-ca-init.sh:ro\n", replace: "      - step-ca-data:/var/lib/step\n      - ./step-ca/init.sh:/usr/local/bin/step-ca-init.sh:ro\n" }],
+      expect: red("step-ca data volume is not mounted at /home/step for USER step"),
+    },
+    {
+      name: "step-ca-steppath-mismatch",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      STEPPATH: /home/step\n", replace: "      STEPPATH: /var/lib/step\n" }],
+      expect: red("step-ca STEPPATH does not match the image's /home/step working directory"),
+    },
+    {
+      name: "step-ca-health-root-path-wrong",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '"--root", "/home/step/certs/root_ca.crt"', replace: '"--root", "/var/lib/step/certs/root_ca.crt"' }],
+      expect: red("step-ca healthcheck does not use the /home/step root certificate path"),
+    },
+    {
+      name: "issue-certs-masks-issuance-failure",
+      plant: [{ kind: "patch", path: "deploy/step-ca/issue-certs.sh", find: '    issue_one "$service"\n', replace: '    issue_one "$service" || printf \'issuance failed\\n\'\n' }],
+      expect: red("issue-certs.sh masks issuance failures instead of aborting"),
+    },
+    {
+      name: "issue-certs-does-not-chown",
+      plant: [{ kind: "patch", path: "deploy/step-ca/issue-certs.sh", find: '  chown -R "${SERVICE_UID}:${SERVICE_GID}" "$dir"\n', replace: "" }],
+      expect: red("issue-certs.sh does not chown leaf certificates to the service uid"),
+    },
+    {
+      name: "issue-certs-wrong-ca-home",
+      plant: [{ kind: "append", path: "deploy/step-ca/issue-certs.sh", content: "\n# legacy home /var/lib/step\n" }],
+      expect: red("issue-certs.sh uses the wrong step-ca home path"),
+    },
+    {
+      name: "step-ca-issuer-missing-chown-capability",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "    cap_add:\n      - CHOWN\n    environment:\n      STEP_CA_URL: https://step-ca:9000\n", replace: "    environment:\n      STEP_CA_URL: https://step-ca:9000\n" }],
+      expect: red("step-ca-issuer does not add back the capability its job needs: CHOWN"),
+    },
+    {
+      name: "step-ca-issuer-extra-capability",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "    cap_add:\n      - CHOWN\n    environment:\n      STEP_CA_URL: https://step-ca:9000\n", replace: "    cap_add:\n      - CHOWN\n      - SYS_ADMIN\n    environment:\n      STEP_CA_URL: https://step-ca:9000\n" }],
+      expect: red("step-ca-issuer adds back unexpected capability: SYS_ADMIN"),
+    },
+    {
+      name: "obs-apm-traces-not-exported-to-clickhouse",
+      plant: [{ kind: "replaceAll", path: "deploy/obs-apm/signoz-otel-collector.yaml", find: "clickhouse:9000", replace: "clickhouse:9999", matches: 3 }],
+      expect: red("obs-apm collector does not export traces to ClickHouse (clickhousetraces)"),
+    },
+    {
+      name: "obs-apm-collector-missing-clickhouse-credentials",
+      plant: [{ kind: "replaceAll", path: "deploy/obs-apm/signoz-otel-collector.yaml", find: "${env:CLICKHOUSE_PASSWORD}", replace: "static-password", matches: 3 }],
+      expect: red("obs-apm collector is missing ClickHouse credentials"),
+    },
+    {
+      name: "obs-apm-signoz-not-wired-to-clickhouse",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      SIGNOZ_TELEMETRYSTORE_PROVIDER: clickhouse\n", replace: "      SIGNOZ_TELEMETRYSTORE_PROVIDER: postgres\n" }],
+      expect: red("obs-apm SigNoz is not wired to ClickHouse (SIGNOZ_TELEMETRYSTORE_CLICKHOUSE_DSN)"),
+    },
+    {
+      name: "obs-apm-schema-migrator-not-wired",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "exec /signoz-schema-migrator sync --dsn", replace: "exec /signoz-schema-migrator migrate --dsn" }],
+      expect: red("obs-apm schema migrations are not wired (signoz-schema-migrator)"),
+    },
+    {
+      name: "signoz-does-not-wait-for-schema-migrations",
+      plant: [{ kind: "replaceAll", path: "deploy/docker-compose.yml", find: "signoz-schema-migrator: { condition: service_completed_successfully }", replace: "signoz-schema-migrator: { condition: service_started }", matches: 3 }],
+      expect: red("signoz does not wait for schema migrations"),
+    },
+    {
+      name: "retention-verification-removed",
+      plant: [{ kind: "replaceAll", path: "deploy/obs-apm/apply-retention.sh", find: "system.tables", replace: "system.parts", matches: 4 }],
+      expect: red("signoz-retention does not verify system.tables TTL after applying retention.sql"),
+    },
+    {
+      name: "retention-accepts-wrong-ttl",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/obs-apm/apply-retention.sh",
+          find: '  if ! printf \'%s\' "$ddl" | grep -Eq "TTL .*INTERVAL ${days} DAY|TTL .*toIntervalDay\\(${days}\\)"; then\n',
+          replace: "  if false; then\n",
+        },
+      ],
+      expect: red("retention verification accepted a missing TTL"),
+    },
+    // ── t12 repairs: backup meta snapshot, retention flags, drill env, healthchecks ─────────────
+    {
+      name: "garage-meta-copied-live",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/restic-garage.sh", find: "meta snapshot", replace: "meta copy", matches: 2 }],
+      expect: red("Garage metadata is copied live without a consistent meta snapshot"),
+    },
+    {
+      name: "backup-dockerfile-missing-garage-cli",
+      plant: [{ kind: "patch", path: "deploy/backup/Dockerfile", find: "COPY --from=garage /garage /usr/local/bin/garage\n", replace: "COPY --from=garage /bin/true /usr/local/bin/garage\n" }],
+      expect: red("backup does not wire the garage CLI for a consistent meta snapshot"),
+    },
+    {
+      name: "backup-compose-missing-garage-config",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - garage-meta:/var/lib/garage/meta:ro\n      - garage-snapshots:/var/lib/garage/snapshots:ro\n      - ./garage/garage.toml:/etc/garage/garage.toml:ro\n", replace: "      - garage-meta:/var/lib/garage/meta:ro\n      - garage-snapshots:/var/lib/garage/snapshots:ro\n" }],
+      expect: red("backup does not wire the garage CLI for a consistent meta snapshot"),
+    },
+    {
+      name: "backup-compose-missing-garage-secret",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - garage_rpc_secret\n      - garage_admin_token\n", replace: "      - garage_admin_token\n" }],
+      expect: red("backup does not wire the garage CLI for a consistent meta snapshot"),
+    },
+    {
+      name: "walg-delete-before-without-find-full",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/wal-g-basebackup.sh", find: "delete before FIND_FULL", replace: "delete before", matches: 2 }],
+      expect: red("WAL-G delete before does not use FIND_FULL"),
+    },
+    {
+      name: "walg-monthly-day-one-only",
+      plant: [{ kind: "patch", path: "deploy/backup/wal-g-basebackup.sh", find: '  if [ "${RUN_MONTHLY:-0}" = "1" ]; then\n', replace: '  if [ "$(date -u +%d)" = "01" ]; then\n' }],
+      expect: red("monthly WAL-G archive only runs on day 01 and can skip a month"),
+    },
+    {
+      name: "backup-monthly-marker-missing",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/run.sh", find: "last-monthly", replace: "last-month", matches: 1 }],
+      expect: red("monthly archive detection does not use the last-monthly marker"),
+    },
+    {
+      name: "backup-lock-held-across-sleep",
+      plant: [{ kind: "patch", path: "deploy/backup/run.sh", find: '  ) 9>"$LOCK_FILE"\n', replace: "  )\n" }],
+      expect: red("backup holds the single-flight lock across idle sleep"),
+    },
+    {
+      name: "backup-oneshot-skips-when-locked",
+      plant: [{ kind: "patch", path: "deploy/backup/run.sh", find: "  if take_backup 1; then\n", replace: "  if take_backup; then\n" }],
+      expect: red("backup one-shot mode silently skips when the lock is held"),
+    },
+    {
+      name: "restore-drill-cleanup-keeps-garage-restore",
+      plant: [{ kind: "patch", path: "deploy/backup/restore-drill.sh", find: '    *) rm -rf "$GARAGE_RESTORE_DIR" ;;\n', replace: "    *) true ;;\n" }],
+      expect: red("restore drill cleanup does not remove GARAGE_RESTORE_DIR"),
+    },
+    {
+      name: "restore-drill-preflight-env-check-removed",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/restore-drill.sh", find: "require_drill_env", replace: "require_env", matches: 3 }],
+      expect: red("restore drill preflight does not check its required environment"),
+    },
+    {
+      name: "restore-drill-preflight-does-not-name-walg-prefix",
+      plant: [{ kind: "patch", path: "deploy/backup/restore-drill.sh", find: '  : "${WALG_S3_PREFIX:?restore drill refused: WALG_S3_PREFIX is required}"\n', replace: '  : "${WALG_S3_PREFIX:-}"\n' }],
+      expect: red("restore drill preflight refusal does not name WALG_S3_PREFIX"),
+    },
+    {
+      name: "restore-drill-service-hardcodes-unlocked",
+      plant: [{ kind: "append", path: "deploy/backup/cms-restore-drill.service", content: "Environment=RESTORE_DRILL_UNLOCKED=1\n" }],
+      expect: red("restore drill service hardcodes RESTORE_DRILL_UNLOCKED=1"),
+    },
+    {
+      name: "bootstrap-skips-role-check",
+      plant: [{ kind: "patch", path: "deploy/postgres/bootstrap.sh", find: "partial role set", replace: "incomplete roles" }],
+      expect: red("bootstrap script does not check all roles before applying roles.sql"),
+    },
+    {
+      name: "judge-missing-healthcheck",
       plant: [
         {
           kind: "patch",
           path: "deploy/docker-compose.yml",
-          find: "      DATABASE_URL: postgres://${POSTGRES_USER:-cmslearn}@database:5432/${POSTGRES_DB:-cmslearn}",
-          replace:
-            "      DATABASE_URL: postgres://${POSTGRES_USER:-cmslearn}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@database:5432/${POSTGRES_DB:-cmslearn}",
+          find: '    healthcheck:\n      test: ["CMD-SHELL", "pgrep -f /usr/local/bin/cms_judge >/dev/null"]\n      interval: 30s\n      timeout: 5s\n      retries: 3\n      start_period: 20s\n',
+          replace: "",
         },
       ],
-      expect: red("carries a password in a connection URL"),
+      expect: red("judge has no healthcheck"),
+    },
+    // ── t17 repairs: fail-closed Caddy and writable Garage metadata snapshot path ───────────────
+    {
+      name: "garage-snapshots-dir-not-configured",
+      plant: [{ kind: "patch", path: "deploy/garage/garage.toml", find: 'metadata_snapshots_dir = "/var/lib/garage/snapshots"\n', replace: "" }],
+      expect: red("garage.toml does not set metadata_snapshots_dir to a writable path"),
+    },
+    {
+      name: "garage-snapshots-volume-read-only-for-garage",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - garage-snapshots:/var/lib/garage/snapshots\n", replace: "      - garage-snapshots:/var/lib/garage/snapshots:ro\n" }],
+      expect: red("garage snapshot directory is not on a writable volume for garage"),
+    },
+    {
+      name: "backup-mounts-garage-snapshots-writable",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - garage-snapshots:/var/lib/garage/snapshots:ro\n", replace: "      - garage-snapshots:/var/lib/garage/snapshots\n" }],
+      expect: red("backup does not mount the garage snapshot directory read-only"),
+    },
+    {
+      name: "backup-missing-garage-snapshots-env",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      GARAGE_SNAPSHOTS_DIR: /var/lib/garage/snapshots\n", replace: "" }],
+      expect: red("backup does not configure GARAGE_SNAPSHOTS_DIR"),
+    },
+    {
+      name: "restic-omits-garage-snapshots-dir",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/restic-garage.sh", find: '"$GARAGE_SNAPSHOTS_DIR"', replace: '"$GARAGE_DATA_DIR"', matches: 2 }],
+      expect: red("Garage meta snapshot directory is not included in the restic snapshot"),
+    },
+    {
+      name: "restore-drill-does-not-verify-garage-snapshots",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/restore-drill.sh", find: '-d "$restored_snapshots"', replace: '-d "$restored_data"', matches: 1 }],
+      expect: red("restore drill does not verify the garage snapshot directory"),
     },
   ],
 };

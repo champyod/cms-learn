@@ -25,6 +25,7 @@ struct CandidatePlan {
   std::string setting;
   std::string setting_names;
   std::string why_distinct;
+  std::vector<std::string> topics_used;
   std::string plan_json;
   ModelCall call;
 };
@@ -44,7 +45,7 @@ struct CandidateRecord {
 /// @param completion The answer, and the call facts that produced it.
 /// @return The candidate, or one refusal naming every fact the answer is missing or has wrong: a blank
 /// approach, concept, setting, setting names or distinctive mark, a blank intended complexity, no boolean
-/// `fits_bounds`, or an answer that is not a JSON object.
+/// `fits_bounds`, no `topics_used` array of non-blank topic names, or an answer that is not a JSON object.
 [[nodiscard]] auto parse_candidate(const Completion& completion) -> Result<CandidatePlan>;
 
 /// @brief Renders one candidate as the block step 2 reads: its approach, its cost, its fit and the plan itself.
