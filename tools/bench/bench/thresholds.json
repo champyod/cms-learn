@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "description": "Wave 6 k6 load/soak thresholds from docs/architecture/backend-spec.md section 8 and ADR 0085. The read and submit scripts must assert these exact numbers; the static gate fails when a script weakens one.",
+  "vus": 100,
+  "duration": "30m",
+  "read": {
+    "p95_ms": 50,
+    "p99_ms": 120
+  },
+  "submit_ack": {
+    "p99_ms": 250
+  },
+  "error_rate_exclusive": 0.001,
+  "smoke": {
+    "vus": 5,
+    "duration": "30s"
+  },
+  "fail_strategy": "k6 thresholds exit 99 when one is breached"
+}

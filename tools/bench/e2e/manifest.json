@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "description": "Contract the live E2E harness checks: six logical databases with least-privilege roles, step-ca 24h mTLS, seven NATS JetStream streams, Valkey cache namespaces and TTLs, Garage S3 object store.",
+  "databases": [
+    {"service": "auth", "database": "cms_auth", "migrator": "cms_auth_migrator", "app": "cms_auth_app", "connection_limit": 20, "statement_timeout": "5s"},
+    {"service": "control", "database": "cms_control", "migrator": "cms_control_migrator", "app": "cms_control_app", "connection_limit": 10, "statement_timeout": "10s"},
+    {"service": "bank", "database": "cms_bank", "migrator": "cms_bank_migrator", "app": "cms_bank_app", "connection_limit": 20, "statement_timeout": "10s"},
+    {"service": "classroom", "database": "cms_classroom", "migrator": "cms_classroom_migrator", "app": "cms_classroom_app", "connection_limit": 15, "statement_timeout": "15s"},
+    {"service": "submission", "database": "cms_submission", "migrator": "cms_submission_migrator", "app": "cms_submission_app", "connection_limit": 25, "statement_timeout": "10s"},
+    {"service": "generator", "database": "cms_generator", "migrator": "cms_generator_migrator", "app": "cms_generator_app", "connection_limit": 8, "statement_timeout": "30s"}
+  ],
+  "audit_writer": {"role": "cms_control_audit_writer", "connection_limit": 4},
+  "streams": [
+    "CMS_JUDGE_JOBS", "CMS_JUDGE_EVENTS", "CMS_CONTROL_EVENTS", "CMS_DOMAIN_EVENTS",
+    "CMS_GENERATOR_JOBS", "CMS_GENERATOR_CANCEL", "CMS_DLQ"
+  ],
+  "nats_headers": ["Nats-Msg-Id", "traceparent", "x-request-id", "x-cms-proto-type"],
+  "mtls": {"cert_ttl_hours": 24, "reload": "grpc FileWatcherCertificateProvider", "docker_sock": false},
+  "valkey": {
+    "maxmemory_policy": "allkeys-lfu",
+    "namespaces": {
+      "bank.task": 300,
+      "bank.track": 300,
+      "control.snapshot": 300,
+      "auth.jwks": 3600,
+      "classroom.meta": 300
+    }
+  },
+  "garage": {"s3_api_port": 3900, "bucket": "cms-learn"}
+}

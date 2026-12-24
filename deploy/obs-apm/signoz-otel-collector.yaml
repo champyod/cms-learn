@@ -1,0 +1,51 @@
+# SigNoz OTel collector: OTLP in, ClickHouse out (signoz collector image, not stock contrib).
+# DSNs include the mounted ClickHouse password through the env provider.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+    spike_limit_mib: 64
+  batch:
+    timeout: 5s
+    send_batch_size: 1024
+
+exporters:
+  clickhousetraces:
+    datasource: tcp://signoz:${env:CLICKHOUSE_PASSWORD}@clickhouse:9000/signoz_traces
+    retry_on_failure:
+      enabled: true
+    sending_queue:
+      enabled: true
+      queue_size: 100
+  signozclickhousemetrics:
+    dsn: tcp://signoz:${env:CLICKHOUSE_PASSWORD}@clickhouse:9000/signoz_metrics
+  clickhouselogsexporter:
+    dsn: tcp://signoz:${env:CLICKHOUSE_PASSWORD}@clickhouse:9000/signoz_logs
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [clickhousetraces]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [signozclickhousemetrics]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [clickhouselogsexporter]

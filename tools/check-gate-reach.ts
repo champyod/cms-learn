@@ -28,6 +28,18 @@ const MANUAL_TOOLS: readonly { name: string; reason: string }[] = [
     name: "render-assets.sh",
     reason: "renders the committed rasters from the SVG masters after a design change; run by hand (tools/README.md)",
   },
+  {
+    name: "check-live-wave2.sh",
+    reason: "Wave 2 live PostgreSQL harness: runs by hand against a scratch cluster for the Wave 2 join proof",
+  },
+  {
+    name: "check-live-wave3.sh",
+    reason: "Wave 3 live PostgreSQL harness: runs by hand against a scratch cluster for the Wave 3 join proof",
+  },
+  {
+    name: "check-live-wave4.sh",
+    reason: "Wave 4 live PostgreSQL harness: runs by hand against a scratch cluster for the Wave 4 join proof",
+  },
 ];
 
 interface Options {

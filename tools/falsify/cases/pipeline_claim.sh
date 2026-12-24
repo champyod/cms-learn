@@ -39,7 +39,7 @@ done
 pg_cluster_prepare "$work" >/dev/null || fail "the cluster cannot be handed to the postgres user"
 pg_cluster_init "$work" >/dev/null 2>&1 || fail "initdb failed"
 pg_cluster_start "$work" "$port" "$work/pg.log" >/dev/null 2>&1 || fail "the scratch cluster did not start"
-psql -X -h "$work" -p "$port" -U postgres -q -f "$root/deploy/roles.sql" >/dev/null 2>&1
+psql -X -h "$work" -p "$port" -U postgres -q -f "$root/deploy/postgres/roles.sql" >/dev/null 2>&1
 createdb -h "$work" -p "$port" -U postgres claim_proof >/dev/null 2>&1
 PGHOST="$work" PGPORT="$port" PGDATABASE=claim_proof PGUSER=postgres \
   bash "$root/tools/apply-plan.sh" >/dev/null 2>&1 || fail "the schema did not apply"

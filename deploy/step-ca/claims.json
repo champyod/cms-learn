@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "description": "Internal mTLS contract (ADR 0084, backend-spec section 4). The CA config is generated at runtime by init.sh; no key material is tracked.",
+  "leaf_ttl_hours": 24,
+  "renew_interval_hours": 12,
+  "claims": {
+    "minTLSCertDuration": "5m",
+    "defaultTLSCertDuration": "24h",
+    "maxTLSCertDuration": "24h"
+  },
+  "services": {
+    "gateway": "cms-gateway",
+    "auth": "cms-auth",
+    "control": "cms-control",
+    "bank": "cms-bank",
+    "classroom": "cms-classroom",
+    "submission": "cms-submission",
+    "judge": "cms-judge",
+    "generator": "cms-generator"
+  }
+}

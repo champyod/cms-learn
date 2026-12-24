@@ -1,0 +1,25 @@
+# Trivy configuration for the Wave 6 supply-chain gate (backend-spec section 8, ADR 0085).
+# Run through tools/bench/supply-chain/trivy-scan.sh; the wrapper adds the pinned scanner image and
+# separates "scanner could not run" (blocked, 77) from "scanner reported a finding" (1).
+scan:
+  scanners:
+    - vuln
+    - secret
+    - misconfig
+  severity:
+    - HIGH
+    - CRITICAL
+  skip-dirs:
+    - .git
+    - node_modules
+    - build
+  skip-files:
+    - "**/tools/bench/supply-chain/sbom/*.json"
+vulnerability:
+  ignore-unfixed: true
+exit-code: 1
+timeout: 15m
+misconfiguration:
+  scanners:
+    - dockerfile
+    - kubernetes

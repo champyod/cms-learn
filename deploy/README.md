@@ -1,194 +1,207 @@
-# deploy/ — one server, and the contract that keeps it safe
+# deploy/ — single-server deployment contract
 
-Everything here is a **container**; nothing is installed on the host. The two host interactions that
-are allowed are read-only mounts (`/proc`, `/sys`, `/`) and the cgroup tree `isolate` needs.
+This directory is the deployment contract for the C++26 backend (`docs/architecture/backend-spec.md`
+section 8, ADR 0084, ADR 0085). Every runtime service is a container; third-party images are pinned
+by digest in `docker-compose.yml`, and built services build from digest-pinned Dockerfile bases.
+`tools/check-deploy.sh` asserts every rule below on the real compose file and exercises executable
+contract tests (guard matrix, issuance smoke, bootstrap SQL, backup failure path, health markers,
+manifest hash check); the falsification cases in `tools/falsify/cases/deploy.ts` prove the gate bites.
 
-`tools/check-deploy.sh` asserts the contract below on every push, and
-`tools/falsify/cases/deploy.ts` proves the gate can fail. If you change a port, a network, an image tag
-or the Caddyfile, run both.
+## Topology
 
-## How `docker-compose.yml` is produced
-
-`docker-compose.yml` is generated. It is never edited by hand.
-
-```
-release.toml                     what runs — the version and, per image, its kind
-deploy/stack.template.yml        the shape — services, networks, and why each one exists
-        │
-        └── tools/render-stack.ts ──→ deploy/docker-compose.yml
-```
-
-`release.toml` declares each image as one of three kinds:
-
-| Kind | Carries | Renders as | Meaning |
-|---|---|---|---|
-| `pinned` | `ref` + `digest` | `ref@digest` | a registry image; the digest is what runs |
-| `built` | `ref` + `context` | `ref:${TAG:-dev}` | built from a Dockerfile in this repository |
-| `unpublished` | `ref` | `ref:${TAG:-dev}` | an image neither built here nor pinned by digest, so a release that contains one is not deployable |
-
-```bash
-bun run tools/render-stack.ts          # write docker-compose.yml
-bun run check:stack                    # verify the committed file is what the sources produce
-bun run check:stack:falsify            # prove that check can fail
-```
-
-`bun run gate:deploy` runs the stack gate before the contract gate, so a hand edit is reported as drift
-with a line number instead of being silently reverted on the next render.
-
-## How an upgrade runs
-
-One command, run by the operator on the server with the release tag checked out, and it either finishes
-or leaves the previous release serving. CI builds and tests the tree but holds no route to the server
-(F-068), so the tag and the checkout are the only things that travel to it:
-
-```bash
-make upgrade          # tools/upgrade.sh
-```
-
-| Order | Step | What it refuses to proceed past |
+| Service | Image / build | Role |
 |---|---|---|
-| 1 | the committed stack is what the sources render | a hand-edited `docker-compose.yml`, or a release whose `release.toml` disagrees with it |
-| 2 | the previous release is recorded | — (nothing to refuse; this is what a rollback needs) |
-| 3 | `compose pull --ignore-buildable` | an image that cannot be fetched at the digest the release names |
-| 4 | `compose --profile migrate run --rm schema` | a plan whose digests do not match `deploy/plan/CHECKSUMS`, or a migration the database rejects |
-| 5 | `compose up -d --wait` | a container that does not become healthy |
-| 6 | `GET https://$DOMAIN/healthz` | a release that starts but does not serve |
+| `proxy` | built from `deploy/proxy` (Caddy 2.11.7 + CrowdSec bouncer + appsec + rate limit) | TLS 1.3, CSP/HSTS, CrowdSec bouncer + AppSec |
+| `crowdsec` | `crowdsecurity/crowdsec:v1.8.2` | LAPI, inline `crowdsecurity/appsec-virtual-patching` on 7422 |
+| `step-ca` | `smallstep/step-ca:0.29.0` (runs as USER step in /home/step) | runtime-initialized CA, 24h leaf claims |
+| `step-ca-issuer` | `smallstep/step-ca:0.29.0` (adds CHOWN) | per-service leaf issuance every 12h |
+| `garage` | `dxflrs/garage:v2.1.0` | S3 object store on 3900, v2 replication/consistency config |
+| `valkey` | `valkey/valkey:9.0.3` | shared read cache, `allkeys-lfu`, ACL file |
+| `nats` | `nats:2.12.2-alpine` | JetStream over the 7 streams in `nats/streams.json` |
+| `database` | built from `deploy/postgres` (PostgreSQL 18.6 + WAL-G 3.0.10) | 6 logical databases, WAL archiving |
+| `db-bootstrap` | built from `deploy/postgres`, profile `bootstrap` | applies `roles.sql` + `migrate:up` per service |
+| `obs-guard` | `busybox:1.37.0` | fail-loud `COMPOSE_PROFILES` guard; every service waits for exit 0 |
+| `backup` | built from `deploy/backup` (WAL-G 3.0.10 + restic 0.18.0 + garage CLI) | Garage meta snapshot + data/meta restic snapshot, WAL-G base backup |
+| `gateway`, `judge`, `generator` | built from `deploy/services` with `SERVICE=<name>` | real CMake executable targets |
+| `auth`, `control`, `bank`, `classroom`, `submission` | defined in compose, build fails loudly | library-only today: no executable target yet (documented gap) |
+| obs-lean | `victoriametrics:v1.130.0`, `victoria-logs:v1.35.0`, `victoria-traces:v0.9.0`, `grafana:13.3.0`, `otel-collector-lean` | <= 2.5 GiB RAM, 14d logs/traces, 30d metrics |
+| obs-apm | `signoz:v0.144.0`, `clickhouse-server:25.8`, `signoz-otel-collector:v0.144.0`, `signoz-schema-migrator:v0.144.0`, `signoz-retention`, `otel-collector-apm` | <= 8 GiB RAM, 14d logs/traces, 30d metrics |
 
-Nothing is replaced before step 5, so a failure in 1–4 costs a pull and nothing else. A failure in 5 or
-6 restores `deploy/.previous-compose.yml`, which is the stack that was running before this command
-started; the two record files are gitignored because they describe this server, not the repository.
+### Service buildability (honest state)
 
-`bun run check:upgrade` drives the script with stubbed `docker`, `bun`, `curl` and `sleep`, so the order
-and the rollback are asserted without a daemon or an image; `bun run check:upgrade:falsify` breaks the
-script six ways — no health gate, a rollback that does nothing, no rollback when the switch fails,
-migration after switch, no release record, a swallowed migration failure — and requires the gate to
-name each one.
+`deploy/services/targets.json` is the source of truth: only `gateway` (`cms_gateway_server`),
+`judge` (`cms_judge_worker`), and `generator` (`cms_generate_daemon`) have executable CMake targets.
+`auth`, `control`, `bank`, `classroom`, and `submission` build libraries and tests only; their
+Dockerfile branch exits with a named gap instead of producing an image with nothing runnable.
+`tools/check-deploy.sh` asserts the Dockerfile maps to the real targets and keeps the gap explicit.
 
-## The contract
+## Observability profiles
 
-| # | Invariant | Why it is a gate and not a comment |
-|---|---|---|
-| 1 | Only `proxy` publishes a port on a public interface (80/443) | every other leak is a service nobody hardened |
-| 2 | `database` and `grafana` bind `127.0.0.1` only | operator access through an SSH tunnel, not the internet |
-| 3 | Network `internal` is `internal: true` | no gateway means no egress, enforced by the runtime |
-| 4 | `judge` is attached to internal networks only | a submission cannot fetch a payload or exfiltrate |
-| 5 | Every third-party image is pinned by digest, from `release.toml` | the thing tested is the thing that runs |
-| 6 | Every service runs with a read-only root filesystem, drops every capability, adds back exactly the ones its job needs, and sets `no-new-privileges` — the judge too, beside its documented seccomp exception | a service that can write its own rootfs can replace the binary it runs; Docker's default capability set is authority nobody asked for (ADR 0060) |
-| 7 | Every writable path inside a container is a named volume or a bounded tmpfs, and every bind mount is read-only except the judge's cgroup tree | a read-only rootfs with an unnamed writable directory is a promise, not a boundary |
-| 8 | Every service has a memory, CPU and process limit | one service's leak or fork bomb must not take the machine from the rest |
-| 9 | Caddy validates the Caddyfile **with the binary that will run it** | a config that only parses in the docs is not a config |
-| 10 | Prometheus config parses for the pinned Prometheus | same reason |
+`COMPOSE_PROFILES` selects exactly one profile: `obs-lean` or `obs-apm` (default in
+`.env.example`: `obs-lean`). `deploy/obs-guard.sh` runs as the one-shot `obs-guard` service with
+`restart: "no"`; every other service declares
+`depends_on: { obs-guard: { condition: service_completed_successfully } }`, so both profiles, an
+unknown entry, or an empty value in production aborts startup instead of leaving a half-started
+stack. The profile guard and its exact refusal messages are asserted by `tools/check-deploy.sh`.
 
-## First boot (one command)
+`deploy/observability.json` is the single source of truth for each profile's memory budget
+(2684354560 bytes for `obs-lean`, 8589934592 bytes for `obs-apm`) and retention (14d logs/traces,
+30d metrics). The gate sums compose memory limits against the budget and checks the retention:
+`-retentionPeriod` on VictoriaMetrics (30d metrics), VictoriaLogs (14d logs), VictoriaTraces
+(14d traces); `obs-apm/retention.yaml` plus `obs-apm/retention.sql` applied by `signoz-retention`.
 
-```bash
-make first-run          # tools/first-run.sh
-```
+Each profile has its own OTel collector, reached through the `otel-collector` network alias on 4317:
 
-It renders the stack, generates the secrets the roles read, creates the roles, applies the plan, starts
-CrowdSec, installs the in-band CRS rules, obtains the bouncer key, brings every service up and waits
-for `https://$DOMAIN/healthz` to answer. Running it twice converges: it never rewrites a secret, never
-replaces an existing bouncer, and the plan is idempotent.
+- `otel/collector-lean.yaml`: metrics -> `victoriametrics:8428`, logs -> `victorialogs:9428`,
+  traces -> `victoriatraces:10428` (separate pipelines, one backend per signal).
+- Both collectors expose the OTel health_check extension on 13133; the contrib image has no shell, so
+  its compose healthcheck runs the collector binary's `validate --config` check. `judge` runs a
+  `pgrep` healthcheck (procps installed in the service image), `signoz-otel-collector` probes its
+  13133 port with bash, and `step-ca-issuer` checks issued cert files.
+- `otel/collector-apm.yaml`: metrics/logs/traces -> `signoz-otel-collector:4317`; the SigNoz
+  collector (`signoz/signoz-otel-collector:v0.144.0`) exports `clickhousetraces`,
+  `signozclickhousemetrics`, and `clickhouselogsexporter` to ClickHouse (`signoz_traces`,
+  `signoz_metrics`, `signoz_logs`), with `signoz-schema-migrator:v0.144.0` creating the tables before
+  SigNoz starts. `signoz-retention` runs `apply-retention.sh`: it applies `retention.sql`, then checks
+  every table in `system.tables` and `SHOW CREATE TABLE` for the 14d/30d TTL, failing when a table is
+  missing or the TTL is wrong.
 
-The facts it cannot invent are the operator's: `DOMAIN`, `ACME_EMAIL`, `AGE_PUBLIC_KEY` and
-`CMSLEARN_BOOTSTRAP_ADMIN`. Every one that is missing is named in a single refusal, together with an
-unpublished image in `release.toml` or a host without docker, before anything on the host is changed:
+Accepted residual: CrowdSec Hub rules are fetched from the Hub at container start (the `cscli`
+version does not support per-item version pins); the engine image is pinned by digest and the rule
+set is restricted to `crowdsecurity/appsec-virtual-patching` + the Caddy collection.
 
-```bash
-cp deploy/.env.example deploy/.env
-cp deploy/host.env.example deploy/host.env
-chmod 600 deploy/.env deploy/host.env
-```
+## Edge and WAF exemptions
 
-`host.env` is gitignored: it carries the seal key and belongs to this server only. The seal key is
-exactly 32 characters — the seal uses those 32 bytes as its key — and `openssl rand -base64 24`
-produces exactly that. The earlier documented `openssl rand -base64 32` produced 44 characters: the
-shipped images refused it because their exact-32 rule was right, and both this documentation and the
-host config's "at least 32" check were the places that disagreed with it. The backup key is generated
-on your machine, never here (`age-keygen -o cms-learn-backup.key`); its public half is
-`AGE_PUBLIC_KEY`.
+Caddy runs the CrowdSec LAPI bouncer (`crowdsec` directive) and the separate body-inspection AppSec
+handler (`appsec` directive) from `hslatman/caddy-crowdsec-bouncer` v0.14.1. The global block sets
+`enable_hard_fails` and `appsec_timeout 2s` (its real Caddyfile tokens; `appsec_max_timeout` is
+rejected) and deliberately does **not** set `appsec_fail_open`: the plugin defaults to fail closed,
+and the bare flag would turn AppSec failures into fail-open. Non-exempt routes run both handlers in order (`order crowdsec first`,
+`order appsec after crowdsec`). Hidden paths (`/.*`, `/wp-login.php`, `/xmlrpc.php`) answer 404 in
+their own `handle @hidden` block placed before the catch-all so they cannot be shadowed. The AppSec
+rule set is scoped to `crowdsecurity/appsec-virtual-patching` (never blanket `crowdsecurity/crs`).
 
-Everything else is generated once and recorded where its reader is: role passwords in
-`deploy/secrets/<service>.pgpass` (mode 600, mounted only into that service), the CrowdSec bouncer key
-and the operator-visible passwords in `deploy/.env`, and the seal key in `deploy/host.env`. A role that
-exists without its file is refused rather than given a new password, because the old one cannot be
-recovered.
+`deploy/edge-exemptions.json` and the `@exempt_*` matchers in `Caddyfile` define the only routes
+that skip AppSec body inspection: source upload (`POST /submissions`, `POST /api/v1/submissions*`),
+roster CSV import, and task statement / announcement authoring. Those routes **still run the
+bouncer** (`crowdsec`), and carry compensating controls: body-size caps (1 MiB source/authoring,
+2 MiB CSV), per-IP rate limits, and gateway-side MIME/UTF-8 validation plus HTML/MathML sanitization.
 
-DNS comes first: an A/AAAA record for `DOMAIN` must point at this box before Caddy can issue a
-certificate. The first run waits for the health endpoint, so a missing record is a named failure, not a
-stack that looks up but does not serve.
+## Internal PKI
 
-Verify what it started:
+No CA config or key material is tracked. `deploy/step-ca/claims.json` records the contract
+(24h leaf TTL, 12h renewal, one identity `cms-<service>` per service). The image runs as `USER step`
+(uid 1000) with `/home/step` as its home and volume; compose mounts `step-ca-data:/home/step` and
+sets `STEPPATH=/home/step`. `step-ca` runs `step-ca/init.sh`: on first start it runs `step ca init`
+with DNS names `step-ca` and `127.0.0.1` (so the local healthcheck verifies), updates the
+`cms-services` provisioner claims directly in the local config with
+`step ca provisioner update ... --ca-config /home/step/config/ca.json --x509-min-dur 5m
+--x509-default-dur 24h --x509-max-dur 24h` (no admin API call, no nonexistent flags), then starts
+`step-ca`. `step-ca-issuer` waits for health, adds only `cap_add: [CHOWN]` so it can chown leaves to
+uid 10001, issues each service's leaf with `step ca certificate ... --not-after 24h`, writes it to
+that service's own volume (`step-ca-cert-<service>`), and repeats every 12h. A failed issuance
+aborts the pass loudly (no masked `|| printf`); the gate smoke runs the script as root in a
+container with `SERVICE_UID=10001` and proves `tls.key` is owned `10001:10001` and readable by that
+uid. Each service mounts only its own volume read-only at `/var/lib/cms-learn/tls`, declares
+`CMS_MTLS_IDENTITY=cms-<service>`, and reloads certificates via
+`grpc++` `FileWatcherCertificateProvider`. No service mounts the container-runtime socket.
 
-```bash
-curl -fsSI https://$DOMAIN | head -5          # HSTS + no Server header
-curl -fsSI https://$DOMAIN/admin | head -5    # the panel, behind the same edge
-docker compose exec crowdsec cscli decisions list
-docker compose exec crowdsec cscli metrics show appsec
-```
+## Garage v2
 
-`bun run check:deploy` asserts the target exists and drives `tools/check-first-run.sh`, which proves the
-order, the secrets' placement and every refusal with stubbed docker and curl, so the command is covered
-by the deployment contract rather than by this page.
+`deploy/garage/garage.toml` uses `replication_factor = 1` and `consistency_mode = "consistent"`
+(Garage v2.1.0 rejects the legacy `replication_mode`), declares `root_domain` in both `[s3_api]` and
+`[s3_web]`, and points `rpc_secret_file` / `admin_token_file` at `/run/garage-secrets/`. The Garage
+image has no shell, so compose bind-mounts the host secret files (`./secrets/garage.rpc`,
+`./secrets/garage.admin`, chmod 600) directly to those paths; compose secret mounts are 0444 and
+Garage refuses world-readable secret files. Keep every file under `deploy/secrets/` at mode 600.
 
-`appsec-rules install` is not optional: the AppSec config in `crowdsec/appsec-config.yaml` declares
-`crowdsecurity/crs` as **in-band** rules (the request in front of it gets a 403). The stock
-`crowdsecurity/crs` appsec-config declares them out-of-band, which only bans the IP for next time —
-verified in this repo, the stock config logs `Loaded 0 inband rules`.
+`metadata_snapshots_dir = "/var/lib/garage/snapshots"` places `garage meta snapshot` output on its
+own writable `garage-snapshots` volume (mounted read-write in `garage`, read-only in `backup`), so
+the server-side snapshot never writes into the read-only `garage-meta` backup mount. The backup
+image snapshots `data`, `meta`, and `snapshots`, and the restore drill verifies all three trees.
 
-## The cgroup delegation `isolate` needs
+## Backups, PITR, and the restore drill
 
-Same shape as the contest worker, prepared by the operator because it is a host-level change:
+`deploy/backup/contract.json` is the backup contract:
 
-```bash
-sudo mkdir -p /sys/fs/cgroup/cms-learn-isolate
-# delegate to the container's cgroup, exactly as documented for the contest worker
-```
+- PostgreSQL archives WAL continuously through `wal-g wal-push` with `archive_mode = on` and
+  `archive_timeout = 300` (RPO <= 5 min, RTO <= 30 min). Retention is time-based, never a backup
+  count: `wal-g delete before FIND_FULL <cutoff>` with a 30-day PITR cutoff, plus a monthly archive
+  prefix (`WALG_MONTHLY_S3_PREFIX`). The monthly copy is triggered whenever the `last-monthly`
+  marker does not name the current month, so a missed first-of-month window catches up on the next
+  run; the monthly prefix is pruned at a 90-day cutoff.
+- WAL-G encrypts with the offline-private-key PGP public key only. The production and backup hosts
+  hold `secrets/walg_pg_public_key.asc`; the private key never appears in compose, a mounted secret,
+  or the production scripts.
+- **Restic custody (honest boundary)**: restic encrypts client-side, so the backup container holds
+  the repository password in `secrets/restic.password` (0600, gitignored), and uses a separate
+  append-only offsite S3 credential (`secrets/offsite.s3.access_key_id` and
+  `secrets/offsite.s3.secret_access_key`), never the Garage keys. The offsite credential must have
+  no delete/list-admin rights. `restic-garage.sh` only runs `restic backup` of Garage `data` and
+  `meta` (no `forget`/`prune`); retention and prune run only through `restic-prune.sh` on the
+  isolated offline host with separate admin credentials. Residual risk: a compromised backup host
+  holding the repository password can read backups uploaded to the offsite target; the delete
+  boundary is enforced by the append-only offsite credential, not by withholding the password.
+- The daily driver (`deploy/backup/run.sh`) snapshots Garage BEFORE the WAL-G base backup. The
+  backup image carries the Garage CLI and the `garage/garage.toml` config; `restic-garage.sh` first
+  asks the running Garage server for a consistent metadata snapshot (`garage -c ... meta snapshot`,
+  written server-side into the writable `garage-snapshots` volume) and then snapshots `data`,
+  `meta`, and `snapshots` (including that snapshot). A `flock` lock in a subshell covers only the backup pass (never the idle sleep);
+  one-shot mode exits non-zero when the lock is held. Failures exit non-zero, mark `last-failure`,
+  and never `last-success`; `health.sh` fails on a stale success, a newer failure, or a dead
+  scheduler.
+- `deploy/backup/restore-drill.sh` runs only on the isolated verifier host as an unprivileged user
+  under an operator-unlocked offline PGP key gate. It refuses root, a non-empty or out-of-scratch
+  `PGDATA`, missing tools (`wal-g`, `restic`, `psql`, `pg_ctl`, `aws`, `garage`, `curl`), and
+  missing drill environment (`WALG_S3_PREFIX`, `RESTORE_DRILL_TARGET_TIME`,
+  `GARAGE_RPC_SECRET_FILE`, `GARAGE_ADMIN_TOKEN_FILE`); preflight checks all of them. It cleans up
+  the scratch server, `PGDATA`, and `GARAGE_RESTORE_DIR` on exit unless `KEEP_SCRATCH=1`; restore
+  steps are bounded by the RTO deadline. The full drill fetches the base backup with
+  `wal-g backup-fetch`, writes `recovery.signal` + `restore_command` (`wal-g wal-fetch`) +
+  `recovery_target_time`, starts the restored server, waits for WAL replay and promotion, measures
+  RTO against 1800s, verifies all six logical databases, `audit.audit_log` hash-chain linkage,
+  zero resurrected closed-account submissions, restored Garage data + `garage-meta`, starts the
+  restored Garage server, and verifies a DB `source_sha256` manifest by fetching each submission
+  object over S3 and comparing SHA-256 (a mismatch fails). `--preflight` proves host/key/tool gates.
+- `deploy/backup/cms-restore-drill.timer` schedules the drill weekly; `cms-restore-drill.service`
+  runs it as `User=cms-drill` with `EnvironmentFile=/etc/cms-learn/restore-drill.env`. The unit
+  does not hardcode `RESTORE_DRILL_UNLOCKED=1`; the operator writes that flag into the env file for
+  the unlocked run and removes it after.
 
-`judge` runs with `cgroup: host`, `seccomp:unconfined` and `/sys/fs/cgroup` mounted rw, and it adds
-eight capabilities back for `isolate` (`SYS_ADMIN`, `SYS_CHROOT`, `SETUID`, `SETGID`, `CHOWN`,
-`DAC_OVERRIDE`, `FOWNER`, `NET_ADMIN`, each with its reason in ADR 0060); `database` adds the four and
-`objects` the two their entrypoints need, and every other service adds none. `no-new-privileges` still
-holds in the judge. That is the one place this stack loosens a default, and the reason ADR 0001 picked
-`isolate` over a microVM.
+## Operator files (gitignored)
 
-## Day-2 operations
-
-| Task | Command |
+| File | Content |
 |---|---|
-| Deploy a version | `make upgrade` — see above |
-| Roll back | automatic when the switch or the probe fails; to return to an older release on purpose, `git revert` the commit that changed `release.toml`, `bun run tools/render-stack.ts`, then `make upgrade` |
-| Manual backup before a migration | `docker compose run --rm -e BACKUP_ONCE=1 backup` |
-| Restore drill, scratch database (needs the private key mounted) | `docker compose run --rm -v /path:/keys:ro -e AGE_KEY_FILE=/keys/cms-learn-backup.key --entrypoint /usr/local/bin/restore-drill.sh backup` — proves the archive restores, then drops the scratch database; it never touches the live one |
-| Restore drill, live database (the case it exists for: the data volume is gone) | the same command with `-e RECOVER=1` — recreates the six service roles, restores the archive with its privileges, and refuses to report a pass until the api role can read from `settings` |
-| Administrator panel | `https://$DOMAIN/admin` — proxied to the api's panel listener (8081), never published itself |
-| Grafana | `ssh -L 3001:127.0.0.1:3001 <host>` then `http://127.0.0.1:3001` |
-| Database shell | `ssh -L 5432:127.0.0.1:5432 <host>` then `psql 'postgres://…@127.0.0.1:5432/cmslearn'` |
-| Logs | `docker compose logs -f api judge proxy` |
+| `deploy/.env` | copy of `.env.example`, real values |
+| `deploy/secrets/<service>.pgpass` | one libpq password file per database-backed service |
+| `deploy/secrets/roles/<role>.password` | one file per role for `db-bootstrap` (`roles.sql`): `auth_migrator`, `auth_app`, `control_migrator`, `control_app`, `control_audit_writer`, `bank_migrator`, `bank_app`, `classroom_migrator`, `classroom_app`, `submission_migrator`, `submission_app`, `generator_migrator`, `generator_app` (13 files) |
+| `deploy/secrets/owner.pgpass` | PostgreSQL owner password for backup/bootstrap/restore |
+| `deploy/secrets/walg_pg_public_key.asc` | PGP **public** key for WAL-G |
+| `deploy/secrets/restic.password` | restic repository password (backup-host secret) |
+| `deploy/secrets/offsite.s3.access_key_id`, `offsite.s3.secret_access_key` | append-only offsite restic credentials |
+| `deploy/secrets/step_ca.password`, `step_ca_provisioner.password` | step-ca CA + provisioner passwords |
+| `deploy/secrets/garage.rpc`, `garage.admin` | Garage RPC and admin tokens (bind-mounted at mode 600 into garage; copied to 0600 in the backup container for the meta snapshot) |
+| `deploy/secrets/valkey.password`, `valkey.acl` | Valkey password + ACL file (`aclfile`) |
+| `deploy/secrets/nats.auth.conf` | NATS authorization include (mounted secret, no argv secret) |
+| `deploy/secrets/clickhouse.password` | ClickHouse/SigNoz password |
 
-## What is deliberately not automated
+## First install and checks
 
-Host hardening — SSH keys only, firewall, kernel/OS patching, cgroup delegation, time sync — is an
-operator checklist (`docs/infra/single-server.md`). The hub rule is that hosts are operator-manual:
-automation that pokes the kernel on a box that also serves a live contest is a risk the operator takes
-on purpose, not one a compose file should take silently.
+```bash
+cp deploy/.env.example deploy/.env && chmod 600 deploy/.env   # then fill it
+# create the deploy/secrets files listed above (mode 600, gitignored)
+docker compose --env-file deploy/.env --profile bootstrap run --rm db-bootstrap
+docker compose --env-file deploy/.env --profile obs-lean up -d --wait   # or obs-apm
+bash tools/check-deploy.sh
+bun run check:deploy:falsify
+```
 
-## Not yet real
+`db-bootstrap` applies `deploy/postgres/roles.sql` through stdin `\set` + `\i` (role passwords
+never in argv), skips roles when already present, then applies only the `-- migrate:up` section of
+each `services/<service>/migrations/*.sql` inside a transaction, recording each version in
+`public.schema_migrations`.
 
-`api` and `judge` have no published image yet, so a stack rendered for a release that has them as
-`pinned` would stop at "image not found". That is the honest state: the deployment contract, the edge,
-the WAF, the database, the monitoring and the backup path are all validated; the three service images
-are `built`, so `make upgrade` builds them from the tag the operator checked out, and nothing publishes
-them to a registry yet.
-
-The `api` image carries the three trees it renders — templates, static files and the settings
-catalogue — at the paths the binary resolves, so the only thing `stack.template.yml` mounts into it is
-the operator's host file. `tools/check-deploy.sh` asserts that: a bind mount of anything else into
-the api fails the gate.
-
-The api bootstraps its own first run: it creates the `system:bootstrap` identity the control socket acts
-through (silently when it already exists) and, on a database that holds no administrator, the first one
-from `CMSLEARN_BOOTSTRAP_ADMIN`, printing the handle once. A database that already holds an administrator
-is left untouched. The first administrator is created without a password, and nothing in this tree sets
-one on an existing account yet — so a fresh install reaches a running api and a reachable panel with
-nobody able to sign in as an administrator. That credential path is the open item.
+The legacy `api`/`objects`/`schema`/`prometheus`/`node-exporter` stack, `stack.template.yml`,
+`host.env.example`, and the age-based backup scripts are retired. `deploy/schema`, `deploy/plan`,
+`deploy/catalogue`, `deploy/runner`, and `deploy/nsjail` remain for the existing schema/CI tooling
+until their owners retire or repoint them.

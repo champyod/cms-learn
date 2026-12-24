@@ -1,0 +1,21 @@
+# Weekly restore drill on the isolated verifier host (operator-unlocked offline key gate).
+# Runs unprivileged: pg_ctl refuses root. The operator prepares /etc/cms-learn/restore-drill.env
+# (mode 0600) with the unlocked offline key path, restic password file, WAL-G prefix, scratch PGDATA
+# and target time, then starts the timer; the unlock file is removed after the run.
+[Unit]
+Description=cms-learn restore drill (isolated verifier host)
+
+[Service]
+Type=oneshot
+User=cms-drill
+Group=cms-drill
+EnvironmentFile=/etc/cms-learn/restore-drill.env
+Environment=DEPLOYMENT_ENV=staging
+Environment=RESTORE_DRILL_ISOLATED_HOST=1
+# RESTORE_DRILL_UNLOCKED must be set per run in the operator-unlocked EnvironmentFile.
+ExecStart=/usr/bin/env bash /opt/cms-learn/deploy/backup/restore-drill.sh
+ProtectSystem=strict
+ProtectHome=true
+NoNewPrivileges=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/cms-learn/restore-drill /var/lib/garage-restore

@@ -1,0 +1,11 @@
+# Weekly restore drill schedule, installed on the isolated verifier host only.
+[Unit]
+Description=cms-learn weekly restore drill timer (isolated verifier host)
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+Unit=cms-restore-drill.service
+
+[Install]
+WantedBy=timers.target

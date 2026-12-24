@@ -18,8 +18,12 @@ Mandate continuous encrypted backups, explicit key custody, and a full end-to-en
   (the production/backup host holds only the public key). Retention: 30 days PITR / 90 days monthly
   archives.
 - **Object Store Backups (`restic`)**: Daily encrypted `restic` snapshots of Garage S3 immutable
-  buckets sent to an offsite target distinct from the backed-up Garage cluster. `restic` repository
-  password lives offline beside the PGP recovery material (append-only upload credentials on host).
+  buckets sent to an offsite target distinct from the backed-up Garage cluster. The production backup
+  container holds the `restic` repository password in a 0600 secret file because `restic` performs
+  client-side encryption on upload; the offsite object-storage credential it uses is append-only (no
+  delete or prune), while retention/prune and restore run only on the isolated offline host with
+  separate admin credentials. A compromised backup host can read the backups it uploaded; the delete
+  boundary rests on the append-only credential.
 - **PG + Garage Consistency Ordering**: Snapshot Garage S3 **before** (or continuously ahead of)
   PostgreSQL base backup completion so restored database rows never reference missing SHA-256 blobs.
 - **Weekly Restore Drill (Key-Custody Reconciliation)**: The weekly restore drill runs on an
@@ -56,6 +60,8 @@ Mandate continuous encrypted backups, explicit key custody, and a full end-to-en
 
 ## Consequences
 
-- Compromising the production host does not grant read access to archived PostgreSQL or `restic`
-  backups.
+- Compromising the production host does not grant delete access to archived backups, and never reveals
+  the PostgreSQL PGP private key or the operator-unlocked restore material. It can read the `restic`
+  archives it uploaded (client-side encryption key lives on the backup host); that residual is bounded
+  by append-only offsite credentials and offline prune/restore.
 - Every gate, restore path, and p99 target stays continuously falsified and measured.

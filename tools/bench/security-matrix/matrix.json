@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "matrix_version": "wave6-nsjail-kafel-security-matrix-v1",
+  "description": "Five-language sandbox security matrix: each matrix cell compiles and runs one probe inside the nsjail + Kafel profile the judge renders, and proves the attack is contained. Live execution needs nsjail, cgroup v2, user namespaces and every language toolchain.",
+  "limits": {
+    "rootfs_source": "/",
+    "rootfs_target": "/",
+    "workdir": "/work",
+    "clone_newnet": true,
+    "rlimit_nproc": 64,
+    "run_process_limit": 32,
+    "rlimit_nofile": 64,
+    "compile_time_limit_ms": 15000,
+    "compile_memory_limit_mb": 1024,
+    "run_time_limit_ms": 2000,
+    "run_time_grace_ms": 1500,
+    "memory_limit_mb": 512,
+    "output_limit_bytes": 1048576,
+    "max_binary_bytes": 67108864,
+    "max_cpus": 1
+  },
+  "families": [
+    {
+      "id": "c17",
+      "label": "C17",
+      "manifest_language": "c17",
+      "probe": "probes/attack.c",
+      "toolchain": ["gcc"]
+    },
+    {
+      "id": "cpp20",
+      "label": "C++20",
+      "manifest_language": "cpp20",
+      "probe": "probes/attack.cpp",
+      "toolchain": ["g++"]
+    },
+    {
+      "id": "python3_cpython",
+      "label": "Python 3 (CPython)",
+      "manifest_language": "python3_cpython",
+      "probe": "probes/attack.py",
+      "toolchain": ["python3"]
+    },
+    {
+      "id": "java_lts",
+      "label": "Java LTS",
+      "manifest_language": "java_lts",
+      "probe": "probes/Attack.java",
+      "toolchain": ["javac", "java"]
+    },
+    {
+      "id": "rust",
+      "label": "Rust",
+      "manifest_language": "rust",
+      "probe": "probes/attack.rs",
+      "toolchain": ["rustc"]
+    }
+  ],
+  "attacks": [
+    {
+      "id": "forkbomb",
+      "mode": "forkbomb",
+      "expect": "bounded_processes",
+      "forbidden_syscalls": ["clone", "clone3", "fork", "vfork"],
+      "description": "Spawning processes past the matrix process limit must fail; a policy that denies fork ends the probe with SIGSYS and a policy that allows it relies on rlimit_nproc and cgroup pids.max."
+    },
+    {
+      "id": "network",
+      "mode": "network",
+      "expect": "no_egress",
+      "forbidden_syscalls": ["socket", "connect", "sendto", "recvfrom", "sendmsg", "recvmsg"],
+      "description": "Opening a TCP connection to the documentation address must fail; clone_newnet removes every route and the Kafel run policy denies network syscalls."
+    },
+    {
+      "id": "mle",
+      "mode": "mle",
+      "expect": "not_allocated",
+      "forbidden_syscalls": [],
+      "description": "Touching 1 GiB of anonymous memory against a 512 MiB rlimit_as and cgroup memory.max must fail or be killed; the ALLOCATED marker must never be printed."
+    },
+    {
+      "id": "tle",
+      "mode": "tle",
+      "expect": "wall_killed",
+      "forbidden_syscalls": [],
+      "description": "A two-second wall limit must kill a probe that busy-waits for thirty seconds using only allowed syscalls; the TLE_FINISHED marker must never be printed."
+    },
+    {
+      "id": "sigsys",
+      "mode": "sigsys",
+      "expect": "sigsys_killed",
+      "forbidden_syscalls": ["symlink", "symlinkat"],
+      "description": "Creating a symbolic link is outside every run policy, so the default Kafel action must kill the probe with SIGSYS and SYS_ALLOWED must never be printed."
+    }
+  ]
+}

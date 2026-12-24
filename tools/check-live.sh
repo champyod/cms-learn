@@ -71,8 +71,8 @@ else
     bad "a missing owner role is named, not left to apply-plan" "$(head -1 "$work/owner-probe.err")"
   fi
 fi
-psql -X -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$repo/deploy/roles.sql" >/dev/null 2>&1 \
-  || { echo "  [!!] deploy/roles.sql failed"; exit 1; }
+psql -X -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$repo/deploy/postgres/roles.sql" >/dev/null 2>&1 \
+  || { echo "  [!!] deploy/postgres/roles.sql failed"; exit 1; }
 
 # One planned template; each live binary starts from a copy so apply-plan runs once, not once per case.
 psql -X -h "$work" -p "$port" -U postgres -q -c "CREATE DATABASE $template_database" >/dev/null 2>&1

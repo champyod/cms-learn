@@ -14,7 +14,7 @@ pg_cluster_binaries
 for tool in initdb pg_ctl psql curl; do
   command -v "$tool" >/dev/null 2>&1 || { echo "  skipped: $tool is not installed"; exit 77; }
 done
-if [ ! -f "$repo/deploy/roles.sql" ] || [ ! -f "$repo/tools/apply-plan.sh" ]; then
+if [ ! -f "$repo/deploy/postgres/roles.sql" ] || [ ! -f "$repo/tools/apply-plan.sh" ]; then
   echo "  skipped: this tree has no deploy/ or tools/ to apply a schema from"
   exit 77
 fi
@@ -52,7 +52,7 @@ pg_cluster_init "$work" >"$work/initdb.log" 2>&1 || { tail -3 "$work/initdb.log"
 pg_cluster_start "$work" "$port" "$work/server.log" >/dev/null 2>&1 || { tail -3 "$work/server.log"; exit 1; }
 
 psql_db() { psql -X -h "$work" -p "$port" -U postgres -d "$database" -q -v ON_ERROR_STOP=1 "$@"; }
-psql -X -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$repo/deploy/roles.sql" >/dev/null 2>&1
+psql -X -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$repo/deploy/postgres/roles.sql" >/dev/null 2>&1
 psql -X -h "$work" -p "$port" -U postgres -q -c "CREATE DATABASE $database" >/dev/null 2>&1
 PGHOST="$work" PGPORT="$port" PGDATABASE="$database" PGUSER=postgres \
   bash "$repo/tools/apply-plan.sh" >"$work/apply.log" 2>&1 \

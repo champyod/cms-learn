@@ -72,7 +72,7 @@ implemented.
 | Kafel policy language | bundled with nsjail v3.4 | Apache-2.0 | Policies live in `kafel/`; each is default-deny `POLICY ... ALLOW { ... } USE ... DEFAULT`. |
 | cgroups v2 | Linux kernel interface | n/a | `cpu.stat`, `memory.peak`, `memory.events`; delegated root configured at runtime. |
 
-These versions and licences are the figures to enter in `docs/dependencies.md` (owned by Lead).
+These versions and licences are the figures to enter in `docs/dependencies.md` (see docs/dependencies.md).
 
 ## Host prerequisites for the live proof
 

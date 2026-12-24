@@ -21,7 +21,7 @@ set -uo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo" || exit 1
 
-export STAGES_FOOTER=$'gate:fast did not run: every falsification, clang-tidy static analysis, the deploy contract and upgrade, the security scan, sandbox isolation, the control client — the full proof is `bun run gate:all`.'
+export STAGES_FOOTER=$'gate:fast did not run: every falsification, clang-tidy static analysis, the deploy contract, the security scan, sandbox isolation, the control client — the full proof is `bun run gate:all`.'
 
 # The steps, in the order the fast tier runs them, with the C++ build as the only prerequisite any of them
 # declare: everything that reads build/safety waits for it, the tree readers do not.
@@ -52,7 +52,10 @@ STEPS=(
   "pipeline|generation barrier|cpp|bun run check:pipeline"
   "scaffold|workspace scaffold||bun run check:scaffold"
   "pm|package manager||bun run check:pm"
-  "stack|stack template||bun run check:stack"
+  "check:supply-chain|supply chain static||bun run check:supply-chain"
+  "check:e2e|e2e contract||bun run check:e2e"
+  "check:security-matrix|security matrix static||bun run check:security-matrix"
+  "check:bench|bench static||bun run check:bench"
 )
 
 bash "$repo/tools/gate-stages.sh" gate:fast "${STEPS[@]}"

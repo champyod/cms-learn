@@ -16,31 +16,29 @@ import { ISOLATION_GATE } from "./cases/isolation.ts";
 import { JUDGE_GATE } from "./cases/judge.ts";
 import { LIVE_GATE } from "./cases/live.ts";
 import { PM_GATE } from "./cases/pm.ts";
-import { RESTORE_GATE } from "./cases/restore.ts";
 import { REFERENCES_GATE } from "./cases/references.ts";
 import { REGISTRY_GATE } from "./cases/registry.ts";
 import { SCHEMA_GATE } from "./cases/schema.ts";
 import { SECURITY_GATE } from "./cases/security.ts";
-import { STACK_GATE } from "./cases/stack.ts";
-import { UPGRADE_GATE } from "./cases/upgrade.ts";
 import { VISIBILITY_GATE } from "./cases/visibility.ts";
+import { BENCH_GATE } from "./cases/bench.ts";
+import { E2E_GATE } from "./cases/e2e.ts";
+import { SECURITY_MATRIX_GATE } from "./cases/security_matrix.ts";
+import { SUPPLY_CHAIN_GATE } from "./cases/supply_chain.ts";
 
 /** Every gate the runner knows, in the order it reports them. */
 export const GATES: readonly Gate[] = [
   PM_GATE,
   BRIEF_LEAK_GATE,
   ALGO_LEAK_GATE,
-  RESTORE_GATE,
   REFERENCES_GATE,
   REGISTRY_GATE,
   DOC_COUNTS_GATE,
   FEATURE_GATES_GATE,
   SCHEMA_GATE,
-  STACK_GATE,
   DEPLOY_GATE,
   OBJECTS_GATE,
   PIPELINE_GATE,
-  UPGRADE_GATE,
   SECURITY_GATE,
   ADR_LINKS_GATE,
   SCHEMA_DOC_GATE,
@@ -52,6 +50,10 @@ export const GATES: readonly Gate[] = [
   JUDGE_GATE,
   ISOLATION_GATE,
   LIVE_GATE,
+  SECURITY_MATRIX_GATE,
+  E2E_GATE,
+  BENCH_GATE,
+  SUPPLY_CHAIN_GATE,
 ];
 
 const assertUniqueIds = (gates: readonly Gate[]): void => {

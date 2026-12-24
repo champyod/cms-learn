@@ -47,7 +47,7 @@ pg_cluster_start "$work" "$port" "$work/pg.log" >/dev/null 2>&1 || { echo "  [!!
 # apply-plan runs, so a role the schema references is never missing.
 pg_cluster_create_owner "$repo" "$work" "$port" \
   || { echo "  [!!] the deployment owner role cannot be created"; exit 1; }
-psql -X -h "$work" -p "$port" -U postgres -q -f "$repo/deploy/roles.sql" >/dev/null 2>&1
+psql -X -h "$work" -p "$port" -U postgres -q -f "$repo/deploy/postgres/roles.sql" >/dev/null 2>&1
 createdb -h "$work" -p "$port" -U postgres taskformprobe >/dev/null 2>&1
 PGHOST="$work" PGPORT="$port" PGDATABASE=taskformprobe PGUSER=postgres \
   bash "$repo/tools/apply-plan.sh" >/dev/null 2>&1 || { echo "  [!!] apply-plan failed"; exit 1; }

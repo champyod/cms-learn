@@ -60,8 +60,8 @@ owner="$(sed -n 's/^POSTGRES_USER=//p' "$repo/deploy/.env.example" | head -1)"
 psql -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 \
   -c "CREATE ROLE \"$owner\" LOGIN SUPERUSER PASSWORD 'verify-only'" >/dev/null \
   || die "could not create the deployment owner $owner"
-psql -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$repo/deploy/roles.sql" >/dev/null \
-  || die "deploy/roles.sql failed"
+psql -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$repo/deploy/postgres/roles.sql" >/dev/null \
+  || die "deploy/postgres/roles.sql failed"
 
 for db in render_target render_plan verify_target verify_plan; do
   createdb -h "$work" -p "$port" -U postgres -O "$owner" "$db" || die "could not create $db"
