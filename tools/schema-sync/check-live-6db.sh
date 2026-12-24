@@ -110,30 +110,43 @@ rm -f "$roles_script"
 
 echo "Applying up -> down -> up migrations as each service migrator ..."
 for svc in "${services[@]}"; do
-  mig="$services_dir/$svc/migrations/0001_init.sql"
-  if [ ! -f "$mig" ]; then
-    bad "migration file exists for $svc" "missing $mig"
+  shopt -s nullglob
+  mig_files=("$services_dir/$svc/migrations/"*.sql)
+  shopt -u nullglob
+  if [ "${#mig_files[@]}" -eq 0 ]; then
+    bad "migration files exist for $svc" "no *.sql under $services_dir/$svc/migrations"
     exit 1
   fi
-  up_sql="$work/${svc}_up.sql"
-  down_sql="$work/${svc}_down.sql"
-  extract_section "$mig" up >"$up_sql"
-  extract_section "$mig" down >"$down_sql"
   db="cms_$svc"
   migrator="cms_${svc}_migrator"
-  if ! psql -X -h "$work" -p "$port" -U "$migrator" -d "$db" -v ON_ERROR_STOP=1 -f "$up_sql" >"$work/${svc}_up1.log" 2>&1; then
-    bad "$svc 0001_init.sql up (pass 1)" "$(tail -n 5 "$work/${svc}_up1.log" | tr '\n' ' ')"
-    exit 1
-  fi
-  if ! psql -X -h "$work" -p "$port" -U "$migrator" -d "$db" -v ON_ERROR_STOP=1 -f "$down_sql" >"$work/${svc}_down.log" 2>&1; then
-    bad "$svc 0001_init.sql down" "$(tail -n 5 "$work/${svc}_down.log" | tr '\n' ' ')"
-    exit 1
-  fi
-  if ! psql -X -h "$work" -p "$port" -U "$migrator" -d "$db" -v ON_ERROR_STOP=1 -f "$up_sql" >"$work/${svc}_up2.log" 2>&1; then
-    bad "$svc 0001_init.sql up (pass 2)" "$(tail -n 5 "$work/${svc}_up2.log" | tr '\n' ' ')"
-    exit 1
-  fi
-  ok "$svc 0001_init.sql up -> down -> up succeeded as $migrator"
+  for mig in "${mig_files[@]}"; do
+    base="$(basename "$mig" .sql)"
+    up_sql="$work/${svc}_${base}_up.sql"
+    extract_section "$mig" up >"$up_sql"
+    if ! psql -X -h "$work" -p "$port" -U "$migrator" -d "$db" -v ON_ERROR_STOP=1 -f "$up_sql" >"$work/${svc}_${base}_up1.log" 2>&1; then
+      bad "$svc $base.sql up (pass 1)" "$(tail -n 5 "$work/${svc}_${base}_up1.log" | tr '\n' ' ')"
+      exit 1
+    fi
+  done
+  for (( idx=${#mig_files[@]}-1; idx >= 0; idx-- )); do
+    mig="${mig_files[$idx]}"
+    base="$(basename "$mig" .sql)"
+    down_sql="$work/${svc}_${base}_down.sql"
+    extract_section "$mig" down >"$down_sql"
+    if ! psql -X -h "$work" -p "$port" -U "$migrator" -d "$db" -v ON_ERROR_STOP=1 -f "$down_sql" >"$work/${svc}_${base}_down.log" 2>&1; then
+      bad "$svc $base.sql down" "$(tail -n 5 "$work/${svc}_${base}_down.log" | tr '\n' ' ')"
+      exit 1
+    fi
+  done
+  for mig in "${mig_files[@]}"; do
+    base="$(basename "$mig" .sql)"
+    up_sql="$work/${svc}_${base}_up.sql"
+    if ! psql -X -h "$work" -p "$port" -U "$migrator" -d "$db" -v ON_ERROR_STOP=1 -f "$up_sql" >"$work/${svc}_${base}_up2.log" 2>&1; then
+      bad "$svc $base.sql up (pass 2)" "$(tail -n 5 "$work/${svc}_${base}_up2.log" | tr '\n' ' ')"
+      exit 1
+    fi
+  done
+  ok "$svc up -> down -> up across ${#mig_files[@]} migrations succeeded as $migrator"
 done
 
 echo "[1/7] Cross-DB isolation matrix & zero gateway/judge roles ..."

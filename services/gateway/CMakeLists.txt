@@ -11,10 +11,12 @@ endif()
 
 add_library(cms_gateway_components STATIC
   src/api.cpp
+  src/client_ip.cpp
   src/components.cpp
   src/csp.cpp
   src/fakes.cpp
   src/html.cpp
+  src/judge_bridge.cpp
   src/json.cpp
   src/pages_admin.cpp
   src/pages_auth.cpp
@@ -26,7 +28,8 @@ add_library(cms_gateway_components STATIC
   src/routes_pages.cpp
   src/sse.cpp
   src/unavailable.cpp
-  src/url.cpp)
+  src/url.cpp
+  src/worker_pool.cpp)
 add_library(cms::gateway_components ALIAS cms_gateway_components)
 
 target_include_directories(cms_gateway_components PUBLIC
@@ -48,6 +51,40 @@ if(CMS_BUILD_TESTS)
   cms_apply_hardening(cms_gateway_components_tests)
   cms_apply_sanitizers(cms_gateway_components_tests)
   add_test(NAME cms_gateway_components_tests COMMAND cms_gateway_components_tests)
+endif()
+
+# Live gRPC backend: built when the shared proto/rpc foundation is available.
+if(TARGET cms::proto AND TARGET cms::rpc)
+  add_library(cms_gateway_live STATIC
+    src/live.cpp
+    src/live_common.cpp
+    src/live_auth.cpp
+    src/live_bank.cpp
+    src/live_classroom.cpp
+    src/live_submission.cpp
+    src/live_admin.cpp)
+  add_library(cms::gateway_live ALIAS cms_gateway_live)
+  target_include_directories(cms_gateway_live PUBLIC
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
+  target_include_directories(cms_gateway_live PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src")
+  target_link_libraries(cms_gateway_live PUBLIC cms::gateway_components cms::proto cms::rpc)
+  target_compile_features(cms_gateway_live PUBLIC cxx_std_26)
+  cms_apply_warnings(cms_gateway_live PRIVATE)
+  cms_apply_hardening(cms_gateway_live)
+  cms_apply_sanitizers(cms_gateway_live)
+
+  if(CMS_BUILD_TESTS)
+    add_executable(cms_gateway_live_tests tests/live_test.cpp)
+    target_link_libraries(cms_gateway_live_tests PRIVATE cms::gateway_live)
+    target_include_directories(cms_gateway_live_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_features(cms_gateway_live_tests PRIVATE cxx_std_26)
+    cms_apply_warnings(cms_gateway_live_tests PRIVATE)
+    cms_apply_hardening(cms_gateway_live_tests)
+    cms_apply_sanitizers(cms_gateway_live_tests)
+    add_test(NAME cms_gateway_live_tests COMMAND cms_gateway_live_tests)
+  endif()
+  message(STATUS "gateway: proto/rpc foundation found; building live gRPC backend")
 endif()
 
 # Drogon is optional: the standalone image ships the pure typed-HTML library and tests without it.
@@ -104,6 +141,10 @@ if(CMS_GATEWAY_DROGON_INCLUDE_DIR AND CMS_GATEWAY_DROGON_LIBRARY)
 
     add_executable(cms_gateway_server src/server_main.cpp src/drogon_no_orm.cpp)
     target_link_libraries(cms_gateway_server PRIVATE cms_gateway_drogon ${CMS_GATEWAY_DROGON_LIBS})
+    if(TARGET cms_gateway_live)
+      target_link_libraries(cms_gateway_server PRIVATE cms_gateway_live)
+      target_compile_definitions(cms_gateway_server PRIVATE CMS_GATEWAY_HAS_LIVE=1)
+    endif()
     target_include_directories(cms_gateway_server SYSTEM PRIVATE "${CMS_GATEWAY_DROGON_INCLUDE_DIR}")
     target_compile_features(cms_gateway_server PRIVATE cxx_std_26)
     cms_apply_warnings(cms_gateway_server PRIVATE)

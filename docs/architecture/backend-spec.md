@@ -310,7 +310,8 @@ sequenceDiagram
 ## 9. Companion ADRs and Contract Files
 
 - ADRs: `docs/decisions/0075` through `docs/decisions/0085`
-- Protobuf v1 contracts: `proto/cms/v1/*.proto` (9 files)
+- Protobuf v1 contracts: `proto/cms/v1/*.proto` (9 files); Wave 7 additive amendments are
+  documented in `docs/architecture/wave7-proto-deltas.md`
 - NATS JetStream topology: `deploy/nats/streams.json` (7 streams)
 - PostgreSQL bootstrap roles: `deploy/postgres/roles.sql`
 - Initial `dbmate` migrations: `services/{auth,control,bank,classroom,submission,generator}/migrations/0001_init.sql`

@@ -13,6 +13,7 @@ endif()
 add_library(cms_control_lib STATIC
   src/audit_ledger.cpp
   src/config_store.cpp
+  src/idempotency.cpp
   src/json_util.cpp
   src/secret_store.cpp
   src/uds_server.cpp)
@@ -31,6 +32,32 @@ cms_apply_warnings(cms_control_lib PRIVATE)
 cms_apply_hardening(cms_control_lib)
 cms_apply_sanitizers(cms_control_lib)
 
+if(TARGET cms::rpc)
+  add_library(cms_control_service_lib STATIC
+    src/grpc_service.cpp
+    src/key_material.cpp
+    src/service_config.cpp
+    src/time_util.cpp)
+  target_include_directories(cms_control_service_lib PUBLIC
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>")
+  target_link_libraries(cms_control_service_lib
+    PUBLIC cms::control_lib cms::rpc cms::proto cms::wave1_db)
+  target_compile_features(cms_control_service_lib PUBLIC cxx_std_26)
+  cms_apply_warnings(cms_control_service_lib PRIVATE)
+  cms_apply_hardening(cms_control_service_lib)
+  cms_apply_sanitizers(cms_control_service_lib)
+
+  add_executable(cms_control_service src/service_main.cpp)
+  set_target_properties(cms_control_service PROPERTIES OUTPUT_NAME cms_control)
+  target_link_libraries(cms_control_service PRIVATE cms_control_service_lib)
+  target_compile_features(cms_control_service PRIVATE cxx_std_26)
+  cms_apply_warnings(cms_control_service PRIVATE)
+  cms_apply_hardening(cms_control_service)
+  cms_apply_sanitizers(cms_control_service)
+else()
+  message(STATUS "control: cms::rpc/cms::proto unavailable; cms_control_service executable is skipped")
+endif()
+
 if(CMS_BUILD_TESTS)
   add_executable(cms_control_tests tests/control_test.cpp)
   target_link_libraries(cms_control_tests PRIVATE cms::control_lib)
@@ -41,5 +68,19 @@ if(CMS_BUILD_TESTS)
   add_test(NAME cms_control_tests COMMAND cms_control_tests)
   if(DEFINED CMS_LEARN_TEST_ENVIRONMENT)
     set_tests_properties(cms_control_tests PROPERTIES ENVIRONMENT "${CMS_LEARN_TEST_ENVIRONMENT}")
+  endif()
+
+  if(TARGET cms::rpc)
+    add_executable(cms_control_service_tests tests/service_test.cpp)
+    target_link_libraries(cms_control_service_tests PRIVATE cms_control_service_lib)
+    target_compile_features(cms_control_service_tests PRIVATE cxx_std_26)
+    cms_apply_warnings(cms_control_service_tests PRIVATE)
+    cms_apply_hardening(cms_control_service_tests)
+    cms_apply_sanitizers(cms_control_service_tests)
+    add_test(NAME cms_control_service_tests COMMAND cms_control_service_tests)
+    if(DEFINED CMS_LEARN_TEST_ENVIRONMENT)
+      set_tests_properties(cms_control_service_tests
+        PROPERTIES ENVIRONMENT "${CMS_LEARN_TEST_ENVIRONMENT}")
+    endif()
   endif()
 endif()

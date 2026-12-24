@@ -108,6 +108,19 @@ enum class ActorKind : std::uint8_t {
   learner,
   teacher,
   admin,
+  service,
+};
+
+/// @brief Per-request metadata forwarded to auth and downstream services.
+struct RequestContext {
+  std::string user_agent;
+  std::string client_ip;
+  std::string csrf_token;
+  std::string sec_fetch_site;
+  std::string origin;
+  std::string request_id;
+  std::string idempotency_key;
+  bool is_state_changing{false};
 };
 
 /// @brief The authenticated principal and its request scope.
@@ -119,8 +132,16 @@ struct SessionActor {
   std::string csrf_token;
   std::string session_token;
   std::string stable_session_id;
+  std::string organization_id;
+  std::vector<std::string> capabilities;
   bool has_step_up{false};
   bool is_external{false};
+};
+
+/// @brief WebAuthn options and challenge reference for a passkey sign-in attempt.
+struct PasskeyChallenge {
+  std::string options_json;
+  std::string challenge_id;
 };
 
 /// @brief Outcome of a sign-in or second-factor exchange.
@@ -159,6 +180,8 @@ struct ExampleCase {
 /// @brief Everything the problem solver page and API expose for one task.
 struct TaskDetail {
   std::string slug;
+  std::string task_id;
+  int task_version{0};
   std::string title;
   std::string locale;
   std::string statement_html;
@@ -312,28 +335,38 @@ struct TaskQuery {
 class AuthClient {
  public:
   virtual ~AuthClient() = default;
-  virtual Task<Result<SessionActor>> verify_session(std::string_view session_token) = 0;
+  virtual Task<Result<SessionActor>> verify_session(std::string_view session_token,
+                                                    const RequestContext& context = {}) = 0;
   virtual Task<Result<SessionActor>> verify_api_token(std::string_view bearer_token) = 0;
   virtual Task<Result<AuthOutcome>> password_sign_in(std::string_view email,
-                                                     std::string_view password) = 0;
+                                                     std::string_view password,
+                                                     const RequestContext& context = {}) = 0;
   virtual Task<Result<AuthOutcome>> verify_totp(std::string_view challenge_id,
-                                                std::string_view code) = 0;
-  virtual Task<Result<std::string>> passkey_challenge(std::string_view email) = 0;
-  virtual Task<Result<AuthOutcome>> passkey_finish(std::string_view credential_json) = 0;
-  virtual Task<Result<std::string>> oidc_authorize_url(std::string_view provider) = 0;
-  virtual Task<Result<AuthOutcome>> oidc_callback(std::string_view code,
-                                                  std::string_view state) = 0;
+                                                std::string_view code,
+                                                const RequestContext& context = {}) = 0;
+  virtual Task<Result<PasskeyChallenge>> passkey_challenge(
+      std::string_view email, const RequestContext& context = {}) = 0;
+  virtual Task<Result<AuthOutcome>> passkey_finish(std::string_view credential_json,
+                                                   std::string_view challenge_id = {},
+                                                   const RequestContext& context = {}) = 0;
+  virtual Task<Result<std::string>> oidc_authorize_url(std::string_view provider,
+                                                       const RequestContext& context = {}) = 0;
+  virtual Task<Result<AuthOutcome>> oidc_callback(std::string_view code, std::string_view state,
+                                                  const RequestContext& context = {}) = 0;
   virtual Task<Result<SessionActor>> step_up(std::string_view session_token,
-                                             std::string_view code) = 0;
-  virtual Task<Result<bool>> sign_out(std::string_view session_token) = 0;
+                                             std::string_view code,
+                                             const RequestContext& context = {}) = 0;
+  virtual Task<Result<bool>> sign_out(std::string_view session_token,
+                                      const RequestContext& context = {}) = 0;
 };
 
 /// @brief Read operations against the task bank service.
 class BankClient {
  public:
   virtual ~BankClient() = default;
-  virtual Task<Result<TaskPage>> list_tasks(const TaskQuery& query) = 0;
-  virtual Task<Result<TaskDetail>> get_task(std::string_view slug, std::string_view locale) = 0;
+  virtual Task<Result<TaskPage>> list_tasks(const SessionActor& actor, const TaskQuery& query) = 0;
+  virtual Task<Result<TaskDetail>> get_task(const SessionActor& actor, std::string_view slug,
+                                            std::string_view locale) = 0;
 };
 
 /// @brief Classroom pages and announcement reads.
@@ -355,7 +388,8 @@ class ClassroomClient {
   virtual Task<Result<Announcement>> post_announcement(const SessionActor& actor,
                                                         std::string_view classroom_id,
                                                         std::string_view title,
-                                                        std::string_view body_html) = 0;
+                                                        std::string_view body_html,
+                                                        std::string_view idempotency_key = {}) = 0;
 };
 
 /// @brief Submission creation, status and stream lookups.

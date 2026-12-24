@@ -75,15 +75,17 @@ up_section() {  # file: print only the migrate:up section, never migrate:down
 
 apply_migrations() {
   local service="$1" db="$2" role="$3" dir file version body applied
+  local password_file="${ROLE_PASSWORD_DIR}/${role#cms_}.password"
   dir="${MIGRATIONS_ROOT}/${service}/migrations"
   [ -d "$dir" ] || fail "missing migrations directory ${dir}"
+  [ -r "$password_file" ] || fail "missing role password file ${password_file}"
   log "applying ${service} migrations to ${db} as ${role}"
-  psql -X -v ON_ERROR_STOP=1 -d "$db" -U "$role" -c \
-    "CREATE TABLE IF NOT EXISTS public.schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());" \
-    >/dev/null
+  PGPASSWORD="$(cat "${password_file}")" psql -X -v ON_ERROR_STOP=1 -d "$db" -U "$role" -c \
+      "CREATE TABLE IF NOT EXISTS public.schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());" \
+      >/dev/null
   for file in $(find "$dir" -maxdepth 1 -name '*.sql' -type f | sort); do
     version="$(basename "$file" .sql)"
-    applied="$(PGPASSWORD="$(cat "${ROLE_PASSWORD_DIR}/${role}.password")" \
+    applied="$(PGPASSWORD="$(cat "${password_file}")" \
       psql -X -A -t -v ON_ERROR_STOP=1 -d "$db" -U "$role" \
       -c "SELECT 1 FROM public.schema_migrations WHERE version = '${version}';")"
     if [ "$applied" = "1" ]; then
@@ -98,7 +100,7 @@ apply_migrations() {
       printf "BEGIN;\n%s\n" "$body"
       printf "INSERT INTO public.schema_migrations (version) VALUES ('%s');\n" "$version"
       printf "COMMIT;\n"
-    } | PGPASSWORD="$(cat "${ROLE_PASSWORD_DIR}/${role}.password")" \
+    } | PGPASSWORD="$(cat "${password_file}")" \
       psql -X -v ON_ERROR_STOP=1 -d "$db" -U "$role" -f - >/dev/null
     log "  ${service}/${version}: applied (migrate:up only)"
   done

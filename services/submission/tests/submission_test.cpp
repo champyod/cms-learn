@@ -5,16 +5,19 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -58,6 +61,23 @@ auto make_service(std::string_view name, bool with_read = true, bool with_grade 
   actor.principal_id = "01950000-0000-7000-8000-0000000000f1";
   actor.kind = cms::authz::ActorKind::service;
   actor.service_name = std::string{name};
+  if (with_read) {
+    actor.effective_caps.grant(cms::authz::Capability::submission_read);
+  }
+  if (with_grade) {
+    actor.effective_caps.grant(cms::authz::Capability::submission_grade);
+  }
+  if (with_user_write) {
+    actor.effective_caps.grant(cms::authz::Capability::user_write);
+  }
+  return actor;
+}
+
+auto make_teacher(std::string_view id, bool with_grade = false, bool with_read = true,
+                  bool with_user_write = false) -> cms::authz::ActorContext {
+  auto actor = cms::authz::ActorContext{};
+  actor.principal_id = std::string{id};
+  actor.kind = cms::authz::ActorKind::teacher;
   if (with_read) {
     actor.effective_caps.grant(cms::authz::Capability::submission_read);
   }
@@ -390,6 +410,18 @@ void test_event_stream() {
   expect(published.has_value() && *published == 2 && received.size() == 2 &&
              other_received.empty(),
          "broker delivers only to the owner and privileged subscribers");
+  auto teacher_owner = make_teacher("learner-a");
+  auto teacher_foreign = make_teacher("teacher-b");
+  const auto teacher_sub = broker.subscribe(teacher_owner, "job-1", "submission-a", nullptr);
+  expect(teacher_sub.has_value(), "teacher may subscribe to their own submission");
+  const auto foreign_teacher_sub =
+      broker.subscribe(teacher_foreign, "job-1", "submission-a", nullptr);
+  expect(!foreign_teacher_sub.has_value() &&
+             foreign_teacher_sub.error().code == cms::ErrorCode::permission_denied,
+         "teacher may not subscribe to another principal's submission");
+  if (teacher_sub.has_value()) {
+    broker.unsubscribe(*teacher_sub);
+  }
   auto throw_sub = broker.subscribe(service, "job-1", "submission-a",
                                     [](const SseFrame&) { throw std::runtime_error("listener"); });
   auto healthy_received = 0;
@@ -520,6 +552,7 @@ class FakeBusPublisher : public cms::bus::BusPublisher {
   };
   std::vector<Published> published;
   bool fail_next{false};
+  std::function<void()> on_publish;
 
   auto publish(std::string_view subject,
                std::span<const std::pair<std::string, std::string>> headers,
@@ -527,6 +560,9 @@ class FakeBusPublisher : public cms::bus::BusPublisher {
     if (fail_next) {
       fail_next = false;
       return std::unexpected(cms::Error::make(cms::ErrorCode::unavailable, "broker down"));
+    }
+    if (on_publish) {
+      on_publish();
     }
     published.push_back(Published{
         .subject = std::string{subject},
@@ -575,7 +611,7 @@ void test_live_postgres(std::string_view dsn) {
   const auto service_no_grade = make_service("submission-no-grade", true, false, false);
   const auto service_eraser = make_service("auth", true, true, true);
   const auto admin_eraser = make_admin("01950000-0000-7000-8000-0000000000d1", true);
-  const auto learner_no_grade = make_learner(learner1_id, false, true);
+  const auto learner_without_read = make_learner(learner1_id, false, false);
 
   auto input = CreateSubmissionInput{};
   input.idempotency_key = "sub-1";
@@ -591,8 +627,8 @@ void test_live_postgres(std::string_view dsn) {
   input.request_id = "req-1";
   input.traceparent = std::string{TRACEPARENT};
 
-  expect(!store.create_submission(learner_no_grade, input).has_value(),
-         "learner without submission:grade cannot create");
+  expect(!store.create_submission(learner_without_read, input).has_value(),
+         "learner without submission:read cannot create");
   const auto foreign = store.create_submission(learner2, input);
   expect(!foreign.has_value() && foreign.error().code == cms::ErrorCode::permission_denied,
          "learner cannot create a submission for another principal");
@@ -1408,34 +1444,277 @@ void test_live_postgres(std::string_view dsn) {
   const auto relay_sub = store.create_submission(learner2, relay_input);
   expect(relay_sub.has_value(), "relay failure submission created");
   if (relay_sub.has_value()) {
-    live_publisher.fail_next = true;
-    const auto failed_relay =
-        relay_outbox_once(**pool, live_publisher, OutboxRelayConfig{.batch_size = 1000});
-    expect(failed_relay.has_value() && failed_relay->claimed == 1 &&
-               failed_relay->published == 0 && failed_relay->failed == 1,
-           "failed publish is recorded as a retryable failure");
-    {
+    const auto bad_lease =
+        relay_outbox_once(**pool, live_publisher,
+                          OutboxRelayConfig{.batch_size = 8, .claim_lease_seconds = 0});
+    expect(!bad_lease.has_value() && bad_lease.error().code == cms::ErrorCode::invalid_argument,
+           "outbox relay rejects a non-positive claim lease");
+    auto row_unlocked_during_publish = std::atomic<bool>{false};
+    live_publisher.on_publish = [&] {
       auto conn = (*pool)->acquire();
+      if (!conn.has_value()) {
+        return;
+      }
       auto tx = cms::db::PgTransaction::begin(*conn);
-      const std::array<cms::db::PgParam, 1> params{
-          cms::db::PgParam::text(relay_sub->run_id)};
+      if (!tx.has_value()) {
+        return;
+      }
+      const std::array<cms::db::PgParam, 1> params{cms::db::PgParam::text(relay_sub->run_id)};
       auto row = tx->exec_params(
-          "SELECT attempts::text, published_at IS NULL FROM outbox_events"
-          " WHERE aggregate_id = $1 AND subject = 'cms.judge.jobs.submission'",
+          "SELECT id::text FROM outbox_events"
+          " WHERE aggregate_id = $1 AND subject = 'cms.judge.jobs.submission'"
+          "   AND published_at IS NULL"
+          " ORDER BY created_at DESC LIMIT 1 FOR UPDATE NOWAIT",
           params);
-      expect(row.has_value() && row->text(0, 0) == "1" && row->text(0, 1) == "t",
-             "failed row records one attempt and stays unpublished");
-      auto due = tx->exec_params(
-          "UPDATE outbox_events SET next_attempt_at = now()"
-          " WHERE aggregate_id = $1 AND subject = 'cms.judge.jobs.submission'",
-          params);
-      expect(due.has_value(), "failed row made due for retry");
-      expect(tx->commit().has_value(), "retry setup committed");
-    }
-    const auto retried =
+      row_unlocked_during_publish.store(row.has_value());
+      static_cast<void>(tx->rollback());
+    };
+    const auto unlocked_relay =
         relay_outbox_once(**pool, live_publisher, OutboxRelayConfig{.batch_size = 1000});
-    expect(retried.has_value() && retried->published == 1 && retried->failed == 0,
-           "failed row publishes on retry");
+    live_publisher.on_publish = {};
+    expect(unlocked_relay.has_value() && unlocked_relay->claimed == 1 &&
+               unlocked_relay->published == 1 && unlocked_relay->failed == 0,
+           "outbox relay publishes the leased row");
+    expect(row_unlocked_during_publish.load(),
+           "outbox relay holds no database transaction while publishing to NATS");
+
+    auto relay_failure_input = relay_input;
+    relay_failure_input.idempotency_key = "sub-relay-failure-2";
+    relay_failure_input.source_bytes = "int main() { return 11; }\n";
+    const auto relay_fail_sub = store.create_submission(learner2, relay_failure_input);
+    expect(relay_fail_sub.has_value(), "relay failure submission created again");
+    if (relay_fail_sub.has_value()) {
+      live_publisher.fail_next = true;
+      const auto failed_relay =
+          relay_outbox_once(**pool, live_publisher, OutboxRelayConfig{.batch_size = 1000});
+      expect(failed_relay.has_value() && failed_relay->claimed == 1 &&
+                 failed_relay->published == 0 && failed_relay->failed == 1,
+             "failed publish is recorded as a retryable failure");
+      {
+        auto conn = (*pool)->acquire();
+        auto tx = cms::db::PgTransaction::begin(*conn);
+        const std::array<cms::db::PgParam, 1> params{
+            cms::db::PgParam::text(relay_fail_sub->run_id)};
+        auto row = tx->exec_params(
+            "SELECT attempts::text, published_at IS NULL FROM outbox_events"
+            " WHERE aggregate_id = $1 AND subject = 'cms.judge.jobs.submission'",
+            params);
+        expect(row.has_value() && row->text(0, 0) == "1" && row->text(0, 1) == "t",
+               "failed row records one attempt and stays unpublished");
+        auto due = tx->exec_params(
+            "UPDATE outbox_events SET next_attempt_at = now()"
+            " WHERE aggregate_id = $1 AND subject = 'cms.judge.jobs.submission'",
+            params);
+        expect(due.has_value(), "failed row made due for retry");
+        expect(tx->commit().has_value(), "retry setup committed");
+      }
+      const auto retried =
+          relay_outbox_once(**pool, live_publisher, OutboxRelayConfig{.batch_size = 1000});
+      expect(retried.has_value() && retried->published == 1 && retried->failed == 0,
+             "failed row publishes on retry");
+    }
+  }
+
+  // Teacher actor: human capability and ownership checks, never the machine service bypass.
+  {
+    const std::string teacher_id = "01950000-0000-7000-8000-0000000000b1";
+    const auto teacher = make_teacher(teacher_id);
+    const auto teacher_grader = make_teacher(teacher_id, true, true, true);
+    auto teacher_input = input;
+    teacher_input.idempotency_key = "sub-teacher-own";
+    teacher_input.principal_id = teacher_id;
+    teacher_input.source_bytes = "int main() { return 12; }\n";
+    const auto teacher_created = store.create_submission(teacher, teacher_input);
+    expect(teacher_created.has_value(),
+           "teacher with submission:read creates their own submission");
+    auto foreign_target_input = input;
+    foreign_target_input.idempotency_key = "sub-teacher-target";
+    foreign_target_input.principal_id = learner2_id;
+    foreign_target_input.source_bytes = "int main() { return 13; }\n";
+    const auto foreign_target = store.create_submission(learner2, foreign_target_input);
+    expect(foreign_target.has_value(),
+           "learner target submission for teacher ownership checks created");
+    if (teacher_created.has_value() && foreign_target.has_value()) {
+      expect(store.get_submission(teacher, teacher_created->submission_id).has_value(),
+             "teacher reads their own submission");
+      const auto teacher_list = store.list_submissions(teacher, make_filter(50));
+      expect(teacher_list.has_value() && teacher_list->submissions.size() == 1 &&
+                 teacher_list->submissions[0].submission.id == teacher_created->submission_id,
+             "teacher list is scoped to their own submissions");
+      expect(store.load_run_diagnostics(teacher, teacher_created->run_id).has_value(),
+             "teacher reads their own run diagnostics");
+      auto teacher_rejudge = TriggerRejudgeInput{};
+      teacher_rejudge.idempotency_key = "teacher-rejudge-own";
+      teacher_rejudge.submission_id = teacher_created->submission_id;
+      teacher_rejudge.reason = "teacher own rejudge";
+      teacher_rejudge.request_id = "req-teacher";
+      teacher_rejudge.traceparent = std::string{TRACEPARENT};
+      expect(store.trigger_rejudge(teacher_grader, teacher_rejudge).has_value(),
+             "teacher with submission:grade rejudges their own submission");
+
+      auto foreign_rejudge = teacher_rejudge;
+      foreign_rejudge.idempotency_key = "teacher-rejudge-foreign";
+      foreign_rejudge.submission_id = foreign_target->submission_id;
+      const auto foreign_rejudge_result = store.trigger_rejudge(teacher_grader, foreign_rejudge);
+      expect(!foreign_rejudge_result.has_value() &&
+                 foreign_rejudge_result.error().code == cms::ErrorCode::permission_denied,
+             "teacher cannot rejudge another principal's submission");
+
+      auto foreign_list = make_filter(10);
+      foreign_list.principal_id = learner1_id;
+      const auto foreign_list_result = store.list_submissions(teacher, foreign_list);
+      expect(!foreign_list_result.has_value() &&
+                 foreign_list_result.error().code == cms::ErrorCode::permission_denied,
+             "teacher cannot list another principal's submissions");
+
+      auto foreign_create = teacher_input;
+      foreign_create.idempotency_key = "sub-teacher-foreign";
+      foreign_create.principal_id = learner1_id;
+      const auto foreign_create_result = store.create_submission(teacher, foreign_create);
+      expect(!foreign_create_result.has_value() &&
+                 foreign_create_result.error().code == cms::ErrorCode::permission_denied,
+             "teacher cannot create a submission for another principal");
+
+      const auto foreign_diag = store.load_run_diagnostics(teacher, foreign_target->run_id);
+      expect(!foreign_diag.has_value() &&
+                 foreign_diag.error().code == cms::ErrorCode::permission_denied,
+             "teacher cannot read another principal's run diagnostics");
+
+      auto teacher_policy = SetScoringPolicyInput{};
+      teacher_policy.idempotency_key = "policy-teacher";
+      teacher_policy.scope_kind = "task";
+      teacher_policy.scope_id = "teacher-task";
+      teacher_policy.mode = ScoringMode::binary;
+      teacher_policy.request_id = "req-teacher-policy";
+      teacher_policy.traceparent = std::string{TRACEPARENT};
+      const auto teacher_policy_result = store.set_scoring_policy(teacher_grader, teacher_policy);
+      expect(!teacher_policy_result.has_value() &&
+                 teacher_policy_result.error().code == cms::ErrorCode::permission_denied,
+             "teacher cannot set a scoring policy");
+
+      const auto teacher_event = make_event_for(teacher_created->submission_id,
+                                                teacher_created->run_id,
+                                                JudgeEventKind::compiling);
+      const auto teacher_apply_result =
+          store.apply_judge_event(teacher_grader, teacher_event, "req-teacher-event", TRACEPARENT);
+      expect(!teacher_apply_result.has_value() &&
+                 teacher_apply_result.error().code == cms::ErrorCode::permission_denied,
+             "teacher cannot apply judge events");
+
+      const auto teacher_erase_result = store.erase_principal(teacher_grader, learner2_id);
+      expect(!teacher_erase_result.has_value() &&
+                 teacher_erase_result.error().code == cms::ErrorCode::permission_denied,
+             "teacher cannot erase a principal");
+
+      const auto teacher_without_read = make_teacher(teacher_id, true, false, true);
+      const auto denied_own_read =
+          store.get_submission(teacher_without_read, teacher_created->submission_id);
+      expect(!denied_own_read.has_value() &&
+                 denied_own_read.error().code == cms::ErrorCode::permission_denied,
+             "teacher without submission:read is denied even on their own submission");
+    }
+    if (foreign_target.has_value()) {
+      const auto foreign_read = store.get_submission(teacher, foreign_target->submission_id);
+      expect(!foreign_read.has_value() &&
+                 foreign_read.error().code == cms::ErrorCode::permission_denied,
+             "teacher cannot read another principal's submission");
+    }
+  }
+
+  // Per-run advisory lock serializes judge event application across replicas.
+  {
+    auto concurrent_input = input;
+    concurrent_input.idempotency_key = "sub-concurrency";
+    concurrent_input.source_bytes = "int main() { return 5; }\n";
+    const auto concurrent_created = store.create_submission(learner1, concurrent_input);
+    expect(concurrent_created.has_value(), "concurrency submission created");
+    if (concurrent_created.has_value()) {
+      const auto& sub_id = concurrent_created->submission_id;
+      const auto& run_id = concurrent_created->run_id;
+      constexpr std::size_t TEST_WORKERS = 4;
+      auto test_events = std::array<cms::judge::wire::JudgeEvent, TEST_WORKERS>{};
+      for (std::size_t index = 0; index < TEST_WORKERS; ++index) {
+        auto event = make_event_for(sub_id, run_id, JudgeEventKind::test_finished);
+        event.subtask_position = 0;
+        event.test_ordinal = static_cast<std::int32_t>(index) + 1;
+        event.verdict = Verdict::ok;
+        event.score_fraction = 1.0;
+        event.event_seq = static_cast<std::int64_t>(index) + 1;
+        test_events[index] = event;
+      }
+      auto outcomes = std::array<std::optional<bool>, TEST_WORKERS>{};
+      auto barrier = std::atomic<int>{0};
+      auto workers = std::vector<std::thread>{};
+      for (std::size_t index = 0; index < TEST_WORKERS; ++index) {
+        workers.emplace_back([&, index] {
+          while (barrier.load() < static_cast<int>(TEST_WORKERS)) {
+            std::this_thread::yield();
+          }
+          auto applied =
+              store.apply_judge_event(service, test_events[index], "req-race", TRACEPARENT);
+          if (applied.has_value()) {
+            outcomes[index] = *applied;
+          }
+        });
+      }
+      barrier.store(static_cast<int>(TEST_WORKERS));
+      for (auto& worker : workers) {
+        worker.join();
+      }
+      const auto all_applied = std::all_of(outcomes.begin(), outcomes.end(),
+                                           [](const std::optional<bool>& outcome) {
+                                             return outcome.has_value() && *outcome;
+                                           });
+      expect(all_applied, "concurrent test_finished events apply without loss or error");
+      {
+        auto conn = (*pool)->acquire();
+        const std::array<cms::db::PgParam, 1> params{cms::db::PgParam::text(run_id)};
+        auto rows = conn->exec_params(
+            "SELECT count(*)::text FROM testcase_results WHERE run_id = $1::uuid", params);
+        expect(rows.has_value() && rows->text(0, 0) == "4",
+               "concurrent test_finished events retain every testcase row");
+      }
+      auto finished = make_event_for(sub_id, run_id, JudgeEventKind::run_finished);
+      finished.verdict = Verdict::ok;
+      finished.total_score = 100.0;
+      finished.max_score = 100.0;
+      finished.event_seq = 99;
+      auto finished_outcomes = std::array<std::optional<bool>, 2>{};
+      barrier.store(0);
+      workers.clear();
+      for (std::size_t index = 0; index < finished_outcomes.size(); ++index) {
+        workers.emplace_back([&, index] {
+          while (barrier.load() < 2) {
+            std::this_thread::yield();
+          }
+          auto applied = store.apply_judge_event(service, finished, "req-race", TRACEPARENT);
+          if (applied.has_value()) {
+            finished_outcomes[index] = *applied;
+          }
+        });
+      }
+      barrier.store(2);
+      for (auto& worker : workers) {
+        worker.join();
+      }
+      expect(finished_outcomes[0].has_value() && finished_outcomes[1].has_value(),
+             "concurrent run_finished events both complete without error");
+      if (finished_outcomes[0].has_value() && finished_outcomes[1].has_value()) {
+        expect(static_cast<int>(*finished_outcomes[0]) +
+                       static_cast<int>(*finished_outcomes[1]) == 1,
+               "per-run lock makes exactly one racing run_finished event change state");
+      }
+      {
+        auto conn = (*pool)->acquire();
+        const std::array<cms::db::PgParam, 1> params{cms::db::PgParam::text(sub_id)};
+        auto graded = conn->exec_params(
+            "SELECT count(*)::text FROM outbox_events"
+            " WHERE aggregate_id = $1 AND subject = 'cms.domain.submission.graded'",
+            params);
+        expect(graded.has_value() && graded->text(0, 0) == "1",
+               "racing run_finished events enqueue exactly one graded event");
+      }
+    }
   }
 }
 

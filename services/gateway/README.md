@@ -3,10 +3,19 @@
 The Wave 5 Web/BFF gateway. It serves server-rendered HTML, HTMX partials, SSE streams, and the
 `/api/v1` JSON/SSE API from typed C++26 components. It has no database client and links no libpq.
 
+The live backend (`cms_gateway_live`) calls Auth, Bank, Classroom, Submission, and Control over
+mTLS gRPC with short-lived PASETO v4.public assertions minted through
+`AuthService.MintServiceAssertion`. Judge progress for SSE streams is read from
+`SubmissionService.StreamJudgeEvents` and fanned out through `JudgeEventBridge` into
+`JudgeStreamHub` (topic `cms.judge.events.submission.<run_id>`, job id equals run id).
+
 ## Build modes
 
 - **Components-only** (standalone Wave 1 image): `cms_gateway_components` and
   `cms_gateway_components_tests` always build without Drogon.
+- **Live transport**: `cms_gateway_live` builds when `cms::proto` and `cms::rpc` are present, and
+  `cms_gateway_live_tests` exercises every client plus the SSE bridge against in-process mTLS stub
+  services with runtime OpenSSL certificates.
 - **HTTP server**: `cms_gateway_server` and `cms_gateway_drogon_tests` build when Drogon and its
   companion static libraries are found in the configured prefix. The server links the Drogon archive
   directly without PostgreSQL: `src/drogon_no_orm.cpp` replaces the ORM manager referenced by
@@ -37,17 +46,56 @@ Required keys:
   whitespace; `http://` is accepted only in explicit development mode)
 
 Startup is fail-closed. Missing and invalid keys are collected together into one message and the
-process exits non-zero. Production also requires the transport keys
+process exits non-zero. Live mode also requires the East-West transport keys
 `CMS_GATEWAY_AUTH_ENDPOINT`, `CMS_GATEWAY_BANK_ENDPOINT`, `CMS_GATEWAY_CLASSROOM_ENDPOINT`,
-`CMS_GATEWAY_SUBMISSION_ENDPOINT`, `CMS_GATEWAY_ADMIN_ENDPOINT`, and `CMS_GATEWAY_NATS_URL`.
-Endpoint URLs must be `https://host[:port][/path]` (no query, fragment, whitespace or control
-characters) and the NATS URL must be `nats://host[:port]` or `tls://host[:port]`.
-This image does not ship live gRPC/NATS clients yet, so production startup is refused until the
-transport bridge is built.
+`CMS_GATEWAY_SUBMISSION_ENDPOINT`, and `CMS_GATEWAY_ADMIN_ENDPOINT` (the control service); the shared
+names `CMS_AUTH_ENDPOINT`, `CMS_BANK_ENDPOINT`, `CMS_CLASSROOM_ENDPOINT`,
+`CMS_SUBMISSION_ENDPOINT`, and `CMS_CONTROL_ENDPOINT` are accepted as fallbacks. Endpoint URLs must
+be `https://host[:port]` with no path (a bare `/` is accepted), query, fragment, whitespace or
+control characters. `CMS_GATEWAY_NATS_URL`, when present, must be `nats://host[:port]` or
+`tls://host[:port]`; SSE uses the gRPC judge event stream, so the key is optional.
 
-Mode guard: `CMS_GATEWAY_MODE` defaults to `production`. Local development must set both
-`CMS_GATEWAY_MODE=development` and `CMS_GATEWAY_DEV_FAKE=1`; the fake backend and `http://` origin
-are refused when the mode is production, even if `CMS_GATEWAY_DEV_FAKE=1` is set.
+Live mode reads the step-ca mTLS material from `CMS_MTLS_CERT_FILE`, `CMS_MTLS_KEY_FILE`, and
+`CMS_MTLS_CA_FILE` (defaults `/var/lib/cms-learn/tls/tls.crt`, `tls.key`, `ca.crt`), presents the
+`cms-gateway` identity, and expects peer SANs `cms-auth`, `cms-bank`, `cms-classroom`,
+`cms-submission`, and `cms-control`. Missing certificate files fail startup loudly. Incoming
+requests are verified through `VerifyBrowserSession`; the stable session id keys SSE ownership,
+and the CSRF token issued at sign-in is kept in the `__Host-cms_csrf` host cookie for the page and
+API forms while the auth service validates it against the stored hash.
+
+Mode guard: `CMS_GATEWAY_MODE` defaults to `production`. The fake backend is enabled only with
+`CMS_GATEWAY_MODE=development` and `CMS_GATEWAY_DEV_FAKE=1`; that combination is refused in
+production mode. Production, or development with `CMS_GATEWAY_DEV_FAKE` unset/`0`, always selects
+the live gRPC backend.
+
+`GET /healthz` answers `200 ok` without authentication for liveness probes.
+
+## Concurrency, proxy and stream cursors
+
+- `CMS_GATEWAY_IO_THREADS` sets the Drogon event-loop thread count (default 4, range 1..64).
+- `CMS_GATEWAY_WORKERS` sets the blocking worker pool size (default 8, range 1..64). Router
+  handling runs on that pool and resumes on the event loop, so blocking gRPC calls never stall the
+  IO threads. For the 1.0 CPU / 512 MB deploy profile set `CMS_GATEWAY_IO_THREADS=2` and
+  `CMS_GATEWAY_WORKERS=8`.
+- The SSE heartbeat, TTL and bridge maintenance tick runs on a dedicated timer thread, separate
+  from the request workers. Each tick is skipped if the previous one is still running.
+- Shutdown (SIGTERM/SIGINT) stops accepting work, cancels in-flight worker calls through
+  `CancelToken` hooks, drops queued tasks without running them, resumes every suspended request
+  coroutine with a 503 on the event loop so Drogon can release its request, response and
+  connection objects, stops judge event subscriptions, closes SSE streams, and bounds the worker
+  join (detach after the grace window). Worker completion never queues coroutine resumption on a
+  stopped event loop.
+- Events published for a reserved SSE stream are buffered until the sink attaches, then flushed
+  in order before live delivery, so a frame produced while the stream is being set up is not lost.
+- The HTTP body limit is raised to cover the 2 MiB reverse-proxy cap with headroom.
+- `CMS_GATEWAY_TRUSTED_PROXIES` lists comma-separated IPs/CIDRs whose `X-Forwarded-For` header is
+  trusted (default loopback and private ranges; `none` trusts no proxy). The resolved client
+  address is forwarded to auth for rate limiting; untrusted peers always keep the TCP peer address.
+- Live judge events start from the request cursor: `Last-Event-ID` (`<run_id>:<seq>`) or the
+  `after_event_seq`/`cursor` query parameter, passed through to `StreamJudgeEvents` so reconnects
+  replay missed events without duplicates.
+- Human teacher sessions arrive as `ACTOR_KIND_TEACHER` and assertions carry actor kind `teacher`;
+  machine principals keep actor kind `service`.
 
 ## Static assets
 

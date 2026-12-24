@@ -100,7 +100,9 @@ class FakeBackend::Auth : public AuthClient {
   void sign_in_as(std::string principal_id, ActorKind kind, const std::string& session_token) {
     std::lock_guard<std::mutex> lock(mutex_);
     default_token_ = session_token;
-    sessions_[session_token] = make_actor(std::move(principal_id), kind, session_token);
+    SessionActor actor = make_actor(std::move(principal_id), kind, session_token);
+    actor.csrf_token = csrf_override_;
+    sessions_[session_token] = std::move(actor);
   }
 
   void set_session_rotation(std::string old_token, std::string rotated_token) {
@@ -128,7 +130,17 @@ class FakeBackend::Auth : public AuthClient {
     }
   }
 
-  Task<Result<SessionActor>> verify_session(std::string_view session_token) override {
+  void set_csrf_token(const std::string& csrf_token) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    csrf_override_ = csrf_token;
+    for (auto& [token, actor] : sessions_) {
+      static_cast<void>(token);
+      actor.csrf_token = csrf_token;
+    }
+  }
+
+  Task<Result<SessionActor>> verify_session(std::string_view session_token,
+                                            const RequestContext&) override {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = sessions_.find(std::string(session_token));
     if (it == sessions_.end()) {
@@ -164,7 +176,8 @@ class FakeBackend::Auth : public AuthClient {
   }
 
   Task<Result<AuthOutcome>> password_sign_in(std::string_view email,
-                                             std::string_view password) override {
+                                             std::string_view password,
+                                             const RequestContext&) override {
     std::lock_guard<std::mutex> lock(mutex_);
     AuthOutcome outcome;
     if (email.empty() || password.empty()) {
@@ -194,7 +207,8 @@ class FakeBackend::Auth : public AuthClient {
   }
 
   Task<Result<AuthOutcome>> verify_totp(std::string_view challenge_id,
-                                        std::string_view code) override {
+                                        std::string_view code,
+                                        const RequestContext&) override {
     std::lock_guard<std::mutex> lock(mutex_);
     AuthOutcome outcome;
     if (challenge_id == "challenge-1" && code == "123456") {
@@ -208,14 +222,18 @@ class FakeBackend::Auth : public AuthClient {
     return ready(outcome);
   }
 
-  Task<Result<std::string>> passkey_challenge(std::string_view email) override {
+  Task<Result<PasskeyChallenge>> passkey_challenge(std::string_view email,
+                                                   const RequestContext&) override {
     if (email.find('@') == std::string_view::npos && !email.empty()) {
-      return failed<std::string>(ErrorCode::invalid_argument, "invalid email");
+      return failed<PasskeyChallenge>(ErrorCode::invalid_argument, "invalid email");
     }
-    return ready(std::string("{\"challenge\":\"dGVzdC1jaGFsbGVuZ2U\",\"rpId\":\"example.org\"}"));
+    return ready(PasskeyChallenge{
+        std::string("{\"challenge\":\"dGVzdC1jaGFsbGVuZ2U\",\"rpId\":\"example.org\"}"),
+        std::string("passkey-challenge-1")});
   }
 
-  Task<Result<AuthOutcome>> passkey_finish(std::string_view credential_json) override {
+  Task<Result<AuthOutcome>> passkey_finish(std::string_view credential_json,
+                                           std::string_view, const RequestContext&) override {
     std::lock_guard<std::mutex> lock(mutex_);
     AuthOutcome outcome;
     if (credential_json.find("passkey-ok") != std::string_view::npos) {
@@ -229,15 +247,16 @@ class FakeBackend::Auth : public AuthClient {
     return ready(outcome);
   }
 
-  Task<Result<std::string>> oidc_authorize_url(std::string_view provider) override {
+  Task<Result<std::string>> oidc_authorize_url(std::string_view provider,
+                                               const RequestContext&) override {
     if (provider != "school") {
       return failed<std::string>(ErrorCode::invalid_argument, "unknown OIDC provider");
     }
     return ready(std::string("https://idp.example.org/authorize?provider=school&state=school"));
   }
 
-  Task<Result<AuthOutcome>> oidc_callback(std::string_view code,
-                                          std::string_view state) override {
+  Task<Result<AuthOutcome>> oidc_callback(std::string_view code, std::string_view state,
+                                          const RequestContext&) override {
     std::lock_guard<std::mutex> lock(mutex_);
     AuthOutcome outcome;
     if (code == "oidc-ok" && state == "school") {
@@ -251,8 +270,8 @@ class FakeBackend::Auth : public AuthClient {
     return ready(outcome);
   }
 
-  Task<Result<SessionActor>> step_up(std::string_view session_token,
-                                     std::string_view code) override {
+  Task<Result<SessionActor>> step_up(std::string_view session_token, std::string_view code,
+                                     const RequestContext&) override {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = sessions_.find(std::string(session_token));
     if (it == sessions_.end()) {
@@ -267,7 +286,8 @@ class FakeBackend::Auth : public AuthClient {
     return ready(elevated);
   }
 
-  Task<Result<bool>> sign_out(std::string_view session_token) override {
+  Task<Result<bool>> sign_out(std::string_view session_token,
+                              const RequestContext&) override {
     std::lock_guard<std::mutex> lock(mutex_);
     sessions_.erase(std::string(session_token));
     return ready(true);
@@ -277,6 +297,7 @@ class FakeBackend::Auth : public AuthClient {
   std::mutex mutex_;
   std::map<std::string, SessionActor> sessions_;
   std::string default_token_{"test-session"};
+  std::string csrf_override_{"csrf-test-token"};
   std::string api_token_{"cmsl_pat_test"};
   bool api_token_ok_{false};
   std::string rotation_from_;
@@ -322,7 +343,7 @@ class FakeBackend::Bank : public BankClient {
     details_.push_back(std::move(task));
   }
 
-  Task<Result<TaskPage>> list_tasks(const TaskQuery& query) override {
+  Task<Result<TaskPage>> list_tasks(const SessionActor&, const TaskQuery& query) override {
     std::lock_guard<std::mutex> lock(mutex_);
     TaskPage page;
     for (const TaskSummary& task : tasks_) {
@@ -343,7 +364,8 @@ class FakeBackend::Bank : public BankClient {
     return ready(page);
   }
 
-  Task<Result<TaskDetail>> get_task(std::string_view slug, std::string_view locale) override {
+  Task<Result<TaskDetail>> get_task(const SessionActor&, std::string_view slug,
+                                    std::string_view locale) override {
     std::lock_guard<std::mutex> lock(mutex_);
     if (slug.empty()) {
       return failed<TaskDetail>(ErrorCode::invalid_argument, "task slug is required");
@@ -470,7 +492,8 @@ class FakeBackend::Classroom : public ClassroomClient {
   Task<Result<Announcement>> post_announcement(const SessionActor& actor,
                                                std::string_view classroom_id,
                                                std::string_view title,
-                                               std::string_view body_html) override {
+                                               std::string_view body_html,
+                                               std::string_view) override {
     std::lock_guard<std::mutex> lock(mutex_);
     if (classroom_id != classroom_id_) {
       return failed<Announcement>(ErrorCode::not_found, "classroom not found");
@@ -543,7 +566,7 @@ class FakeBackend::Submission : public SubmissionClient {
     owner_->submissions_created_.fetch_add(1);
     const std::string id = "sub-" + std::to_string(next_id_++);
     const std::string run = "run-" + id.substr(4);
-    SubmissionAccepted accepted{id, run, "cms.judge.events.submission." + id};
+    SubmissionAccepted accepted{id, run, "cms.judge.events.submission." + run};
     owners_[id] = actor.principal_id;
     if (!idempotency_key.empty()) {
       idempotent_[actor.principal_id + "\n" + std::string(idempotency_key)] =
@@ -572,7 +595,7 @@ class FakeBackend::Submission : public SubmissionClient {
     status.verdict = "ok";
     status.score = 100;
     status.max_score = 100;
-    status.stream_topic = "cms.judge.events.submission." + std::string(submission_id);
+    status.stream_topic = "cms.judge.events.submission." + status.run_id;
     status.tests = {TestCaseResult{1, "ok", 12, 1024, ""},
                     TestCaseResult{2, "ok", 15, 2048, ""}};
     return ready(std::move(status));
@@ -678,6 +701,10 @@ void FakeBackend::accept_api_token(std::string token) {
 
 void FakeBackend::set_actor_locale(const std::string& locale) {
   auth_->set_locale(locale);
+}
+
+void FakeBackend::set_actor_csrf_token(const std::string& csrf_token) {
+  auth_->set_csrf_token(csrf_token);
 }
 
 void FakeBackend::set_tasks(std::vector<TaskSummary> tasks) {

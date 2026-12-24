@@ -80,6 +80,8 @@ auto actor_kind_to_string(ActorKind kind) noexcept -> std::string_view {
       return "service";
     case ActorKind::peer_unix:
       return "peer_unix";
+    case ActorKind::teacher:
+      return "teacher";
     case ActorKind::unspecified:
       return {};
   }
@@ -98,6 +100,9 @@ auto parse_actor_kind(std::string_view name) -> Result<ActorKind> {
   }
   if (name == "peer_unix") {
     return ActorKind::peer_unix;
+  }
+  if (name == "teacher") {
+    return ActorKind::teacher;
   }
   return std::unexpected(
       Error::make(ErrorCode::invalid_argument, "unknown actor_kind: " + std::string{name}));

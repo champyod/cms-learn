@@ -17,6 +17,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -844,9 +845,20 @@ auto winnow(std::span<const Token> tokens, std::int32_t kgram, std::int32_t wind
   return fingerprints;
 }
 
-auto analyze_similarity(std::span<const SubmissionSource> sources,
-                        std::span<const StarterTemplate> templates,
-                        const AnalysisOptions& options) -> Result<SimilarityAnalysis> {
+namespace {
+
+constexpr std::string_view SIMILARITY_DEADLINE_MESSAGE = "similarity run deadline exceeded";
+
+auto deadline_expired(std::chrono::steady_clock::time_point deadline) noexcept -> bool {
+  return deadline != std::chrono::steady_clock::time_point::max() &&
+         std::chrono::steady_clock::now() >= deadline;
+}
+
+template <class Sources>
+auto analyze_similarity_impl(Sources sources, std::span<const StarterTemplate> templates,
+                             const AnalysisOptions& options,
+                             std::chrono::steady_clock::time_point deadline)
+    -> Result<SimilarityAnalysis> {
   if (sources.size() > MAX_COHORT_SUBMISSIONS) {
     return std::unexpected(
         Error::make(ErrorCode::invalid_argument, "cohort exceeds 500 submissions"));
@@ -881,6 +893,10 @@ auto analyze_similarity(std::span<const SubmissionSource> sources,
 
   std::unordered_set<std::uint64_t> template_hashes;
   for (const auto& tpl : templates) {
+    if (deadline_expired(deadline)) {
+      return std::unexpected(
+          Error::make(ErrorCode::unavailable, SIMILARITY_DEADLINE_MESSAGE));
+    }
     auto tokens = normalize_source(tpl.language, tpl.source, options.grammars);
     if (!tokens.has_value()) {
       return std::unexpected(tokens.error());
@@ -897,6 +913,10 @@ auto analyze_similarity(std::span<const SubmissionSource> sources,
   std::vector<PreparedDocument> docs(sources.size());
   std::unordered_map<std::uint64_t, std::size_t> doc_freq;
   for (std::size_t i = 0; i < sources.size(); ++i) {
+    if (deadline_expired(deadline)) {
+      return std::unexpected(
+          Error::make(ErrorCode::unavailable, SIMILARITY_DEADLINE_MESSAGE));
+    }
     auto tokens = normalize_source(sources[i].language, sources[i].source, options.grammars);
     if (!tokens.has_value()) {
       return std::unexpected(tokens.error());
@@ -907,6 +927,10 @@ auto analyze_similarity(std::span<const SubmissionSource> sources,
     }
     docs[i].tokens = std::move(*tokens);
     docs[i].fingerprints = std::move(*fps);
+    if constexpr (!std::is_const_v<std::remove_reference_t<decltype(sources[i])>>) {
+      sources[i].source.clear();
+      sources[i].source.shrink_to_fit();
+    }
     for (const auto& fp : docs[i].fingerprints) {
       docs[i].positions_by_hash[fp.hash].push_back(fp.position);
       docs[i].all_hashes.insert(fp.hash);
@@ -936,6 +960,10 @@ auto analyze_similarity(std::span<const SubmissionSource> sources,
   SimilarityAnalysis analysis;
   for (std::size_t i = 0; i < sources.size(); ++i) {
     for (std::size_t j = i + 1; j < sources.size(); ++j) {
+      if (deadline_expired(deadline)) {
+        return std::unexpected(
+            Error::make(ErrorCode::unavailable, SIMILARITY_DEADLINE_MESSAGE));
+      }
       if (sources[i].principal_id == sources[j].principal_id) {
         continue;
       }
@@ -1074,6 +1102,15 @@ auto analyze_similarity(std::span<const SubmissionSource> sources,
     }
   }
   return analysis;
+}
+
+}  // namespace
+
+auto analyze_similarity(std::span<const SubmissionSource> sources,
+                        std::span<const StarterTemplate> templates,
+                        const AnalysisOptions& options) -> Result<SimilarityAnalysis> {
+  return analyze_similarity_impl(sources, templates, options,
+                                 std::chrono::steady_clock::time_point::max());
 }
 
 auto trigger_similarity_run(db::PgTransaction& tx, const authz::ActorContext& actor,
@@ -1218,10 +1255,12 @@ auto trigger_similarity_run(db::PgTransaction& tx, const authz::ActorContext& ac
   return SimilarityRunTicket{*run_id, SimilarityRunStatus::queued};
 }
 
-auto execute_similarity_run(db::PgPool& pool, const authz::ActorContext& actor,
-                            std::string_view run_id, std::span<const SubmissionSource> sources,
-                            std::span<const StarterTemplate> templates,
-                            const GrammarRegistry& grammars) -> Result<SimilarityRunSummary> {
+auto execute_similarity_run_within(db::PgPool& pool, const authz::ActorContext& actor,
+                                   std::string_view run_id, std::span<SubmissionSource> sources,
+                                   std::span<const StarterTemplate> templates,
+                                   std::chrono::steady_clock::time_point deadline,
+                                   const GrammarRegistry& grammars)
+    -> Result<SimilarityRunSummary> {
   if (actor.kind != authz::ActorKind::service || actor.principal_id.empty() ||
       !actor.effective_caps.has(authz::Capability::similarity_review)) {
     return std::unexpected(Error::make(
@@ -1278,7 +1317,23 @@ auto execute_similarity_run(db::PgPool& pool, const authz::ActorContext& actor,
     options.window = static_cast<std::int32_t>(*window);
     options.min_score_threshold = *threshold;
 
-    if (sources.size() > MAX_COHORT_SUBMISSIONS) {
+    std::size_t total_source_bytes = 0;
+    bool oversize_source = false;
+    for (const auto& src : sources) {
+      if (src.source.size() > MAX_SOURCE_BYTES) {
+        oversize_source = true;
+        break;
+      }
+      if (src.source.size() > MAX_RUN_COHORT_SOURCE_BYTES - total_source_bytes) {
+        total_source_bytes = MAX_RUN_COHORT_SOURCE_BYTES + 1;
+        break;
+      }
+      total_source_bytes += src.source.size();
+    }
+    const bool too_many_sources = sources.size() > MAX_RUN_COHORT_SOURCES;
+    const bool too_many_bytes = total_source_bytes > MAX_RUN_COHORT_SOURCE_BYTES;
+    const bool expired = deadline_expired(deadline);
+    if (oversize_source || too_many_sources || too_many_bytes || expired) {
       auto failed = tx->exec_params(
           "UPDATE similarity_runs SET status = 'failed' WHERE id = $1::uuid", params);
       if (!failed.has_value()) {
@@ -1288,8 +1343,26 @@ auto execute_similarity_run(db::PgPool& pool, const authz::ActorContext& actor,
       if (!committed.has_value()) {
         return std::unexpected(committed.error());
       }
+      if (oversize_source) {
+        return std::unexpected(Error::make(
+            ErrorCode::invalid_argument,
+            "similarity source exceeds the " + std::to_string(MAX_SOURCE_BYTES) +
+                "-byte per-source limit"));
+      }
+      if (too_many_sources) {
+        return std::unexpected(Error::make(
+            ErrorCode::invalid_argument,
+            "similarity cohort exceeds the " + std::to_string(MAX_RUN_COHORT_SOURCES) +
+                "-source limit"));
+      }
+      if (too_many_bytes) {
+        return std::unexpected(Error::make(
+            ErrorCode::invalid_argument,
+            "similarity cohort sources exceed the " +
+                std::to_string(MAX_RUN_COHORT_SOURCE_BYTES) + "-byte limit"));
+      }
       return std::unexpected(
-          Error::make(ErrorCode::invalid_argument, "cohort exceeds 500 submissions"));
+          Error::make(ErrorCode::unavailable, SIMILARITY_DEADLINE_MESSAGE));
     }
 
     auto running = tx->exec_params(
@@ -1323,7 +1396,7 @@ auto execute_similarity_run(db::PgPool& pool, const authz::ActorContext& actor,
     return tx->commit();
   };
 
-  auto analysis = analyze_similarity(sources, templates, options);
+  auto analysis = analyze_similarity_impl(sources, templates, options, deadline);
   if (!analysis.has_value()) {
     auto failed = fail_run();
     if (!failed.has_value()) {
@@ -1460,6 +1533,14 @@ auto execute_similarity_run(db::PgPool& pool, const authz::ActorContext& actor,
   }
 
   return SimilarityRunSummary{pair_count, cluster_count, static_cast<std::int32_t>(sources.size())};
+}
+
+auto execute_similarity_run(db::PgPool& pool, const authz::ActorContext& actor,
+                            std::string_view run_id, std::span<SubmissionSource> sources,
+                            std::span<const StarterTemplate> templates,
+                            const GrammarRegistry& grammars) -> Result<SimilarityRunSummary> {
+  return execute_similarity_run_within(pool, actor, run_id, sources, templates,
+                                       std::chrono::steady_clock::time_point::max(), grammars);
 }
 
 auto get_similarity_run(db::PgTransaction& tx, const authz::ActorContext& actor,
@@ -1621,6 +1702,99 @@ auto record_similarity_review_decision(db::PgTransaction& tx, const authz::Actor
       update_params);
   if (!updated.has_value()) {
     return std::unexpected(updated.error());
+  }
+  return {};
+}
+
+auto list_similarity_runs(db::PgTransaction& tx, const authz::ActorContext& actor,
+                          std::string_view classroom_id, std::string_view assignment_id,
+                          const PageRequest& page) -> Result<SimilarityRunListPage> {
+  auto rev = require_similarity_reviewer(actor);
+  if (!rev.has_value()) {
+    return std::unexpected(rev.error());
+  }
+  auto scope = require_classroom_manager(tx, actor, classroom_id);
+  if (!scope.has_value()) {
+    return std::unexpected(scope.error());
+  }
+  if (!assignment_id.empty() && !is_uuid_text(assignment_id)) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument, "invalid assignment_id UUID"));
+  }
+  auto window = resolve_page(page);
+  if (!window.has_value()) {
+    return std::unexpected(window.error());
+  }
+  const std::array<db::PgParam, 4> params{
+      db::PgParam::text(scope->classroom_id),
+      db::PgParam::text(assignment_id),
+      db::PgParam::int64(static_cast<std::int64_t>(window->limit) + 1),
+      db::PgParam::int64(window->offset),
+  };
+  auto res = tx.exec_params(
+      "SELECT r.id::text, r.classroom_id::text, r.assignment_id::text, r.status,"
+      "       r.corpus_size::text,"
+      "       (SELECT count(*) FROM similarity_pairs p WHERE p.run_id = r.id)::text,"
+      "       (SELECT count(*) FROM similarity_clusters c WHERE c.run_id = r.id)::text,"
+      "       trunc(extract(epoch from r.created_at) * 1000000)::bigint::text,"
+      "       CASE WHEN r.completed_at IS NULL THEN NULL"
+      "            ELSE trunc(extract(epoch from r.completed_at) * 1000000)::bigint::text END"
+      "  FROM similarity_runs r"
+      " WHERE r.classroom_id = $1::uuid"
+      "   AND ($2 = '' OR r.assignment_id::text = $2)"
+      " ORDER BY r.created_at DESC, r.id DESC"
+      " LIMIT $3::bigint OFFSET $4::bigint",
+      params);
+  if (!res.has_value()) {
+    return std::unexpected(res.error());
+  }
+  const std::size_t fetched = static_cast<std::size_t>(res->row_count());
+  const std::size_t keep = std::min(fetched, static_cast<std::size_t>(window->limit));
+  SimilarityRunListPage out;
+  out.runs.reserve(keep);
+  for (std::size_t i = 0; i < keep; ++i) {
+    const int row = static_cast<int>(i);
+    auto status = parse_run_status(res->text(row, 3));
+    auto corpus = parse_db_int64(res->text(row, 4));
+    auto pairs = parse_db_int64(res->text(row, 5));
+    auto clusters = parse_db_int64(res->text(row, 6));
+    auto created = parse_db_int64(res->text(row, 7));
+    if (!status.has_value() || !corpus.has_value() || !pairs.has_value() ||
+        !clusters.has_value() || !created.has_value()) {
+      return std::unexpected(Error::make(ErrorCode::internal, "malformed similarity run row"));
+    }
+    SimilarityRunListItem item;
+    item.run_id = std::string{res->text(row, 0)};
+    item.classroom_id = std::string{res->text(row, 1)};
+    item.assignment_id = std::string{res->text(row, 2)};
+    item.status = *status;
+    item.corpus_size = static_cast<std::int32_t>(*corpus);
+    item.pair_count = static_cast<std::int32_t>(*pairs);
+    item.cluster_count = static_cast<std::int32_t>(*clusters);
+    item.created_at_us = *created;
+    if (!res->is_null(row, 8)) {
+      auto completed = parse_db_int64(res->text(row, 8));
+      if (!completed.has_value()) {
+        return std::unexpected(completed.error());
+      }
+      item.completed_at_us = *completed;
+    }
+    out.runs.push_back(std::move(item));
+  }
+  out.page_info = make_page_info(*window, fetched);
+  return out;
+}
+
+auto mark_similarity_run_failed(db::PgTransaction& tx, std::string_view run_id) -> Result<void> {
+  if (!is_uuid_text(run_id)) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument, "invalid run_id UUID"));
+  }
+  const std::array<db::PgParam, 1> params{db::PgParam::text(run_id)};
+  auto res = tx.exec_params(
+      "UPDATE similarity_runs SET status = 'failed'"
+      " WHERE id = $1::uuid AND status IN ('queued', 'running')",
+      params);
+  if (!res.has_value()) {
+    return std::unexpected(res.error());
   }
   return {};
 }

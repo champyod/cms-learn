@@ -81,6 +81,15 @@ message TaskSummary {
   TaskStatus status = 8;
   CertificationOutcome certification = 9;
   int32 points = 10;
+  string slug = 11;
+  double rating = 12;
+  bool is_solved = 13;
+  string difficulty_label = 14;
+}
+
+message ExampleCase {
+  string input = 1;
+  string output = 2;
 }
 
 message TaskDetail {
@@ -95,11 +104,23 @@ message TaskDetail {
   string statement_html = 8;
   ObjectRef archive_ref = 9;
   string content_hash_sha256 = 10;
+  repeated ExampleCase examples = 11;
+  string starter_source = 12;
+  double rating = 13;
+  string difficulty_label = 14;
+  int32 memory_limit_kb = 15;
+  string slug = 16;
+  // Exact language tokens for the solver selector and validation: c17, cpp11..cpp23, python3_cpython, python3_pypy, java_lts, rust.
+  repeated string language_tokens = 17;
 }
 
 message GetTaskRequest {
   TaskVersionRef ref = 1;
   Locale locale = 2;
+  // Slug lookup alternative to ref; when non-empty the latest version of that task is resolved.
+  string task_slug = 3;
+  // Caller's classroom memberships used for classroom-scoped visibility grants.
+  repeated string classroom_ids = 4;
 }
 
 message GetTaskResponse {
@@ -115,11 +136,15 @@ message ListTasksRequest {
   TaskStatus status = 6;
   Locale locale = 7;
   PageRequest page = 8;
+  string search = 9;
+  repeated string classroom_ids = 10;
+  string principal_id = 11;
 }
 
 message ListTasksResponse {
   repeated TaskSummary tasks = 1;
   PageInfo page_info = 2;
+  int64 total = 3;
 }
 
 message ImportGitTaskRequest {
@@ -154,6 +179,10 @@ message UpsertDraftRevisionRequest {
   ObjectRef archive_ref = 15;
   string content_hash_sha256 = 16;
   TaskOrigin origin = 17;
+  string statement_en_markdown = 18;
+  string statement_th_markdown = 19;
+  repeated ExampleCase examples = 20;
+  string starter_source = 21;
 }
 
 message UpsertDraftRevisionResponse {
@@ -278,6 +307,8 @@ message RecommendNextTasksRequest {
   // Target flow-zone probability band (defaults: 0.60 .. 0.75).
   double min_solve_probability = 5;
   double max_solve_probability = 6;
+  repeated string classroom_ids = 7;
+  repeated string solved_task_ids = 8;
 }
 
 message RecommendNextTasksResponse {

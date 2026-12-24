@@ -123,6 +123,29 @@ void run_unit_tests() {
     expect(cms::store::is_valid_sha256_hex(valid_a->digest_sha256), "digest is 64 lowercase hex");
   }
 
+  if (valid_a.has_value()) {
+    const auto expanded = cms::control::expand_snapshot_settings(valid_a->canonical_json);
+    expect(expanded.has_value() && expanded->size() == 3,
+           "snapshot expands to one SettingValue per stored key");
+    if (expanded.has_value() && expanded->size() == 3) {
+      expect((*expanded)[0].key == "api.maintenance_mode" &&
+                 (*expanded)[0].value_json == "false" &&
+                 (*expanded)[0].tier == cms::control::SettingTier::operator_tier &&
+                 (*expanded)[0].hot_reloadable,
+             "boolean setting expansion keeps canonical value and registry tier");
+      expect((*expanded)[1].key == "api.rate_limit_rpm" &&
+                 (*expanded)[1].value_json == "120" &&
+                 (*expanded)[1].tier == cms::control::SettingTier::runtime,
+             "integer setting expansion keeps canonical value");
+      expect((*expanded)[2].key == "site.default_locale" &&
+                 (*expanded)[2].value_json == "\"en\"" &&
+                 (*expanded)[2].hot_reloadable,
+             "text setting expansion emits JSON-quoted value");
+    }
+  }
+  const auto bad_expansion = cms::control::expand_snapshot_settings(R"({"unknown.setting":true})");
+  expect(!bad_expansion.has_value(), "stored snapshot with unknown key fails expansion");
+
   const auto unknown_key = cms::control::validate_config_snapshot(R"({"unknown.setting":true})");
   expect(!unknown_key.has_value() && unknown_key.error().code == cms::ErrorCode::invalid_argument,
          "unknown config key rejected");
@@ -453,6 +476,21 @@ void run_live_tests(std::string_view app_dsn, std::string_view audit_dsn) {
              "secret v1 sealed under mk-v1");
       expect(s1_v2.has_value() && s1_v2->key_version == 2, "secret update incremented key_version");
       expect(s2.has_value() && s2->key_version == 1, "second secret sealed");
+      const cms::control::MutationCallContext put_ctx{
+          .caller_service = "cmsctl",
+          .idempotency_key = "put-idem-1",
+          .request_id = "req-put-1",
+          .traceparent = "",
+      };
+      const auto s3 = secret_store.put_secret(actor, "smtp.pass", "smtp-secret-gamma", "third",
+                                              put_ctx);
+      const auto s3_replay = secret_store.put_secret(actor, "smtp.pass", "smtp-secret-gamma",
+                                                     "third", put_ctx);
+      expect(s3.has_value() && s3_replay.has_value() &&
+                 s3_replay->key_version == s3->key_version &&
+                 s3_replay->master_key_id == s3->master_key_id &&
+                 s3->key_version == 2,
+             "put_secret idempotency replays the same version without resealing");
 
       const auto get_denied = secret_store.get_secret(unprivileged_admin, "jwt.signing");
       expect(!get_denied.has_value() &&
@@ -463,16 +501,29 @@ void run_live_tests(std::string_view app_dsn, std::string_view audit_dsn) {
       expect(opened_before.has_value() && *opened_before == secret_val_a,
              "secret decrypted before rotation");
 
-      const auto rotated = secret_store.rotate_seal_key(actor, *ring2_dual, "scheduled rotation");
+      const cms::control::MutationCallContext rotate_ctx{
+          .caller_service = "cmsctl",
+          .idempotency_key = "rotate-idem-1",
+          .request_id = "req-rot-1",
+          .traceparent = "",
+      };
+      const auto rotated =
+          secret_store.rotate_seal_key(actor, *ring2_dual, "scheduled rotation", rotate_ctx);
       expect(rotated.has_value() && rotated->active_master_key_id == "mk-v2" &&
                  rotated->rewrapped_secret_count == 2,
              "rotate_seal_key rewrapped both secrets under mk-v2");
+      const auto rotated_replay =
+          secret_store.rotate_seal_key(actor, *ring2_dual, "scheduled rotation", rotate_ctx);
+      expect(rotated_replay.has_value() &&
+                 rotated_replay->active_master_key_id == "mk-v2" &&
+                 rotated_replay->rewrapped_secret_count == 2,
+             "rotate_seal_key idempotency replays the same rotation result");
 
       const auto opened_after = secret_store.get_secret(actor, "jwt.signing");
       const auto opened_smtp = secret_store.get_secret(actor, "smtp.pass");
       expect(opened_after.has_value() && *opened_after == secret_val_a,
              "secret decrypted after rotation");
-      expect(opened_smtp.has_value() && *opened_smtp == "smtp-secret-beta",
+      expect(opened_smtp.has_value() && *opened_smtp == "smtp-secret-gamma",
              "second secret decrypted after rotation");
 
       auto meta = secret_store.get_secret_metadata("jwt.signing");
@@ -510,6 +561,7 @@ void run_live_tests(std::string_view app_dsn, std::string_view audit_dsn) {
       .outcome = "succeeded",
       .metadata_json = R"({"b":2,"a":1,"password":"must-redact"})",
       .request_id = "req-a1",
+      .idempotency_key = "",
   });
   const auto e2 = audit_ledger.append_entry(cms::control::AppendAuditInput{
       .actor = actor,
@@ -521,6 +573,7 @@ void run_live_tests(std::string_view app_dsn, std::string_view audit_dsn) {
       .outcome = "succeeded",
       .metadata_json = R"({"nested":{"token":"hide-me","k":"v"},"long_key_name":true})",
       .request_id = "req-a2",
+      .idempotency_key = "",
   });
   const auto e3 = audit_ledger.append_entry(cms::control::AppendAuditInput{
       .actor = actor,
@@ -532,6 +585,7 @@ void run_live_tests(std::string_view app_dsn, std::string_view audit_dsn) {
       .outcome = "succeeded",
       .metadata_json = R"({"rewrapped":2,"neg_zero":-0.0,"big":1e20,"path":"/api/ok"})",
       .request_id = "req-a3",
+      .idempotency_key = "",
   });
   expect(e1.has_value() && e2.has_value() && e3.has_value(), "3 audit entries appended");
   if (e1.has_value() && e2.has_value() && e3.has_value()) {
@@ -540,16 +594,115 @@ void run_live_tests(std::string_view app_dsn, std::string_view audit_dsn) {
     expect(e3->prev_hash_hex == e2->entry_hash_hex, "entry 3 chains to entry 2");
   }
 
+  const auto e4 = audit_ledger.append_entry(cms::control::AppendAuditInput{
+      .actor = actor,
+      .verified_mtls_peer_san = "",
+      .claimed_source_service = "cmsctl",
+      .action = "config.plan",
+      .target_kind = "config_plan",
+      .target_id = "p-2",
+      .outcome = "failed",
+      .metadata_json = R"({"note":"idempotent append"})",
+      .request_id = "req-a4",
+      .idempotency_key = "audit-idem-1",
+  });
+  const auto e4_replay = audit_ledger.append_entry(cms::control::AppendAuditInput{
+      .actor = actor,
+      .verified_mtls_peer_san = "",
+      .claimed_source_service = "cmsctl",
+      .action = "config.plan",
+      .target_kind = "config_plan",
+      .target_id = "p-2",
+      .outcome = "failed",
+      .metadata_json = R"({"note":"idempotent append"})",
+      .request_id = "req-a4",
+      .idempotency_key = "audit-idem-1",
+  });
+  expect(e4.has_value() && e4_replay.has_value() && e4->seq == e4_replay->seq &&
+             e4->entry_hash_hex == e4_replay->entry_hash_hex &&
+             e4->prev_hash_hex == e4_replay->prev_hash_hex,
+         "AppendAuditEntry idempotency replays the same seq and hashes");
+  const auto e4_conflict = audit_ledger.append_entry(cms::control::AppendAuditInput{
+      .actor = actor,
+      .verified_mtls_peer_san = "",
+      .claimed_source_service = "cmsctl",
+      .action = "config.plan",
+      .target_kind = "config_plan",
+      .target_id = "p-different",
+      .outcome = "failed",
+      .metadata_json = R"({"note":"different content"})",
+      .request_id = "req-a4",
+      .idempotency_key = "audit-idem-1",
+  });
+  expect(!e4_conflict.has_value() &&
+             e4_conflict.error().code == cms::ErrorCode::conflict,
+         "AppendAuditEntry idempotency rejects a different request with the same key");
+
   const auto verified = audit_ledger.verify_chain(0, 0);
-  expect(verified.has_value() && verified->valid && verified->checked_count == 3,
-         "verify_chain confirms 3-entry hash chain");
+  expect(verified.has_value() && verified->valid && verified->checked_count == 4,
+         "verify_chain confirms 4-entry hash chain");
+
+  if (e4.has_value()) {
+    cms::control::AuditListFilter filter;
+    filter.page_size = 2;
+    const auto page1 = audit_ledger.list_entries(filter);
+    expect(page1.has_value() && page1->entries.size() == 2 && page1->has_more &&
+               page1->total == 4 && !page1->next_page_token.empty(),
+           "ListAuditEntries returns newest-first page with total and next token");
+    if (page1.has_value() && page1->entries.size() == 2) {
+      expect(page1->entries[0].seq == e4->seq && page1->entries[1].seq == e4->seq - 1,
+             "ListAuditEntries orders by seq descending");
+      cms::control::AuditListFilter next_filter;
+      next_filter.page_size = 2;
+      next_filter.page_token = page1->next_page_token;
+      const auto page2 = audit_ledger.list_entries(next_filter);
+      expect(page2.has_value() && page2->entries.size() == 2 && !page2->has_more &&
+                 page2->total == 4,
+             "ListAuditEntries page_token continues the listing");
+    }
+    cms::control::AuditListFilter by_action;
+    by_action.action = "config.plan";
+    by_action.actor_id = actor.principal_id;
+    const auto filtered = audit_ledger.list_entries(by_action);
+    expect(filtered.has_value() && filtered->total == 2 &&
+               filtered->entries.size() == 2 &&
+               filtered->entries[0].outcome == "failed",
+           "ListAuditEntries exact action and actor_id filters apply");
+    cms::control::AuditListFilter bad_filter;
+    bad_filter.page_size = 500;
+    expect(!audit_ledger.list_entries(bad_filter).has_value(),
+           "ListAuditEntries rejects oversized page_size");
+  }
 
   const auto kp = cms::crypto::Ed25519Keypair::generate();
   expect(kp.has_value(), "checkpoint Ed25519 keypair generated");
-  if (kp.has_value() && e3.has_value()) {
-    const auto cp = audit_ledger.create_checkpoint(actor, *kp, "audit-cp-k1", e3->seq);
-    expect(cp.has_value() && cp->from_seq == 1 && cp->to_seq == e3->seq,
-           "audit checkpoint created over entries 1..3");
+  if (kp.has_value() && e4.has_value()) {
+    const cms::control::MutationCallContext cp_ctx{
+        .caller_service = "cmsctl",
+        .idempotency_key = "cp-idem-1",
+        .request_id = "req-cp-1",
+        .traceparent = "",
+    };
+    const auto cp = audit_ledger.create_checkpoint(actor, *kp, "audit-cp-k1", e4->seq, cp_ctx);
+    const auto cp_replay =
+        audit_ledger.create_checkpoint(actor, *kp, "audit-cp-k1", e4->seq, cp_ctx);
+    expect(cp.has_value() && cp_replay.has_value() &&
+               cp->checkpoint_id == cp_replay->checkpoint_id &&
+               cp->ed25519_signature_base64 == cp_replay->ed25519_signature_base64,
+           "CreateAuditCheckpoint idempotency replays the same signed checkpoint");
+    const cms::control::MutationCallContext cp_conflict_ctx{
+        .caller_service = "cmsctl",
+        .idempotency_key = "cp-idem-1",
+        .request_id = "req-cp-1",
+        .traceparent = "",
+    };
+    const auto cp_conflict =
+        audit_ledger.create_checkpoint(actor, *kp, "audit-cp-k1", e4->seq - 1, cp_conflict_ctx);
+    expect(!cp_conflict.has_value() &&
+               cp_conflict.error().code == cms::ErrorCode::conflict,
+           "CreateAuditCheckpoint idempotency rejects a different request with the same key");
+    expect(cp.has_value() && cp->from_seq == 1 && cp->to_seq == e4->seq,
+           "audit checkpoint created over entries 1..4");
     if (cp.has_value()) {
       const auto tip = hex_to_bytes_32(cp->tip_hash_hex);
       const auto sig = base64_decode(cp->ed25519_signature_base64);
@@ -562,6 +715,39 @@ void run_live_tests(std::string_view app_dsn, std::string_view audit_dsn) {
   const auto default_rows = audit_ledger.count_default_partition_rows();
   expect(default_rows.has_value() && *default_rows == 0,
          "audit.audit_log_default partition has 0 rows");
+
+  {
+    auto conn = (*app_pool)->acquire();
+    expect(conn.has_value(), "acquired app connection for idempotency checks");
+    if (conn.has_value()) {
+      auto ttl = conn->exec_params(
+          "SELECT extract(epoch FROM (expires_at - created_at)) / 3600.0"
+          "  FROM idempotency_keys WHERE rpc_name = 'AppendAuditEntry' LIMIT 1",
+          {});
+      expect(ttl.has_value() && ttl->row_count() == 1, "audit idempotency row exists");
+      if (ttl.has_value() && ttl->row_count() == 1) {
+        const std::string hours{ttl->text(0, 0)};
+        expect(hours.starts_with("168") || hours.starts_with("167.99"),
+               "idempotency retention is 7 days (168 hours)");
+      }
+      auto seeded = conn->exec_params(
+          "INSERT INTO idempotency_keys ("
+          "  caller_service, rpc_name, idempotency_key, response_ref, created_at, expires_at"
+          ") VALUES ('cmsctl', 'PruneTest', 'expired-key', '{}',"
+          "  now() - interval '2 days', now() - interval '1 day')",
+          {});
+      expect(seeded.has_value(), "seeded an expired idempotency key");
+      const auto pruned = cms::control::prune_expired_idempotency_keys(*app_pool);
+      expect(pruned.has_value() && *pruned >= 1,
+             "prune_expired_idempotency_keys deletes expired rows");
+      auto remaining = conn->exec_params(
+          "SELECT count(*)::bigint FROM idempotency_keys"
+          " WHERE caller_service = 'cmsctl' AND rpc_name = 'PruneTest'",
+          {});
+      expect(remaining.has_value() && remaining->text(0, 0) == "0",
+             "expired idempotency key is gone after prune");
+    }
+  }
 
   {
     auto app_conn = (*app_pool)->acquire();

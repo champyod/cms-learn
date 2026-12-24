@@ -9,6 +9,7 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <chrono>
 #include <algorithm>
 #include <cstddef>
@@ -144,14 +145,14 @@ struct HttpResult {
 };
 
 HttpResult send_raw(int port, const std::string& request, bool read_until_marker = false,
-                    std::string_view marker = {}) {
+                    std::string_view marker = {}, int timeout_seconds = 3) {
   HttpResult result;
   const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
   if (fd < 0) {
     return result;
   }
   timeval timeout{};
-  timeout.tv_sec = 3;
+  timeout.tv_sec = timeout_seconds;
   ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
   sockaddr_in address{};
   address.sin_family = AF_INET;
@@ -243,6 +244,67 @@ std::string request_text(std::string method, std::string target, std::string hos
   return request;
 }
 
+int open_sse_stream(int port, const std::string& host, const std::string& target) {
+  const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  if (fd < 0) {
+    return -1;
+  }
+  timeval timeout{};
+  timeout.tv_sec = 3;
+  ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_port = htons(static_cast<std::uint16_t>(port));
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  if (::connect(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
+    ::close(fd);
+    return -1;
+  }
+  const std::string request =
+      request_text("GET", target, host, {{"Authorization", "Bearer cmsl_pat_test"}});
+  std::size_t sent = 0;
+  while (sent < request.size()) {
+    const ssize_t wrote = ::send(fd, request.data() + sent, request.size() - sent, 0);
+    if (wrote <= 0) {
+      ::close(fd);
+      return -1;
+    }
+    sent += static_cast<std::size_t>(wrote);
+  }
+  std::string raw;
+  char buffer[4096];
+  while (!contains(raw, ": stream-open")) {
+    const ssize_t received = ::recv(fd, buffer, sizeof(buffer), 0);
+    if (received <= 0) {
+      ::close(fd);
+      return -1;
+    }
+    raw.append(buffer, static_cast<std::size_t>(received));
+    if (raw.size() > 65536) {
+      break;
+    }
+  }
+  if (!contains(raw, ": stream-open")) {
+    ::close(fd);
+    return -1;
+  }
+  return fd;
+}
+
+std::string json_string_field(std::string_view body, std::string_view key) {
+  const std::string pattern = "\"" + std::string(key) + "\":\"";
+  const std::size_t start = body.find(pattern);
+  if (start == std::string_view::npos) {
+    return {};
+  }
+  const std::size_t value_start = start + pattern.size();
+  const std::size_t end = body.find('"', value_start);
+  if (end == std::string_view::npos) {
+    return {};
+  }
+  return std::string(body.substr(value_start, end - value_start));
+}
+
 class NullSink : public cms::gateway::SseSink {
  public:
   bool send(std::string_view) override { return true; }
@@ -313,8 +375,7 @@ void test_startup_refusal(const std::filesystem::path& server_path) {
                                            binary + " 2>&1");
   expect(missing.status != 0 && contains(missing.output, "CMS_GATEWAY_LISTEN_ADDRESS") &&
              contains(missing.output, "CMS_GATEWAY_PUBLIC_ORIGIN") &&
-             contains(missing.output, "CMS_GATEWAY_AUTH_ENDPOINT") &&
-             contains(missing.output, "CMS_GATEWAY_NATS_URL"),
+             contains(missing.output, "CMS_GATEWAY_AUTH_ENDPOINT"),
          "server refuses startup and names base and transport keys");
 
   const auto base_only = run_server_command("env -u CMS_GATEWAY_AUTH_ENDPOINT " + base + binary +
@@ -356,6 +417,17 @@ void test_startup_refusal(const std::filesystem::path& server_path) {
               "CMS_GATEWAY_LISTEN_ADDRESS", "malformed listen address");
   run_invalid("CMS_GATEWAY_LISTEN_ADDRESS='127.0.0.1/bad' ",
               "CMS_GATEWAY_LISTEN_ADDRESS", "listen address with path");
+  run_invalid("CMS_GATEWAY_AUTH_ENDPOINT='https://auth.example.org/path' ",
+              "CMS_GATEWAY_AUTH_ENDPOINT", "endpoint with path");
+  run_invalid("CMS_GATEWAY_NATS_URL='http://nats.example.org:4222' ",
+              "CMS_GATEWAY_NATS_URL", "NATS URL with unsupported scheme");
+  run_invalid("CMS_GATEWAY_WORKERS='0' ", "CMS_GATEWAY_WORKERS", "zero worker threads");
+  run_invalid("CMS_GATEWAY_WORKERS='many' ", "CMS_GATEWAY_WORKERS",
+              "non-numeric worker threads");
+  run_invalid("CMS_GATEWAY_IO_THREADS='999' ", "CMS_GATEWAY_IO_THREADS",
+              "out-of-range io threads");
+  run_invalid("CMS_GATEWAY_TRUSTED_PROXIES='not-an-ip' ", "CMS_GATEWAY_TRUSTED_PROXIES",
+              "malformed trusted proxy entry");
 
   const auto invalid_and_missing = run_server_command(
       "CMS_GATEWAY_LISTEN_ADDRESS=127.0.0.1 CMS_GATEWAY_LISTEN_PORT=notaport "
@@ -370,13 +442,273 @@ void test_startup_refusal(const std::filesystem::path& server_path) {
       run_server_command("env -u CMS_GATEWAY_DEV_FAKE -u CMS_GATEWAY_MODE " + base + transport +
                          binary + " 2>&1");
   expect(production.status != 0 &&
-             contains(production.output, "production startup refused"),
-         "production refuses startup with all keys until transport exists");
+             contains(production.output, "gateway live backend refused") &&
+             contains(production.output, "mTLS") &&
+             !contains(production.output, "production startup refused"),
+         "production selects live backend and fails loudly on missing mTLS files");
+
+  const auto dev_live = run_server_command(
+      "CMS_GATEWAY_MODE=development CMS_GATEWAY_DEV_FAKE=0 " + base + transport + binary +
+      " 2>&1");
+  expect(dev_live.status != 0 && contains(dev_live.output, "gateway live backend refused") &&
+             !contains(dev_live.output, "CMS_GATEWAY_DEV_FAKE") &&
+             !contains(dev_live.output, "invalid:"),
+         "development with CMS_GATEWAY_DEV_FAKE=0 selects live backend instead of fake");
+
+  const auto shared_endpoints = run_server_command(
+      "env -u CMS_GATEWAY_DEV_FAKE -u CMS_GATEWAY_MODE -u CMS_GATEWAY_AUTH_ENDPOINT " + base +
+      "CMS_AUTH_ENDPOINT=https://auth.example.org "
+      "CMS_BANK_ENDPOINT=https://bank.example.org "
+      "CMS_CLASSROOM_ENDPOINT=https://classroom.example.org "
+      "CMS_SUBMISSION_ENDPOINT=https://submission.example.org "
+      "CMS_CONTROL_ENDPOINT=https://control.example.org " + binary + " 2>&1");
+  expect(shared_endpoints.status != 0 &&
+             contains(shared_endpoints.output, "gateway live backend refused"),
+         "production accepts shared CMS_*_ENDPOINT names as fallback");
 
   const auto bad_dev_flag = run_server_command(
       "CMS_GATEWAY_MODE=development CMS_GATEWAY_DEV_FAKE=yes " + base + binary + " 2>&1");
   expect(bad_dev_flag.status != 0 && contains(bad_dev_flag.output, "CMS_GATEWAY_DEV_FAKE"),
          "invalid dev flag value refused");
+}
+
+
+class SlowBank final : public cms::gateway::BankClient {
+ public:
+  SlowBank(cms::gateway::BankClient* inner, std::atomic<int>* delay_ms,
+           std::atomic<int>* active_calls)
+      : inner_(inner), delay_ms_(delay_ms), active_calls_(active_calls) {}
+
+  cms::gateway::Task<cms::Result<cms::gateway::TaskPage>> list_tasks(
+      const cms::gateway::SessionActor& actor, const cms::gateway::TaskQuery& query) override {
+    active_calls_->fetch_add(1);
+    wait();
+    auto result = co_await inner_->list_tasks(actor, query);
+    active_calls_->fetch_sub(1);
+    co_return result;
+  }
+
+  cms::gateway::Task<cms::Result<cms::gateway::TaskDetail>> get_task(
+      const cms::gateway::SessionActor& actor, std::string_view slug,
+      std::string_view locale) override {
+    co_return co_await inner_->get_task(actor, slug, locale);
+  }
+
+ private:
+  void wait() const {
+    const int delay = delay_ms_->load();
+    if (delay > 0) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+    }
+  }
+
+  cms::gateway::BankClient* inner_;
+  std::atomic<int>* delay_ms_;
+  std::atomic<int>* active_calls_;
+};
+
+void test_concurrency(int port, const std::string& host, std::atomic<int>& delay_ms) {
+  constexpr int REQUESTS = 6;
+  constexpr int DELAY_MS = 300;
+  delay_ms.store(DELAY_MS);
+  std::vector<HttpResult> results(static_cast<std::size_t>(REQUESTS));
+  std::vector<std::thread> callers;
+  const auto started = std::chrono::steady_clock::now();
+  for (int index = 0; index < REQUESTS; ++index) {
+    callers.emplace_back([&, index]() {
+      results[static_cast<std::size_t>(index)] =
+          send_raw(port, request_text("GET", "/api/v1/tasks", host,
+                                      {{"Authorization", "Bearer cmsl_pat_test"}}));
+    });
+  }
+  for (std::thread& caller : callers) {
+    caller.join();
+  }
+  const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::steady_clock::now() - started)
+                           .count();
+  delay_ms.store(0);
+  bool all_ok = true;
+  for (const HttpResult& result : results) {
+    all_ok = all_ok && result.status == 200 && contains(result.body, "\"slug\":\"two-sum\"");
+  }
+  std::cout << "slow concurrency: " << REQUESTS << " requests of " << DELAY_MS
+            << " ms completed in " << elapsed << " ms\n";
+  expect(all_ok, "concurrent slow backend requests all succeed");
+  expect(elapsed >= DELAY_MS - 50 && elapsed < 800,
+         "slow backend calls run on more than two concurrent workers");
+}
+
+void test_body_limit(int port, const std::string& host, const std::string& origin) {
+  const std::string large_password(1200000, 'a');
+  const auto login = send_raw(
+      port, request_text("POST", "/auth/password", host, {{"Origin", origin}},
+                         "email=learner@example.org&password=" + large_password));
+  expect(login.status == 401, "request body above 1 MiB reaches the router");
+}
+
+
+class JudgeStubSource final : public cms::gateway::JudgeEventSource {
+ public:
+  std::uint64_t subscribe(const std::string& topic, const std::string& submission_id,
+                          const cms::gateway::SessionActor&, std::int64_t after_event_seq,
+                          Callback callback) override {
+    const std::uint64_t id = next_id_.fetch_add(1);
+    if (callback) {
+      static constexpr std::string_view PREFIX = "cms.judge.events.submission.";
+      const std::string job_id =
+          topic.starts_with(PREFIX) ? topic.substr(PREFIX.size()) : std::string("run");
+      cms::gateway::JudgeStreamEvent event;
+      event.topic = topic;
+      event.job_id = job_id;
+      event.submission_id = submission_id;
+      event.run_id = job_id;
+      event.event_seq = after_event_seq + 1;
+      event.event_kind = "test_finished";
+      event.test_ordinal = 1;
+      event.verdict = "ok";
+      event.time_ms = 5;
+      event.memory_kb = 1024;
+      callback(event);
+    }
+    return id;
+  }
+  void unsubscribe(std::uint64_t) override {}
+
+ private:
+  std::atomic<std::uint64_t> next_id_{1};
+};
+
+void test_setup_frame(int port, const std::string& host) {
+  const auto created = send_raw(
+      port, request_text("POST", "/api/v1/submissions", host,
+                         {{"Authorization", "Bearer cmsl_pat_test"}},
+                         "{\"task_slug\":\"two-sum\",\"language\":\"cpp\",\"source\":\"int main(){}\"}"));
+  const std::string submission_id = json_string_field(created.body, "submission_id");
+  const std::string run_id = json_string_field(created.body, "run_id");
+  expect(created.status == 201 && !submission_id.empty(), "setup frame submission created");
+  if (submission_id.empty()) {
+    return;
+  }
+  const std::string target = "/api/v1/submissions/" + submission_id + "/stream";
+  const auto live = send_raw(
+      port, request_text("GET", target, host, {{"Authorization", "Bearer cmsl_pat_test"}}),
+      true, "event: test");
+  expect(live.status == 200 && contains(header_of(live, "Content-Type"), "text/event-stream") &&
+             contains(live.body, "event: test") &&
+             contains(live.body, "\"verdict\":\"ok\"") &&
+             (run_id.empty() || contains(live.body, "id: " + run_id + ":1")),
+         "event published during stream setup is buffered and delivered after attach");
+}
+
+void test_tick_under_saturation(int port, const std::string& host, std::atomic<int>& delay_ms,
+                                const cms::gateway::server::DrogonGateway& gateway) {
+  constexpr int REQUESTS = 8;
+  constexpr int DELAY_MS = 2500;
+  delay_ms.store(DELAY_MS);
+  std::vector<HttpResult> results(static_cast<std::size_t>(REQUESTS));
+  std::vector<std::thread> callers;
+  for (int index = 0; index < REQUESTS; ++index) {
+    callers.emplace_back([&, index]() {
+      results[static_cast<std::size_t>(index)] =
+          send_raw(port, request_text("GET", "/api/v1/tasks", host,
+                                      {{"Authorization", "Bearer cmsl_pat_test"}}));
+    });
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  const std::uint64_t before = gateway.tick_count();
+  std::this_thread::sleep_for(std::chrono::milliseconds(2200));
+  const std::uint64_t after = gateway.tick_count();
+  delay_ms.store(0);
+  for (std::thread& caller : callers) {
+    caller.join();
+  }
+  bool all_ok = true;
+  for (const HttpResult& result : results) {
+    all_ok = all_ok && result.status == 200;
+  }
+  std::cout << "tick under saturation: " << (after - before) << " ticks in 2200 ms with "
+            << REQUESTS << " slow requests\n";
+  expect(all_ok, "saturated slow requests still complete");
+  expect(after - before >= 2,
+         "maintenance ticks keep firing while all request workers are busy");
+}
+
+void test_shutdown(int port, const std::string& host, std::atomic<int>& delay_ms,
+                   std::atomic<int>& active_calls,
+                   cms::gateway::server::DrogonGateway& gateway) {
+  const auto created = send_raw(
+      port, request_text("POST", "/api/v1/submissions", host,
+                         {{"Authorization", "Bearer cmsl_pat_test"}},
+                         "{\"task_slug\":\"two-sum\",\"language\":\"cpp\",\"source\":\"int main(){}\"}"));
+  const std::string submission_id = json_string_field(created.body, "submission_id");
+  expect(created.status == 201 && !submission_id.empty(), "shutdown: submission created");
+  const int stream_fd =
+      submission_id.empty()
+          ? -1
+          : open_sse_stream(port, host, "/api/v1/submissions/" + submission_id + "/stream");
+  expect(stream_fd >= 0, "shutdown: sse stream open before shutdown");
+  delay_ms.store(1500);
+  std::vector<HttpResult> results(3);
+  std::vector<std::thread> callers;
+  for (int index = 0; index < 3; ++index) {
+    callers.emplace_back([&, index]() {
+      results[static_cast<std::size_t>(index)] =
+          send_raw(port,
+                   request_text("GET", "/api/v1/tasks", host,
+                                {{"Authorization", "Bearer cmsl_pat_test"}}),
+                   false, {}, 1);
+    });
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  const auto started = std::chrono::steady_clock::now();
+  gateway.shutdown();
+  const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::steady_clock::now() - started)
+                           .count();
+  std::cout << "shutdown with slow in-flight calls completed in " << elapsed << " ms\n";
+  expect(elapsed < 700, "gateway shutdown is bounded with slow in-flight calls");
+  bool stream_closed = false;
+  if (stream_fd >= 0) {
+    timeval read_timeout{};
+    read_timeout.tv_sec = 1;
+    ::setsockopt(stream_fd, SOL_SOCKET, SO_RCVTIMEO, &read_timeout, sizeof(read_timeout));
+    char buffer[1024];
+    for (int attempt = 0; attempt < 20 && !stream_closed; ++attempt) {
+      const ssize_t received = ::recv(stream_fd, buffer, sizeof(buffer), 0);
+      if (received == 0) {
+        stream_closed = true;
+      } else if (received < 0) {
+        break;
+      }
+    }
+    ::close(stream_fd);
+  }
+  expect(stream_closed, "gateway shutdown closes open SSE streams");
+  const auto after_shutdown = send_raw(
+      port, request_text("GET", "/api/v1/tasks", host,
+                         {{"Authorization", "Bearer cmsl_pat_test"}}),
+      false, {}, 2);
+  expect(after_shutdown.status == 503 && contains(after_shutdown.body, "shutting down"),
+         "gateway rejects new requests with 503 once shutdown begins");
+  for (std::thread& caller : callers) {
+    caller.join();
+  }
+  delay_ms.store(0);
+  bool all_shutdown = true;
+  for (const HttpResult& result : results) {
+    all_shutdown = all_shutdown && result.status == 503;
+  }
+  expect(all_shutdown, "in-flight requests resume with 503 when shutdown drains them");
+  bool drained = false;
+  for (int attempt = 0; attempt < 300 && !drained; ++attempt) {
+    drained = active_calls.load() == 0;
+    if (!drained) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+  }
+  expect(drained, "detached in-flight tasks finish before test teardown");
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
 }
 
 }  // namespace
@@ -398,19 +730,30 @@ int main(int argc, char** argv) {
   auto backend = std::make_unique<cms::gateway::FakeBackend>();
   backend->sign_in();
   backend->accept_api_token();
+  std::atomic<int> slow_delay_ms{0};
+  std::atomic<int> slow_active_calls{0};
+  const cms::gateway::GatewayServices fake_services = backend->services();
+  SlowBank slow_bank(fake_services.bank, &slow_delay_ms, &slow_active_calls);
+  cms::gateway::GatewayServices services = fake_services;
+  services.bank = &slow_bank;
   cms::gateway::GatewayConfig config;
   config.public_origin = origin;
   config.static_root = std::string(CMS_GATEWAY_WEB_ROOT) + "/public";
   config.default_locale = "en";
-  cms::gateway::GatewayRouter router(backend->services(), config);
+  cms::gateway::GatewayRouter router(services, config);
   cms::gateway::JudgeStreamHub hub;
-  cms::gateway::server::DrogonGateway gateway(router, hub, config.static_root);
+  auto judge_source = std::make_shared<JudgeStubSource>();
+  cms::gateway::JudgeEventBridge bridge(hub, judge_source);
+  cms::gateway::server::DrogonGateway gateway(router, hub, config.static_root, &bridge,
+                                              cms::gateway::server::DrogonGatewayOptions{});
+  expect(gateway.worker_threads() == cms::gateway::server::DEFAULT_WORKER_THREADS,
+         "gateway configures a worker pool beyond the io thread count");
 
   auto& app = drogon::app();
   app.setLogLevel(trantor::Logger::kWarn);
   gateway.register_routes(app);
   app.addListener("127.0.0.1", static_cast<std::uint16_t>(port));
-  app.setThreadNum(2);
+  app.setThreadNum(4);
   std::thread server([&app]() { app.run(); });
 
   bool ready = false;
@@ -530,8 +873,11 @@ int main(int argc, char** argv) {
         port, request_text("POST", "/auth/password", host, {{"Origin", origin}},
                            "email=learner@example.org&password=learner-pass"));
     expect(login.status == 303 && header_of(login, "Location") == "/tasks" &&
-               contains(header_of(login, "Set-Cookie"), "__Host-cms_session=test-session"),
-           "password login redirects with cookie");
+               contains(login.headers, "__Host-cms_session=test-session") &&
+               contains(login.headers, "__Host-cms_csrf=csrf-test-token"),
+           "password login redirects with session and csrf cookies");
+    test_body_limit(port, host, origin);
+    test_concurrency(port, host, slow_delay_ms);
 
     std::vector<std::string> assets;
     auto crawl = [&](const std::string& target,
@@ -567,7 +913,7 @@ int main(int argc, char** argv) {
 
     std::vector<std::uint64_t> reservations;
     for (int index = 0; index < 4; ++index) {
-      auto reserved = hub.reserve("api:cmsl_pat_test", "cms.judge.events.submission.sub-1", 0);
+      auto reserved = hub.reserve("api:cmsl_pat_test", "cms.judge.events.submission.run-1", 0);
       expect(reserved.has_value(), "pre-stream cap fixture reserves");
       if (reserved.has_value()) {
         reservations.push_back(*reserved);
@@ -598,7 +944,7 @@ int main(int argc, char** argv) {
     std::vector<std::uint64_t> probe_reservations;
     for (int index = 0; index < 4; ++index) {
       auto reserved =
-          hub.reserve("api:cmsl_pat_test", "cms.judge.events.submission.sub-1", 0);
+          hub.reserve("api:cmsl_pat_test", "cms.judge.events.submission.run-1", 0);
       if (reserved.has_value()) {
         probe_reservations.push_back(*reserved);
       }
@@ -640,6 +986,9 @@ int main(int argc, char** argv) {
         expect(contains(content_type, "text/javascript"), "js content type: " + asset);
       }
     }
+    test_setup_frame(port, host);
+    test_tick_under_saturation(port, host, slow_delay_ms, gateway);
+    test_shutdown(port, host, slow_delay_ms, slow_active_calls, gateway);
   }
 
   app.quit();

@@ -27,14 +27,19 @@ concurrency:
 permissions:
   contents: read
 
-# Every build tool the vcpkg manifest's ports need when they build from source — the state a cold cache
-# starts in. One list, installed by both C++ lanes, so the tool a port fails on is added once: libpq
-# runs bison and flex, openssl runs perl, the autoconf-based ports run the autotools and
-# autoconf-archive, and the ports' own build systems run cmake, ninja, make and pkg-config.
+# Every build tool the vcpkg manifest's ports and the Wave 7 gRPC services need when they build from
+# source — the state a cold cache starts in. One list, installed by both C++ lanes, so the tool a port
+# fails on is added once: libpq runs bison and flex, openssl runs perl, the autoconf-based ports run
+# the autotools and autoconf-archive, the ports' own build systems run cmake, ninja, make and
+# pkg-config, and proto/CMakeLists.txt resolves grpc++ and protobuf through pkg-config. Trantor,
+# Drogon, tree-sitter and tree-sitter-c are built from pinned source by install-source-deps.sh.
 env:
   BUILD_TOOLS: >-
     cmake ninja-build make clang clang-tidy git curl ca-certificates zip unzip tar pkg-config
-    bison flex autoconf autoconf-archive automake libtool python3 perl
+    bison flex autoconf autoconf-archive automake libtool python3 perl openssl
+    libgrpc++-dev libprotobuf-dev protobuf-compiler protobuf-compiler-grpc
+    libcurl4-openssl-dev libjsoncpp-dev libbrotli-dev libc-ares-dev uuid-dev zlib1g-dev
+    libssl-dev libsodium-dev libspdlog-dev libpq-dev
 
 jobs:
   content:
@@ -342,6 +347,9 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ${BUILD_TOOLS}
 
+      - name: pinned source dependencies (trantor, drogon, tree-sitter, tree-sitter-c)
+        run: bash tools/bench/supply-chain/install-source-deps.sh
+
       # vcpkg is not optional in this lane: the bank needs its packages whether or not the api is built,
       # so the fast lane skips the api build rather than skipping the package tree.
       - name: vcpkg checkout
@@ -367,10 +375,153 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
 
+      # Every page links /static/app.css, which is generated and gitignored; cms_gateway_drogon_tests
+      # crawls the rendered pages, so the fast lane builds the stylesheet just like cpp-full does.
+      - name: install workspace dependencies
+        run: bun install --frozen-lockfile
+
+      - name: published stylesheet
+        run: bun run build:css
+
       - name: build, run and test
         env:
           CMS_CPP_PRESET: safety-core
         run: bun run check:cpp:fast
+
+  # The Wave 7 gRPC service tests are database-backed: each binary runs its live cases only when its
+  # DSN variables are set, and skips silently otherwise. This lane starts the digest-pinned PostgreSQL
+  # 18.6 image that deploy/postgres builds on, applies roles.sql with generated scratch passwords and
+  # every service migration, builds the test binaries in the gcc:16.2.0-trixie image, and runs each
+  # DB-backed binary with its DSNs so a skip cannot hide behind a green ctest. The control service test
+  # runs on its own fresh cluster because it shares the cms_control database with the control unit suite
+  # and both seed fixed state.
+  wave7-live:
+    name: wave7 live database suites
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: scratch PostgreSQL and migrations (digest-pinned image)
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/wave7-live"
+          docker rm -f wave7-live-pg wave7-live-build >/dev/null 2>&1 || true
+          rm -rf "$work"
+          mkdir -p "$work/roles"
+          umask 077
+          pg_image="$(grep -oE 'postgres:[0-9.]+@sha256:[0-9a-f]{64}' deploy/postgres/Dockerfile | head -1)"
+          [ -n "$pg_image" ] || { echo "::error::deploy/postgres/Dockerfile names no digest-pinned postgres image" >&2; exit 1; }
+          printf '%s\n' "$pg_image" > "$work/pg-image"
+          postgres_pw="$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')"
+          printf '%s\n' "$postgres_pw" > "$work/postgres.pw"
+          docker run -d --rm --name wave7-live-pg --network host \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD="$postgres_pw" -e POSTGRES_DB=postgres \
+            "$pg_image" -c port=55460 -c listen_addresses=127.0.0.1 -c fsync=off -c synchronous_commit=off >/dev/null
+          ready=0
+          for _ in $(seq 1 60); do
+            if docker exec wave7-live-pg pg_isready -h 127.0.0.1 -p 55460 -U postgres >/dev/null 2>&1; then ready=1; break; fi
+            sleep 1
+          done
+          [ "$ready" -eq 1 ] || { docker logs wave7-live-pg >&2 || true; echo "::error::the scratch PostgreSQL did not become ready" >&2; exit 1; }
+          roles=(auth_migrator auth_app control_migrator control_app control_audit_writer bank_migrator bank_app classroom_migrator classroom_app submission_migrator submission_app generator_migrator generator_app)
+          : > "$work/pgpass"
+          for role in "${roles[@]}"; do
+            password="$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')"
+            printf '%s\n' "$password" > "$work/roles/$role.password"
+            printf '127.0.0.1:55460:*:cms_%s:%s\n' "$role" "$password" >> "$work/pgpass"
+          done
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE:/src:ro" -v "$work:/seed:ro" \
+            -e PGHOST=127.0.0.1 -e PGPORT=55460 -e PGUSER=postgres -e PGPASSWORD="$postgres_pw" \
+            -e ROLES_SQL=/src/deploy/postgres/roles.sql -e MIGRATIONS_ROOT=/src/services \
+            -e ROLE_PASSWORD_DIR=/seed/roles "$pg_image" bash /src/deploy/postgres/bootstrap.sh
+          docker run --rm --network host -e PGPASSWORD="$postgres_pw" \
+            "$pg_image" psql -X -h 127.0.0.1 -p 55460 -U postgres -d cms_auth -v ON_ERROR_STOP=1 -q -c \
+            "INSERT INTO oauth_clients (id, display_name, redirect_uris, allowed_scopes, pkce_method) VALUES ('cli-test-client', 'CLI Test', ARRAY['https://cli.example.edu/callback'], ARRAY['content:read', 'content:write', 'user:read'], 'S256') ON CONFLICT (id) DO NOTHING;"
+
+      - name: build the Wave 7 test binaries (gcc:16.2.0-trixie)
+        run: |
+          set -euo pipefail
+          docker run -d --name wave7-live-build --network host \
+            -v "$GITHUB_WORKSPACE:/src" -v "$RUNNER_TEMP/wave7-live:/seed:ro" \
+            -w /src gcc:16.2.0-trixie sleep infinity >/dev/null
+          docker exec wave7-live-build bash -c '
+            set -euo pipefail
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq '"${BUILD_TOOLS}"'
+            bash tools/bench/supply-chain/install-source-deps.sh /usr/local
+            cmake -S . -B build/wave7-live -DCMAKE_BUILD_TYPE=Debug \
+              -DCMS_WAVE1_STANDALONE=ON -DCMS_WITH_API=OFF -DCMS_WITH_JUDGE=OFF \
+              -DCMS_BUILD_TESTS=ON -DCMS_RPC_BUILD=ON -DCMAKE_CXX_COMPILER=g++
+            cmake --build build/wave7-live -j"$(nproc)" --target \
+              cms_rpc_tests cms_auth_tests cms_auth_service_tests cms_control_tests \
+              cms_control_service_tests cms_bank_tests cms_bank_rpc_test cms_classroom_tests \
+              cms_classroom_rpc_test cms_submission_tests cms_submission_backing_tests \
+              cms_submission_service_tests
+          '
+
+      - name: live database suites (fresh cluster)
+        run: |
+          set -euo pipefail
+          docker exec \
+            -e PGPASSFILE=/seed/pgpass \
+            -e CMS_WAVE2_AUTH_DSN=postgres://cms_auth_app@127.0.0.1:55460/cms_auth \
+            -e CMS_AUTH_SERVICE_DSN=postgres://cms_auth_app@127.0.0.1:55460/cms_auth \
+            -e CMS_WAVE2_CONTROL_APP_DSN=postgres://cms_control_app@127.0.0.1:55460/cms_control \
+            -e CMS_WAVE2_CONTROL_AUDIT_DSN=postgres://cms_control_audit_writer@127.0.0.1:55460/cms_control \
+            -e CMS_WAVE3_BANK_DSN=postgres://cms_bank_app@127.0.0.1:55460/cms_bank \
+            -e CMS_WAVE3_CLASSROOM_DSN=postgres://cms_classroom_app@127.0.0.1:55460/cms_classroom \
+            -e CMS_WAVE4_SUBMISSION_DSN=postgres://cms_submission_app@127.0.0.1:55460/cms_submission \
+            wave7-live-build bash -c '
+              set -euo pipefail
+              for binary in \
+                core/tests/cms_rpc_tests \
+                services/auth/cms_auth_tests \
+                services/auth/cms_auth_service_tests \
+                services/control/cms_control_tests \
+                services/bank/cms_bank_tests \
+                services/bank/cms_bank_rpc_test \
+                services/classroom/cms_classroom_tests \
+                services/classroom/cms_classroom_rpc_test \
+                services/submission/cms_submission_tests \
+                services/submission/cms_submission_backing_tests \
+                services/submission/cms_submission_service_tests; do
+                echo "== ${binary}"
+                "build/wave7-live/${binary}"
+              done
+            '
+
+      - name: live control service suite (isolated fresh cluster)
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/wave7-live"
+          pg_image="$(cat "$work/pg-image")"
+          postgres_pw="$(cat "$work/postgres.pw")"
+          docker rm -f wave7-live-pg >/dev/null 2>&1 || true
+          docker run -d --rm --name wave7-live-pg --network host \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD="$postgres_pw" -e POSTGRES_DB=postgres \
+            "$pg_image" -c port=55460 -c listen_addresses=127.0.0.1 -c fsync=off -c synchronous_commit=off >/dev/null
+          ready=0
+          for _ in $(seq 1 60); do
+            if docker exec wave7-live-pg pg_isready -h 127.0.0.1 -p 55460 -U postgres >/dev/null 2>&1; then ready=1; break; fi
+            sleep 1
+          done
+          [ "$ready" -eq 1 ] || { docker logs wave7-live-pg >&2 || true; echo "::error::the scratch PostgreSQL did not become ready" >&2; exit 1; }
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE:/src:ro" -v "$work:/seed:ro" \
+            -e PGHOST=127.0.0.1 -e PGPORT=55460 -e PGUSER=postgres -e PGPASSWORD="$postgres_pw" \
+            -e ROLES_SQL=/src/deploy/postgres/roles.sql -e MIGRATIONS_ROOT=/src/services \
+            -e ROLE_PASSWORD_DIR=/seed/roles "$pg_image" bash /src/deploy/postgres/bootstrap.sh
+          docker exec -e PGPASSFILE=/seed/pgpass \
+            -e CMS_WAVE7_CONTROL_APP_DSN=postgres://cms_control_app@127.0.0.1:55460/cms_control \
+            -e CMS_WAVE7_CONTROL_AUDIT_DSN=postgres://cms_control_audit_writer@127.0.0.1:55460/cms_control \
+            wave7-live-build bash -c 'set -euo pipefail; build/wave7-live/services/control/cms_control_service_tests'
+
+      - name: clean up wave7-live scratch containers
+        if: always()
+        run: |
+          docker rm -f wave7-live-build wave7-live-pg >/dev/null 2>&1 || true
+          rm -rf "$RUNNER_TEMP/wave7-live"
 
   # The lane that builds the api. A push runs the fast tier here; the slow half — the clang-tidy analysis
   # and every falsification — runs nightly and on demand (the schedule interval is stated at the top of the
@@ -476,6 +627,7 @@ jobs:
             fi
             git -C /src/.vcpkg-root checkout --quiet ab9a05e70421507222d83861ac1a31be7e4272d4
             /src/.vcpkg-root/bootstrap-vcpkg.sh -disableMetrics
+            bash /src/tools/bench/supply-chain/install-source-deps.sh
             curl -fsSL --retry 2 -o /tmp/bun.zip https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-linux-x64.zip
             echo "951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e848f  /tmp/bun.zip" | sha256sum -c -
             unzip -q -o /tmp/bun.zip -d /opt/bun

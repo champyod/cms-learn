@@ -68,9 +68,12 @@ struct TaskRevision {
   std::string subtasks_json{"[]"};
   std::string statement_en_html;
   std::string statement_th_html;
+  std::string examples_json{"[]"};
+  std::string starter_source;
   std::string archive_bucket;
   std::string archive_key;
   std::string archive_sha256;
+  std::int64_t archive_size_bytes{0};
   std::string content_hash_sha256;
   std::optional<std::string> approved_by_principal_id;
   std::optional<std::string> approved_at;
@@ -91,10 +94,12 @@ struct TaskSummary {
   std::string status;
   std::string certification_outcome;
   std::int32_t points{0};
+  bool is_solved{false};
 };
 
 /// @brief Input for importing a `git_managed` task revision.
 struct ImportGitTaskInput {
+  std::string idempotency_key{};
   std::string task_id;
   std::string git_commit_sha;
   std::string origin{"imported"};
@@ -112,9 +117,12 @@ struct ImportGitTaskInput {
   std::string subtasks_json{"[]"};
   std::string statement_en_markdown;
   std::string statement_th_markdown;
+  std::string examples_json{"[]"};
+  std::string starter_source{};
   std::string archive_bucket;
   std::string archive_key;
   std::string archive_sha256;
+  std::int64_t archive_size_bytes{0};
   std::string content_hash_sha256;
   bool force_override_platform{false};
 };
@@ -128,6 +136,7 @@ struct ImportGitTaskResult {
 
 /// @brief Input for creating a new `platform_managed` draft revision.
 struct DraftRevisionInput {
+  std::string idempotency_key{};
   std::string task_id;
   std::string origin{"original"};
   std::string task_kind{"batch"};
@@ -144,9 +153,12 @@ struct DraftRevisionInput {
   std::string subtasks_json{"[]"};
   std::string statement_en_markdown;
   std::string statement_th_markdown;
+  std::string examples_json{"[]"};
+  std::string starter_source{};
   std::string archive_bucket;
   std::string archive_key;
   std::string archive_sha256;
+  std::int64_t archive_size_bytes{0};
   std::string content_hash_sha256;
 };
 
@@ -159,6 +171,7 @@ struct RecordCertificationInput {
   std::string judge_run_id;
   std::string checks_json;
   std::string evidence_json;
+  std::string idempotency_key{};
 };
 
 /// @brief Result of `record_certification`.
@@ -186,6 +199,7 @@ struct VisibilityGrantInput {
   std::string scope_kind;
   std::string scope_id;
   bool allow{true};
+  std::string idempotency_key{};
 };
 
 /// @brief Access decision returned by `check_task_access`.
@@ -201,10 +215,18 @@ struct ListVisibleTasksFilter {
   std::vector<std::string> topic_ids;
   std::int32_t min_difficulty{0};
   std::int32_t max_difficulty{0};
+  std::string search;
   std::string status;
   std::vector<std::string> classroom_ids;
+  std::string principal_id;
   std::int32_t page_size{50};
   std::int32_t offset{0};
+};
+
+/// @brief One page of visible task summaries with the total matched count.
+struct TaskListPage {
+  std::vector<TaskSummary> tasks;
+  std::int64_t total{0};
 };
 
 /// @brief Encodes a `cms.v1.TaskPublishedEvent` protobuf wire payload.
@@ -280,7 +302,9 @@ class TaskBankService {
   /// @param task_version Revision number.
   /// @return Approval flag and timestamp.
   [[nodiscard]] auto approve_task(const cms::authz::ActorContext& actor, std::string_view task_id,
-                                  std::int32_t task_version) -> Result<ApproveTaskResult>;
+                                  std::int32_t task_version,
+                                  std::string_view idempotency_key = "")
+      -> Result<ApproveTaskResult>;
 
   /// @brief Publishes a verified task revision and atomically enqueues `cms.v1.TaskPublishedEvent`.
   /// @param actor Authenticated actor (must hold `content:publish`).
@@ -291,7 +315,9 @@ class TaskBankService {
   /// @return Status, published timestamp and outbox row ID.
   [[nodiscard]] auto publish_task(const cms::authz::ActorContext& actor, std::string_view task_id,
                                   std::int32_t task_version, std::string_view request_id = "",
-                                  std::string_view traceparent = "") -> Result<PublishTaskResult>;
+                                  std::string_view traceparent = "",
+                                  std::string_view idempotency_key = "")
+      -> Result<PublishTaskResult>;
 
   /// @brief Upserts a visibility grant or explicit deny (`allow = false`) for @p input.task_id.
   /// @param actor Authenticated actor (must hold `content:write` and UUID principal_id).
@@ -328,6 +354,14 @@ class TaskBankService {
   [[nodiscard]] auto list_visible_tasks(const cms::authz::ActorContext& actor,
                                         const ListVisibleTasksFilter& filter = {})
       -> Result<std::vector<TaskSummary>>;
+
+  /// @brief Lists one page of visible tasks with the total count for @p filter.
+  /// @param actor Authenticated actor context.
+  /// @param filter Filters, pagination and optional principal for solved markers.
+  /// @return Page of visible task summaries and total matched rows.
+  [[nodiscard]] auto list_visible_tasks_page(const cms::authz::ActorContext& actor,
+                                             const ListVisibleTasksFilter& filter = {})
+      -> Result<TaskListPage>;
 
  private:
   std::shared_ptr<cms::db::PgPool> pool_;

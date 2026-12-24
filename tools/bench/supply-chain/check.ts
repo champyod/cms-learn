@@ -5,9 +5,12 @@ import { readPins, renderSbom, type PinArtifact } from "./generate-sbom.ts";
 
 const REQUIRED_ARTIFACTS = [
   "gcc", "clang-tidy", "bun", "nsjail", "kafel", "pgschema", "trivy",
-  "tree-sitter", "tree-sitter-c", "wal-g", "restic", "dbmate", "squawk", "k6",
+  "tree-sitter", "tree-sitter-c", "trantor", "drogon", "grpc", "protobuf", "cmake",
+  "curl", "jsoncpp", "spdlog", "brotli", "c-ares", "libuuid", "zlib", "libsodium",
+  "libpq", "wal-g", "restic", "dbmate", "squawk", "k6",
 ];
 const DIGEST_PIN = /^sha256:[0-9a-f]{64}$/;
+const SHA512_PIN = /^sha512:[0-9a-f]{128}$/;
 const VERSION_PIN = /^version:[A-Za-z0-9._:+~-]+$/;
 const IMAGE_LINE = /^\s+image:\s+(\S+)\s*$/gm;
 
@@ -27,12 +30,24 @@ function artifactErrors(root: string, artifact: PinArtifact): string[] {
     if (typeof artifact[field] !== "string" || artifact[field].trim() === "") errors.push(`${label} has no ${field}`);
   }
   if (!PIN_STATUSES.has(artifact.status)) errors.push(`${label} status "${artifact.status}" is not one of pinned-in-tree, pinned-release, approved-release-not-in-tree`);
-  if (!DIGEST_PIN.test(artifact.pin) && !VERSION_PIN.test(artifact.pin)) errors.push(`${label} pin "${artifact.pin}" is neither sha256:<64 hex> nor version:<...>`);
+  if (!DIGEST_PIN.test(artifact.pin) && !SHA512_PIN.test(artifact.pin) && !VERSION_PIN.test(artifact.pin)) errors.push(`${label} pin "${artifact.pin}" is neither sha256:<64 hex>, sha512:<128 hex> nor version:<...>`);
   if (artifact.pin_kind === "digest" && !DIGEST_PIN.test(artifact.pin)) errors.push(`${label} is declared a digest pin but its pin is not sha256:<64 hex>`);
+  if (artifact.pin_kind === "sha512" && !SHA512_PIN.test(artifact.pin)) errors.push(`${label} is declared a sha512 pin but its pin is not sha512:<128 hex>`);
   if (artifact.pin_kind === "version" && !VERSION_PIN.test(artifact.pin)) errors.push(`${label} is declared a version pin but its pin is not version:<...>`);
-  const payload = artifact.pin.startsWith("sha256:") ? artifact.pin.slice("sha256:".length) : artifact.pin.slice("version:".length);
+  const payload = artifact.pin.slice(artifact.pin.indexOf(":") + 1);
   if (artifact.evidence.trim() === "") errors.push(`${label} carries no evidence string for its pin`);
   else if (!artifact.evidence.includes(payload)) errors.push(`${label} pin payload does not appear in its evidence`);
+  if (artifact.pin_kind === "sha512") {
+    for (const [file, description] of [
+      ["deploy/services/Dockerfile", "service Dockerfile"],
+      ["tools/bench/supply-chain/install-source-deps.sh", "CI source-dependency installer"],
+    ] as const) {
+      const path = join(root, file);
+      if (!existsSync(path) || !readFileSync(path, "utf8").includes(payload)) {
+        errors.push(`${label} sha512 payload does not appear in the ${description} (${file})`);
+      }
+    }
+  }
   if (artifact.status === "pinned-in-tree") {
     if (artifact.source.startsWith("https://")) {
       errors.push(`${label} is pinned-in-tree but its source is a URL`);

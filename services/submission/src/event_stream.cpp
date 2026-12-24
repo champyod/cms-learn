@@ -218,11 +218,11 @@ auto SseBroker::subscribe(const cms::authz::ActorContext& actor, std::string job
       .principal_id = {},
       .listener = std::move(listener),
   };
-  if (actor.kind == cms::authz::ActorKind::learner) {
+  if (actor.kind == cms::authz::ActorKind::learner || actor.kind == cms::authz::ActorKind::teacher) {
     auto owner = owners_->owner_of(subscription.submission_id);
     if (!owner.has_value() || *owner != actor.principal_id) {
       return std::unexpected(Error::make(ErrorCode::permission_denied,
-                                         "learner may subscribe only to their own submission"));
+                                         "actor may subscribe only to their own submission"));
     }
     subscription.principal_id = actor.principal_id;
   } else if (is_privileged_kind(actor.kind)) {
@@ -251,6 +251,12 @@ auto SseBroker::publish(const cms::judge::wire::JudgeEvent& event) -> Result<std
 
 auto SseBroker::publish_frame(const std::string& job_id, const std::string& submission_id,
                               const SseFrame& frame) -> std::size_t {
+  {
+    auto lock = std::lock_guard{mutex_};
+    if (subscriptions_.empty()) {
+      return 0;
+    }
+  }
   auto owner = owners_->owner_of(submission_id);
   auto listeners = std::vector<Listener>{};
   {
@@ -318,7 +324,7 @@ auto EventIngest::ingest(const cms::authz::ActorContext& actor, std::string_view
     return std::unexpected(parsed.error());
   }
   if (parsed->job_kind != cms::judge::wire::JudgeJobKind::submission) {
-    return IngestOutcome{.ignored = true, .frame = {}, .delivered = 0};
+    return IngestOutcome{.ignored = true, .frame = {}, .delivered = 0, .event = {}};
   }
   auto event = cms::judge::wire::decode_judge_event(payload);
   if (!event.has_value()) {
@@ -334,7 +340,7 @@ auto EventIngest::ingest(const cms::authz::ActorContext& actor, std::string_view
   if (event->event_seq > 0) {
     const auto found = last_sequence_.find(event->job_id);
     if (found != last_sequence_.end() && event->event_seq <= found->second) {
-      return IngestOutcome{.ignored = true, .frame = {}, .delivered = 0};
+      return IngestOutcome{.ignored = true, .frame = {}, .delivered = 0, .event = {}};
     }
   }
   const auto exposure = diagnostics_->expose_full_test_diagnostics(event->submission_id);
@@ -367,6 +373,7 @@ auto EventIngest::ingest(const cms::authz::ActorContext& actor, std::string_view
       .ignored = false,
       .frame = judge_event_to_sse_frame(*event),
       .delivered = *delivered,
+      .event = *event,
   };
 }
 

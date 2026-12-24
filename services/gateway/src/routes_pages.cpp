@@ -101,14 +101,14 @@ Task<Response> route_pages(RouterState& state, const Request& request) {
       query.search = query_value(request, "q");
       query.track = query_value(request, "track");
       query.cursor = query_value(request, "cursor");
-      auto page = co_await state.services.bank->list_tasks(query);
+      auto page = co_await state.services.bank->list_tasks(actor, query);
       if (!page.has_value()) {
         co_return error_from_backend(page.error(), locale, &actor);
       }
       co_return html_response(200, pages::task_bank(actor, locale, *page, query, raw_query));
     }
     if (segments.size() == 2) {
-      auto task = co_await state.services.bank->get_task(segments[1], locale);
+      auto task = co_await state.services.bank->get_task(actor, segments[1], locale);
       if (!task.has_value()) {
         co_return error_from_backend(task.error(), locale, &actor);
       }
@@ -181,7 +181,8 @@ Task<Response> route_pages(RouterState& state, const Request& request) {
       if (!status.has_value()) {
         co_return error_from_backend(status.error(), locale, &actor);
       }
-      co_return sse_response(status->stream_topic, sse_session_key(actor));
+      co_return sse_response(status->stream_topic, sse_session_key(actor), actor, segments[1],
+                             parse_stream_cursor(request, status->run_id));
     }
     if ((segments.size() == 2 || segments.size() == 3) && !is_method(request, "GET")) {
       co_return method_not_allowed_pages(locale, "GET", &actor);
@@ -221,8 +222,9 @@ Task<Response> route_pages(RouterState& state, const Request& request) {
       }
       const std::string title = form_value(request, "title");
       const std::string body = form_value(request, "body");
-      auto posted =
-          co_await state.services.classroom->post_announcement(actor, classroom_id, title, body);
+      const std::string idempotency_key = header_value(request, "Idempotency-Key");
+      auto posted = co_await state.services.classroom->post_announcement(
+          actor, classroom_id, title, body, idempotency_key);
       if (!posted.has_value()) {
         if (posted.error().code == ErrorCode::invalid_argument) {
           auto stream = co_await state.services.classroom->get_stream(actor, classroom_id);

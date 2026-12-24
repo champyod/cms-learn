@@ -1,15 +1,25 @@
 #include "drogon_gateway.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
+#include <coroutine>
+#include <exception>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
+
+#include <trantor/net/EventLoop.h>
 
 #include <cms/gateway/api.hpp>
 #include <cms/gateway/csp.hpp>
@@ -18,10 +28,189 @@
 #include "routes_internal.hpp"
 
 namespace cms::gateway::server {
+
+void ResumeGate::attach_loop(trantor::EventLoop* event_loop) {
+  std::lock_guard<std::mutex> lock(mutex);
+  loop = event_loop;
+}
+
+std::uint64_t ResumeGate::add_pending(std::function<void()> cancel) {
+  std::lock_guard<std::mutex> lock(mutex);
+  if (!active) {
+    return 0;
+  }
+  const std::uint64_t id = next_id++;
+  pending.emplace(id, std::move(cancel));
+  return id;
+}
+
+void ResumeGate::remove_pending(std::uint64_t id) {
+  std::lock_guard<std::mutex> lock(mutex);
+  pending.erase(id);
+}
+
+void ResumeGate::drain() {
+  constexpr std::int64_t DRAIN_TIMEOUT_MS = 500;
+  trantor::EventLoop* event_loop = nullptr;
+  std::unordered_map<std::uint64_t, std::function<void()>> callbacks;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!active) {
+      return;
+    }
+    active = false;
+    event_loop = loop;
+    callbacks.swap(pending);
+  }
+  if (event_loop == nullptr || !event_loop->isRunning()) {
+    return;
+  }
+  auto done = std::make_shared<std::promise<void>>();
+  auto completed = done->get_future();
+  event_loop->queueInLoop([callbacks = std::move(callbacks), done]() mutable {
+    for (auto& [id, cancel] : callbacks) {
+      static_cast<void>(id);
+      if (cancel) {
+        cancel();
+      }
+    }
+    done->set_value();
+  });
+  static_cast<void>(completed.wait_for(std::chrono::milliseconds(DRAIN_TIMEOUT_MS)));
+}
+
 namespace {
 
 constexpr std::size_t MAX_STATIC_BYTES = 8U * 1024U * 1024U;
-constexpr std::int64_t STREAM_TICK_SECONDS = 1;
+
+struct GatewayShutdownError : std::runtime_error {
+  GatewayShutdownError() : std::runtime_error("gateway is shutting down") {}
+};
+
+template <class T>
+class OffloadedCall {
+ public:
+  using Work = std::function<T()>;
+
+  struct State {
+    std::mutex mutex;
+    std::optional<T> result;
+    std::exception_ptr exception;
+    bool completed{false};
+    bool resumed{false};
+    std::uint64_t pending_id{0};
+    std::coroutine_handle<> handle{};
+  };
+
+  OffloadedCall(WorkerPool& pool, std::shared_ptr<ResumeGate> gate, Work work)
+      : pool_(&pool),
+        gate_(std::move(gate)),
+        work_(std::move(work)),
+        state_(std::make_shared<State>()),
+        token_(std::make_shared<CancelToken>()) {}
+
+  bool await_ready() const noexcept { return false; }
+
+  bool await_suspend(std::coroutine_handle<> handle) {
+    auto state = state_;
+    state->handle = handle;
+    auto gate = gate_;
+    const std::uint64_t pending_id = gate->add_pending([state]() { cancel_state(state); });
+    if (pending_id == 0) {
+      state->completed = true;
+      state->resumed = true;
+      state->exception = std::make_exception_ptr(GatewayShutdownError{});
+      return false;
+    }
+    state->pending_id = pending_id;
+    auto token = token_;
+    pool_->submit(
+        [state, work = std::move(work_), gate]() mutable {
+          std::optional<T> value;
+          std::exception_ptr failure;
+          try {
+            value.emplace(work());
+          } catch (...) {
+            failure = std::current_exception();
+          }
+          std::coroutine_handle<> target{};
+          {
+            std::lock_guard<std::mutex> state_lock(state->mutex);
+            if (state->completed) {
+              return;
+            }
+            state->completed = true;
+            if (value.has_value()) {
+              state->result.emplace(std::move(*value));
+            } else {
+              state->exception = failure;
+            }
+            std::lock_guard<std::mutex> gate_lock(gate->mutex);
+            gate->pending.erase(state->pending_id);
+            if (gate->active && gate->loop != nullptr && gate->loop->isRunning()) {
+              state->resumed = true;
+              target = state->handle;
+              gate->loop->queueInLoop([target]() { target.resume(); });
+            }
+          }
+        },
+        std::move(token));
+    return true;
+  }
+
+  T await_resume() {
+    if (state_->exception) {
+      std::rethrow_exception(state_->exception);
+    }
+    return std::move(*state_->result);
+  }
+
+ private:
+  static void cancel_state(const std::shared_ptr<State>& state) {
+    std::coroutine_handle<> target{};
+    {
+      std::lock_guard<std::mutex> lock(state->mutex);
+      if (state->resumed) {
+        return;
+      }
+      state->resumed = true;
+      if (!state->completed) {
+        state->completed = true;
+        state->exception = std::make_exception_ptr(GatewayShutdownError{});
+      }
+      target = state->handle;
+    }
+    if (target) {
+      target.resume();
+    }
+  }
+
+  WorkerPool* pool_;
+  std::shared_ptr<ResumeGate> gate_;
+  Work work_;
+  std::shared_ptr<State> state_;
+  std::shared_ptr<CancelToken> token_;
+};
+
+std::string ascii_lower(std::string_view text) {
+  std::string out;
+  out.reserve(text.size());
+  for (const char character : text) {
+    out.push_back(character >= 'A' && character <= 'Z'
+                      ? static_cast<char>(character - 'A' + 'a')
+                      : character);
+  }
+  return out;
+}
+
+std::string forwarded_for_value(const std::vector<Header>& headers) {
+  for (const Header& header : headers) {
+    if (ascii_lower(header.name) == "x-forwarded-for") {
+      return header.value;
+    }
+  }
+  return {};
+}
 
 std::int64_t now_ms() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -74,6 +263,82 @@ void add_checked_header(drogon::HttpResponse& response, const std::string& name,
   }
 }
 
+std::string trim_spaces(std::string_view text) {
+  while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
+    text.remove_prefix(1);
+  }
+  while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) {
+    text.remove_suffix(1);
+  }
+  return std::string(text);
+}
+
+bool parse_set_cookie(std::string_view value, drogon::Cookie& cookie) {
+  const std::size_t semicolon = value.find(';');
+  const std::string_view pair =
+      semicolon == std::string_view::npos ? value : value.substr(0, semicolon);
+  const std::size_t equals = pair.find('=');
+  if (equals == std::string_view::npos || equals == 0) {
+    return false;
+  }
+  cookie.setKey(trim_spaces(pair.substr(0, equals)));
+  cookie.setValue(trim_spaces(pair.substr(equals + 1)));
+  std::size_t start = semicolon == std::string_view::npos ? value.size() : semicolon + 1;
+  while (start < value.size()) {
+    const std::size_t end = value.find(';', start);
+    const std::string attribute =
+        trim_spaces(end == std::string_view::npos ? value.substr(start)
+                                                  : value.substr(start, end - start));
+    if (attribute == "HttpOnly") {
+      cookie.setHttpOnly(true);
+    } else if (attribute == "Secure") {
+      cookie.setSecure(true);
+    } else if (attribute.rfind("Path=", 0) == 0) {
+      cookie.setPath(attribute.substr(5));
+    } else if (attribute == "SameSite=Lax") {
+      cookie.setSameSite(drogon::Cookie::SameSite::kLax);
+    } else if (attribute == "SameSite=Strict") {
+      cookie.setSameSite(drogon::Cookie::SameSite::kStrict);
+    } else if (attribute == "SameSite=None") {
+      cookie.setSameSite(drogon::Cookie::SameSite::kNone);
+    } else if (attribute.rfind("Max-Age=", 0) == 0) {
+      int max_age = 0;
+      const std::string_view number = std::string_view(attribute).substr(8);
+      const auto [ptr, error] =
+          std::from_chars(number.data(), number.data() + number.size(), max_age);
+      if (error == std::errc{} && ptr == number.data() + number.size()) {
+        cookie.setMaxAge(max_age);
+      }
+    }
+    if (end == std::string_view::npos) {
+      break;
+    }
+    start = end + 1;
+  }
+  return true;
+}
+
+void add_response_header(drogon::HttpResponse& response, const std::string& name,
+                         const std::string& value) {
+  if (is_safe_header_name(name) && is_safe_header_value(value) &&
+      (name == "Set-Cookie" || name == "set-cookie")) {
+    drogon::Cookie cookie;
+    if (parse_set_cookie(value, cookie)) {
+      response.addCookie(std::move(cookie));
+      return;
+    }
+  }
+  add_checked_header(response, name, value);
+}
+
+Response make_shutdown_response(const std::string& path) {
+  if (path.rfind("/api/v1/", 0) == 0) {
+    return detail::api_error_response(503, "unavailable", "The service is shutting down.");
+  }
+  return detail::error_page_response(503, "en", "Service unavailable",
+                                     "The service is shutting down.");
+}
+
 class DrogonSseSink : public SseSink {
  public:
   explicit DrogonSseSink(std::shared_ptr<drogon::ResponseStreamPtr> stream)
@@ -103,15 +368,83 @@ class DrogonSseSink : public SseSink {
 
 }  // namespace
 
-DrogonGateway::DrogonGateway(GatewayRouter& router, JudgeStreamHub& hub, std::string static_root)
-    : router_(router), hub_(hub), static_root_(std::move(static_root)) {}
+DrogonGateway::DrogonGateway(GatewayRouter& router, JudgeStreamHub& hub, std::string static_root,
+                             JudgeEventBridge* judge_bridge, DrogonGatewayOptions options)
+    : router_(router),
+      hub_(hub),
+      static_root_(std::move(static_root)),
+      bridge_(judge_bridge),
+      trusted_proxies_(std::move(options.trusted_proxies)),
+      gate_(std::make_shared<ResumeGate>()),
+      pool_(std::make_unique<WorkerPool>(options.worker_threads)),
+      tick_interval_ms_(options.tick_interval_ms > 0 ? options.tick_interval_ms
+                                                     : DEFAULT_TICK_INTERVAL_MS) {}
+
+DrogonGateway::~DrogonGateway() { shutdown(); }
 
 void DrogonGateway::register_routes(drogon::HttpAppFramework& app) {
+  app.setClientMaxBodySize(CLIENT_MAX_BODY_BYTES);
+  trantor::EventLoop* loop = app.getLoop();
+  if (loop != nullptr) {
+    gate_->attach_loop(loop);
+  }
   app.registerHandlerViaRegex(
       ".*",
       [this](drogon::HttpRequestPtr request)
           -> drogon::Task<drogon::HttpResponsePtr> { co_return co_await handle_http(request); });
-  app.getLoop()->runEvery(static_cast<double>(STREAM_TICK_SECONDS), [this]() { hub_.tick(now_ms()); });
+  if (!tick_started_) {
+    tick_started_ = true;
+    tick_thread_ = std::thread([this]() { tick_loop(); });
+  }
+}
+
+void DrogonGateway::shutdown() {
+  if (shutting_down_.exchange(true)) {
+    return;
+  }
+  {
+    std::lock_guard<std::mutex> lock(tick_mutex_);
+    tick_stop_ = true;
+  }
+  tick_cv_.notify_all();
+  if (tick_thread_.joinable()) {
+    tick_thread_.join();
+  }
+  pool_->stop();
+  if (gate_) {
+    gate_->drain();
+  }
+  if (bridge_ != nullptr) {
+    bridge_->stop();
+  }
+  hub_.shutdown();
+}
+
+void DrogonGateway::tick_loop() {
+  std::unique_lock<std::mutex> lock(tick_mutex_);
+  while (!tick_stop_) {
+    const bool stopped = tick_cv_.wait_for(
+        lock, std::chrono::milliseconds(tick_interval_ms_), [this]() { return tick_stop_; });
+    if (stopped) {
+      break;
+    }
+    lock.unlock();
+    if (!shutting_down_.load()) {
+      tick_once();
+    }
+    lock.lock();
+  }
+}
+
+void DrogonGateway::tick_once() {
+  if (shutting_down_.load()) {
+    return;
+  }
+  hub_.tick(now_ms());
+  if (bridge_ != nullptr) {
+    bridge_->tick();
+  }
+  tick_count_.fetch_add(1);
 }
 
 drogon::HttpResponsePtr DrogonGateway::to_http_response(const Response& response) {
@@ -124,7 +457,7 @@ drogon::HttpResponsePtr DrogonGateway::to_http_response(const Response& response
     if (header.name == "Content-Type") {
       continue;
     }
-    add_checked_header(*http_response, header.name, header.value);
+    add_response_header(*http_response, header.name, header.value);
   }
   return http_response;
 }
@@ -198,6 +531,16 @@ drogon::HttpResponsePtr DrogonGateway::stream_response(const Response& response,
       [this, response, reservation_id](drogon::ResponseStreamPtr stream) {
         auto shared_stream = std::make_shared<drogon::ResponseStreamPtr>(std::move(stream));
         auto sink = std::make_shared<DrogonSseSink>(shared_stream);
+        if (shutting_down_.load()) {
+          hub_.release(reservation_id);
+          sink->close();
+          return;
+        }
+        if (!sink->send(": stream-open\n\n")) {
+          hub_.release(reservation_id);
+          sink->close();
+          return;
+        }
         auto attached = hub_.attach(reservation_id, sink, now_ms());
         if (!attached.has_value()) {
           hub_.release(reservation_id);
@@ -206,9 +549,6 @@ drogon::HttpResponsePtr DrogonGateway::stream_response(const Response& response,
           static_cast<void>(sink->send(encode_sse(rejected)));
           sink->close();
           return;
-        }
-        if (!sink->send(": stream-open\n\n")) {
-          hub_.unsubscribe(*attached);
         }
       },
       true);
@@ -219,15 +559,18 @@ drogon::HttpResponsePtr DrogonGateway::stream_response(const Response& response,
     if (header.name == "Content-Type") {
       continue;
     }
-    add_checked_header(*http_response, header.name, header.value);
+    add_response_header(*http_response, header.name, header.value);
   }
   return http_response;
 }
 
 drogon::Task<drogon::HttpResponsePtr> DrogonGateway::handle_http(
     const drogon::HttpRequestPtr& request) {
+  const std::string path = request->path();
   try {
-    const std::string& path = request->path();
+    if (shutting_down_.load()) {
+      co_return to_http_response(make_shutdown_response(path));
+    }
     if (path.rfind("/static/", 0) == 0 || path.rfind("/fonts/", 0) == 0) {
       co_return handle_static(request);
     }
@@ -251,15 +594,28 @@ drogon::Task<drogon::HttpResponsePtr> DrogonGateway::handle_http(
       neutral.headers.push_back(Header{"Cookie", cookie_header});
     }
     neutral.body = std::string(request->body());
-    Response response = co_await router_.handle(neutral);
-    if (response.is_sse) {
-      bool is_probe = false;
-      for (const Header& header : neutral.headers) {
-        if (header.name.rfind("x-cms-sse-probe", 0) == 0 ||
-            header.name.rfind("X-CMS-SSE-Probe", 0) == 0) {
-          is_probe = header.value == "1";
-        }
+    std::string peer_ip;
+    try {
+      peer_ip = request->peerAddr().toIp();
+    } catch (...) {
+      peer_ip.clear();
+    }
+    const std::string forwarded_for = forwarded_for_value(neutral.headers);
+    neutral.client_ip = resolve_client_ip(peer_ip, forwarded_for, trusted_proxies_);
+    bool is_probe = false;
+    for (const Header& header : neutral.headers) {
+      if (header.name.rfind("x-cms-sse-probe", 0) == 0 ||
+          header.name.rfind("X-CMS-SSE-Probe", 0) == 0) {
+        is_probe = header.value == "1";
       }
+    }
+    const Request routed = std::move(neutral);
+    Response response = co_await OffloadedCall<Response>(
+        *pool_, gate_, [this, routed]() { return router_.handle(routed).sync_wait(); });
+    if (shutting_down_.load()) {
+      co_return to_http_response(make_shutdown_response(path));
+    }
+    if (response.is_sse) {
       if (is_probe) {
         auto allowed = hub_.check_subscription(response.sse_session, response.sse_topic, now_ms());
         if (!allowed.has_value()) {
@@ -299,13 +655,23 @@ drogon::Task<drogon::HttpResponsePtr> DrogonGateway::handle_http(
         }
         co_return to_http_response(refused);
       }
+      if (bridge_ != nullptr && response.sse_actor.has_value()) {
+        bridge_->watch(response.sse_topic, response.sse_submission_id, *response.sse_actor,
+                       response.sse_after_seq);
+      }
       co_return stream_response(response, *reservation);
     }
     co_return to_http_response(response);
   } catch (const std::exception&) {
+    if (shutting_down_.load()) {
+      co_return to_http_response(make_shutdown_response(path));
+    }
     co_return to_http_response(detail::error_page_response(
         500, "en", "Request failed", "The request could not be completed."));
   } catch (...) {
+    if (shutting_down_.load()) {
+      co_return to_http_response(make_shutdown_response(path));
+    }
     co_return to_http_response(detail::error_page_response(
         500, "en", "Request failed", "The request could not be completed."));
   }

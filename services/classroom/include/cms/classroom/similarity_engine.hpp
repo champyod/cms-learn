@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -22,6 +23,9 @@ inline constexpr std::int32_t MAX_WINNOW_PARAMETER = 100;
 inline constexpr std::int32_t DEFAULT_WINNOW_KGRAM = 25;
 inline constexpr std::int32_t DEFAULT_WINNOW_WINDOW = 15;
 inline constexpr std::size_t MAX_COHORT_SUBMISSIONS = 500;
+inline constexpr std::size_t MAX_RUN_COHORT_SOURCES = 100;
+inline constexpr std::size_t MAX_RUN_COHORT_SOURCE_BYTES = 32U * 1024U * 1024U;
+inline constexpr std::chrono::milliseconds DEFAULT_SIMILARITY_RUN_DEADLINE{60000};
 inline constexpr std::size_t MAX_ACTIVE_RUNS_PER_ORGANIZATION = 2;
 inline constexpr std::size_t MAX_SOURCE_BYTES = 512U * 1024U;
 inline constexpr std::size_t MAX_HIGHLIGHTS_PER_PAIR = 64;
@@ -205,16 +209,36 @@ struct SimilarityRunSummary {
 /// @param pool Connection pool; each phase borrows and releases one connection.
 /// @param actor Service actor holding `similarity:review`.
 /// @param run_id Run UUID text in `queued` state.
-/// @param sources Cohort submissions supplied by the submission service (at most 500).
+/// @param sources Cohort submissions supplied by the submission service (at most
+///        `MAX_RUN_COHORT_SOURCES` and `MAX_RUN_COHORT_SOURCE_BYTES` in total). Each source's
+///        `source` text is released after tokenization to bound peak memory.
 /// @param templates Starter templates for the assignment.
 /// @param grammars Optional grammar overrides.
-/// @return Counts. A cohort over the cap fails the run and returns `invalid_argument`. Pairs, clusters, the
-///         `completed` status and one `cms.domain.classroom.similarity_completed` outbox row commit together.
+/// @return Counts. A cohort over either cap fails the run and returns `invalid_argument` naming the
+///         limit. Pairs, clusters, the `completed` status and one
+///         `cms.domain.classroom.similarity_completed` outbox row commit together.
 [[nodiscard]] auto execute_similarity_run(db::PgPool& pool, const authz::ActorContext& actor,
                                           std::string_view run_id,
-                                          std::span<const SubmissionSource> sources,
+                                          std::span<SubmissionSource> sources,
                                           std::span<const StarterTemplate> templates,
                                           const GrammarRegistry& grammars = {})
+    -> Result<SimilarityRunSummary>;
+
+/// @brief Executes a queued run bounded by an absolute deadline.
+/// @param pool Connection pool; each phase borrows and releases one connection.
+/// @param actor Service actor holding `similarity:review`.
+/// @param run_id Run UUID text in `queued` state.
+/// @param sources Cohort submissions within the caps; each source's `source` text is released
+///        after tokenization.
+/// @param templates Starter templates for the assignment.
+/// @param deadline Absolute steady-clock instant after which the run fails with
+///        `unavailable` naming the deadline, checked between sources and comparison steps.
+/// @param grammars Optional grammar overrides.
+/// @return Counts, or the first cap/deadline/analysis error after marking the run failed.
+[[nodiscard]] auto execute_similarity_run_within(
+    db::PgPool& pool, const authz::ActorContext& actor, std::string_view run_id,
+    std::span<SubmissionSource> sources, std::span<const StarterTemplate> templates,
+    std::chrono::steady_clock::time_point deadline, const GrammarRegistry& grammars = {})
     -> Result<SimilarityRunSummary>;
 
 struct StoredPair {
@@ -255,6 +279,42 @@ struct SimilarityRunView {
 [[nodiscard]] auto get_similarity_run(db::PgTransaction& tx, const authz::ActorContext& actor,
                                       std::string_view run_id, const PageRequest& page)
     -> Result<SimilarityRunView>;
+
+struct SimilarityRunListItem {
+  std::string run_id;
+  std::string classroom_id;
+  std::string assignment_id;
+  SimilarityRunStatus status{SimilarityRunStatus::queued};
+  std::int32_t corpus_size{0};
+  std::int32_t pair_count{0};
+  std::int32_t cluster_count{0};
+  std::optional<std::int64_t> created_at_us;
+  std::optional<std::int64_t> completed_at_us;
+};
+
+struct SimilarityRunListPage {
+  std::vector<SimilarityRunListItem> runs;
+  PageInfo page_info;
+};
+
+/// @brief Lists similarity runs for a classroom, newest first.
+/// @param tx Active transaction.
+/// @param actor Reviewer holding `similarity:review`.
+/// @param classroom_id Classroom UUID text.
+/// @param assignment_id Optional assignment UUID filter; empty lists all assignments.
+/// @param page Pagination request.
+/// @return One page of run summaries.
+[[nodiscard]] auto list_similarity_runs(db::PgTransaction& tx, const authz::ActorContext& actor,
+                                        std::string_view classroom_id,
+                                        std::string_view assignment_id, const PageRequest& page)
+    -> Result<SimilarityRunListPage>;
+
+/// @brief Marks a queued or running run failed so a source-fetch failure does not wedge slots.
+/// @param tx Active transaction.
+/// @param run_id Run UUID text.
+/// @return Success or a database error.
+[[nodiscard]] auto mark_similarity_run_failed(db::PgTransaction& tx, std::string_view run_id)
+    -> Result<void>;
 
 /// @brief Records a reviewer decision on one pair.
 /// @param tx Active transaction (caller commits).

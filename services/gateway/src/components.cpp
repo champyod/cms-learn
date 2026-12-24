@@ -156,6 +156,27 @@ std::string verdict_label(std::string_view verdict) {
   if (verdict == "check_failed") {
     return "Checker failed";
   }
+  if (verdict == "time_limit_exceeded") {
+    return "Time limit exceeded";
+  }
+  if (verdict == "memory_limit_exceeded") {
+    return "Memory limit exceeded";
+  }
+  if (verdict == "runtime_error") {
+    return "Runtime error";
+  }
+  if (verdict == "compilation_error") {
+    return "Compilation error";
+  }
+  if (verdict == "output_limit_exceeded") {
+    return "Output limit exceeded";
+  }
+  if (verdict == "security_violation") {
+    return "Security violation";
+  }
+  if (verdict == "system_failed") {
+    return "System failed";
+  }
   if (verdict == "pending") {
     return "Waiting for judge";
   }
@@ -166,13 +187,31 @@ std::string language_label(std::string_view language) {
   if (language == "cpp" || language == "c++") {
     return "C++";
   }
-  if (language == "c") {
+  if (language == "cpp11") {
+    return "C++11";
+  }
+  if (language == "cpp14") {
+    return "C++14";
+  }
+  if (language == "cpp17") {
+    return "C++17";
+  }
+  if (language == "cpp20") {
+    return "C++20";
+  }
+  if (language == "cpp23") {
+    return "C++23";
+  }
+  if (language == "c" || language == "c17") {
     return "C";
   }
-  if (language == "python") {
+  if (language == "python" || language == "python3_cpython") {
     return "Python";
   }
-  if (language == "java") {
+  if (language == "python3_pypy") {
+    return "PyPy";
+  }
+  if (language == "java" || language == "java_lts") {
     return "Java";
   }
   if (language == "rust") {

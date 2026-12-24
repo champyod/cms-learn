@@ -23,17 +23,49 @@ manifest hash check); the falsification cases in `tools/falsify/cases/deploy.ts`
 | `obs-guard` | `busybox:1.37.0` | fail-loud `COMPOSE_PROFILES` guard; every service waits for exit 0 |
 | `backup` | built from `deploy/backup` (WAL-G 3.0.10 + restic 0.18.0 + garage CLI) | Garage meta snapshot + data/meta restic snapshot, WAL-G base backup |
 | `gateway`, `judge`, `generator` | built from `deploy/services` with `SERVICE=<name>` | real CMake executable targets |
-| `auth`, `control`, `bank`, `classroom`, `submission` | defined in compose, build fails loudly | library-only today: no executable target yet (documented gap) |
+| `auth`, `control`, `bank`, `classroom`, `submission` | built from `deploy/services` with `SERVICE=<name>` | real CMake executable targets (gRPC over mTLS) |
 | obs-lean | `victoriametrics:v1.130.0`, `victoria-logs:v1.35.0`, `victoria-traces:v0.9.0`, `grafana:13.3.0`, `otel-collector-lean` | <= 2.5 GiB RAM, 14d logs/traces, 30d metrics |
 | obs-apm | `signoz:v0.144.0`, `clickhouse-server:25.8`, `signoz-otel-collector:v0.144.0`, `signoz-schema-migrator:v0.144.0`, `signoz-retention`, `otel-collector-apm` | <= 8 GiB RAM, 14d logs/traces, 30d metrics |
 
 ### Service buildability (honest state)
 
-`deploy/services/targets.json` is the source of truth: only `gateway` (`cms_gateway_server`),
-`judge` (`cms_judge_worker`), and `generator` (`cms_generate_daemon`) have executable CMake targets.
-`auth`, `control`, `bank`, `classroom`, and `submission` build libraries and tests only; their
-Dockerfile branch exits with a named gap instead of producing an image with nothing runnable.
-`tools/check-deploy.sh` asserts the Dockerfile maps to the real targets and keeps the gap explicit.
+`deploy/services/targets.json` is the source of truth for the eight executable CMake targets:
+`gateway` (`cms_gateway_server`), `judge` (`cms_judge_worker`), `generator`
+(`cms_generate_daemon`), `auth` (`cms_auth_service`), `control` (`cms_control_service`),
+`bank` (`cms_bank_service`), `classroom` (`cms_classroom_service`), and `submission`
+(`cms_submission_service`). The Dockerfile installs the gRPC/protobuf, libsodium, libpq, OpenSSL,
+libcurl, and Drogon build dependencies and installs each target as `/usr/local/bin/cms_<service>`.
+Trantor 1.5.28 and Drogon 1.9.14 are built from source in the image from SHA-512 pinned tarballs,
+because the distribution Drogon 1.9.0 predates `ResponseStreamPtr`/`newAsyncStreamResponse`, which the
+gateway SSE bridge needs. Tree-sitter 0.26.9 and tree-sitter-c 0.24.1 are likewise built from
+SHA-512-pinned tarballs, because the distribution tree-sitter 0.22.6 lacks the 0.26 parser API the
+classroom similarity engine uses; the C grammar is installed as
+`/usr/local/lib/libtree-sitter-c.a` with the upstream header. Licence files for the four
+source-built dependencies are installed under `/usr/local/share/doc/<name>/LICENSE`.
+`tools/check-deploy.sh` asserts the Dockerfile maps every service to its real target.
+
+The five gRPC services and the gateway share the mTLS certificate variables in the compose
+`x-otel-env` anchor and the identity `cms-<service>` from `step-ca/claims.json`. Every
+assertion-verifying service receives `CMS_ASSERTION_ISSUER=cms-auth` and the auth endpoint it
+uses: `control`, `bank`, and `classroom` pass `CMS_AUTH_ENDPOINT=auth:8443` (and `classroom`
+`CMS_SUBMISSION_ENDPOINT=submission:8443`) directly to their gRPC mTLS channel, while `submission`
+receives `https://` URLs for `CMS_AUTH_ENDPOINT`, `CMS_BANK_ENDPOINT`, and
+`CMS_CLASSROOM_ENDPOINT` because its endpoint parser requires a scheme; the gateway receives
+`CMS_GATEWAY_*_ENDPOINT` `https://` URLs. Key files and role passwords arrive only through
+`deploy/secrets/`:
+
+- `seal_master_key` (mounted into `auth` and `control`; 32 raw bytes, 64 hex chars, or base64)
+- `audit_checkpoint_signing_key` (mounted into `control`; Ed25519 seed or secret key)
+- `control.pgpass` (copied to the runtime `PGPASSFILE`; control.pgpass carries both cms_control_app and cms_control_audit_writer lines, because `control` writes the audit log through the audit-writer pool)
+
+The auth pool size is `AUTH_DB_MAX_CONNECTIONS=20` (`CMS_AUTH_DB_MAX_CONNECTIONS`), matching the
+`cms_auth_app` connection limit in `postgres/roles.sql`. The gateway consumes judge events through the
+submission `StreamJudgeEvents` gRPC stream and declares no direct NATS client
+(`CMS_GATEWAY_NATS_URL` is not set in compose). The gateway composes explicit `CMS_GATEWAY_IO_THREADS=2` and `CMS_GATEWAY_WORKERS=8` for its 1.0 CPU / 512 MB limit (2 Drogon IO loop threads and 8 blocking gRPC worker slots; code defaults remain 4 IO / 8 workers when unset). The submission service stores sources in the Garage
+bucket `submissions` at key `submissions/<submission_id>/source` and consumes judge events from the
+`CMS_JUDGE_EVENTS` NATS stream (`CMS_NATS_URL=nats://nats:4222`). Garage bucket creation is
+operator-provisioned, not automated by compose: create `submissions` in addition to `GARAGE_BUCKET`
+and allow the `GARAGE_ACCESS_KEY_ID` key read/write on both.
 
 ## Observability profiles
 
@@ -173,9 +205,11 @@ image snapshots `data`, `meta`, and `snapshots`, and the restore drill verifies 
 | File | Content |
 |---|---|
 | `deploy/.env` | copy of `.env.example`, real values |
-| `deploy/secrets/<service>.pgpass` | one libpq password file per database-backed service |
+| `deploy/secrets/<service>.pgpass` | one libpq password file per database-backed service (`control.pgpass` carries both `cms_control_app` and `cms_control_audit_writer` lines) |
 | `deploy/secrets/roles/<role>.password` | one file per role for `db-bootstrap` (`roles.sql`): `auth_migrator`, `auth_app`, `control_migrator`, `control_app`, `control_audit_writer`, `bank_migrator`, `bank_app`, `classroom_migrator`, `classroom_app`, `submission_migrator`, `submission_app`, `generator_migrator`, `generator_app` (13 files) |
 | `deploy/secrets/owner.pgpass` | PostgreSQL owner password for backup/bootstrap/restore |
+| `deploy/secrets/seal_master_key` | master key material for the auth/control envelope sealer (mode 600) |
+| `deploy/secrets/audit_checkpoint_signing_key` | Ed25519 key material for control audit checkpoint signatures (mode 600) |
 | `deploy/secrets/walg_pg_public_key.asc` | PGP **public** key for WAL-G |
 | `deploy/secrets/restic.password` | restic repository password (backup-host secret) |
 | `deploy/secrets/offsite.s3.access_key_id`, `offsite.s3.secret_access_key` | append-only offsite restic credentials |

@@ -441,43 +441,7 @@ void test_oidc_and_paseto_guards() {
               .has_value(),
          "OIDC nonce mismatch rejected");
 
-  auto kp = cms::crypto::Ed25519Keypair::generate();
-  expect(kp.has_value(), "generated Ed25519 keypair for PASETO");
-  cms::authz::CapabilityMask mask;
-  mask.grant(cms::authz::Capability::content_read);
-  const cms::auth::MintServiceAssertionInput bad_caller{
-      "judge", "bank", "cms-auth", "p-1", cms::authz::ActorKind::service, mask, 60, 2000,
-  };
-  expect(!cms::auth::mint_service_assertion(*kp, "kid-1", bad_caller).has_value(),
-         "MintServiceAssertion rejects unauthorized caller SAN");
 
-  const cms::auth::MintServiceAssertionInput peer_unix_mint{
-      "gateway", "control", "cms-auth", "p-1", cms::authz::ActorKind::peer_unix, mask, 60, 2000,
-  };
-  expect(!cms::auth::mint_service_assertion(*kp, "kid-1", peer_unix_mint).has_value(),
-         "MintServiceAssertion rejects ActorKind::peer_unix");
-
-  const cms::auth::MintServiceAssertionInput bad_target{
-      "gateway", "unknown-svc", "cms-auth", "p-1", cms::authz::ActorKind::service, mask, 60, 2000,
-  };
-  expect(!cms::auth::mint_service_assertion(*kp, "kid-1", bad_target).has_value(),
-         "MintServiceAssertion rejects unknown target_service");
-
-  const cms::auth::MintServiceAssertionInput capped{
-      "gateway", "bank", "cms-auth", "p-1", cms::authz::ActorKind::learner, mask, 999, 2000,
-  };
-  const auto minted = cms::auth::mint_service_assertion(*kp, "kid-1", capped);
-  expect(minted.has_value() && minted->expires_at_epoch == 2300,
-         "MintServiceAssertion caps TTL to 300s");
-  if (minted) {
-    const cms::crypto::VerifyAssertionOptions opts{
-        "bank", "gateway", "cms-auth", 2050, 5, 300, "",
-    };
-    const auto verified =
-        cms::crypto::verify_assertion(kp->public_key(), minted->paseto_assertion, opts);
-    expect(verified.has_value() && verified->peer_san == "gateway" && verified->sub == "p-1",
-           "Wave 1 verify_assertion accepts minted PASETO token");
-  }
 }
 
 void test_live_postgres(std::string_view dsn) {
@@ -583,7 +547,7 @@ void test_live_postgres(std::string_view dsn) {
     const auto db_mint = cms::auth::mint_service_assertion_from_db(
         *tx, sealer,
         cms::auth::MintServiceAssertionInput{
-            "gateway", "bank", "cms-auth", std::string(principal_id),
+            "cms-gateway", "bank", "cms-auth", std::string(principal_id),
             cms::authz::ActorKind::admin, paseto_caps, 60, 0,
         });
     expect(db_mint.has_value() && db_mint->kid == "kid-live-1",

@@ -3,6 +3,7 @@
 #include <cms/classroom/similarity_engine.hpp>
 
 #include <cstdlib>
+#include <chrono>
 #include <iostream>
 #include <limits>
 #include <string>
@@ -94,8 +95,16 @@ void test_csv_caps_and_formula_neutralization() {
     expect(parsed->processed_rows == 3, "processed_rows counts all data rows");
     expect(parsed->rows.size() == 1, "one valid roster row accepted");
     expect(parsed->has_errors && parsed->row_errors.size() == 2,
-           "two per-row errors reported");
+         "two per-row errors reported");
   }
+  const std::string profiled =
+      "principal_id,role,display_name,is_external\r\n"
+      "\"01950000-0000-7000-8000-000000000001\",learner,Ada Lovelace,true\r\n";
+  const auto profiled_rows = cms::classroom::parse_roster_csv(profiled);
+  expect(profiled_rows.has_value() && profiled_rows->rows.size() == 1 &&
+             profiled_rows->rows[0].display_name == "Ada Lovelace" &&
+             profiled_rows->rows[0].is_external,
+         "roster CSV accepts display_name and is_external columns");
 
   expect(cms::classroom::neutralize_csv_cell("=SUM(A1:A2)") == "'=SUM(A1:A2)",
          "neutralize leading =");
@@ -430,22 +439,73 @@ void test_live_postgres(std::string_view dsn) {
 
     const auto admin = make_admin(owner_id, org_id);
     auto room = cms::classroom::create_classroom(
-        *tx, admin, {"cls-idem-1", org_id, "oi-2026", "=FORMULA_TITLE", "2026"});
+        *tx, admin,
+        {"cls-idem-1", org_id, "oi-2026", "=FORMULA_TITLE", "2026", "Camp classroom", "th"});
     expect(room.has_value(), "create_classroom succeeded");
     classroom_id = *room;
 
     auto got = cms::classroom::get_classroom(*tx, admin, classroom_id);
-    expect(got.has_value() && got->member_count == 1, "classroom created with owner member");
+    expect(got.has_value() && got->member_count == 1 &&
+               got->description == "Camp classroom" && got->content_locale == "th" &&
+               got->role.has_value() &&
+               *got->role == cms::classroom::ClassroomRole::owner,
+           "classroom created with owner member and description/role");
 
     const std::string csv =
-        "principal_id,role\r\n" + std::string{s1} + ",learner\r\n" + std::string{s2} +
-        ",learner\r\n" + std::string{s3} + ",learner\r\n";
+        "principal_id,role,display_name,is_external\r\n" + std::string{s1} +
+        ",learner,Student One,false\r\n" + std::string{s2} + ",learner,Student Two,false\r\n" +
+        std::string{s3} + ",learner,Student Three,true\r\n";
     auto dry = cms::classroom::bulk_import_roster_csv(*tx, admin, classroom_id, csv, true);
     expect(dry.has_value() && dry->added_count == 3 && !dry->was_applied,
            "bulk roster dry-run reports 3 adds without writing");
     auto live = cms::classroom::bulk_import_roster_csv(*tx, admin, classroom_id, csv, false);
     expect(live.has_value() && live->added_count == 3 && live->was_applied,
            "bulk roster live import adds 3 learners");
+    auto members = cms::classroom::list_members(*tx, admin, classroom_id, {10, ""});
+    bool has_student_name = false;
+    if (members.has_value()) {
+      for (const auto& member : members->members) {
+        if (member.display_name.find("Student") != std::string::npos) {
+          has_student_name = true;
+        }
+      }
+    }
+    expect(members.has_value() && members->members.size() == 4 && has_student_name,
+           "list_members returns display names and roles");
+    auto classrooms = cms::classroom::list_classrooms(*tx, admin, org_id, {10, ""});
+    expect(classrooms.has_value() && classrooms->classrooms.size() == 1 &&
+               classrooms->classrooms[0].role.has_value() &&
+               *classrooms->classrooms[0].role == cms::classroom::ClassroomRole::owner,
+           "list_classrooms returns org classrooms with role");
+    constexpr std::string_view org_owner_id = "01950000-0000-7000-8000-0000000000a8";
+    constexpr std::string_view outsider_admin_id = "01950000-0000-7000-8000-0000000000a7";
+    auto org_owner_admin = make_admin(org_owner_id, "");
+    auto second_org = cms::classroom::create_organization(
+        *tx, org_owner_admin, {"org-idem-2", "second-school", "Second School", std::nullopt});
+    expect(second_org.has_value(),
+           "organization created by admin with no pre-existing membership claim");
+    if (second_org.has_value()) {
+      auto hydrated_owner = make_admin(org_owner_id, "");
+      expect(cms::classroom::hydrate_actor_memberships(*tx, hydrated_owner).has_value() &&
+                 hydrated_owner.org_memberships.size() == 1 &&
+                 hydrated_owner.org_memberships[0] == *second_org,
+             "create_organization enrolls the creating admin as organization owner");
+      auto second_room = cms::classroom::create_classroom(
+          *tx, hydrated_owner,
+          {"cls-org2-1", *second_org, "second-class", "Second Class", "2026", "", "en"});
+      expect(second_room.has_value(),
+             "organization member admin creates a classroom using the trusted membership");
+      auto outsider = make_admin(outsider_admin_id, "");
+      expect(cms::classroom::hydrate_actor_memberships(*tx, outsider).has_value() &&
+                 outsider.org_memberships.empty(),
+             "non-member admin hydrates no organization memberships");
+      auto outsider_room = cms::classroom::create_classroom(
+          *tx, outsider,
+          {"cls-org2-2", *second_org, "denied-class", "Denied Class", "2026", "", "en"});
+      expect(!outsider_room.has_value() &&
+                 outsider_room.error().code == cms::ErrorCode::permission_denied,
+             "non-member admin is denied create_classroom");
+    }
 
     auto ann = cms::classroom::post_announcement(
         *tx, admin,
@@ -518,6 +578,29 @@ void test_live_postgres(std::string_view dsn) {
     auto gb = cms::classroom::get_gradebook(*tx, admin, classroom_id, {2, ""});
     expect(gb.has_value() && gb->rows.size() == 2 && gb->page_info.has_more,
            "gradebook paginated");
+    expect(gb.has_value() && gb->rows[0].display_name.find("Student") != std::string::npos &&
+               gb->rows[0].cells[0].max_score == 100.0,
+           "gradebook rows carry display names and max_score");
+    auto learner_assignments = cms::classroom::list_assignments_for_learner(
+        *tx, learner_actor, classroom_id, {10, ""}, s1);
+    expect(learner_assignments.has_value() && learner_assignments->assignments.size() == 1 &&
+               learner_assignments->assignments[0].status == "open" &&
+               learner_assignments->assignments[0].is_submitted &&
+               learner_assignments->assignments[0].score == 85.0 &&
+               learner_assignments->assignments[0].max_score == 100.0,
+           "list_assignments_for_learner returns status, submission and score");
+    auto eligible = cms::classroom::evaluate_submission_eligibility(
+        *tx, make_service("01950000-0000-7000-8000-0000000000d1", "submission"),
+        classroom_id, assignment_id, s2);
+    expect(eligible.has_value() && !eligible->allowed &&
+               eligible->denial_code == "timer_not_started" &&
+               eligible->extra_time_seconds == 0,
+           "eligibility reports timer_not_started before accommodation");
+    auto not_member = cms::classroom::evaluate_submission_eligibility(
+        *tx, make_service("01950000-0000-7000-8000-0000000000d1", "submission"),
+        classroom_id, assignment_id, "01950000-0000-7000-8000-0000000000ff");
+    expect(not_member.has_value() && not_member->denial_code == "not_member",
+           "eligibility rejects a non-member");
 
     auto csv_export = cms::classroom::export_gradebook_csv(*tx, admin, classroom_id);
     expect(csv_export.has_value() &&
@@ -552,8 +635,8 @@ void test_live_postgres(std::string_view dsn) {
   }
 
   std::vector<cms::classroom::SubmissionSource> oversize_cohort;
-  oversize_cohort.reserve(cms::classroom::MAX_COHORT_SUBMISSIONS + 1);
-  for (std::size_t i = 0; i <= cms::classroom::MAX_COHORT_SUBMISSIONS; ++i) {
+  oversize_cohort.reserve(cms::classroom::MAX_RUN_COHORT_SOURCES + 1);
+  for (std::size_t i = 0; i <= cms::classroom::MAX_RUN_COHORT_SOURCES; ++i) {
     oversize_cohort.push_back(cms::classroom::SubmissionSource{
         "sub-" + std::to_string(i), "pri-" + std::to_string(i),
         cms::classroom::SourceLanguage::c, "int main() { return 0; }"});
@@ -562,8 +645,121 @@ void test_live_postgres(std::string_view dsn) {
     expect(!second_run_id.empty(), "second queued run captured");
     auto too_big =
         cms::classroom::execute_similarity_run(**pool, grader, second_run_id, oversize_cohort, {});
-    expect(!too_big.has_value() && too_big.error().code == cms::ErrorCode::invalid_argument,
-           "cohort over 500 submissions rejected and failed");
+    expect(!too_big.has_value() && too_big.error().code == cms::ErrorCode::invalid_argument &&
+               too_big.error().message.find("100-source") != std::string::npos,
+           "cohort over 100 sources rejected naming the source limit");
+  }
+  {
+    std::string byte_run_id;
+    {
+      auto conn = (*pool)->acquire();
+      auto tx = cms::db::PgTransaction::begin(*conn);
+      auto admin = make_admin(owner_id, org_id);
+      cms::classroom::SimilarityRunRequest byte_req;
+      byte_req.idempotency_key = "sim-bytes";
+      byte_req.classroom_id = classroom_id;
+      byte_req.assignment_id = assignment_id;
+      byte_req.languages = {cms::classroom::SourceLanguage::cpp};
+      byte_req.winnow_kgram = 10;
+      byte_req.winnow_window = 5;
+      auto ticket = cms::classroom::trigger_similarity_run(*tx, admin, byte_req);
+      expect(ticket.has_value(), "byte-cap similarity run queued");
+      if (ticket.has_value()) {
+        byte_run_id = ticket->run_id;
+      }
+      expect(tx->commit().has_value(), "commit byte-cap run tx");
+    }
+    std::vector<cms::classroom::SubmissionSource> heavy_cohort;
+    const std::size_t source_count =
+        cms::classroom::MAX_RUN_COHORT_SOURCE_BYTES / cms::classroom::MAX_SOURCE_BYTES + 1U;
+    heavy_cohort.reserve(source_count);
+    for (std::size_t i = 0; i < source_count; ++i) {
+      heavy_cohort.push_back(cms::classroom::SubmissionSource{
+          "sub-byte-" + std::to_string(i), "pri-byte-" + std::to_string(i),
+          cms::classroom::SourceLanguage::cpp,
+          std::string(cms::classroom::MAX_SOURCE_BYTES, 'x')});
+    }
+    auto too_heavy = cms::classroom::execute_similarity_run(**pool, grader, byte_run_id,
+                                                            heavy_cohort, {});
+    expect(!too_heavy.has_value() &&
+               too_heavy.error().code == cms::ErrorCode::invalid_argument &&
+               too_heavy.error().message.find("33554432-byte") != std::string::npos,
+           "cohort over 32 MiB rejected naming the byte limit");
+  }
+  {
+    std::string per_source_run_id;
+    {
+      auto conn = (*pool)->acquire();
+      auto tx = cms::db::PgTransaction::begin(*conn);
+      auto admin = make_admin(owner_id, org_id);
+      cms::classroom::SimilarityRunRequest req;
+      req.idempotency_key = "sim-per-source";
+      req.classroom_id = classroom_id;
+      req.assignment_id = assignment_id;
+      req.languages = {cms::classroom::SourceLanguage::cpp};
+      req.winnow_kgram = 10;
+      req.winnow_window = 5;
+      auto ticket = cms::classroom::trigger_similarity_run(*tx, admin, req);
+      expect(ticket.has_value(), "per-source cap run queued");
+      if (ticket.has_value()) {
+        per_source_run_id = ticket->run_id;
+      }
+      expect(tx->commit().has_value(), "commit per-source cap tx");
+    }
+    std::vector<cms::classroom::SubmissionSource> oversize_source{
+        {"sub-oversize", "pri-oversize", cms::classroom::SourceLanguage::cpp,
+         std::string(cms::classroom::MAX_SOURCE_BYTES + 1U, 'x')}};
+    auto too_big_source = cms::classroom::execute_similarity_run(
+        **pool, grader, per_source_run_id, oversize_source, {});
+    expect(!too_big_source.has_value() &&
+               too_big_source.error().code == cms::ErrorCode::invalid_argument &&
+               too_big_source.error().message.find("524288-byte per-source") !=
+                   std::string::npos,
+           "cohort with a source over 512 KiB rejected naming the per-source limit");
+  }
+  {
+    std::string deadline_run_id;
+    {
+      auto conn = (*pool)->acquire();
+      auto tx = cms::db::PgTransaction::begin(*conn);
+      auto admin = make_admin(owner_id, org_id);
+      cms::classroom::SimilarityRunRequest req;
+      req.idempotency_key = "sim-deadline";
+      req.classroom_id = classroom_id;
+      req.assignment_id = assignment_id;
+      req.languages = {cms::classroom::SourceLanguage::cpp};
+      req.winnow_kgram = 10;
+      req.winnow_window = 5;
+      auto ticket = cms::classroom::trigger_similarity_run(*tx, admin, req);
+      expect(ticket.has_value(), "deadline run queued");
+      if (ticket.has_value()) {
+        deadline_run_id = ticket->run_id;
+      }
+      expect(tx->commit().has_value(), "commit deadline run tx");
+    }
+    std::vector<cms::classroom::SubmissionSource> deadline_cohort{
+        {"sub-dl-1", "pri-dl-1", cms::classroom::SourceLanguage::cpp,
+         "int main() { return 0; }"},
+        {"sub-dl-2", "pri-dl-2", cms::classroom::SourceLanguage::cpp,
+         "int f() { return 1; }"}};
+    const auto began = std::chrono::steady_clock::now();
+    auto expired = cms::classroom::execute_similarity_run_within(
+        **pool, grader, deadline_run_id, deadline_cohort, {},
+        began - std::chrono::milliseconds{1});
+    const auto elapsed = std::chrono::steady_clock::now() - began;
+    expect(!expired.has_value() &&
+               expired.error().message.find("similarity run deadline exceeded") !=
+                   std::string::npos &&
+               elapsed < std::chrono::seconds{2},
+           "expired similarity run deadline aborts promptly naming the deadline");
+    auto conn = (*pool)->acquire();
+    auto tx = cms::db::PgTransaction::begin(*conn);
+    auto status = tx->exec_params(
+        "SELECT status FROM similarity_runs WHERE id = $1::uuid",
+        std::array<cms::db::PgParam, 1>{cms::db::PgParam::text(deadline_run_id)});
+    expect(status.has_value() && status->row_count() == 1 && status->text(0, 0) == "failed",
+           "deadline-expired run is marked failed");
+    static_cast<void>(tx->commit());
   }
   {
     auto conn = (*pool)->acquire();
@@ -672,6 +868,28 @@ void test_live_postgres(std::string_view dsn) {
 
     expect(tx->commit().has_value(), "commit repair setup tx");
   }
+  {
+    auto conn = (*pool)->acquire();
+    auto tx = cms::db::PgTransaction::begin(*conn);
+    const auto submission_service = make_service("01950000-0000-7000-8000-0000000000d1", "submission");
+    auto accommodated = cms::classroom::evaluate_submission_eligibility(
+        *tx, submission_service, classroom_id, assignment_id, s2);
+    expect(accommodated.has_value() && !accommodated->allowed &&
+               accommodated->denial_code == "timer_not_started" &&
+               accommodated->extra_time_seconds == 600,
+           "eligibility picks up accommodation extra time");
+    auto in_window = cms::classroom::evaluate_submission_eligibility(
+        *tx, submission_service, repair_room_id, repair_assignment_id_value, s2);
+    expect(in_window.has_value() && in_window->allowed && in_window->in_olympiad_window &&
+               in_window->denial_code == "ok",
+           "eligibility allows in-window olympiad learner");
+    auto mismatch = cms::classroom::evaluate_submission_eligibility(
+        *tx, submission_service, classroom_id, repair_assignment_id_value, s2);
+    expect(mismatch.has_value() && !mismatch->allowed &&
+               mismatch->denial_code == "assignment_mismatch",
+           "eligibility rejects assignment from another classroom");
+    expect(tx->commit().has_value(), "commit eligibility tx");
+  }
 
   const std::string clone_a =
       "int f(int n, int a[]) { int s = 0; for (int i = 0; i < n; ++i) { if (a[i] % 2 == 0) s += a[i]; } return s; }";
@@ -679,7 +897,7 @@ void test_live_postgres(std::string_view dsn) {
       "int g(int m, int b[]) { int t = 0; for (int j = 0; j < m; ++j) { if (b[j] % 2 == 0) t += b[j]; } return t; }";
   const std::string clone_c =
       "int h(int k, int c[]) { int u = 0; for (int p = 0; p < k; ++p) { if (c[p] % 2 == 0) u += c[p]; } return u; }";
-  const std::vector<cms::classroom::SubmissionSource> cohort{
+  std::vector<cms::classroom::SubmissionSource> cohort{
       {std::string{sub2}, std::string{s2}, cms::classroom::SourceLanguage::cpp, clone_b},
       {std::string{sub1}, std::string{s1}, cms::classroom::SourceLanguage::cpp, clone_a},
       {std::string{sub3}, std::string{s3}, cms::classroom::SourceLanguage::cpp, clone_c},
@@ -786,6 +1004,20 @@ void test_live_postgres(std::string_view dsn) {
                view->clusters.size() == 1 &&
                view->pairs[0].left_submission_id < view->pairs[0].right_submission_id,
            "paginated similarity run read with canonical ordering");
+    auto manager_actor = admin;
+    manager_actor.managed_classrooms.emplace_back(classroom_id);
+    auto runs = cms::classroom::list_similarity_runs(*tx, manager_actor, classroom_id, "", {10, ""});
+    bool found_completed = false;
+    if (runs.has_value()) {
+      for (const auto& item : runs->runs) {
+        if (item.status == cms::classroom::SimilarityRunStatus::completed &&
+            item.pair_count == 3 && item.cluster_count == 1) {
+          found_completed = true;
+        }
+      }
+    }
+    expect(runs.has_value() && !runs->runs.empty() && found_completed,
+           "list_similarity_runs returns completed run with counts");
 
     auto outbox = tx->exec_params(
         "SELECT subject, payload_proto_type, octet_length(payload_bytes)::text"
@@ -809,8 +1041,15 @@ void test_live_postgres(std::string_view dsn) {
     auto caps_denied = cms::classroom::handle_account_closed(*tx, make_service(owner_id, "auth"), s1);
     expect(!caps_denied.has_value() && caps_denied.error().code == cms::ErrorCode::permission_denied,
            "service without user:write denied handle_account_closed");
+    auto org_member_fixture = tx->exec_params(
+        "INSERT INTO organization_members (organization_id, principal_id, role)"
+        " VALUES ($1::uuid, $2::uuid, 'teacher')",
+        std::array<cms::db::PgParam, 2>{cms::db::PgParam::text(org_id),
+                                        cms::db::PgParam::text(s1)});
+    expect(org_member_fixture.has_value(), "organization membership fixture for erasure");
     auto erased = cms::classroom::handle_account_closed(*tx, erasure_service, s1);
     expect(erased.has_value() && erased->accommodations_deleted == 1 &&
+               erased->organization_memberships_deleted == 1 &&
                erased->memberships_deleted == 1 && erased->timer_sessions_deleted == 1 &&
                erased->gradebook_entries_deleted == 1 && erased->similarity_pairs_deleted == 2 &&
                erased->similarity_clusters_deleted == 1,
@@ -823,6 +1062,125 @@ void test_live_postgres(std::string_view dsn) {
     expect(leftover.has_value() && leftover->text(0, 0) == "0",
            "zero similarity pairs reference erased principal");
     expect(tx->commit().has_value(), "commit verification and erasure tx");
+  }
+  {
+    auto conn = (*pool)->acquire();
+    auto tx = cms::db::PgTransaction::begin(*conn);
+    const auto admin = make_admin(owner_id, org_id);
+    constexpr std::string_view teacher_id = "01950000-0000-7000-8000-0000000000b8";
+    auto owner_actor = admin;
+    owner_actor.managed_classrooms.emplace_back(classroom_id);
+    auto promoted = cms::classroom::upsert_member(
+        *tx, owner_actor, classroom_id, teacher_id, cms::classroom::ClassroomRole::teacher,
+        "Teacher One", std::optional<bool>{false});
+    expect(promoted.has_value(), "teacher member added to classroom A");
+
+    auto teacher = cms::authz::ActorContext{};
+    teacher.principal_id = std::string{teacher_id};
+    teacher.kind = cms::authz::ActorKind::teacher;
+    teacher.effective_caps.grant(cms::authz::Capability::classroom_read);
+    teacher.effective_caps.grant(cms::authz::Capability::classroom_manage);
+    teacher.effective_caps.grant(cms::authz::Capability::similarity_review);
+    auto hydrated = cms::classroom::hydrate_actor_memberships(*tx, teacher);
+    expect(hydrated.has_value() && teacher.classroom_memberships.size() == 1 &&
+               teacher.classroom_memberships[0] == classroom_id &&
+               teacher.managed_classrooms.size() == 1 &&
+               teacher.managed_classrooms[0] == classroom_id,
+           "hydrate_actor_memberships fills teacher memberships from the database");
+    auto own_room = cms::classroom::get_classroom(*tx, teacher, classroom_id);
+    expect(own_room.has_value() && own_room->role.has_value() &&
+               *own_room->role == cms::classroom::ClassroomRole::teacher,
+           "teacher reads own classroom with the member role");
+    auto teacher_list = cms::classroom::list_classrooms(*tx, teacher, "", {10, ""});
+    expect(teacher_list.has_value() && teacher_list->classrooms.size() == 1 &&
+               teacher_list->classrooms[0].classroom_id == classroom_id,
+           "teacher lists only classrooms where they hold a membership");
+    auto other_room = cms::classroom::get_classroom(*tx, teacher, repair_room_id);
+    expect(!other_room.has_value() &&
+               other_room.error().code == cms::ErrorCode::permission_denied,
+           "teacher in classroom A cannot read classroom B");
+    expect(!cms::classroom::list_members(*tx, teacher, repair_room_id, {10, ""}).has_value(),
+           "teacher in classroom A cannot list classroom B members");
+    expect(!cms::classroom::list_assignments(*tx, teacher, repair_room_id, {10, ""}).has_value(),
+           "teacher in classroom A cannot list classroom B assignments");
+    expect(!cms::classroom::get_gradebook(*tx, teacher, repair_room_id, {10, ""}).has_value(),
+           "teacher in classroom A cannot read classroom B gradebook");
+    auto foreign_eligibility = cms::classroom::evaluate_submission_eligibility(
+        *tx, teacher, repair_room_id, repair_assignment_id_value, s2);
+    expect(!foreign_eligibility.has_value() &&
+               foreign_eligibility.error().code == cms::ErrorCode::permission_denied,
+           "teacher in classroom A cannot evaluate eligibility in classroom B");
+    auto own_eligibility = cms::classroom::evaluate_submission_eligibility(
+        *tx, teacher, classroom_id, assignment_id, s2);
+    expect(own_eligibility.has_value(),
+           "teacher may evaluate eligibility in their own classroom");
+    auto non_manager_teacher = cms::authz::ActorContext{};
+    non_manager_teacher.principal_id = std::string{teacher_id};
+    non_manager_teacher.kind = cms::authz::ActorKind::teacher;
+    non_manager_teacher.effective_caps.grant(cms::authz::Capability::classroom_read);
+    expect(cms::classroom::hydrate_actor_memberships(*tx, non_manager_teacher).has_value(),
+           "hydrate non-manager teacher memberships");
+    auto denied_scores = cms::classroom::list_assignments_for_learner(
+        *tx, non_manager_teacher, classroom_id, {10, ""}, s2);
+    expect(!denied_scores.has_value() &&
+               denied_scores.error().code == cms::ErrorCode::permission_denied,
+           "teacher without classroom:manage cannot read another principal's scores");
+    auto manager_scores = cms::classroom::list_assignments_for_learner(
+        *tx, teacher, classroom_id, {10, ""}, s2);
+    expect(manager_scores.has_value(),
+           "teacher holding classroom:manage may read learner scores in their classroom");
+
+    auto learner = make_learner(s2, classroom_id);
+    expect(cms::classroom::hydrate_actor_memberships(*tx, learner).has_value(),
+           "hydrate learner memberships");
+    auto denied_gradebook = cms::classroom::get_gradebook(*tx, learner, classroom_id, {10, ""});
+    expect(!denied_gradebook.has_value() &&
+               denied_gradebook.error().code == cms::ErrorCode::permission_denied,
+           "learner cannot read the gradebook");
+    auto foreign_scores = cms::classroom::list_assignments_for_learner(
+        *tx, learner, classroom_id, {10, ""}, s1);
+    expect(!foreign_scores.has_value() &&
+               foreign_scores.error().code == cms::ErrorCode::permission_denied,
+           "learner cannot read another learner's assignment scores");
+    auto learner_b = make_learner(s3, classroom_id);
+    expect(cms::classroom::hydrate_actor_memberships(*tx, learner_b).has_value(),
+           "hydrate second learner memberships");
+    expect(!cms::classroom::get_classroom(*tx, learner_b, repair_room_id).has_value(),
+           "learner in classroom A cannot read classroom B");
+
+    auto service = make_service("01950000-0000-7000-8000-0000000000d1", "submission");
+    auto service_room = cms::classroom::get_classroom(*tx, service, classroom_id);
+    expect(!service_room.has_value() &&
+               service_room.error().code == cms::ErrorCode::permission_denied,
+           "non-member service cannot read a classroom");
+    auto service_list = cms::classroom::list_classrooms(*tx, service, "", {10, ""});
+    expect(service_list.has_value() && service_list->classrooms.empty(),
+           "non-member service lists no classrooms");
+    expect(!cms::classroom::list_members(*tx, service, classroom_id, {10, ""}).has_value(),
+           "non-member service cannot list classroom members");
+    auto service_eligibility = cms::classroom::evaluate_submission_eligibility(
+        *tx, service, classroom_id, assignment_id, s2);
+    expect(service_eligibility.has_value(),
+           "submission service may still evaluate eligibility for a learner");
+
+    constexpr std::string_view org_admin_id = "01950000-0000-7000-8000-0000000000a9";
+    auto org_admin = make_admin(org_admin_id, org_id);
+    auto admin_room = cms::classroom::get_classroom(*tx, org_admin, classroom_id);
+    expect(admin_room.has_value() && !admin_room->role.has_value(),
+           "non-member org admin reads a classroom without an invented role");
+    auto admin_list = cms::classroom::list_classrooms(*tx, org_admin, org_id, {10, ""});
+    bool roles_absent = admin_list.has_value() && admin_list->classrooms.size() == 2;
+    if (admin_list.has_value()) {
+      for (const auto& row : admin_list->classrooms) {
+        roles_absent = roles_absent && !row.role.has_value();
+      }
+    }
+    expect(roles_absent, "non-member org admin lists org classrooms without role fallback");
+    auto foreign_admin = make_admin("01950000-0000-7000-8000-0000000000aa",
+                                    "01950000-0000-7000-8000-0000000000ee");
+    expect(!cms::classroom::get_classroom(*tx, foreign_admin, classroom_id).has_value(),
+           "admin of another organization cannot read the classroom");
+    expect(tx->commit().has_value(), "commit cross-classroom authz tx");
   }
 }
 

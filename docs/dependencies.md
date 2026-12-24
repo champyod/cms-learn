@@ -8,12 +8,13 @@ carries. A dependency that is not in this table is not allowed in the build.
 | Package | Version | Licence | Used for |
 |---|---|---|---|
 | drogon | **1.9.14** (overlay port) | MIT | HTTP server, routing, `orm::DbClient` Postgres pool, sessions |
+| trantor | **1.5.28** (source-pinned tarball, SHA-512 in `deploy/services/Dockerfile` and `tools/bench/supply-chain/install-source-deps.sh`) | BSD-2-Clause | event loop under Drogon for the gateway HTTP stack |
 | inja | baseline `ab9a05e7` | MIT | retired runtime template engine (ADR 0076); typed C++26 components render HTML |
 | simdjson | **5.1.0** (overlay port, `default-features: false`, `utf8-validation`) | Apache-2.0 | JSON parsing in the api's settings and manifest readers, and in the generator's candidate reader (`generator/src/candidate.cpp`) |
 | libsodium | baseline `ab9a05e7` | ISC | envelope encryption for sealed secrets, SHA-256 source digests, signature checks in services |
 | spdlog | baseline `ab9a05e7` | MIT | structured logging — declared, not yet included by any source file |
-| tree-sitter | **0.26.9** (system package; standalone build) | MIT | incremental AST parsing for the classroom similarity engine |
-| tree-sitter-c | **0.24.1** (system package; standalone build) | MIT | C grammar linked by the classroom similarity engine |
+| tree-sitter | **0.26.9** (source-pinned tarball, SHA-512 in `deploy/services/Dockerfile`) | MIT | incremental AST parsing for the classroom similarity engine |
+| tree-sitter-c | **0.24.1** (source-pinned tarball, SHA-512 in `deploy/services/Dockerfile`) | MIT | C grammar linked by the classroom similarity engine |
 | nsjail | **3.4** (host prerequisite; not installed in the build runner) | Apache-2.0 | judge compile, run, checker, and interactor sandbox |
 | Kafel | bundled with nsjail **3.4** | Apache-2.0 | seccomp-BPF allowlists for judge sandbox profiles |
 | sqlpp23 | **0.70**, the version the pinned baseline resolves | BSD-2-Clause | compile-time-checked SQL; executed through the connector in `db/` |
@@ -32,6 +33,33 @@ local patch the registry does not (`vcpkg-ports/drogon/0004-db-client-teardown.p
 `DbClient` reference released inside a DbLoop callback destroyed the loop pool on that same thread and
 `EventLoopThread`'s destructor joined itself (drogon issue #2552, `Resource deadlock avoided`), so
 the pool is held in a `unique_ptr` and torn down on a helper thread in that case.
+
+### Debian build dependencies — service image and CI lanes
+
+The service image (`deploy/services/Dockerfile`) and both C++ CI lanes install these distribution
+packages (Debian trixie). CI's `BUILD_TOOLS` list carries the same package names; the pinned versions
+are the trixie package versions recorded here and in `tools/bench/supply-chain/pins.json`.
+
+| Package | Version | Licence | Used for |
+|---|---|---|---|
+| grpc | 1.51.1-6 (libgrpc++-dev) | Apache-2.0 | gRPC C++ runtime and `grpc_cpp_plugin` for the proto/cms/v1 generated stubs and the five service executables |
+| protobuf | 3.21.12-11+deb13u1 (libprotobuf-dev, protobuf-compiler) | BSD-3-Clause | protobuf runtime, `protoc` and generated message code |
+| cmake | 3.31.6-2 | BSD-3-Clause | configure and build of the service image and CI lanes |
+| libcurl4-openssl-dev | 8.14.1-2+deb13u7 | curl | OIDC HTTPS code exchange in auth; source tarball download in the image build |
+| libjsoncpp-dev | 1.9.6-3 | MIT | JSON parser under Drogon in the gateway |
+| libspdlog-dev | 1:1.15.2+ds-2 | MIT | structured logging in the service executables |
+| libbrotli-dev | 1.1.0-2+deb13u1 | MIT | HTTP compression in Drogon |
+| libc-ares-dev | 1.34.9-1~deb13u1 | MIT | asynchronous DNS in Trantor and Drogon |
+| uuid-dev (libuuid) | 2.41.5-0+deb13u1 | BSD-3-Clause | UUID generation in Drogon and Trantor |
+| zlib1g-dev | 1:1.3.dfsg+really1.3.1-1+deb13u1 | Zlib | gzip and HTTP compression in Drogon and libcurl |
+| libsodium-dev | 1.0.18-1+deb13u1 | ISC | envelope encryption in auth and control, HMAC/SHA-256 and Ed25519 in submission |
+| libpq-dev | 17.12-0+deb13u1 | PostgreSQL | libpq client used by `db/` and the database-backed services |
+
+Trantor 1.5.28 and Drogon 1.9.14 are built from SHA-512-pinned tarballs in the image (the
+distribution Drogon 1.9.0 predates the SSE stream API the gateway uses). The LICENSE files of the four
+source-built dependencies (trantor, drogon, tree-sitter, tree-sitter-c) are installed under
+`/usr/local/share/doc/<name>/LICENSE` in the service image. CI builds the same four artifacts from the
+pinned tarballs through `tools/bench/supply-chain/install-source-deps.sh`.
 
 ### OpenSSL 4.x is deliberately not taken
 
@@ -171,9 +199,8 @@ Application images (`gateway`, `auth`, `control`, `bank`, `classroom`, `submissi
 `generator`, `database`, `backup`, `proxy`) are built from this repository by
 `deploy/services/Dockerfile`, `deploy/postgres/Dockerfile`, `deploy/backup/Dockerfile`, and
 `deploy/proxy/Dockerfile`; their bases are digest-pinned and no public registry tag is required.
-Only `gateway`, `judge`, and `generator` have executable CMake targets today (`deploy/services/targets.json`);
-the `auth`, `control`, `bank`, `classroom`, and `submission` image build exits with a named gap
-until their server entrypoints exist.
+All eight service definitions have executable CMake targets (`deploy/services/targets.json`):
+`gateway`, `judge`, `generator`, `auth`, `control`, `bank`, `classroom`, and `submission`.
 
 CrowdSec Hub rules (`crowdsecurity/appsec-virtual-patching` and the Caddy collection) are fetched
 by `cscli` at container start because the pinned `cscli` has no per-item version pin; the engine

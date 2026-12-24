@@ -292,6 +292,11 @@ void test_authz_policy() {
   CHECK(cms::authz::parse_capability("classroom:manage").has_value());
   CHECK(cms::authz::parse_capability("similarity:review").has_value());
   CHECK(!cms::authz::parse_capability("wildcard:*").has_value());
+  CHECK(cms::authz::actor_kind_to_string(ActorKind::learner) == "learner");
+  CHECK(cms::authz::actor_kind_to_string(ActorKind::teacher) == "teacher");
+  CHECK(cms::authz::parse_actor_kind("teacher").has_value() &&
+        *cms::authz::parse_actor_kind("teacher") == ActorKind::teacher);
+  CHECK(!cms::authz::parse_actor_kind("Teacher").has_value());
 
   const auto principal_caps =
       cms::authz::parse_capability_mask(std::vector<std::string>{"content:read", "content:write", "infra:write"});
@@ -385,6 +390,61 @@ void test_authz_policy() {
   gateway_svc.service_name = "gateway";
   CHECK(cms::authz::can_certify_task(judge_svc));
   CHECK(!cms::authz::can_certify_task(gateway_svc));
+
+  // Wave 7 teacher: human staff, never the machine service bypass.
+  CapabilityMask teacher_caps;
+  teacher_caps.grant(Capability::content_read);
+  teacher_caps.grant(Capability::content_write);
+  teacher_caps.grant(Capability::content_publish);
+  teacher_caps.grant(Capability::classroom_read);
+  teacher_caps.grant(Capability::classroom_manage);
+  ActorContext teacher{
+      .principal_id = "teacher-1",
+      .kind = ActorKind::teacher,
+      .effective_caps = teacher_caps,
+      .step_up_elevated = false,
+      .service_name = {},
+      .org_memberships = {"org-a"},
+      .classroom_memberships = {},
+      .managed_classrooms = {"cls-1"},
+  };
+  CHECK(!cms::authz::can_certify_task(teacher));
+  CHECK(!cms::authz::can_perform_privileged_control(teacher, Capability::content_publish));
+  CHECK(cms::authz::can_access_classroom(
+      teacher, ClassroomResource{.classroom_id = "cls-1", .organization_id = "org-a", .requires_manage = true}));
+  CHECK(!cms::authz::can_access_classroom(
+      teacher, ClassroomResource{.classroom_id = "cls-other", .organization_id = "org-b", .requires_manage = true}));
+  CHECK(cms::authz::can_access_task(teacher, draft_task, false));
+  CHECK(!cms::authz::can_access_task(teacher, draft_task, true));
+  CHECK(!cms::authz::can_access_task(teacher, secret_task, false));
+  CHECK(!cms::authz::can_access_task(teacher, secret_task, true));
+  const TaskResource org_published_task{
+      .task_id = "t-org",
+      .organization_id = "org-a",
+      .is_published = true,
+      .owner_id = "u-9",
+      .classroom_ids = {},
+  };
+  CHECK(cms::authz::can_access_task(teacher, org_published_task, false));
+  CHECK(!cms::authz::can_access_task(teacher, org_published_task, true));
+  teacher.classroom_memberships = {"cls-1"};
+  CHECK(cms::authz::can_access_task(teacher, draft_task, false));
+  CHECK(!cms::authz::can_access_task(teacher, draft_task, true));
+  // Only the machine service actor keeps the bypass.
+  ActorContext service_bypass{
+      .principal_id = "svc-bank",
+      .kind = ActorKind::service,
+      .effective_caps = teacher_caps,
+      .step_up_elevated = false,
+      .service_name = "bank",
+      .org_memberships = {},
+      .classroom_memberships = {},
+      .managed_classrooms = {},
+  };
+  CHECK(cms::authz::can_access_task(service_bypass, secret_task, false));
+  CHECK(cms::authz::can_access_task(service_bypass, secret_task, true));
+  CHECK(cms::authz::can_access_classroom(
+      service_bypass, ClassroomResource{.classroom_id = "cls-x", .organization_id = "org-x", .requires_manage = false}));
 }
 
 void test_observability() {
@@ -498,6 +558,7 @@ void test_mtls_metadata() {
       .ca_bundle_path = ca.string(),
       .refresh_interval_seconds = 300,
       .allowed_peer_sans = {"spiffe://cms.internal/gateway"},
+      .identity = "cms-gateway",
   };
   CHECK(cms::rpc::validate_mtls_config(valid_cfg).has_value());
 

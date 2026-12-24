@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -34,6 +35,26 @@ class SourceObjectStore {
   [[nodiscard]] virtual auto write_source(std::string_view bucket, std::string_view key,
                                           std::string_view bytes, std::string_view sha256_hex)
       -> Result<void> = 0;
+};
+
+/// @brief Immutable object reader used for source bytes and task archive size resolution.
+class SourceObjectReader {
+ public:
+  virtual ~SourceObjectReader() = default;
+
+  /// @brief Reads object bytes, refusing bytes whose SHA-256 differs from @p sha256_hex or whose
+  ///        length exceeds @p max_bytes.
+  [[nodiscard]] virtual auto read_source(std::string_view bucket, std::string_view key,
+                                         std::string_view sha256_hex, std::size_t max_bytes)
+      -> Result<std::string> = 0;
+
+  /// @brief Returns the object's byte length without buffering its body.
+  /// @param bucket Object store bucket.
+  /// @param key Object key.
+  /// @param max_bytes Largest acceptable length; larger objects fail `invalid_argument`.
+  /// @return Exact byte length or a store error.
+  [[nodiscard]] virtual auto object_size(std::string_view bucket, std::string_view key,
+                                         std::size_t max_bytes) -> Result<std::int64_t> = 0;
 };
 
 /// @brief Grading inputs persisted with a submission and reused verbatim on rejudge.
@@ -221,6 +242,12 @@ class SubmissionStore {
   [[nodiscard]] auto load_run_diagnostics(const cms::authz::ActorContext& actor,
                                           std::string_view run_id)
       -> Result<std::vector<SubtaskScore>>;
+
+  /// @brief Returns the principal UUID text owning @p submission_id for internal stream fan-out.
+  [[nodiscard]] auto submission_owner(std::string_view submission_id) -> Result<std::string>;
+
+  /// @brief Returns the effective `expose_full_test_diagnostics` toggle for @p submission_id.
+  [[nodiscard]] auto diagnostics_exposed(std::string_view submission_id) -> Result<bool>;
 
  private:
   db::PgPool* pool_;

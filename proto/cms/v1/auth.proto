@@ -19,8 +19,12 @@ service AuthService {
   rpc ElevateStepUp(ElevateStepUpRequest) returns (ElevateStepUpResponse);
 
   rpc RegisterPasskey(RegisterPasskeyRequest) returns (RegisterPasskeyResponse);
+  rpc BeginPasskeyRegistration(BeginPasskeyRegistrationRequest) returns (BeginPasskeyRegistrationResponse);
   rpc VerifyPasskeyAssertion(VerifyPasskeyAssertionRequest) returns (VerifyPasskeyAssertionResponse);
+  rpc BeginPasskeyAssertion(BeginPasskeyAssertionRequest) returns (BeginPasskeyAssertionResponse);
   rpc VerifyTotpOrRecovery(VerifyTotpOrRecoveryRequest) returns (VerifyTotpOrRecoveryResponse);
+  rpc BeginOidcAuthorize(BeginOidcAuthorizeRequest) returns (BeginOidcAuthorizeResponse);
+  rpc ListOidcProviders(ListOidcProvidersRequest) returns (ListOidcProvidersResponse);
   // Requires email_verified == true and matching organization oidc_domain before linking to an
   // existing principal (prevents pre-account takeover).
   rpc ExchangeOidcCallback(ExchangeOidcCallbackRequest) returns (ExchangeOidcCallbackResponse);
@@ -38,6 +42,8 @@ service AuthService {
   rpc MintServiceAssertion(MintServiceAssertionRequest) returns (MintServiceAssertionResponse);
 
   rpc ResolvePrincipal(ResolvePrincipalRequest) returns (ResolvePrincipalResponse);
+  rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse);
+  rpc GetAccountStats(GetAccountStatsRequest) returns (GetAccountStatsResponse);
   rpc CloseAccount(CloseAccountRequest) returns (CloseAccountResponse);
 }
 
@@ -55,6 +61,13 @@ enum PrincipalStatus {
   PRINCIPAL_STATUS_CLOSED = 4;
 }
 
+enum AccountRole {
+  ACCOUNT_ROLE_UNSPECIFIED = 0;
+  ACCOUNT_ROLE_LEARNER = 1;
+  ACCOUNT_ROLE_TEACHER = 2;
+  ACCOUNT_ROLE_ADMIN = 3;
+}
+
 message SessionContext {
   string session_id = 1;
   string family_id = 2;
@@ -63,6 +76,9 @@ message SessionContext {
   google.protobuf.Timestamp step_up_expires_at = 5;
   bool rotation_recommended = 6;
   bool theft_detected = 7;
+  string csrf_token = 8;
+  string display_name = 9;
+  Locale preferred_locale = 10;
 }
 
 message VerifyBrowserSessionRequest {
@@ -79,6 +95,8 @@ message VerifyBrowserSessionResponse {
   SessionContext session = 2;
   string paseto_assertion = 3;
   string failure_reason = 4;
+  string display_name = 5;
+  Locale preferred_locale = 6;
 }
 
 message CreateBrowserSessionRequest {
@@ -93,6 +111,10 @@ message CreateBrowserSessionResponse {
   string opaque_session_token = 1;
   string csrf_token = 2;
   SessionContext session = 3;
+  // When true the password verified and a second factor is required: no session is issued and
+  // challenge_id must be passed to VerifyTotpOrRecovery or ElevateStepUp.
+  bool requires_totp = 4;
+  string challenge_id = 5;
 }
 
 message RotateBrowserSessionRequest {
@@ -141,6 +163,17 @@ message RegisterPasskeyRequest {
   string principal_id = 2;
   string attestation_json = 3;
   string friendly_name = 4;
+  string challenge_id = 5;
+}
+
+message BeginPasskeyRegistrationRequest {
+  string principal_id = 1;
+  string friendly_name = 2;
+}
+
+message BeginPasskeyRegistrationResponse {
+  string challenge_id = 1;
+  string public_key_options_json = 2;
 }
 
 message RegisterPasskeyResponse {
@@ -152,6 +185,19 @@ message VerifyPasskeyAssertionRequest {
   string assertion_json = 2;
   string user_agent = 3;
   string client_ip = 4;
+  string challenge_id = 5;
+  string email = 6;
+}
+
+message BeginPasskeyAssertionRequest {
+  string email = 1;
+  string user_agent = 2;
+  string client_ip = 3;
+}
+
+message BeginPasskeyAssertionResponse {
+  string challenge_id = 1;
+  string public_key_options_json = 2;
 }
 
 message VerifyPasskeyAssertionResponse {
@@ -171,6 +217,31 @@ message VerifyTotpOrRecoveryResponse {
   string opaque_session_token = 1;
   string csrf_token = 2;
   SessionContext session = 3;
+}
+
+message BeginOidcAuthorizeRequest {
+  string provider_id = 1;
+  string redirect_uri = 2;
+  string return_to = 3;
+  string client_ip = 4;
+  string user_agent = 5;
+}
+
+message BeginOidcAuthorizeResponse {
+  string authorization_url = 1;
+  string state = 2;
+  google.protobuf.Timestamp expires_at = 3;
+}
+
+message ListOidcProvidersRequest {}
+
+message OidcProvider {
+  string provider_id = 1;
+  string label = 2;
+}
+
+message ListOidcProvidersResponse {
+  repeated OidcProvider providers = 1;
 }
 
 message ExchangeOidcCallbackRequest {
@@ -228,6 +299,8 @@ message IntrospectApiCredentialResponse {
   repeated Capability scopes = 4;
   string paseto_assertion = 5;
   google.protobuf.Timestamp expires_at = 6;
+  string display_name = 7;
+  Locale preferred_locale = 8;
 }
 
 message ExchangeOAuthTokenRequest {
@@ -278,6 +351,41 @@ message ResolvePrincipalResponse {
   string email = 3;
   PrincipalStatus status = 4;
   Locale preferred_locale = 5;
+}
+
+message ListAccountsRequest {
+  PageRequest page = 1;
+  string search = 2;
+  PrincipalStatus status_filter = 3;
+  AccountRole role_filter = 4;
+}
+
+message AccountSummary {
+  string principal_id = 1;
+  string email = 2;
+  string display_name = 3;
+  AccountRole role = 4;
+  PrincipalStatus status = 5;
+  string organization_id = 6;
+  string organization_name = 7;
+  bool is_external = 8;
+  google.protobuf.Timestamp created_at = 9;
+}
+
+message ListAccountsResponse {
+  repeated AccountSummary accounts = 1;
+  PageInfo page_info = 2;
+  int64 total = 3;
+}
+
+message GetAccountStatsRequest {}
+
+message GetAccountStatsResponse {
+  int64 pending_count = 1;
+  int64 active_count = 2;
+  int64 suspended_count = 3;
+  int64 closed_count = 4;
+  int64 total_count = 5;
 }
 
 message CloseAccountRequest {

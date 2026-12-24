@@ -84,7 +84,9 @@ JudgeStreamHub::JudgeStreamHub(std::size_t per_session_limit, std::size_t total_
       ttl_ms_(ttl_ms),
       heartbeat_interval_ms_(heartbeat_interval_ms) {}
 
-JudgeStreamHub::~JudgeStreamHub() {
+JudgeStreamHub::~JudgeStreamHub() { shutdown(); }
+
+void JudgeStreamHub::shutdown() {
   std::vector<std::shared_ptr<SseSink>> sinks;
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -152,7 +154,7 @@ Result<std::uint64_t> JudgeStreamHub::subscribe(const std::string& session_key,
   const std::uint64_t stream_id = next_id_++;
   streams_.emplace(stream_id,
                    Stream{stream_id, session_key, topic, std::move(sink), now_ms + ttl_ms_,
-                          now_ms + heartbeat_interval_ms_, 0, 0, false});
+                          now_ms + heartbeat_interval_ms_, 0, 0, false, {}, 0, false});
   return stream_id;
 }
 
@@ -166,7 +168,7 @@ Result<std::uint64_t> JudgeStreamHub::reserve(const std::string& session_key,
   }
   const std::uint64_t stream_id = next_id_++;
   streams_.emplace(stream_id, Stream{stream_id, session_key, topic, nullptr, now_ms + ttl_ms_,
-                                     now_ms + heartbeat_interval_ms_, 0, 0, true});
+                                     now_ms + heartbeat_interval_ms_, 0, 0, true, {}, 0, false});
   return stream_id;
 }
 
@@ -176,15 +178,44 @@ Result<std::uint64_t> JudgeStreamHub::attach(std::uint64_t reservation_id,
   if (!sink) {
     return std::unexpected(Error::make(ErrorCode::invalid_argument, "stream requires a sink"));
   }
-  std::lock_guard<std::mutex> lock(mutex_);
-  const auto it = streams_.find(reservation_id);
-  if (it == streams_.end() || !it->second.reserved) {
-    return std::unexpected(Error::make(ErrorCode::not_found, "stream reservation not found"));
+  std::vector<std::string> pending;
+  bool overflowed = false;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = streams_.find(reservation_id);
+    if (it == streams_.end() || !it->second.reserved) {
+      return std::unexpected(Error::make(ErrorCode::not_found, "stream reservation not found"));
+    }
+    overflowed = it->second.overflowed;
+    if (overflowed) {
+      streams_.erase(it);
+    } else {
+      it->second.sink = sink;
+      it->second.reserved = false;
+      it->second.expires_at_ms = now_ms + ttl_ms_;
+      it->second.next_heartbeat_ms = now_ms + heartbeat_interval_ms_;
+      pending.swap(it->second.pending_frames);
+      it->second.pending_bytes = 0;
+      it->second.events_sent += pending.size();
+      for (const std::string& frame : pending) {
+        it->second.bytes_sent += frame.size();
+      }
+    }
   }
-  it->second.sink = std::move(sink);
-  it->second.reserved = false;
-  it->second.expires_at_ms = now_ms + ttl_ms_;
-  it->second.next_heartbeat_ms = now_ms + heartbeat_interval_ms_;
+  if (overflowed) {
+    return std::unexpected(
+        Error::make(ErrorCode::conflict, "stream buffer overflowed before attach"));
+  }
+  for (const std::string& frame : pending) {
+    if (!sink->send(frame)) {
+      unsubscribe(reservation_id);
+      return std::unexpected(
+          Error::make(ErrorCode::unavailable, "stream closed while flushing buffered events"));
+    }
+  }
+  if (pending.size() >= MAX_EVENTS_PER_STREAM) {
+    unsubscribe(reservation_id);
+  }
   return reservation_id;
 }
 
@@ -229,7 +260,17 @@ void JudgeStreamHub::publish(const std::string& topic, const SseEvent& event) {
   {
     std::lock_guard<std::mutex> lock(mutex_);
     for (auto& [id, stream] : streams_) {
-      if (stream.topic != topic || stream.reserved) {
+      if (stream.topic != topic) {
+        continue;
+      }
+      if (stream.reserved) {
+        if (stream.overflowed || stream.pending_frames.size() >= MAX_EVENTS_PER_STREAM ||
+            stream.pending_bytes + frame.size() > max_bytes_) {
+          stream.overflowed = true;
+        } else {
+          stream.pending_frames.push_back(frame);
+          stream.pending_bytes += frame.size();
+        }
         continue;
       }
       if (stream.events_sent >= MAX_EVENTS_PER_STREAM ||
@@ -298,6 +339,18 @@ void JudgeStreamHub::tick(std::int64_t now_ms) {
 std::size_t JudgeStreamHub::active_streams() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return streams_.size();
+}
+
+std::size_t JudgeStreamHub::topic_streams(const std::string& topic) const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  std::size_t count = 0;
+  for (const auto& [id, stream] : streams_) {
+    static_cast<void>(id);
+    if (stream.topic == topic) {
+      ++count;
+    }
+  }
+  return count;
 }
 
 std::size_t JudgeStreamHub::session_streams(const std::string& session_key) const {

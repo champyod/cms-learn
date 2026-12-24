@@ -78,11 +78,17 @@ class JudgeStreamHub {
   /// @brief Closes streams whose lifetime has elapsed.
   void tick(std::int64_t now_ms);
 
+  /// @brief Closes every stream and clears reservations during shutdown.
+  void shutdown();
+
   /// @brief Number of streams currently attached.
   [[nodiscard]] std::size_t active_streams() const;
 
   /// @brief Number of streams attached for one session key.
   [[nodiscard]] std::size_t session_streams(const std::string& session_key) const;
+
+  /// @brief Number of reserved or attached streams for one topic.
+  [[nodiscard]] std::size_t topic_streams(const std::string& topic) const;
 
  private:
   struct Stream {
@@ -95,6 +101,9 @@ class JudgeStreamHub {
     std::size_t events_sent{0};
     std::size_t bytes_sent{0};
     bool reserved{false};
+    std::vector<std::string> pending_frames;
+    std::size_t pending_bytes{0};
+    bool overflowed{false};
   };
   [[nodiscard]] Result<void> check_locked(const std::string& session_key,
                                           const std::string& topic) const;

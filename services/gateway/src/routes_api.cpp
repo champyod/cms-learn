@@ -62,14 +62,14 @@ Task<Response> route_api(RouterState& state, const Request& request) {
       query.search = query_value(request, "q");
       query.track = query_value(request, "track");
       query.cursor = query_value(request, "cursor");
-      auto page = co_await state.services.bank->list_tasks(query);
+      auto page = co_await state.services.bank->list_tasks(actor, query);
       if (!page.has_value()) {
         co_return backend_api_error(page.error());
       }
       co_return json_response(200, api::task_page_json(*page));
     }
     if (segments.size() == 2) {
-      auto task = co_await state.services.bank->get_task(segments[1], locale);
+      auto task = co_await state.services.bank->get_task(actor, segments[1], locale);
       if (!task.has_value()) {
         co_return backend_api_error(task.error());
       }
@@ -160,7 +160,8 @@ Task<Response> route_api(RouterState& state, const Request& request) {
       if (!status.has_value()) {
         co_return backend_api_error(status.error());
       }
-      co_return sse_response(status->stream_topic, api_session_key(actor));
+      co_return sse_response(status->stream_topic, api_session_key(actor), actor, segments[1],
+                             parse_stream_cursor(request, status->run_id));
     }
     co_return api_error_response(404, "not_found", "No such API route.");
   }

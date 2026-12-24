@@ -21,6 +21,16 @@
       "licenseDeclared": "NOASSERTION"
     },
     {
+      "SPDXID": "SPDXRef-brotli-1.1.0",
+      "name": "brotli",
+      "versionInfo": "1.1.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "comment": "source: docs/dependencies.md (not digest-pinned)"
+    },
+    {
       "SPDXID": "SPDXRef-bun-1.3.14-951ee2ae",
       "name": "bun",
       "versionInfo": "1.3.14",
@@ -51,6 +61,16 @@
         }
       ],
       "comment": "source: deploy/docker-compose.yml (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-c-ares-1.34.9",
+      "name": "c-ares",
+      "versionInfo": "1.34.9",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "comment": "source: docs/dependencies.md (not digest-pinned)"
     },
     {
       "SPDXID": "SPDXRef-caddy-2.11.7-36c24ad9",
@@ -111,6 +131,16 @@
       "comment": "source: deploy/docker-compose.yml (digest-pinned)"
     },
     {
+      "SPDXID": "SPDXRef-cmake-3.31.6",
+      "name": "cmake",
+      "versionInfo": "3.31.6",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "BSD-3-Clause",
+      "licenseDeclared": "BSD-3-Clause",
+      "comment": "source: docs/dependencies.md (not digest-pinned)"
+    },
+    {
       "SPDXID": "SPDXRef-crowdsecurity-crowdsec-v1.8.2-65b74942",
       "name": "crowdsecurity/crowdsec",
       "versionInfo": "v1.8.2",
@@ -125,6 +155,16 @@
         }
       ],
       "comment": "source: deploy/docker-compose.yml (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-curl-8.14.1",
+      "name": "curl",
+      "versionInfo": "8.14.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "curl",
+      "licenseDeclared": "curl",
+      "comment": "source: docs/dependencies.md (not digest-pinned)"
     },
     {
       "SPDXID": "SPDXRef-dbmate-2.39.0-a11ed878",
@@ -167,6 +207,22 @@
         }
       ],
       "comment": "source: deploy/schema/Dockerfile (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-drogon-1.9.14-19108dc0",
+      "name": "drogon",
+      "versionInfo": "1.9.14",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "19108dc00cfe0ca46eb45e1c47808ba742f41626407ced322202c417a1ce159e787fbe54c435c6543790df6ee97447875555d4a81cfcfd55bb82a2778e57cf4b"
+        }
+      ],
+      "comment": "source: deploy/services/Dockerfile (digest-pinned)"
     },
     {
       "SPDXID": "SPDXRef-dxflrs-garage-v2.1.0-4c9b34c1",
@@ -259,6 +315,26 @@
       "comment": "source: deploy/docker-compose.yml (digest-pinned)"
     },
     {
+      "SPDXID": "SPDXRef-grpc-1.51.1",
+      "name": "grpc",
+      "versionInfo": "1.51.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "comment": "source: docs/dependencies.md (not digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-jsoncpp-1.9.6",
+      "name": "jsoncpp",
+      "versionInfo": "1.9.6",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "comment": "source: docs/dependencies.md (not digest-pinned)"
+    },
+    {
       "SPDXID": "SPDXRef-k6-2.4.0-5a5ecf23",
       "name": "k6",
       "versionInfo": "2.4.0",
@@ -282,6 +358,36 @@
       "filesAnalyzed": false,
       "licenseConcluded": "Apache-2.0",
       "licenseDeclared": "Apache-2.0",
+      "comment": "source: docs/dependencies.md (not digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-libpq-17.12",
+      "name": "libpq",
+      "versionInfo": "17.12",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "PostgreSQL",
+      "licenseDeclared": "PostgreSQL",
+      "comment": "source: docs/dependencies.md (not digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-libsodium-1.0.18",
+      "name": "libsodium",
+      "versionInfo": "1.0.18",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "ISC",
+      "licenseDeclared": "ISC",
+      "comment": "source: docs/dependencies.md (not digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-libuuid-2.41.5",
+      "name": "libuuid",
+      "versionInfo": "2.41.5",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "BSD-3-Clause",
+      "licenseDeclared": "BSD-3-Clause",
       "comment": "source: docs/dependencies.md (not digest-pinned)"
     },
     {
@@ -351,6 +457,16 @@
         }
       ],
       "comment": "source: deploy/backup/Dockerfile (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-protobuf-3.21.12",
+      "name": "protobuf",
+      "versionInfo": "3.21.12",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "BSD-3-Clause",
+      "licenseDeclared": "BSD-3-Clause",
+      "comment": "source: docs/dependencies.md (not digest-pinned)"
     },
     {
       "SPDXID": "SPDXRef-restic-0.18.0-4cf4a61e",
@@ -449,6 +565,16 @@
       "comment": "source: deploy/docker-compose.yml (digest-pinned)"
     },
     {
+      "SPDXID": "SPDXRef-spdlog-1.15.2",
+      "name": "spdlog",
+      "versionInfo": "1.15.2",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "comment": "source: docs/dependencies.md (not digest-pinned)"
+    },
+    {
       "SPDXID": "SPDXRef-squawk-2.76.0-c69a8e08",
       "name": "squawk",
       "versionInfo": "2.76.0",
@@ -465,24 +591,52 @@
       "comment": "source: https://github.com/sbdchd/squawk/releases/download/v2.76.0/squawk-linux-x64"
     },
     {
-      "SPDXID": "SPDXRef-tree-sitter-0.26.9",
+      "SPDXID": "SPDXRef-trantor-1.5.28-12944d5a",
+      "name": "trantor",
+      "versionInfo": "1.5.28",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "BSD-2-Clause",
+      "licenseDeclared": "BSD-2-Clause",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "12944d5acf2d4e9b1106319080f31515aa46ba6eed4339d960bc79b10576cf4ff5d86e70687632f1efe4ccf1f4f6b6049ca181df8532428f66f2a1071f3412d5"
+        }
+      ],
+      "comment": "source: deploy/services/Dockerfile (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-tree-sitter-0.26.9-65ba2302",
       "name": "tree-sitter",
       "versionInfo": "0.26.9",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "licenseConcluded": "MIT",
       "licenseDeclared": "MIT",
-      "comment": "source: docs/dependencies.md (not digest-pinned)"
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "65ba2302c418516518bef6bffdce0cec49eea00faf178e8aa57b18b6e6158efaf9841f34e7da087520333e2409c0d392ad4b71ff2b43e05a5f56dd5c64c07ec9"
+        }
+      ],
+      "comment": "source: deploy/services/Dockerfile (digest-pinned)"
     },
     {
-      "SPDXID": "SPDXRef-tree-sitter-c-0.24.1",
+      "SPDXID": "SPDXRef-tree-sitter-c-0.24.1-51cf0522",
       "name": "tree-sitter-c",
       "versionInfo": "0.24.1",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "licenseConcluded": "MIT",
       "licenseDeclared": "MIT",
-      "comment": "source: docs/dependencies.md (not digest-pinned)"
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "51cf052230ee835d4ae5e6c5adb24aeaeba3b4f106aceefaf4000bd0e57321946f1b3e3b0f9ea71d1c17a618604c6c7269c80c3ecc5ca17e22c883ff5ce4c304"
+        }
+      ],
+      "comment": "source: deploy/services/Dockerfile (digest-pinned)"
     },
     {
       "SPDXID": "SPDXRef-trivy-0.66.0-086971aa",
@@ -579,6 +733,16 @@
         }
       ],
       "comment": "source: deploy/backup/Dockerfile (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-zlib-1.3.1",
+      "name": "zlib",
+      "versionInfo": "1.3.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Zlib",
+      "licenseDeclared": "Zlib",
+      "comment": "source: docs/dependencies.md (not digest-pinned)"
     }
   ],
   "relationships": [
@@ -590,12 +754,22 @@
     {
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-brotli-1.1.0"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-bun-1.3.14-951ee2ae"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-busybox-1.37.0-5b0da975"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-c-ares-1.34.9"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",
@@ -620,7 +794,17 @@
     {
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-cmake-3.31.6"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-crowdsecurity-crowdsec-v1.8.2-65b74942"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-curl-8.14.1"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",
@@ -636,6 +820,11 @@
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-debian-trixie-slim-f6b08b09"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-drogon-1.9.14-19108dc0"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",
@@ -670,12 +859,37 @@
     {
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-grpc-1.51.1"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-jsoncpp-1.9.6"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-k6-2.4.0-5a5ecf23"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-kafel-3.4"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-libpq-17.12"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-libsodium-1.0.18"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-libuuid-2.41.5"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",
@@ -701,6 +915,11 @@
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-postgres-18.6-e3d24f69"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-protobuf-3.21.12"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",
@@ -735,17 +954,27 @@
     {
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-spdlog-1.15.2"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-squawk-2.76.0-c69a8e08"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
-      "relatedSpdxElement": "SPDXRef-tree-sitter-0.26.9"
+      "relatedSpdxElement": "SPDXRef-trantor-1.5.28-12944d5a"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
-      "relatedSpdxElement": "SPDXRef-tree-sitter-c-0.24.1"
+      "relatedSpdxElement": "SPDXRef-tree-sitter-0.26.9-65ba2302"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-tree-sitter-c-0.24.1-51cf0522"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",
@@ -776,6 +1005,11 @@
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-wal-g-3.0.10-5dac31ca"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-zlib-1.3.1"
     }
   ]
 }

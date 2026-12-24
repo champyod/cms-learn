@@ -132,7 +132,8 @@ auto load_all_assignments(db::PgTransaction& tx, std::string_view classroom_id)
       "SELECT id::text, classroom_id::text, title, task_id, task_version::text, scoring_mode,"
       "       CASE WHEN open_at IS NULL THEN NULL ELSE trunc(extract(epoch from open_at) * 1000000)::bigint::text END,"
       "       CASE WHEN due_at IS NULL THEN NULL ELSE trunc(extract(epoch from due_at) * 1000000)::bigint::text END,"
-      "       late_policy, late_penalty_percent_per_day::text, olympiad_window_seconds::text"
+      "       late_policy, late_penalty_percent_per_day::text, olympiad_window_seconds::text,"
+      "       max_score::text, trunc(extract(epoch from created_at) * 1000000)::bigint::text"
       "  FROM assignments"
       " WHERE classroom_id = $1::uuid"
       " ORDER BY created_at ASC, id ASC",
@@ -180,6 +181,13 @@ auto load_all_assignments(db::PgTransaction& tx, std::string_view classroom_id)
       }
       item.olympiad_window_seconds = static_cast<std::int32_t>(*win);
     }
+    auto max_score = parse_db_double(res->text(row, 11));
+    auto created = parse_db_int64(res->text(row, 12));
+    if (!max_score.has_value() || !created.has_value()) {
+      return std::unexpected(Error::make(ErrorCode::internal, "malformed assignment score column"));
+    }
+    item.max_score = *max_score;
+    item.created_at_us = *created;
     out.push_back(std::move(item));
   }
   return out;
@@ -195,7 +203,7 @@ auto fetch_gradebook_page_internal(db::PgTransaction& tx, std::string_view class
       after_principal_id.empty() ? db::PgParam::null() : db::PgParam::text(after_principal_id),
   };
   auto members = tx.exec_params(
-      "SELECT principal_id::text"
+      "SELECT principal_id::text, display_name"
       "  FROM classroom_members"
       " WHERE classroom_id = $1::uuid AND role = 'learner'"
       "   AND ($3::text IS NULL OR principal_id > $3::text::uuid)"
@@ -224,10 +232,15 @@ auto fetch_gradebook_page_internal(db::PgTransaction& tx, std::string_view class
     row_index.emplace(pid, i);
     GradebookRow row;
     row.principal_id = pid;
+    row.display_name = std::string{members->text(static_cast<int>(i), 1)};
+    if (row.display_name.empty()) {
+      row.display_name = pid;
+    }
     row.cells.reserve(assignments.size());
     for (const auto& assignment : assignments) {
       GradebookCell cell;
       cell.assignment_id = assignment.assignment_id;
+      cell.max_score = assignment.max_score;
       row.cells.push_back(std::move(cell));
     }
     page.rows.push_back(std::move(row));
@@ -714,6 +727,110 @@ auto export_gradebook_csv(db::PgTransaction& tx, const authz::ActorContext& acto
   out.csv = std::move(csv);
   out.filename = "gradebook-" + std::string{slug_res->text(0, 0)} + ".csv";
   return out;
+}
+
+auto evaluate_submission_eligibility(db::PgTransaction& tx, const authz::ActorContext& actor,
+                                     std::string_view classroom_id, std::string_view assignment_id,
+                                     std::string_view principal_id)
+    -> Result<SubmissionEligibility> {
+  if (!is_uuid_text(classroom_id) || !is_uuid_text(assignment_id) ||
+      !is_uuid_text(principal_id)) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument, "invalid UUID argument"));
+  }
+  const bool service_caller =
+      actor.kind == authz::ActorKind::service &&
+      (actor.effective_caps.has(authz::Capability::submission_grade) ||
+       actor.effective_caps.has(authz::Capability::submission_read) ||
+       actor.effective_caps.has(authz::Capability::classroom_read));
+  if (!service_caller) {
+    auto allowed = is_self_or_manager(tx, actor, classroom_id, principal_id);
+    if (!allowed.has_value()) {
+      return std::unexpected(allowed.error());
+    }
+  }
+  auto assignment = load_assignment(tx, assignment_id);
+  if (!assignment.has_value()) {
+    if (assignment.error().code == ErrorCode::not_found) {
+      return SubmissionEligibility{.denial_code = "assignment_mismatch"};
+    }
+    return std::unexpected(assignment.error());
+  }
+  SubmissionEligibility verdict;
+  verdict.late_policy = assignment->late_policy;
+  if (assignment->classroom_id != classroom_id) {
+    verdict.denial_code = "assignment_mismatch";
+    return verdict;
+  }
+  const std::array<db::PgParam, 2> member_params{
+      db::PgParam::text(classroom_id),
+      db::PgParam::text(principal_id),
+  };
+  auto member = tx.exec_params(
+      "SELECT 1 FROM classroom_members WHERE classroom_id = $1::uuid AND principal_id = $2::uuid",
+      member_params);
+  if (!member.has_value()) {
+    return std::unexpected(member.error());
+  }
+  if (member->row_count() == 0) {
+    verdict.denial_code = "not_member";
+    return verdict;
+  }
+  auto accommodation = load_accommodation_timing(tx, assignment->assignment_id, principal_id);
+  if (!accommodation.has_value()) {
+    return std::unexpected(accommodation.error());
+  }
+  const std::array<db::PgParam, 2> timer_params{
+      db::PgParam::text(assignment->assignment_id),
+      db::PgParam::text(principal_id),
+  };
+  auto timer = tx.exec_params(
+      "SELECT trunc(extract(epoch from ends_at) * 1000000)::bigint::text"
+      "  FROM olympiad_timer_sessions"
+      " WHERE assignment_id = $1::uuid AND principal_id = $2::uuid",
+      timer_params);
+  if (!timer.has_value()) {
+    return std::unexpected(timer.error());
+  }
+  SubmissionPolicy policy;
+  policy.open_at_us = assignment->open_at_us;
+  policy.due_at_us = assignment->due_at_us;
+  policy.extended_due_at_us = accommodation->second;
+  policy.has_olympiad_window = assignment->olympiad_window_seconds.has_value();
+  policy.late_policy = assignment->late_policy;
+  policy.penalty_percent_per_day = assignment->late_penalty_percent_per_day;
+  if (timer->row_count() > 0) {
+    auto ends = parse_db_int64(timer->text(0, 0));
+    if (!ends.has_value()) {
+      return std::unexpected(ends.error());
+    }
+    policy.timer_ends_at_us = *ends;
+  }
+  auto now_us = load_server_now_us(tx);
+  if (!now_us.has_value()) {
+    return std::unexpected(now_us.error());
+  }
+  verdict.deadline_at_us = effective_deadline_us(policy);
+  verdict.extra_time_seconds = static_cast<std::int32_t>(accommodation->first);
+  verdict.extended_due_at_us = accommodation->second;
+  auto decision = evaluate_submission(policy, *now_us, 0.0);
+  if (!decision.has_value()) {
+    const std::string& message = decision.error().message;
+    if (message.find("not yet open") != std::string::npos) {
+      verdict.denial_code = "not_open";
+    } else if (message.find("timer") != std::string::npos) {
+      verdict.denial_code = "timer_not_started";
+    } else if (message.find("disallowed") != std::string::npos) {
+      verdict.denial_code = "late_disallowed";
+    } else {
+      verdict.denial_code = "not_open";
+    }
+    return verdict;
+  }
+  verdict.allowed = true;
+  verdict.in_olympiad_window =
+      policy.has_olympiad_window && decision->phase == SubmissionPhase::in_window;
+  verdict.denial_code = "ok";
+  return verdict;
 }
 
 }  // namespace cms::classroom

@@ -833,6 +833,20 @@ auto record_outcome_for_mastery(const cms::authz::ActorContext& actor, cms::db::
     updated_topics.push_back(std::move(*saved_topic));
   }
 
+  if (input.normalized_score >= 1.0 - 1.0e-9) {
+    const std::array<cms::db::PgParam, 2> solved_params{
+        cms::db::PgParam::text(input.principal_id),
+        cms::db::PgParam::text(input.task_id),
+    };
+    auto solved = tx->exec_params(
+        "INSERT INTO user_solved_tasks (principal_id, task_id) VALUES ($1::uuid, $2)"
+        " ON CONFLICT (principal_id, task_id) DO NOTHING",
+        solved_params);
+    if (!solved.has_value()) {
+      return std::unexpected(solved.error());
+    }
+  }
+
   if (!input.idempotency_key.empty()) {
     const std::array<cms::db::PgParam, 4> idem_insert{
         cms::db::PgParam::text(caller),
@@ -896,6 +910,11 @@ auto handle_account_closed(const cms::authz::ActorContext& actor, cms::db::PgPoo
     return std::unexpected(locked.error());
   }
   const std::array<cms::db::PgParam, 1> params{cms::db::PgParam::text(principal_id)};
+  auto solved_deleted = tx->exec_params(
+      "DELETE FROM user_solved_tasks WHERE principal_id = $1::uuid", params);
+  if (!solved_deleted.has_value()) {
+    return std::unexpected(solved_deleted.error());
+  }
   auto topics_deleted = tx->exec_params(
       "DELETE FROM user_topic_ratings WHERE principal_id = $1::uuid", params);
   if (!topics_deleted.has_value()) {

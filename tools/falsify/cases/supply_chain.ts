@@ -105,6 +105,30 @@ export const SUPPLY_CHAIN_GATE: Gate = {
       expect: red("evidence"),
     },
     {
+      name: "dockerfile-sha512-drift",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/services/Dockerfile",
+          find: "12944d5acf2d4e9b1106319080f31515aa46ba6eed4339d960bc79b10576cf4ff5d86e70687632f1efe4ccf1f4f6b6049ca181df8532428f66f2a1071f3412d5",
+          replace: "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        },
+      ],
+      expect: red("pins.json artifact trantor evidence"),
+    },
+    {
+      name: "ci-source-installer-sha512-drift",
+      plant: [
+        {
+          kind: "patch",
+          path: "tools/bench/supply-chain/install-source-deps.sh",
+          find: "TRANTOR_SHA512=12944d5acf2d4e9b1106319080f31515aa46ba6eed4339d960bc79b10576cf4ff5d86e70687632f1efe4ccf1f4f6b6049ca181df8532428f66f2a1071f3412d5",
+          replace: "TRANTOR_SHA512=11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+        },
+      ],
+      expect: red("sha512 payload does not appear in the CI source-dependency installer"),
+    },
+    {
       name: "cyclonedx-sbom-drifts",
       plant: [
         {

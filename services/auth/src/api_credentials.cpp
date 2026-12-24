@@ -1,5 +1,7 @@
 #include <cms/auth/api_credentials.hpp>
 
+#include <cms/auth/actor_kind.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -515,6 +517,30 @@ auto unseal_signing_key_row(const db::PgResult& res, const crypto::EnvelopeSeale
   if (!keypair) {
     return std::unexpected(keypair.error());
   }
+  StrictJwtJsonParser jwk_parser(public_jwk);
+  auto jwk_object = jwk_parser.parse_object();
+  if (!jwk_object) {
+    return std::unexpected(Error::make(ErrorCode::internal, "signing_key public_jwk is not JSON"));
+  }
+  const auto x_it = jwk_object->find("x");
+  if (x_it == jwk_object->end()) {
+    return std::unexpected(Error::make(ErrorCode::internal, "signing_key public_jwk lacks x"));
+  }
+  const auto* stored_x = std::get_if<std::string>(&x_it->second.data);
+  if (stored_x == nullptr) {
+    return std::unexpected(Error::make(ErrorCode::internal, "signing_key public_jwk x is not text"));
+  }
+  auto stored_public = decode_b64url(*stored_x);
+  if (!stored_public || stored_public->size() != crypto::ED25519_PUBLIC_KEY_BYTES) {
+    return std::unexpected(
+        Error::make(ErrorCode::internal, "signing_key public_jwk x is malformed"));
+  }
+  if (sodium_memcmp(stored_public->data(), keypair->public_key().data(),
+                    crypto::ED25519_PUBLIC_KEY_BYTES) != 0) {
+    return std::unexpected(Error::make(
+        ErrorCode::permission_denied,
+        "signing_key public_jwk does not match its sealed private key"));
+  }
   return UnsealedSigningKey{kid, public_jwk, std::move(*keypair)};
 }
 
@@ -861,9 +887,10 @@ auto introspect_pat(db::PgTransaction& tx, std::string_view bearer_token)
   const auto live_cap_names = parse_pg_text_array(res->text(0, 8));
   auto token_scopes = authz::parse_capability_mask(token_scope_names);
   auto live_caps = authz::parse_capability_mask(live_cap_names);
-  auto actor_kind = authz::parse_actor_kind(res->text(0, 6));
+  const auto actor_kind = actor_kind_for_principal(res->text(0, 6));
   auto expires_epoch = parse_int64_field(res->text(0, 3));
-  if (!token_scopes || !live_caps || !actor_kind || !expires_epoch) {
+  if (!token_scopes || !live_caps || actor_kind == authz::ActorKind::unspecified ||
+      !expires_epoch) {
     return std::unexpected(Error::make(ErrorCode::internal, "corrupt PAT or principal metadata"));
   }
 
@@ -879,7 +906,7 @@ auto introspect_pat(db::PgTransaction& tx, std::string_view bearer_token)
   out.active = true;
   out.token_id = std::string(res->text(0, 0));
   out.principal_id = std::string(res->text(0, 1));
-  out.actor_kind = *actor_kind;
+  out.actor_kind = actor_kind;
   out.effective_caps = authz::effective_capabilities(*live_caps, *token_scopes);
   out.expires_at_epoch = *expires_epoch;
   return out;
@@ -958,9 +985,19 @@ auto verify_pkce_s256(std::string_view code_verifier, std::string_view expected_
   return {};
 }
 
-auto create_signing_key(db::PgTransaction& tx, const crypto::EnvelopeSealer& sealer,
-                        std::string_view kid, std::uint64_t key_version)
-    -> Result<std::pair<std::string, std::string>> {
+namespace {
+
+struct NewSigningKey {
+  std::string kid;
+  std::string public_jwk;
+  std::string master_key_id;
+  std::uint64_t key_version{0};
+  std::string aad_text;
+  crypto::EnvelopeRecord sealed;
+};
+
+auto build_new_signing_key(const crypto::EnvelopeSealer& sealer, std::string_view kid,
+                           std::uint64_t key_version) -> Result<NewSigningKey> {
   if (kid.empty() || key_version == 0 ||
       key_version > static_cast<std::uint64_t>(std::numeric_limits<std::int32_t>::max()) ||
       kid.find('|') != std::string_view::npos || kid.find('\0') != std::string_view::npos) {
@@ -992,8 +1029,13 @@ auto create_signing_key(db::PgTransaction& tx, const crypto::EnvelopeSealer& sea
   if (!aad) {
     return std::unexpected(aad.error());
   }
+  return NewSigningKey{std::string(kid), std::move(jwk), sealed->master_key_id, key_version,
+                       std::move(*aad), std::move(*sealed)};
+}
 
-  constexpr std::string_view sql =
+auto insert_signing_key_row(db::PgTransaction& tx, const NewSigningKey& key, bool skip_existing)
+    -> Result<std::int64_t> {
+  constexpr std::string_view insert_sql =
       "INSERT INTO signing_keys ("
       "  kid, algorithm, public_jwk, master_key_id, key_version, cipher_algorithm,"
       "  wrapped_dek, dek_nonce, private_key_sealed, value_nonce, aad_text, active"
@@ -1001,22 +1043,65 @@ auto create_signing_key(db::PgTransaction& tx, const crypto::EnvelopeSealer& sea
       "  $1, 'EdDSA', $2::jsonb, $3, $4::int, 'XChaCha20-Poly1305',"
       "  $5::bytea, $6::bytea, $7::bytea, $8::bytea, $9, true"
       ")";
+  const std::string sql =
+      skip_existing ? std::string(insert_sql) + " ON CONFLICT (kid) DO NOTHING"
+                    : std::string(insert_sql);
   const std::array<db::PgParam, 9> params{
-      db::PgParam::text(kid),
-      db::PgParam::text(jwk),
-      db::PgParam::text(sealed->master_key_id),
-      db::PgParam::int32(static_cast<std::int32_t>(key_version)),
-      db::PgParam::binary(as_bytes(std::span<const std::uint8_t>(sealed->wrapped_dek))),
-      db::PgParam::binary(as_bytes(std::span<const std::uint8_t>(sealed->dek_nonce))),
-      db::PgParam::binary(as_bytes(std::span<const std::uint8_t>(sealed->ciphertext))),
-      db::PgParam::binary(as_bytes(std::span<const std::uint8_t>(sealed->value_nonce))),
-      db::PgParam::text(*aad),
+      db::PgParam::text(key.kid),
+      db::PgParam::text(key.public_jwk),
+      db::PgParam::text(key.master_key_id),
+      db::PgParam::int32(static_cast<std::int32_t>(key.key_version)),
+      db::PgParam::binary(as_bytes(std::span<const std::uint8_t>(key.sealed.wrapped_dek))),
+      db::PgParam::binary(as_bytes(std::span<const std::uint8_t>(key.sealed.dek_nonce))),
+      db::PgParam::binary(as_bytes(std::span<const std::uint8_t>(key.sealed.ciphertext))),
+      db::PgParam::binary(as_bytes(std::span<const std::uint8_t>(key.sealed.value_nonce))),
+      db::PgParam::text(key.aad_text),
   };
   auto res = tx.exec_params(sql, params);
   if (!res) {
     return std::unexpected(res.error());
   }
-  return std::pair<std::string, std::string>{std::string(kid), std::move(jwk)};
+  return res->affected_rows();
+}
+
+}  // namespace
+
+auto create_signing_key(db::PgTransaction& tx, const crypto::EnvelopeSealer& sealer,
+                        std::string_view kid, std::uint64_t key_version)
+    -> Result<std::pair<std::string, std::string>> {
+  auto built = build_new_signing_key(sealer, kid, key_version);
+  if (!built) {
+    return std::unexpected(built.error());
+  }
+  auto inserted = insert_signing_key_row(tx, *built, false);
+  if (!inserted) {
+    return std::unexpected(inserted.error());
+  }
+  return std::pair<std::string, std::string>{std::move(built->kid),
+                                             std::move(built->public_jwk)};
+}
+
+auto create_signing_key_if_absent(db::PgTransaction& tx, const crypto::EnvelopeSealer& sealer,
+                                  std::string_view kid, std::uint64_t key_version)
+    -> Result<SigningKeyInsert> {
+  auto built = build_new_signing_key(sealer, kid, key_version);
+  if (!built) {
+    return std::unexpected(built.error());
+  }
+  auto inserted = insert_signing_key_row(tx, *built, true);
+  if (!inserted) {
+    return std::unexpected(inserted.error());
+  }
+  if (*inserted == 1) {
+    return SigningKeyInsert{true, std::move(built->kid), std::move(built->public_jwk)};
+  }
+  auto stored = load_signing_key_by_kid(tx, sealer, kid);
+  if (!stored) {
+    return std::unexpected(Error::make(
+        stored.error().code,
+        "signing key kid exists but its stored key is unusable: " + stored.error().message));
+  }
+  return SigningKeyInsert{false, std::move(stored->kid), std::move(stored->public_jwk_json)};
 }
 
 auto load_active_signing_key(db::PgTransaction& tx, const crypto::EnvelopeSealer& sealer)

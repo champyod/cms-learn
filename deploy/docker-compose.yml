@@ -35,6 +35,7 @@ x-otel-env: &otel-env
   CMS_MTLS_CERT_FILE: /var/lib/cms-learn/tls/tls.crt
   CMS_MTLS_KEY_FILE: /var/lib/cms-learn/tls/tls.key
   CMS_MTLS_CA_FILE: /var/lib/cms-learn/tls/ca.crt
+  CMS_ASSERTION_ISSUER: cms-auth
   CMS_NATS_URL: nats://nats:4222
   CMS_VALKEY_URL: redis://valkey:6379
 
@@ -49,6 +50,8 @@ secrets:
   submission_db_password: { file: ./secrets/submission.pgpass }
   generator_db_password: { file: ./secrets/generator.pgpass }
   owner_db_password: { file: ./secrets/owner.pgpass }
+  seal_master_key: { file: ./secrets/seal_master_key }
+  audit_checkpoint_signing_key: { file: ./secrets/audit_checkpoint_signing_key }
   walg_pg_public_key: { file: ./secrets/walg_pg_public_key.asc }
   restic_password: { file: ./secrets/restic.password }
   offsite_s3_access_key_id: { file: ./secrets/offsite.s3.access_key_id }
@@ -780,7 +783,8 @@ services:
       CMS_GATEWAY_CLASSROOM_ENDPOINT: https://classroom:8443
       CMS_GATEWAY_SUBMISSION_ENDPOINT: https://submission:8443
       CMS_GATEWAY_ADMIN_ENDPOINT: https://control:8443
-      CMS_GATEWAY_NATS_URL: nats://nats:4222
+      CMS_GATEWAY_IO_THREADS: "2"
+      CMS_GATEWAY_WORKERS: "8"
     volumes:
       - step-ca-cert-gateway:/var/lib/cms-learn/tls:ro
     tmpfs:
@@ -814,8 +818,14 @@ services:
       DATABASE_URL: postgres://cms_auth_app@database:5432/cms_auth
       PGPASSFILE: /run/cmslearn/db.pgpass
       CMS_GRPC_LISTEN_ADDR: 0.0.0.0:8443
+      CMS_AUTH_SIGNING_KID: ${AUTH_SIGNING_KID:-cms-auth-k1}
+      CMS_AUTH_WEBAUTHN_ORIGIN: https://${DOMAIN:?set DOMAIN in .env}
+      CMS_AUTH_DB_MAX_CONNECTIONS: ${AUTH_DB_MAX_CONNECTIONS:-20}
+      CMS_SEAL_MASTER_KEY_FILE: /run/secrets/seal_master_key
+      CMS_SEAL_MASTER_KEY_ID: ${SEAL_MASTER_KEY_ID:-seal-mk-1}
     secrets:
       - { source: auth_db_password, target: db_password }
+      - { source: seal_master_key, target: seal_master_key }
     volumes:
       - step-ca-cert-auth:/var/lib/cms-learn/tls:ro
     tmpfs:
@@ -847,11 +857,19 @@ services:
       CMS_SERVICE: control
       CMS_MTLS_IDENTITY: cms-control
       DATABASE_URL: postgres://cms_control_app@database:5432/cms_control
+      CMS_CONTROL_AUDIT_DATABASE_URL: postgres://cms_control_audit_writer@database:5432/cms_control
       PGPASSFILE: /run/cmslearn/db.pgpass
       CMS_GRPC_LISTEN_ADDR: 0.0.0.0:8443
+      CMS_AUTH_ENDPOINT: auth:8443
       CMS_ADMIN_SOCKET: /run/cmslearn/admin.sock
+      CMS_SEAL_MASTER_KEY_FILE: /run/secrets/seal_master_key
+      CMS_SEAL_MASTER_KEY_ID: ${SEAL_MASTER_KEY_ID:-seal-mk-1}
+      CMS_AUDIT_CHECKPOINT_SIGNING_KEY_FILE: /run/secrets/audit_checkpoint_signing_key
+      CMS_AUDIT_CHECKPOINT_SIGNING_KEY_ID: ${AUDIT_CHECKPOINT_SIGNING_KEY_ID:-audit-cp-k1}
     secrets:
       - { source: control_db_password, target: db_password }
+      - { source: seal_master_key, target: seal_master_key }
+      - { source: audit_checkpoint_signing_key, target: audit_checkpoint_signing_key }
     volumes:
       - step-ca-cert-control:/var/lib/cms-learn/tls:ro
     tmpfs:
@@ -885,6 +903,7 @@ services:
       DATABASE_URL: postgres://cms_bank_app@database:5432/cms_bank
       PGPASSFILE: /run/cmslearn/db.pgpass
       CMS_GRPC_LISTEN_ADDR: 0.0.0.0:8443
+      CMS_AUTH_ENDPOINT: auth:8443
       CMS_S3_ENDPOINT: http://garage:3900
       CMS_S3_BUCKET: ${GARAGE_BUCKET:-cms-learn}
       AWS_ACCESS_KEY_ID: ${GARAGE_ACCESS_KEY_ID:?set GARAGE_ACCESS_KEY_ID in .env}
@@ -924,6 +943,8 @@ services:
       DATABASE_URL: postgres://cms_classroom_app@database:5432/cms_classroom
       PGPASSFILE: /run/cmslearn/db.pgpass
       CMS_GRPC_LISTEN_ADDR: 0.0.0.0:8443
+      CMS_AUTH_ENDPOINT: auth:8443
+      CMS_SUBMISSION_ENDPOINT: submission:8443
       CMS_S3_ENDPOINT: http://garage:3900
       CMS_S3_BUCKET: ${GARAGE_BUCKET:-cms-learn}
       AWS_ACCESS_KEY_ID: ${GARAGE_ACCESS_KEY_ID:?set GARAGE_ACCESS_KEY_ID in .env}
@@ -964,8 +985,11 @@ services:
       DATABASE_URL: postgres://cms_submission_app@database:5432/cms_submission
       PGPASSFILE: /run/cmslearn/db.pgpass
       CMS_GRPC_LISTEN_ADDR: 0.0.0.0:8443
+      CMS_AUTH_ENDPOINT: https://auth:8443
+      CMS_BANK_ENDPOINT: https://bank:8443
+      CMS_CLASSROOM_ENDPOINT: https://classroom:8443
       CMS_S3_ENDPOINT: http://garage:3900
-      CMS_S3_BUCKET: ${GARAGE_BUCKET:-cms-learn}
+      CMS_S3_BUCKET: submissions
       AWS_ACCESS_KEY_ID: ${GARAGE_ACCESS_KEY_ID:?set GARAGE_ACCESS_KEY_ID in .env}
       AWS_SECRET_ACCESS_KEY: ${GARAGE_SECRET_ACCESS_KEY:?set GARAGE_SECRET_ACCESS_KEY in .env}
     secrets:

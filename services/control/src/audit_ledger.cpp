@@ -15,6 +15,7 @@
 
 #include <cms/obs/observability.hpp>
 
+#include "idempotency.hpp"
 #include "json_util.hpp"
 
 namespace cms::control {
@@ -150,6 +151,249 @@ void update_length_prefixed(crypto_hash_sha256_state& state, std::string_view fi
   return out;
 }
 
+
+struct AppendReplayRecord {
+  std::int64_t seq{0};
+  std::string fingerprint;
+};
+
+[[nodiscard]] auto append_request_fingerprint(const AuditEntryFields& fields) -> std::string {
+  const std::array<std::string_view, 9> parts{
+      fields.source_service, fields.actor_kind, fields.actor_id, fields.action,
+      fields.target_kind,  fields.target_id,  fields.outcome, fields.canonical_metadata_json,
+      fields.request_id};
+  return detail::fingerprint_fields(parts);
+}
+
+[[nodiscard]] auto build_append_response_ref(std::int64_t seq, std::string_view fingerprint)
+    -> std::string {
+  detail::JsonObject obj;
+  obj.emplace("fingerprint", detail::JsonValue{std::string{fingerprint}});
+  obj.emplace("seq", detail::JsonValue{seq});
+  return detail::to_canonical_json(detail::JsonValue{std::move(obj)});
+}
+
+[[nodiscard]] auto parse_append_response_ref(std::string_view ref)
+    -> Result<AppendReplayRecord> {
+  auto parsed = detail::parse_json_strict(ref);
+  if (!parsed.has_value() || !parsed->is_object()) {
+    return std::unexpected(
+        Error::make(ErrorCode::internal, "corrupt idempotency response for AppendAuditEntry"));
+  }
+  const auto& obj = parsed->as_object();
+  const auto seq_it = obj.find("seq");
+  const auto fp_it = obj.find("fingerprint");
+  if (seq_it == obj.end() || !seq_it->second.is_int() || fp_it == obj.end() ||
+      !fp_it->second.is_string()) {
+    return std::unexpected(
+        Error::make(ErrorCode::internal, "corrupt idempotency response for AppendAuditEntry"));
+  }
+  if (seq_it->second.as_int() <= 0) {
+    return std::unexpected(Error::make(
+        ErrorCode::internal, "invalid audit idempotency sequence reference"));
+  }
+  const auto& fingerprint = fp_it->second.as_string();
+  if (fingerprint.size() != 64) {
+    return std::unexpected(Error::make(
+        ErrorCode::internal, "corrupt idempotency fingerprint for AppendAuditEntry"));
+  }
+  return AppendReplayRecord{.seq = seq_it->second.as_int(), .fingerprint = fingerprint};
+}
+
+[[nodiscard]] auto load_appended_entry_in_tx(cms::db::PgTransaction& tx, std::int64_t seq)
+    -> Result<AppendedAuditEntry> {
+  const std::array<cms::db::PgParam, 1> params{cms::db::PgParam::int64(seq)};
+  auto res = tx.exec_params(
+      "SELECT seq::text, recorded_at::text, source_service, prev_hash, entry_hash"
+      "  FROM audit.audit_log WHERE seq = $1::bigint",
+      params);
+  if (!res.has_value()) {
+    return std::unexpected(res.error());
+  }
+  if (res->row_count() == 0) {
+    return std::unexpected(
+        Error::make(ErrorCode::internal, "idempotent audit entry no longer exists"));
+  }
+  auto row_seq = parse_int64_exact(res->text(0, 0));
+  if (!row_seq.has_value()) {
+    return std::unexpected(row_seq.error());
+  }
+  auto prev_bytes = res->bytea(0, 3);
+  auto entry_bytes = res->bytea(0, 4);
+  if (!prev_bytes.has_value() || !entry_bytes.has_value()) {
+    return std::unexpected(Error::make(ErrorCode::internal, "corrupt audit hash bytes"));
+  }
+  auto prev_hash = to_hash_array(*prev_bytes);
+  auto entry_hash = to_hash_array(*entry_bytes);
+  if (!prev_hash.has_value() || !entry_hash.has_value()) {
+    return std::unexpected(Error::make(ErrorCode::internal, "invalid audit hash length"));
+  }
+  return AppendedAuditEntry{
+      .seq = *row_seq,
+      .recorded_at = std::string{res->text(0, 1)},
+      .source_service = std::string{res->text(0, 2)},
+      .prev_hash_hex = detail::bytes_to_hex(prev_hash->data(), prev_hash->size()),
+      .entry_hash_hex = detail::bytes_to_hex(entry_hash->data(), entry_hash->size()),
+  };
+}
+
+
+struct AuditWhere {
+  std::string clause;
+  std::vector<cms::db::PgParam> params;
+};
+
+void append_text_filter(AuditWhere& where, std::string_view column, std::string_view value) {
+  if (value.empty()) {
+    return;
+  }
+  where.params.push_back(cms::db::PgParam::text(value));
+  where.clause += " AND ";
+  where.clause += column;
+  where.clause += " = $";
+  where.clause += std::to_string(where.params.size());
+}
+
+[[nodiscard]] auto build_audit_where(const AuditListFilter& filter, std::optional<std::int64_t> cursor)
+    -> AuditWhere {
+  AuditWhere where;
+  where.clause = " WHERE true";
+  if (filter.from_unix_micros.has_value()) {
+    where.params.push_back(cms::db::PgParam::int64(*filter.from_unix_micros));
+    where.clause += " AND recorded_at >= to_timestamp($" + std::to_string(where.params.size()) +
+                    "::bigint / 1000000.0)";
+  }
+  if (filter.to_unix_micros.has_value()) {
+    where.params.push_back(cms::db::PgParam::int64(*filter.to_unix_micros));
+    where.clause += " AND recorded_at <= to_timestamp($" + std::to_string(where.params.size()) +
+                    "::bigint / 1000000.0)";
+  }
+  append_text_filter(where, "actor_id", filter.actor_id);
+  append_text_filter(where, "action", filter.action);
+  append_text_filter(where, "source_service", filter.source_service);
+  append_text_filter(where, "outcome", filter.outcome);
+  if (cursor.has_value()) {
+    where.params.push_back(cms::db::PgParam::int64(*cursor));
+    where.clause += " AND seq < $" + std::to_string(where.params.size()) + "::bigint";
+  }
+  return where;
+}
+
+[[nodiscard]] auto parse_listed_entry(const cms::db::PgResult& res, int row)
+    -> Result<AuditListedEntry> {
+  auto seq = parse_int64_exact(res.text(row, 0));
+  if (!seq.has_value()) {
+    return std::unexpected(seq.error());
+  }
+  auto prev_bytes = res.bytea(row, 9);
+  auto entry_bytes = res.bytea(row, 10);
+  if (!prev_bytes.has_value() || !entry_bytes.has_value()) {
+    return std::unexpected(Error::make(ErrorCode::internal, "corrupt audit hash bytes"));
+  }
+  auto prev_hash = to_hash_array(*prev_bytes);
+  auto entry_hash = to_hash_array(*entry_bytes);
+  if (!prev_hash.has_value() || !entry_hash.has_value()) {
+    return std::unexpected(Error::make(ErrorCode::internal, "invalid audit hash length"));
+  }
+  return AuditListedEntry{
+      .seq = *seq,
+      .source_service = std::string{res.text(row, 1)},
+      .actor_kind = std::string{res.text(row, 2)},
+      .actor_id = std::string{res.text(row, 3)},
+      .action = std::string{res.text(row, 4)},
+      .target_kind = std::string{res.text(row, 5)},
+      .target_id = std::string{res.text(row, 6)},
+      .outcome = std::string{res.text(row, 7)},
+      .metadata_json = std::string{res.text(row, 8)},
+      .prev_hash_hex = detail::bytes_to_hex(prev_hash->data(), prev_hash->size()),
+      .entry_hash_hex = detail::bytes_to_hex(entry_hash->data(), entry_hash->size()),
+      .recorded_at = std::string{res.text(row, 11)},
+  };
+}
+
+[[nodiscard]] auto checkpoint_request_fingerprint(std::int64_t up_to_seq,
+                                                  std::string_view signing_key_id)
+    -> std::string {
+  const std::string up_to_text = std::to_string(up_to_seq);
+  const std::array<std::string_view, 2> parts{up_to_text, signing_key_id};
+  return detail::fingerprint_fields(parts);
+}
+
+[[nodiscard]] auto build_checkpoint_response(const AuditCheckpoint& cp,
+                                             std::string_view request_fingerprint) -> std::string {
+  detail::JsonObject obj;
+  obj.emplace("checkpoint_id", detail::JsonValue{cp.checkpoint_id});
+  obj.emplace("created_at", detail::JsonValue{cp.created_at});
+  obj.emplace("ed25519_signature_base64", detail::JsonValue{cp.ed25519_signature_base64});
+  obj.emplace("from_seq", detail::JsonValue{cp.from_seq});
+  obj.emplace("request_fingerprint", detail::JsonValue{std::string{request_fingerprint}});
+  obj.emplace("signing_key_id", detail::JsonValue{cp.signing_key_id});
+  obj.emplace("tip_hash_hex", detail::JsonValue{cp.tip_hash_hex});
+  obj.emplace("to_seq", detail::JsonValue{cp.to_seq});
+  return detail::to_canonical_json(detail::JsonValue{std::move(obj)});
+}
+
+[[nodiscard]] auto parse_checkpoint_response(std::string_view ref,
+                                             std::string_view expected_fingerprint)
+    -> Result<AuditCheckpoint> {
+  auto parsed = detail::parse_json_strict(ref);
+  if (!parsed.has_value() || !parsed->is_object()) {
+    return std::unexpected(
+        Error::make(ErrorCode::internal, "corrupt idempotency response for CreateAuditCheckpoint"));
+  }
+  const auto& obj = parsed->as_object();
+  const auto id_it = obj.find("checkpoint_id");
+  const auto created_it = obj.find("created_at");
+  const auto sig_it = obj.find("ed25519_signature_base64");
+  const auto from_it = obj.find("from_seq");
+  const auto fp_it = obj.find("request_fingerprint");
+  const auto key_it = obj.find("signing_key_id");
+  const auto tip_it = obj.find("tip_hash_hex");
+  const auto to_it = obj.find("to_seq");
+  if (id_it == obj.end() || !id_it->second.is_string() || created_it == obj.end() ||
+      !created_it->second.is_string() || sig_it == obj.end() || !sig_it->second.is_string() ||
+      from_it == obj.end() || !from_it->second.is_int() || key_it == obj.end() ||
+      !key_it->second.is_string() || tip_it == obj.end() || !tip_it->second.is_string() ||
+      to_it == obj.end() || !to_it->second.is_int() || fp_it == obj.end() ||
+      !fp_it->second.is_string()) {
+    return std::unexpected(
+        Error::make(ErrorCode::internal, "corrupt idempotency response for CreateAuditCheckpoint"));
+  }
+  if (fp_it->second.as_string() != expected_fingerprint) {
+    return std::unexpected(Error::make(
+        ErrorCode::conflict,
+        "idempotency_key was already used for a different CreateAuditCheckpoint request"));
+  }
+  if (from_it->second.as_int() <= 0 || to_it->second.as_int() < from_it->second.as_int()) {
+    return std::unexpected(Error::make(ErrorCode::internal,
+                                       "invalid checkpoint sequence range in idempotency response"));
+  }
+  return AuditCheckpoint{
+      .checkpoint_id = id_it->second.as_string(),
+      .from_seq = from_it->second.as_int(),
+      .to_seq = to_it->second.as_int(),
+      .tip_hash_hex = tip_it->second.as_string(),
+      .ed25519_signature_base64 = sig_it->second.as_string(),
+      .signing_key_id = key_it->second.as_string(),
+      .created_at = created_it->second.as_string(),
+  };
+}
+
+[[nodiscard]] auto resolve_checkpoint_caller_service(const cms::authz::ActorContext& actor,
+                                                     const MutationCallContext& context)
+    -> std::string {
+  if (!context.caller_service.empty()) {
+    return context.caller_service;
+  }
+  if (!actor.service_name.empty()) {
+    return actor.service_name;
+  }
+  if (actor.kind == cms::authz::ActorKind::peer_unix) {
+    return "cmsctl";
+  }
+  return "control";
+}
+
 }  // namespace
 
 auto redact_and_canonicalize_audit_metadata(std::string_view metadata_json)
@@ -280,6 +524,18 @@ auto AuditLedger::append_entry(const AppendAuditInput& input) -> Result<Appended
   if (!canonical_metadata.has_value()) {
     return std::unexpected(canonical_metadata.error());
   }
+  const AuditEntryFields fields{
+      .source_service = *source_service,
+      .actor_kind = std::string{actor_kind},
+      .actor_id = input.actor.principal_id,
+      .action = input.action,
+      .target_kind = input.target_kind,
+      .target_id = input.target_id,
+      .outcome = input.outcome,
+      .canonical_metadata_json = *canonical_metadata,
+      .request_id = input.request_id,
+  };
+  const std::string request_fingerprint = append_request_fingerprint(fields);
 
   auto conn = audit_writer_pool_->acquire();
   if (!conn.has_value()) {
@@ -295,9 +551,38 @@ auto AuditLedger::append_entry(const AppendAuditInput& input) -> Result<Appended
   if (!lock_res.has_value()) {
     return std::unexpected(lock_res.error());
   }
+  if (auto idem_locked = detail::lock_idempotency_key(*tx, *source_service, "AppendAuditEntry",
+                                                      input.idempotency_key);
+      !idem_locked.has_value()) {
+    return std::unexpected(idem_locked.error());
+  }
+  auto replayed = detail::load_idempotency_response(*tx, *source_service, "AppendAuditEntry",
+                                                    input.idempotency_key);
+  if (!replayed.has_value()) {
+    return std::unexpected(replayed.error());
+  }
+  if (replayed->has_value()) {
+    auto replay = parse_append_response_ref(**replayed);
+    if (!replay.has_value()) {
+      return std::unexpected(replay.error());
+    }
+    if (replay->fingerprint != request_fingerprint) {
+      return std::unexpected(Error::make(
+          ErrorCode::conflict,
+          "idempotency_key was already used for a different AppendAuditEntry request"));
+    }
+    auto existing = load_appended_entry_in_tx(*tx, replay->seq);
+    if (!existing.has_value()) {
+      return std::unexpected(existing.error());
+    }
+    if (auto committed = tx->commit(); !committed.has_value()) {
+      return std::unexpected(committed.error());
+    }
+    return *existing;
+  }
 
   auto tip_res = tx->exec_params(
-      "SELECT entry_hash FROM audit.audit_log ORDER BY seq DESC LIMIT 1", {});
+      "SELECT entry_hash FROM audit.audit_log ORDER BY audit.audit_log.seq DESC LIMIT 1", {});
   if (!tip_res.has_value()) {
     return std::unexpected(tip_res.error());
   }
@@ -315,17 +600,6 @@ auto AuditLedger::append_entry(const AppendAuditInput& input) -> Result<Appended
     prev_hash = *parsed_prev;
   }
 
-  const AuditEntryFields fields{
-      .source_service = *source_service,
-      .actor_kind = std::string{actor_kind},
-      .actor_id = input.actor.principal_id,
-      .action = input.action,
-      .target_kind = input.target_kind,
-      .target_id = input.target_id,
-      .outcome = input.outcome,
-      .canonical_metadata_json = *canonical_metadata,
-      .request_id = input.request_id,
-  };
   const auto entry_hash = compute_audit_entry_hash(prev_hash, fields);
 
   const std::array<cms::db::PgParam, 11> insert_params{
@@ -357,6 +631,14 @@ auto AuditLedger::append_entry(const AppendAuditInput& input) -> Result<Appended
     return std::unexpected(seq.error());
   }
   const std::string recorded_at{inserted->text(0, 1)};
+  const std::string entry_hash_hex = detail::bytes_to_hex(entry_hash.data(), entry_hash.size());
+  const std::string prev_hash_hex = detail::bytes_to_hex(prev_hash.data(), prev_hash.size());
+  const std::string append_ref = build_append_response_ref(*seq, request_fingerprint);
+  if (auto stored = detail::store_idempotency_response(*tx, *source_service, "AppendAuditEntry",
+                                                       input.idempotency_key, append_ref);
+      !stored.has_value()) {
+    return std::unexpected(stored.error());
+  }
 
   if (auto committed = tx->commit(); !committed.has_value()) {
     return std::unexpected(committed.error());
@@ -365,8 +647,8 @@ auto AuditLedger::append_entry(const AppendAuditInput& input) -> Result<Appended
       .seq = *seq,
       .recorded_at = recorded_at,
       .source_service = std::move(*source_service),
-      .prev_hash_hex = detail::bytes_to_hex(prev_hash.data(), prev_hash.size()),
-      .entry_hash_hex = detail::bytes_to_hex(entry_hash.data(), entry_hash.size()),
+      .prev_hash_hex = prev_hash_hex,
+      .entry_hash_hex = entry_hash_hex,
   };
 }
 
@@ -428,7 +710,7 @@ auto AuditLedger::verify_chain(std::int64_t from_seq, std::int64_t to_seq) const
           "       target_id, outcome, metadata_json::text, request_id, prev_hash, entry_hash"
           "  FROM audit.audit_log"
           " WHERE seq >= $1::bigint AND seq <= $2::bigint"
-          " ORDER BY seq ASC"
+          " ORDER BY audit.audit_log.seq ASC"
           " LIMIT $3::int",
           params);
     } else {
@@ -441,7 +723,7 @@ auto AuditLedger::verify_chain(std::int64_t from_seq, std::int64_t to_seq) const
           "       target_id, outcome, metadata_json::text, request_id, prev_hash, entry_hash"
           "  FROM audit.audit_log"
           " WHERE seq >= $1::bigint"
-          " ORDER BY seq ASC"
+          " ORDER BY audit.audit_log.seq ASC"
           " LIMIT $2::int",
           params);
     }
@@ -529,9 +811,84 @@ auto AuditLedger::verify_chain(std::int64_t from_seq, std::int64_t to_seq) const
   };
 }
 
+auto AuditLedger::list_entries(const AuditListFilter& filter) const -> Result<AuditListPage> {
+  std::int32_t page_size = filter.page_size == 0 ? DEFAULT_AUDIT_PAGE_SIZE : filter.page_size;
+  if (page_size < 0 || page_size > MAX_AUDIT_PAGE_SIZE) {
+    return std::unexpected(Error::make(
+        ErrorCode::invalid_argument,
+        "page_size must be in [1, " + std::to_string(MAX_AUDIT_PAGE_SIZE) + "]"));
+  }
+  if (filter.from_unix_micros.has_value() && filter.to_unix_micros.has_value() &&
+      *filter.from_unix_micros > *filter.to_unix_micros) {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "from_time must not be after to_time"));
+  }
+  if (!filter.outcome.empty() && !is_valid_outcome(filter.outcome)) {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "invalid audit outcome filter"));
+  }
+  std::optional<std::int64_t> cursor;
+  if (!filter.page_token.empty()) {
+    auto parsed = parse_int64_exact(filter.page_token);
+    if (!parsed.has_value() || *parsed <= 0) {
+      return std::unexpected(Error::make(ErrorCode::invalid_argument, "invalid page_token"));
+    }
+    cursor = *parsed;
+  }
+  if (!app_pool_) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, "audit app pool is null"));
+  }
+  auto conn = app_pool_->acquire();
+  if (!conn.has_value()) {
+    return std::unexpected(conn.error());
+  }
+
+  auto count_where = build_audit_where(filter, std::nullopt);
+  auto count_res = conn->exec_params(
+      "SELECT count(*)::bigint FROM audit.audit_log" + count_where.clause, count_where.params);
+  if (!count_res.has_value()) {
+    return std::unexpected(count_res.error());
+  }
+  auto total = parse_int64_exact(count_res->text(0, 0));
+  if (!total.has_value()) {
+    return std::unexpected(total.error());
+  }
+
+  auto page_where = build_audit_where(filter, cursor);
+  page_where.params.push_back(cms::db::PgParam::int32(page_size + 1));
+  const std::string list_sql =
+      "SELECT seq::text, source_service, actor_kind, actor_id, action, target_kind,"
+      "       target_id, outcome, metadata_json::text, prev_hash, entry_hash, recorded_at::text"
+      "  FROM audit.audit_log" +
+      page_where.clause + " ORDER BY audit.audit_log.seq DESC LIMIT $" +
+      std::to_string(page_where.params.size()) + "::int";
+  auto rows = conn->exec_params(list_sql, page_where.params);
+  if (!rows.has_value()) {
+    return std::unexpected(rows.error());
+  }
+
+  AuditListPage page;
+  page.total = *total;
+  const int keep = std::min(rows->row_count(), static_cast<int>(page_size));
+  page.has_more = rows->row_count() > static_cast<int>(page_size);
+  page.entries.reserve(static_cast<std::size_t>(keep));
+  for (int row = 0; row < keep; ++row) {
+    auto entry = parse_listed_entry(*rows, row);
+    if (!entry.has_value()) {
+      return std::unexpected(entry.error());
+    }
+    page.entries.push_back(std::move(*entry));
+  }
+  if (page.has_more && !page.entries.empty()) {
+    page.next_page_token = std::to_string(page.entries.back().seq);
+  }
+  return page;
+}
+
 auto AuditLedger::create_checkpoint(const cms::authz::ActorContext& actor,
                                     const cms::crypto::Ed25519Keypair& signing_keypair,
-                                    std::string_view signing_key_id, std::int64_t up_to_seq)
+                                    std::string_view signing_key_id, std::int64_t up_to_seq,
+                                    const MutationCallContext& context)
     -> Result<AuditCheckpoint> {
   if (!cms::authz::can_perform_privileged_control(actor, cms::authz::Capability::audit_read)) {
     return std::unexpected(
@@ -569,9 +926,34 @@ auto AuditLedger::create_checkpoint(const cms::authz::ActorContext& actor,
   if (!lock_res.has_value()) {
     return std::unexpected(lock_res.error());
   }
+  const std::string caller = resolve_checkpoint_caller_service(actor, context);
+  const std::string request_fingerprint =
+      checkpoint_request_fingerprint(up_to_seq, signing_key_id);
+  if (auto idem_locked = detail::lock_idempotency_key(*tx, caller, "CreateAuditCheckpoint",
+                                                      context.idempotency_key);
+      !idem_locked.has_value()) {
+    return std::unexpected(idem_locked.error());
+  }
+  auto replayed = detail::load_idempotency_response(*tx, caller, "CreateAuditCheckpoint",
+                                                    context.idempotency_key);
+  if (!replayed.has_value()) {
+    return std::unexpected(replayed.error());
+  }
+  if (replayed->has_value()) {
+    auto cp = parse_checkpoint_response(**replayed, request_fingerprint);
+    if (!cp.has_value()) {
+      return std::unexpected(cp.error());
+    }
+    if (auto committed = tx->commit(); !committed.has_value()) {
+      return std::unexpected(committed.error());
+    }
+    return *cp;
+  }
 
   auto last_cp = tx->exec_params(
-      "SELECT to_seq::text FROM audit.audit_checkpoints ORDER BY to_seq DESC LIMIT 1", {});
+      "SELECT to_seq::text FROM audit.audit_checkpoints"
+      " ORDER BY audit.audit_checkpoints.to_seq DESC LIMIT 1",
+      {});
   if (!last_cp.has_value()) {
     return std::unexpected(last_cp.error());
   }
@@ -592,7 +974,7 @@ auto AuditLedger::create_checkpoint(const cms::authz::ActorContext& actor,
         "SELECT seq::text, entry_hash FROM audit.audit_log WHERE seq = $1::bigint", params);
   } else {
     tip_row = tx->exec_params(
-        "SELECT seq::text, entry_hash FROM audit.audit_log ORDER BY seq DESC LIMIT 1", {});
+        "SELECT seq::text, entry_hash FROM audit.audit_log ORDER BY audit.audit_log.seq DESC LIMIT 1", {});
   }
   if (!tip_row.has_value()) {
     return std::unexpected(tip_row.error());
@@ -645,11 +1027,7 @@ auto AuditLedger::create_checkpoint(const cms::authz::ActorContext& actor,
     return std::unexpected(inserted.error());
   }
   const std::string created_at{inserted->text(0, 0)};
-
-  if (auto committed = tx->commit(); !committed.has_value()) {
-    return std::unexpected(committed.error());
-  }
-  return AuditCheckpoint{
+  const AuditCheckpoint checkpoint{
       .checkpoint_id = checkpoint_id,
       .from_seq = from_seq,
       .to_seq = *to_seq,
@@ -658,6 +1036,17 @@ auto AuditLedger::create_checkpoint(const cms::authz::ActorContext& actor,
       .signing_key_id = std::string{signing_key_id},
       .created_at = created_at,
   };
+  const std::string response_ref = build_checkpoint_response(checkpoint, request_fingerprint);
+  if (auto stored = detail::store_idempotency_response(*tx, caller, "CreateAuditCheckpoint",
+                                                       context.idempotency_key, response_ref);
+      !stored.has_value()) {
+    return std::unexpected(stored.error());
+  }
+
+  if (auto committed = tx->commit(); !committed.has_value()) {
+    return std::unexpected(committed.error());
+  }
+  return checkpoint;
 }
 
 auto AuditLedger::count_default_partition_rows() const -> Result<std::int64_t> {

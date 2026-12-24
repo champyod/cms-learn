@@ -118,6 +118,43 @@ target_include_directories(cms_core INTERFACE
 target_compile_features(cms_core INTERFACE cxx_std_26)
 cms_apply_warnings(cms_core INTERFACE)
 
+# Shared East-West gRPC foundation: runtime env, mTLS credentials, PASETO assertion
+# verification/minting, error mapping, channel/server bootstrap, health and reflection.
+if(TARGET cms::proto)
+  set(CMS_RPC_SOURCES
+    src/rpc/config.cpp
+    src/rpc/mtls.cpp
+    src/rpc/assertion.cpp
+    src/rpc/status.cpp
+    src/rpc/server.cpp
+    src/rpc/client.cpp)
+  add_library(cms_rpc STATIC ${CMS_RPC_SOURCES})
+  add_library(cms::rpc ALIAS cms_rpc)
+  target_include_directories(cms_rpc PUBLIC
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+    "$<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/db/include>"
+    "$<INSTALL_INTERFACE:include>")
+  target_link_libraries(cms_rpc
+    PUBLIC cms::proto cms::wave1_core
+    PRIVATE ${CMS_SODIUM_TARGET} "${CMS_GRPC_REFLECTION_LIBRARY}")
+  if(PkgConfig_FOUND)
+    pkg_check_modules(CMS_RPC_LIBPQ QUIET libpq)
+    if(CMS_RPC_LIBPQ_FOUND)
+      target_include_directories(cms_rpc SYSTEM PUBLIC ${CMS_RPC_LIBPQ_INCLUDE_DIRS})
+    endif()
+  endif()
+  if(NOT CMS_RPC_LIBPQ_FOUND)
+    find_path(CMS_RPC_LIBPQ_INCLUDE_DIR NAMES libpq-fe.h PATH_SUFFIXES postgresql)
+    if(CMS_RPC_LIBPQ_INCLUDE_DIR)
+      target_include_directories(cms_rpc SYSTEM PUBLIC "${CMS_RPC_LIBPQ_INCLUDE_DIR}")
+    endif()
+  endif()
+  target_compile_features(cms_rpc PUBLIC cxx_std_26)
+  cms_apply_warnings(cms_rpc PRIVATE)
+  cms_apply_hardening(cms_rpc)
+  cms_apply_sanitizers(cms_rpc)
+endif()
+
 if(CMS_BUILD_TESTS)
   add_subdirectory(tests)
 endif()

@@ -1097,6 +1097,100 @@ if "BEGIN PGP PRIVATE KEY BLOCK" not in drill:
 if "s3 cp" not in drill or "--check-manifest" not in drill or "fetch_object_sha256" not in drill:
     fail("restore drill does not verify Garage hashes via S3 manifest")
 note("backup failure path, unprivileged cleanup-safe restore drill, and S3 manifest hash check wired")
+
+# ── Wave 7 gRPC services: assertion issuer, endpoints, key material and role secrets ────────────
+for name in ("auth", "control", "bank", "classroom", "submission", "gateway"):
+    env = services[name].get("environment") or {}
+    if env.get("CMS_ASSERTION_ISSUER") != "cms-auth":
+        fail(f"{name} does not set CMS_ASSERTION_ISSUER=cms-auth")
+
+endpoint_expectations = {
+    "control": {"CMS_AUTH_ENDPOINT": "auth:8443"},
+    "bank": {"CMS_AUTH_ENDPOINT": "auth:8443"},
+    "classroom": {
+        "CMS_AUTH_ENDPOINT": "auth:8443",
+        "CMS_SUBMISSION_ENDPOINT": "submission:8443",
+    },
+    "submission": {
+        "CMS_AUTH_ENDPOINT": "https://auth:8443",
+        "CMS_BANK_ENDPOINT": "https://bank:8443",
+        "CMS_CLASSROOM_ENDPOINT": "https://classroom:8443",
+    },
+    "gateway": {
+        "CMS_GATEWAY_AUTH_ENDPOINT": "https://auth:8443",
+        "CMS_GATEWAY_BANK_ENDPOINT": "https://bank:8443",
+        "CMS_GATEWAY_CLASSROOM_ENDPOINT": "https://classroom:8443",
+        "CMS_GATEWAY_SUBMISSION_ENDPOINT": "https://submission:8443",
+        "CMS_GATEWAY_ADMIN_ENDPOINT": "https://control:8443",
+    },
+}
+for name, expected in endpoint_expectations.items():
+    env = services[name].get("environment") or {}
+    for variable, value in expected.items():
+        if env.get(variable) != value:
+            fail(f"{name} does not set {variable} to {value}")
+
+auth_env = services["auth"].get("environment") or {}
+if auth_env.get("CMS_AUTH_SIGNING_KID") != "cms-auth-k1":
+    fail("auth does not set CMS_AUTH_SIGNING_KID to the configured signing kid")
+if not str(auth_env.get("CMS_AUTH_WEBAUTHN_ORIGIN", "")).startswith("https://"):
+    fail("auth does not set CMS_AUTH_WEBAUTHN_ORIGIN to an https origin")
+if auth_env.get("CMS_AUTH_DB_MAX_CONNECTIONS") != "20":
+    fail("auth does not set CMS_AUTH_DB_MAX_CONNECTIONS=20")
+if auth_env.get("CMS_SEAL_MASTER_KEY_FILE") != "/run/secrets/seal_master_key":
+    fail("auth does not mount the seal master key at /run/secrets/seal_master_key")
+if auth_env.get("CMS_SEAL_MASTER_KEY_ID") != "seal-mk-1":
+    fail("auth does not set CMS_SEAL_MASTER_KEY_ID")
+
+control_env = services["control"].get("environment") or {}
+if control_env.get("CMS_SEAL_MASTER_KEY_FILE") != "/run/secrets/seal_master_key":
+    fail("control does not mount the seal master key at /run/secrets/seal_master_key")
+if control_env.get("CMS_SEAL_MASTER_KEY_ID") != "seal-mk-1":
+    fail("control does not set CMS_SEAL_MASTER_KEY_ID")
+if control_env.get("CMS_AUDIT_CHECKPOINT_SIGNING_KEY_FILE") != "/run/secrets/audit_checkpoint_signing_key":
+    fail("control does not mount the audit checkpoint signing key at /run/secrets/audit_checkpoint_signing_key")
+if control_env.get("CMS_AUDIT_CHECKPOINT_SIGNING_KEY_ID") != "audit-cp-k1":
+    fail("control does not set CMS_AUDIT_CHECKPOINT_SIGNING_KEY_ID")
+if control_env.get("CMS_CONTROL_AUDIT_DATABASE_URL") != "postgres://cms_control_audit_writer@database:5432/cms_control":
+    fail("control does not set CMS_CONTROL_AUDIT_DATABASE_URL to the audit writer role")
+
+
+def secret_sources(name):
+    return {item.get("source") for item in (services[name].get("secrets") or []) if isinstance(item, dict)}
+
+
+for name in ("auth", "control"):
+    if "seal_master_key" not in secret_sources(name):
+        fail(f"{name} does not mount the seal_master_key secret")
+if "audit_checkpoint_signing_key" not in secret_sources("control"):
+    fail("control does not mount the audit_checkpoint_signing_key secret")
+compose_raw = read("docker-compose.yml")
+if "seal_master_key: { file: ./secrets/seal_master_key }" not in compose_raw:
+    fail("docker-compose.yml does not declare seal_master_key from ./secrets/seal_master_key")
+if "audit_checkpoint_signing_key: { file: ./secrets/audit_checkpoint_signing_key }" not in compose_raw:
+    fail("docker-compose.yml does not declare audit_checkpoint_signing_key from ./secrets/audit_checkpoint_signing_key")
+if "secrets/" not in read(".gitignore"):
+    fail("deploy/.gitignore does not exclude secrets/")
+
+submission_env = services["submission"].get("environment") or {}
+for variable in ("CMS_NATS_URL", "CMS_S3_ENDPOINT", "CMS_S3_BUCKET", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"):
+    if not str(submission_env.get(variable, "")).strip():
+        fail(f"submission does not set {variable}")
+if submission_env.get("CMS_S3_BUCKET") != "submissions":
+    fail("submission does not set CMS_S3_BUCKET to submissions")
+
+if "AUTH_DB_MAX_CONNECTIONS=20" not in read(".env.example"):
+    fail("deploy/.env.example does not set AUTH_DB_MAX_CONNECTIONS=20")
+gateway_env = services["gateway"].get("environment") or {}
+if gateway_env.get("CMS_GATEWAY_IO_THREADS") != "2":
+    fail("gateway does not set CMS_GATEWAY_IO_THREADS=2")
+if gateway_env.get("CMS_GATEWAY_WORKERS") != "8":
+    fail("gateway does not set CMS_GATEWAY_WORKERS=8")
+
+readme = read("README.md")
+if "control.pgpass carries both cms_control_app and cms_control_audit_writer lines" not in readme:
+    fail("README.md does not document the control.pgpass audit-writer line")
+note("Wave 7 services declare assertion issuer, per-service endpoints, seal/checkpoint key material, audit-writer DSN and S3/NATS inputs")
 PY
 
 # ── 4. restore-drill preflight proves the operator gates bite ───────────────────────────────────

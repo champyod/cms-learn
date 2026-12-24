@@ -16,7 +16,10 @@
 #include <sodium.h>
 
 #include <cms/auth/api_credentials.hpp>
+#include <cms/auth/san.hpp>
 #include <cms/db/outbox_store.hpp>
+
+#include "mint_scope.hpp"
 
 namespace cms::auth {
 namespace {
@@ -382,6 +385,8 @@ auto resolve_or_link_oidc_identity(db::PgTransaction& tx, const OidcProviderConf
   return OidcLinkResult{std::move(principal_id), true, newly_provisioned};
 }
 
+namespace {
+
 auto mint_service_assertion(const crypto::Ed25519Keypair& keypair, std::string_view kid,
                             const MintServiceAssertionInput& input) -> Result<MintedAssertion> {
   if (!is_allowed_assertion_caller(input.caller_peer_san)) {
@@ -441,14 +446,27 @@ auto mint_service_assertion(const crypto::Ed25519Keypair& keypair, std::string_v
   return MintedAssertion{std::move(*token), claims.exp, claims.kid};
 }
 
+}  // namespace
+
 auto mint_service_assertion_from_db(db::PgTransaction& tx, const crypto::EnvelopeSealer& sealer,
                                     const MintServiceAssertionInput& input)
     -> Result<MintedAssertion> {
+  auto target = normalize_assertion_audience(input.target_service);
+  if (!target) {
+    return std::unexpected(target.error());
+  }
+  if (auto scope = authorize_assertion_mint(tx, input.caller_peer_san, *target, input.subject_id,
+                                            input.actor_kind, input.caps);
+      !scope) {
+    return std::unexpected(scope.error());
+  }
+  MintServiceAssertionInput scoped = input;
+  scoped.target_service = *target;
   auto signing_key = load_active_signing_key(tx, sealer);
   if (!signing_key) {
     return std::unexpected(signing_key.error());
   }
-  return mint_service_assertion(signing_key->keypair, signing_key->kid, input);
+  return mint_service_assertion(signing_key->keypair, signing_key->kid, scoped);
 }
 
 auto close_account(db::PgTransaction& tx, const CloseAccountInput& input)
@@ -490,12 +508,13 @@ auto close_account(db::PgTransaction& tx, const CloseAccountInput& input)
     return std::unexpected(closed_epoch.error());
   }
 
-  constexpr std::array<std::string_view, 5> delete_queries{
+  constexpr std::array<std::string_view, 6> delete_queries{
       "DELETE FROM oidc_identities WHERE principal_id = $1::uuid",
       "DELETE FROM webauthn_credentials WHERE principal_id = $1::uuid",
       "DELETE FROM totp_factors WHERE principal_id = $1::uuid",
       "DELETE FROM recovery_codes WHERE principal_id = $1::uuid",
       "DELETE FROM oauth_authorization_codes WHERE principal_id = $1::uuid",
+      "DELETE FROM auth_challenges WHERE principal_id = $1::uuid",
   };
   for (const auto sql : delete_queries) {
     auto del_res = tx.exec_params(sql, id_param);

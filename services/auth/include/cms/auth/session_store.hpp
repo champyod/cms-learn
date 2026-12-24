@@ -166,4 +166,24 @@ struct RotateSessionResult {
                                    std::int64_t ttl_seconds = DEFAULT_STEP_UP_TTL_SECONDS)
     -> Result<std::int64_t>;
 
+/// @brief Result of granting step-up while rotating the session credentials in place.
+struct ElevateStepUpResult {
+  std::string rotated_session_token;
+  std::string rotated_csrf_token;
+  SessionContext session;
+};
+
+/// @brief Grants step-up and rotates token/csrf for the active unrotated session identified by id.
+/// @param tx Active cms_auth database transaction.
+/// @param session_id Active browser_sessions.id UUID text.
+/// @param ttl_seconds Elevation duration in [MIN_STEP_UP_TTL_SECONDS, MAX_STEP_UP_TTL_SECONDS].
+/// @param user_agent Client User-Agent recorded on the rotated session row.
+/// @param client_ip Optional IPv4/IPv6 text recorded on the rotated session row.
+/// @return Newly issued opaque token, CSRF token, and populated session context or error.
+[[nodiscard]] auto elevate_step_up_rotated(db::PgTransaction& tx, std::string_view session_id,
+                                           std::int64_t ttl_seconds = DEFAULT_STEP_UP_TTL_SECONDS,
+                                           std::string_view user_agent = "",
+                                           std::optional<std::string_view> client_ip = std::nullopt)
+    -> Result<ElevateStepUpResult>;
+
 }  // namespace cms::auth

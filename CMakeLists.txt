@@ -9,6 +9,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(ProjectSettings)
 include(Sanitizers)
+include(CmsGrpc)
 
 # The runtime stage's libstdc++6 is GCC 14's, so a dynamically linked GCC-16 binary would fail on GLIBCXX versions.
 if(NOT CMS_LEARN_SANITIZE)
@@ -21,6 +22,20 @@ option(CMS_WITH_API "Build the HTTP service (Drogon, Inja)" OFF)
 option(CMS_WITH_JUDGE "Build the judge (isolate, libsodium, spdlog)" OFF)
 option(CMS_BUILD_TESTS "Build the C++ test binaries (requires the 'tests' manifest feature)" ON)
 option(CMS_WAVE1_STANDALONE "Build Wave 1 core+db libraries and tests without legacy vcpkg-only targets" OFF)
+option(CMS_RPC_STANDALONE "Build only the proto, core and db foundation targets" OFF)
+set(CMS_RPC_BUILD "AUTO" CACHE STRING
+  "Build proto + cms::rpc targets: AUTO (when gRPC/protobuf tools are found), ON (require), OFF (skip)")
+
+cms_resolve_rpc_build(CMS_RPC_BUILD_ENABLED)
+if(CMS_RPC_BUILD_ENABLED)
+  add_subdirectory(proto)
+endif()
+
+if(CMS_RPC_STANDALONE)
+  add_subdirectory(core)
+  add_subdirectory(db)
+  return()
+endif()
 
 if(CMS_WAVE1_STANDALONE)
   add_subdirectory(core)

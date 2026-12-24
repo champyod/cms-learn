@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Live Wave 3 verification harness: boots a scratch PostgreSQL 18+ cluster, loads deploy/postgres/roles.sql
-# and all 6 service 0001_init.sql migrations, then runs cms_bank_tests and cms_classroom_tests under
+# and every service forward migration (0001, 0002, ...), then runs cms_bank_tests and cms_classroom_tests under
 # ASan+UBSan against real least-privilege database roles. A skipped live case fails the run.
 set -euo pipefail
 
@@ -88,11 +88,15 @@ roles_script=""
 
 apply_up() {
   local svc="$1" db="$2" role="$3" pw="$4"
-  local sql_file="$repo/services/$svc/migrations/0001_init.sql"
-  local up_file="$work/${svc}_up.sql"
-  awk '/^-- migrate:up/{flag=1;next}/^-- migrate:down/{flag=0}flag' "$sql_file" >"$up_file"
-  PGPASSWORD="$pw" psql -X -h "$work" -p "$port" -U "$role" -d "$db" -v ON_ERROR_STOP=1 -q -f "$up_file" >/dev/null
-  echo "  [ok] $svc 0001_init.sql applied as $role"
+  local sql_file base up_file
+  for sql_file in "$repo/services/$svc/migrations/"*.sql; do
+    [ -f "$sql_file" ] || continue
+    base="$(basename "$sql_file" .sql)"
+    up_file="$work/${svc}_${base}_up.sql"
+    awk '/^-- migrate:up/{flag=1;next}/^-- migrate:down/{flag=0}flag' "$sql_file" >"$up_file"
+    PGPASSWORD="$pw" psql -X -h "$work" -p "$port" -U "$role" -d "$db" -v ON_ERROR_STOP=1 -q -f "$up_file" >/dev/null
+    echo "  [ok] $svc $base.sql applied as $role"
+  done
 }
 
 apply_up auth cms_auth cms_auth_migrator "$auth_mig_pw"

@@ -21,8 +21,9 @@ struct MtlsConfig {
   std::string cert_path;
   std::string key_path;
   std::string ca_bundle_path;
-  std::int32_t refresh_interval_seconds{0};
+  std::int32_t refresh_interval_seconds{600};
   std::vector<std::string> allowed_peer_sans;
+  std::string identity;
 };
 
 /// @brief Required East-West gRPC metadata extracted from an incoming RPC.

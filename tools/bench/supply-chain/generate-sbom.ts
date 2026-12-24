@@ -37,6 +37,7 @@ interface Component {
   license: string;
   licenseNote: string | null;
   sha256: string | null;
+  sha512: string | null;
   source: string;
   description: string;
 }
@@ -69,6 +70,7 @@ function imageComponent(ref: string, source: string, description: string, pins: 
     license,
     licenseNote: pins.image_license_notes?.[repository] ?? null,
     sha256: digest === "" ? null : digest,
+    sha512: null,
     source,
     description,
   };
@@ -124,6 +126,7 @@ function artifactComponents(pins: Pins): Component[] {
     license: artifact.license,
     licenseNote: null,
     sha256: artifact.pin.startsWith("sha256:") ? artifact.pin.slice("sha256:".length) : null,
+    sha512: artifact.pin.startsWith("sha512:") ? artifact.pin.slice("sha512:".length) : null,
     source: artifact.source,
     description: artifact.used_for,
   }));
@@ -134,7 +137,7 @@ export function collectComponents(root: string): Component[] {
   const components = [...composeComponents(root, pins), ...dockerfileComponents(root, pins), ...artifactComponents(pins)];
   const seen = new Set<string>();
   const unique = components.filter((component) => {
-    const key = `${component.name}|${component.version}|${component.sha256 ?? ""}`;
+    const key = `${component.name}|${component.version}|${component.sha256 ?? ""}|${component.sha512 ?? ""}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -143,7 +146,8 @@ export function collectComponents(root: string): Component[] {
     (left, right) =>
       left.name.localeCompare(right.name) ||
       left.version.localeCompare(right.version) ||
-      (left.sha256 ?? "").localeCompare(right.sha256 ?? ""),
+      (left.sha256 ?? "").localeCompare(right.sha256 ?? "") ||
+      (left.sha512 ?? "").localeCompare(right.sha512 ?? ""),
   );
 }
 
@@ -159,16 +163,23 @@ function cyclonedx(root: string, components: readonly Component[]): unknown {
     },
     components: components.map((component) => ({
       type: component.type,
-      "bom-ref": `${component.purl}#${component.sha256 ?? component.version}`,
+      "bom-ref": `${component.purl}#${component.sha256 ?? component.sha512 ?? component.version}`,
       name: component.name,
       version: component.version,
       purl: component.purl,
       licenses: [{ expression: component.license }],
-      ...(component.sha256 === null ? {} : { hashes: [{ alg: "SHA-256", content: component.sha256 }] }),
+      ...(component.sha256 === null && component.sha512 === null
+        ? {}
+        : {
+            hashes: [
+              ...(component.sha256 === null ? [] : [{ alg: "SHA-256", content: component.sha256 }]),
+              ...(component.sha512 === null ? [] : [{ alg: "SHA-512", content: component.sha512 }]),
+            ],
+          }),
       properties: [
         { name: "cms-learn:source", value: component.source },
         { name: "cms-learn:used-for", value: component.description },
-        { name: "cms-learn:digest-pinned", value: String(component.sha256 !== null) },
+        { name: "cms-learn:digest-pinned", value: String(component.sha256 !== null || component.sha512 !== null) },
         ...(component.licenseNote === null ? [] : [{ name: "cms-learn:license-note", value: component.licenseNote }]),
       ],
     })),
@@ -176,7 +187,8 @@ function cyclonedx(root: string, components: readonly Component[]): unknown {
 }
 
 const spdxId = (component: Component): string => {
-  const suffix = component.sha256 === null ? "" : `-${component.sha256.slice(0, 8)}`;
+  const digest = component.sha256 ?? component.sha512;
+  const suffix = digest === null ? "" : `-${digest.slice(0, 8)}`;
   return `SPDXRef-${component.name}-${component.version}${suffix}`.replace(/[^A-Za-z0-9.-]/g, "-");
 };
 
@@ -210,9 +222,18 @@ function spdx(root: string, components: readonly Component[]): unknown {
         filesAnalyzed: false,
         licenseConcluded: component.license,
         licenseDeclared: component.license,
-        ...(component.sha256 === null ? {} : { checksums: [{ algorithm: "SHA256", checksumValue: component.sha256 }] }),
+        ...(component.sha256 === null && component.sha512 === null
+          ? {}
+          : {
+              checksums: [
+                ...(component.sha256 === null ? [] : [{ algorithm: "SHA256", checksumValue: component.sha256 }]),
+                ...(component.sha512 === null ? [] : [{ algorithm: "SHA512", checksumValue: component.sha512 }]),
+              ],
+            }),
         comment: [
-          component.source.startsWith("http") ? `source: ${component.source}` : `source: ${component.source} (${component.sha256 === null ? "not digest-pinned" : "digest-pinned"})`,
+          component.source.startsWith("http")
+            ? `source: ${component.source}`
+            : `source: ${component.source} (${component.sha256 === null && component.sha512 === null ? "not digest-pinned" : "digest-pinned"})`,
           ...(component.licenseNote === null ? [] : [`licence note: ${component.licenseNote}`]),
         ].join("; "),
       })),

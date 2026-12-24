@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package cms.v1;
 
+import "cms/v1/common.proto";
 import "cms/v1/control.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -36,17 +37,4 @@ message WhoAmIRequest {}
 message WhoAmIResponse {
   PeerIdentity peer = 1;
   google.protobuf.Timestamp checked_at = 2;
-}
-
-message ServiceHealthEntry {
-  string service_name = 1;
-  bool healthy = 2;
-  string detail = 3;
-  google.protobuf.Timestamp checked_at = 4;
-}
-
-message GetServiceHealthRequest {}
-
-message GetServiceHealthResponse {
-  repeated ServiceHealthEntry services = 1;
 }

@@ -520,7 +520,7 @@ export const DEPLOY_GATE: Gate = {
     },
     {
       name: "gateway-holds-database-credentials",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_GATEWAY_NATS_URL: nats://nats:4222\n", replace: "      CMS_GATEWAY_NATS_URL: nats://nats:4222\n      DATABASE_URL: postgres://cms_auth_app@database:5432/cms_auth\n" }],
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_GATEWAY_ADMIN_ENDPOINT: https://control:8443\n", replace: "      CMS_GATEWAY_ADMIN_ENDPOINT: https://control:8443\n      DATABASE_URL: postgres://cms_auth_app@database:5432/cms_auth\n" }],
       expect: red("gateway holds database credentials"),
     },
     {
@@ -761,6 +761,165 @@ export const DEPLOY_GATE: Gate = {
       name: "restore-drill-does-not-verify-garage-snapshots",
       plant: [{ kind: "replaceAll", path: "deploy/backup/restore-drill.sh", find: '-d "$restored_snapshots"', replace: '-d "$restored_data"', matches: 1 }],
       expect: red("restore drill does not verify the garage snapshot directory"),
+    },
+    // ── Wave 7 gRPC service contract: assertion issuer, endpoints, key material and role secrets ─
+    {
+      name: "wave7-assertion-issuer-changed",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "  CMS_ASSERTION_ISSUER: cms-auth\n", replace: "  CMS_ASSERTION_ISSUER: cms-issuer\n" }],
+      expect: red("auth does not set CMS_ASSERTION_ISSUER=cms-auth"),
+    },
+    {
+      name: "wave7-submission-bank-endpoint-missing",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_BANK_ENDPOINT: https://bank:8443\n", replace: "" }],
+      expect: red("submission does not set CMS_BANK_ENDPOINT to https://bank:8443"),
+    },
+    {
+      name: "wave7-control-audit-dsn-missing",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      CMS_CONTROL_AUDIT_DATABASE_URL: postgres://cms_control_audit_writer@database:5432/cms_control\n",
+          replace: "",
+        },
+      ],
+      expect: red("control does not set CMS_CONTROL_AUDIT_DATABASE_URL to the audit writer role"),
+    },
+    {
+      name: "wave7-auth-seal-key-secret-unmounted",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      - { source: auth_db_password, target: db_password }\n      - { source: seal_master_key, target: seal_master_key }\n",
+          replace: "      - { source: auth_db_password, target: db_password }\n",
+        },
+      ],
+      expect: red("auth does not mount the seal_master_key secret"),
+    },
+    {
+      name: "wave7-control-checkpoint-key-path-changed",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      CMS_AUDIT_CHECKPOINT_SIGNING_KEY_FILE: /run/secrets/audit_checkpoint_signing_key\n",
+          replace: "      CMS_AUDIT_CHECKPOINT_SIGNING_KEY_FILE: /run/secrets/other_key\n",
+        },
+      ],
+      expect: red("control does not mount the audit checkpoint signing key at /run/secrets/audit_checkpoint_signing_key"),
+    },
+    {
+      name: "wave7-control-checkpoint-key-secret-unmounted",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      - { source: audit_checkpoint_signing_key, target: audit_checkpoint_signing_key }\n",
+          replace: "",
+        },
+      ],
+      expect: red("control does not mount the audit_checkpoint_signing_key secret"),
+    },
+    {
+      name: "wave7-auth-webauthn-origin-not-https",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      CMS_AUTH_WEBAUTHN_ORIGIN: https://${DOMAIN:?set DOMAIN in .env}\n",
+          replace: "      CMS_AUTH_WEBAUTHN_ORIGIN: http://${DOMAIN:?set DOMAIN in .env}\n",
+        },
+      ],
+      expect: red("auth does not set CMS_AUTH_WEBAUTHN_ORIGIN to an https origin"),
+    },
+    {
+      name: "wave7-auth-signing-kid-changed",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      CMS_AUTH_SIGNING_KID: ${AUTH_SIGNING_KID:-cms-auth-k1}\n",
+          replace: "      CMS_AUTH_SIGNING_KID: other-kid\n",
+        },
+      ],
+      expect: red("auth does not set CMS_AUTH_SIGNING_KID to the configured signing kid"),
+    },
+    {
+      name: "wave7-auth-db-max-connections-reduced",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      CMS_AUTH_DB_MAX_CONNECTIONS: ${AUTH_DB_MAX_CONNECTIONS:-20}\n",
+          replace: "      CMS_AUTH_DB_MAX_CONNECTIONS: \"10\"\n",
+        },
+      ],
+      expect: red("auth does not set CMS_AUTH_DB_MAX_CONNECTIONS=20"),
+    },
+    {
+      name: "wave7-submission-s3-secret-missing",
+      plant: [
+        {
+          kind: "replaceAll",
+          path: "deploy/docker-compose.yml",
+          find: "      AWS_SECRET_ACCESS_KEY: ${GARAGE_SECRET_ACCESS_KEY:?set GARAGE_SECRET_ACCESS_KEY in .env}\n",
+          replace: "",
+          matches: 7,
+        },
+      ],
+      expect: red("submission does not set AWS_SECRET_ACCESS_KEY"),
+    },
+    {
+      name: "wave7-env-example-max-connections-missing",
+      plant: [{ kind: "patch", path: "deploy/.env.example", find: "AUTH_DB_MAX_CONNECTIONS=20\n", replace: "" }],
+      expect: red("deploy/.env.example does not set AUTH_DB_MAX_CONNECTIONS=20"),
+    },
+    {
+      name: "wave7-readme-control-pgpass-line-undocumented",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/README.md",
+          find: "control.pgpass carries both cms_control_app and cms_control_audit_writer lines",
+          replace: "control.pgpass carries only cms_control_app",
+        },
+      ],
+      expect: red("README.md does not document the control.pgpass audit-writer line"),
+    },
+    {
+      name: "wave7-gateway-submission-endpoint-missing",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      CMS_GATEWAY_SUBMISSION_ENDPOINT: https://submission:8443\n",
+          replace: "",
+        },
+      ],
+      expect: red("gateway does not set CMS_GATEWAY_SUBMISSION_ENDPOINT to https://submission:8443"),
+    },
+    {
+      name: "wave7-gateway-io-threads-changed",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_GATEWAY_IO_THREADS: \"2\"\n", replace: "      CMS_GATEWAY_IO_THREADS: \"4\"\n" }],
+      expect: red("gateway does not set CMS_GATEWAY_IO_THREADS=2"),
+    },
+    {
+      name: "wave7-gateway-workers-changed",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_GATEWAY_WORKERS: \"8\"\n", replace: "      CMS_GATEWAY_WORKERS: \"4\"\n" }],
+      expect: red("gateway does not set CMS_GATEWAY_WORKERS=8"),
+    },
+    {
+      name: "wave7-seal-master-key-declaration-changed",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "  seal_master_key: { file: ./secrets/seal_master_key }\n",
+          replace: "  seal_master_key: { file: ./secrets/seal_master_key_other }\n",
+        },
+      ],
+      expect: red("docker-compose.yml does not declare seal_master_key from ./secrets/seal_master_key"),
     },
   ],
 };

@@ -8,6 +8,8 @@
 #include <vector>
 
 #include <cms/authz/policy.hpp>
+#include <cms/control/idempotency.hpp>
+#include <cms/control/mutation_context.hpp>
 #include <cms/db/pg_pool.hpp>
 #include <cms/error.hpp>
 
@@ -15,7 +17,7 @@ namespace cms::control {
 
 inline constexpr std::string_view SNAPSHOT_UPDATED_SUBJECT = "cms.control.snapshot.updated";
 inline constexpr std::string_view CONTROL_SNAPSHOT_PROTO_TYPE = "cms.v1.ControlSnapshotEvent";
-inline constexpr std::int64_t DEFAULT_IDEMPOTENCY_TTL_HOURS = 24;
+inline constexpr std::int64_t DEFAULT_IDEMPOTENCY_TTL_HOURS = IDEMPOTENCY_TTL_HOURS;
 
 /// @brief Tier classification for a registered runtime configuration key.
 enum class SettingTier : std::uint8_t {
@@ -92,11 +94,14 @@ struct ActiveConfigSnapshot {
 };
 
 /// @brief Optional tracing and idempotency metadata passed on mutating config operations.
-struct ConfigCallContext {
-  std::string caller_service;
-  std::string idempotency_key;
-  std::string request_id;
-  std::string traceparent;
+using ConfigCallContext = MutationCallContext;
+
+/// @brief One validated setting expanded from an active snapshot with registry metadata.
+struct SnapshotSettingValue {
+  std::string key;
+  std::string value_json;
+  SettingTier tier{SettingTier::operator_tier};
+  bool hot_reloadable{false};
 };
 
 /// @brief Result of validating and canonicalizing a raw configuration JSON string.
@@ -117,6 +122,15 @@ struct ValidatedConfigSnapshot {
     std::string_view desired_config_json,
     const std::vector<SettingSpec>& registry = default_setting_registry())
     -> Result<ValidatedConfigSnapshot>;
+
+/// @brief Expands a stored snapshot JSON object into registry-annotated setting values.
+/// @param snapshot_json Canonical configuration snapshot JSON object text.
+/// @param registry Allowed setting specifications supplying tier and hot-reload metadata.
+/// @return Settings ordered by key with canonical scalar JSON text, or invalid_argument error.
+[[nodiscard]] auto expand_snapshot_settings(
+    std::string_view snapshot_json,
+    const std::vector<SettingSpec>& registry = default_setting_registry())
+    -> Result<std::vector<SnapshotSettingValue>>;
 
 /// @brief Computes deterministic sorted diff entries between two validated configuration JSON objects.
 /// @param base_json Canonical or raw base configuration JSON object.

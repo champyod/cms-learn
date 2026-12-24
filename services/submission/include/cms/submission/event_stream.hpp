@@ -135,6 +135,7 @@ struct IngestOutcome {
   bool ignored{false};
   SseFrame frame;
   std::size_t delivered{0};
+  cms::judge::wire::JudgeEvent event;
 };
 
 /// @brief Validates a NATS event subject/payload and actor, masks hidden diagnostics, and fans out.

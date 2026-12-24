@@ -54,16 +54,20 @@ gateway) or a loopback-bound operator port; the judge has **no egress at all**.
 | `gateway` | built `deploy/services` (`SERVICE=gateway`) | via proxy | 1.0 / 512m | TCP 8080 | Drogon BFF, zero DB credentials |
 | `judge` | built `deploy/services` (`SERVICE=judge`) | no | 2.0 / 2048m | worker process | nsjail worker, zero DB credentials, internal only |
 | `generator` | built `deploy/services` (`SERVICE=generator`) | no | 0.5 / 512m | TCP 8443 | NATS generator daemon |
-| `auth`, `control`, `bank`, `classroom`, `submission` | defined in compose; build fails loudly | no | 0.5 / 384–512m | TCP 8443 | library-only today: no executable target yet (documented gap) |
+| `auth`, `control`, `bank`, `classroom`, `submission` | built `deploy/services` (`SERVICE=<name>`) | no | 0.5 / 384–512m | TCP 8443 | gRPC services over mTLS: auth (sessions, TOTP, passkeys, OIDC, PAT), control (config, sealed secrets, audit ledger and checkpoints), bank (task bank, Glicko-2), classroom (LMS-lite, eligibility, similarity), submission (submission store, judge-event stream) |
 | obs-lean | VictoriaMetrics v1.130.0, VictoriaLogs v1.35.0, VictoriaTraces v0.9.0, Grafana 13.3.0, `otel-collector-lean` | loopback Grafana | 1.7 / 2080 MiB (incl. shared guard <= 2.5 GiB) | wget health | metrics 30d, logs/traces 14d, separate signal pipelines |
 | obs-apm | SigNoz v0.144.0, ClickHouse 25.8, `signoz-otel-collector` v0.144.0, `signoz-schema-migrator` v0.144.0, `signoz-retention`, `otel-collector-apm` | loopback SigNoz | 4.15 / 6816 MiB (incl. shared guard <= 8 GiB) | wget/ping/tcp | 14d logs/traces, 30d metrics; ClickHouse tables via migrator, TTL verified in `system.tables` |
 
 Third-party images are pinned by digest in `deploy/docker-compose.yml`. Built images carry no image
 tag; their Dockerfile `FROM` lines are digest-pinned (`deploy/services/Dockerfile`,
 `deploy/postgres/Dockerfile`, `deploy/backup/Dockerfile`, `deploy/proxy/Dockerfile`).
-`deploy/services/targets.json` records which service executables exist today; `auth`, `control`,
-`bank`, `classroom`, and `submission` only build libraries and tests, so their image build exits with
-a named gap instead of faking a binary.
+`deploy/services/targets.json` is the source of truth for all eight executable CMake targets:
+`gateway`, `judge`, `generator`, `auth`, `control`, `bank`, `classroom`, and `submission`. The shared
+image builds each service from its target and installs `/usr/local/bin/cms_<service>`. The build
+installs the gRPC/protobuf, libsodium, libpq, OpenSSL, libcurl, libjsoncpp, libspdlog, libbrotli,
+libc-ares, uuid, zlib and tree-sitter dependencies, and builds Trantor 1.5.28, Drogon 1.9.14,
+tree-sitter 0.26.9 and tree-sitter-c 0.24.1 from SHA-512-pinned tarballs (licences installed under
+`/usr/local/share/doc/<name>/LICENSE`).
 
 `gateway` and `judge` hold zero PostgreSQL credentials. `gateway` reaches the services over gRPC with
 step-ca mTLS and `PASETO v4.public` assertions; `judge` consumes `CMS_JUDGE_JOBS`, reads Garage S3
@@ -76,6 +80,50 @@ collectors (the contrib image has no shell, so its healthcheck runs the collecto
 `validate --config`; both collectors also expose the OTel health_check extension on 13133).
 One-shot services (obs-guard, db-bootstrap, signoz-schema-migrator, signoz-retention) have no
 healthcheck, and dependency conditions use `service_healthy` where the target has a healthcheck.
+
+## Wave 7 service runtime contract
+
+The five gRPC services and the gateway share the compose `x-otel-env` anchor: mTLS certificate paths
+`/var/lib/cms-learn/tls/{tls.crt,tls.key,ca.crt}`, `CMS_ASSERTION_ISSUER=cms-auth`, the per-service
+`cms-<service>` identity from `step-ca/claims.json`, and the OTLP/NATS/Valkey endpoints. Every gRPC
+service verifies `PASETO v4.public` subject assertions through `CMS_ASSERTION_ISSUER` and the Auth
+JWKS, and every assertion audience is the bare target service name.
+
+| Service | Outbound endpoints (compose value) | Key material and secrets | Persistence and inputs |
+|---|---|---|---|
+| `auth` | none (serves JWKS and mint) | `seal_master_key`; `CMS_AUTH_SIGNING_KID` (`AUTH_SIGNING_KID`), `CMS_AUTH_WEBAUTHN_ORIGIN` (https `DOMAIN`), `CMS_AUTH_DB_MAX_CONNECTIONS` (`AUTH_DB_MAX_CONNECTIONS=20`) | `cms_auth` as `cms_auth_app` (`auth.pgpass`); optional `CMS_AUTH_OIDC_PROVIDERS_FILE`, `CMS_AUTH_DEFAULT_LEARNER_CAPS`, `CMS_AUTH_SESSION_TTL_SECONDS` |
+| `control` | `CMS_AUTH_ENDPOINT=auth:8443` | `seal_master_key`; `audit_checkpoint_signing_key`; `CMS_SEAL_MASTER_KEY_ID`, `CMS_AUDIT_CHECKPOINT_SIGNING_KEY_ID` | `cms_control` as `cms_control_app`; audit writer pool `CMS_CONTROL_AUDIT_DATABASE_URL` as `cms_control_audit_writer` (second `control.pgpass` line); `CMS_ADMIN_SOCKET` UDS |
+| `bank` | `CMS_AUTH_ENDPOINT=auth:8443` | none | `cms_bank` as `cms_bank_app` (`bank.pgpass`); Garage S3 bucket `GARAGE_BUCKET` |
+| `classroom` | `CMS_AUTH_ENDPOINT=auth:8443`, `CMS_SUBMISSION_ENDPOINT=submission:8443` | none | `cms_classroom` as `cms_classroom_app` (`classroom.pgpass`); reads cohort sources from submission with a `cms-classroom` service assertion |
+| `submission` | `CMS_AUTH_ENDPOINT=https://auth:8443`, `CMS_BANK_ENDPOINT=https://bank:8443`, `CMS_CLASSROOM_ENDPOINT=https://classroom:8443` | none | `cms_submission` as `cms_submission_app` (`submission.pgpass`); `CMS_NATS_URL=nats://nats:4222` for `CMS_JUDGE_EVENTS` (`cms.judge.events.submission.<job_id>`); Garage S3 bucket `submissions` with `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` (`CMS_S3_BUCKET=submissions`) |
+| `gateway` | `CMS_GATEWAY_AUTH_ENDPOINT`, `CMS_GATEWAY_BANK_ENDPOINT`, `CMS_GATEWAY_CLASSROOM_ENDPOINT`, `CMS_GATEWAY_SUBMISSION_ENDPOINT`, `CMS_GATEWAY_ADMIN_ENDPOINT` (all `https://<service>:8443`) | own mTLS leaf only | zero PostgreSQL credentials; judge events arrive over the submission `StreamJudgeEvents` gRPC stream (the gateway has no direct NATS client) |
+
+The endpoint values are intentional: `control`, `bank`, and `classroom` pass `host:port` channel
+targets, while `submission` and the gateway parse `https://` URLs. `submission` requires all three of
+its outbound endpoints at startup and fails closed if any is missing; Auth's
+`MintServiceAssertion` allowlist is `cms-gateway`, `cms-control`, `cms-generator`,
+`cms-submission`, and `cms-classroom`.
+
+Operator-provisioned inputs carried by Wave 7 (documented in `deploy/README.md` and
+`deploy/.env.example`):
+
+- `deploy/secrets/seal_master_key`: 32 raw bytes, 64 hex characters, or base64 of 32 bytes, shared by
+  `auth` and `control`; the key id is `SEAL_MASTER_KEY_ID` (`seal-mk-1` by default). Previous-key
+  rotation uses `CMS_SEAL_MASTER_KEY_PREVIOUS_FILE`/`_ID` when configured.
+- `deploy/secrets/audit_checkpoint_signing_key`: 32-byte Ed25519 seed or 64-byte secret key for
+  `control` audit checkpoint signatures; key id `AUDIT_CHECKPOINT_SIGNING_KEY_ID` (`audit-cp-k1`).
+- `deploy/secrets/control.pgpass`: two libpq lines, one for `cms_control_app` and one for
+  `cms_control_audit_writer`, because `control` opens both the app pool and the audit-writer pool.
+- Garage buckets: `cms-learn` (or `GARAGE_BUCKET`) for WAL-G archives, task archives, judge and
+  generator objects, plus `submissions` for submission source objects at `submissions/<id>/source`.
+  The Garage access key in `GARAGE_ACCESS_KEY_ID`/`GARAGE_SECRET_ACCESS_KEY` must be allowed
+  read/write on both buckets; bucket creation is operator-provisioned (not automated by compose).
+- Auth OIDC: `CMS_AUTH_OIDC_PROVIDERS_FILE` (mounted JSON file) is optional; without it the OIDC
+  provider list is empty and local password/passkey/TOTP sign-in still works. The auth
+  `CMS_AUTH_WEBAUTHN_ORIGIN` must equal the browser origin the gateway serves (`https://$DOMAIN`).
+- NATS: the submission service consumes judge events from the `CMS_JUDGE_EVENTS` stream
+  (`deploy/nats/streams.json`, subject prefix `cms.judge.events.`) and relays its outbox to NATS;
+  the seven streams must exist in the NATS deployment.
 
 The observability-APM chain is end to end: `otel-collector-apm` -> `signoz-otel-collector:4317`
 -> ClickHouse exporters (`clickhousetraces`, `signozclickhousemetrics`, `clickhouselogsexporter`)

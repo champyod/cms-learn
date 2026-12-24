@@ -1,6 +1,7 @@
 #include <cms/gateway/routes.hpp>
 
 #include <cctype>
+#include <charconv>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -206,11 +207,59 @@ std::string json_field(std::string_view json, std::string_view key) {
   return {};
 }
 
-GatewayRouter::GatewayRouter(GatewayServices services, GatewayConfig config)
-    : services_(services), config_(std::move(config)) {}
+namespace {
+
+thread_local std::string g_request_id;
+
+bool is_valid_request_id(std::string_view value) {
+  if (value.empty() || value.size() > 128) {
+    return false;
+  }
+  for (const char character : value) {
+    const auto byte = static_cast<unsigned char>(character);
+    if (byte <= 0x20U || byte >= 0x7fU) {
+      return false;
+    }
+  }
+  return true;
+}
+
+std::string generate_request_id() {
+  unsigned char bytes[16];
+  randombytes_buf(bytes, sizeof(bytes));
+  char hex[sizeof(bytes) * 2 + 1];
+  sodium_bin2hex(hex, sizeof(hex), bytes, sizeof(bytes));
+  return std::string(hex, sizeof(bytes) * 2);
+}
+
+class RequestIdScope {
+ public:
+  explicit RequestIdScope(std::string value) : previous_(std::move(g_request_id)) {
+    g_request_id = std::move(value);
+  }
+  ~RequestIdScope() { g_request_id = std::move(previous_); }
+  RequestIdScope(const RequestIdScope&) = delete;
+  RequestIdScope& operator=(const RequestIdScope&) = delete;
+
+ private:
+  std::string previous_;
+};
+
+}  // namespace
+
+std::string current_request_id() { return g_request_id; }
+
+GatewayRouter::GatewayRouter(GatewayServices services, GatewayConfig config,
+                             JudgeEventBridge* judge_bridge)
+    : services_(services),
+      config_(std::move(config)),
+      judge_bridge_(judge_bridge) {}
 
 Task<Response> GatewayRouter::handle(const Request& request) {
-  detail::RouterState state{services_, config_, std::nullopt, "en"};
+  const std::string incoming_id = header_value(request, "X-Request-Id");
+  RequestIdScope request_id_scope(is_valid_request_id(incoming_id) ? incoming_id
+                                                                   : generate_request_id());
+  detail::RouterState state{services_, config_, std::nullopt, std::nullopt, "en", judge_bridge_};
   try {
     if (request.path.empty() || request.path.front() != '/' ||
         request.path.find('\0') != std::string::npos) {
@@ -222,6 +271,19 @@ Task<Response> GatewayRouter::handle(const Request& request) {
         co_return detail::error_page_response(400, config_.default_locale, "Bad request",
                                               "The request path contains an invalid segment.");
       }
+    }
+    if (request.path == "/healthz") {
+      Response health;
+      health.status = request.method == "GET" || request.method == "HEAD" ? 200 : 405;
+      health.content_type = "text/plain; charset=utf-8";
+      health.headers = static_security_headers();
+      append_response_header(health, "Content-Type", health.content_type);
+      if (health.status == 405) {
+        append_response_header(health, "Allow", "GET, HEAD");
+      } else {
+        health.body = "ok\n";
+      }
+      co_return health;
     }
     Response response;
     if (request.path == "/api/v1" || request.path.rfind("/api/v1/", 0) == 0) {
@@ -243,6 +305,22 @@ Task<Response> GatewayRouter::handle(const Request& request) {
         auto refreshed = detail::cookie_header(*state.rotated_session);
         if (!refreshed.empty()) {
           append_response_header(response, refreshed.front().name, refreshed.front().value);
+        }
+      }
+      if (state.rotated_csrf.has_value()) {
+        bool has_csrf_cookie = false;
+        for (const Header& header : response.headers) {
+          if (lowercase(header.name) == "set-cookie" &&
+              header.value.rfind(std::string(detail::CSRF_COOKIE_NAME) + "=", 0) == 0) {
+            has_csrf_cookie = true;
+          }
+        }
+        if (!has_csrf_cookie) {
+          auto refreshed = detail::named_cookie_header(
+              detail::CSRF_COOKIE_NAME, *state.rotated_csrf, detail::SESSION_MAX_AGE_SECONDS);
+          if (!refreshed.empty()) {
+            append_response_header(response, refreshed.front().name, refreshed.front().value);
+          }
         }
       }
     }
@@ -321,7 +399,8 @@ Response api_error_response(int status, std::string_view code, std::string_view 
   return response;
 }
 
-Response sse_response(std::string topic, std::string session) {
+Response sse_response(std::string topic, std::string session, const SessionActor& actor,
+                      std::string submission_id, std::int64_t after_seq) {
   Response response;
   response.status = 200;
   response.content_type = "text/event-stream; charset=utf-8";
@@ -330,7 +409,58 @@ Response sse_response(std::string topic, std::string session) {
   response.is_sse = true;
   response.sse_topic = std::move(topic);
   response.sse_session = std::move(session);
+  response.sse_submission_id = std::move(submission_id);
+  response.sse_actor = actor;
+  response.sse_after_seq = after_seq < 0 ? 0 : after_seq;
   return response;
+}
+
+namespace {
+
+std::int64_t parse_event_seq(std::string_view text) {
+  if (text.empty() || text.size() > 18) {
+    return 0;
+  }
+  for (const char character : text) {
+    if (character < '0' || character > '9') {
+      return 0;
+    }
+  }
+  std::int64_t value = 0;
+  const auto [ptr, error] =
+      std::from_chars(text.data(), text.data() + text.size(), value);
+  if (error != std::errc{} || ptr != text.data() + text.size() || value < 0) {
+    return 0;
+  }
+  return value;
+}
+
+}  // namespace
+
+std::int64_t parse_stream_cursor(const Request& request, std::string_view job_id) {
+  const std::string last_event_id = header_value(request, "Last-Event-ID");
+  if (!last_event_id.empty()) {
+    if (last_event_id.size() > 256) {
+      return 0;
+    }
+    const std::size_t colon = last_event_id.rfind(':');
+    if (colon == std::string::npos) {
+      return parse_event_seq(last_event_id);
+    }
+    const std::string_view id_part = std::string_view(last_event_id).substr(0, colon);
+    const std::string_view seq_part = std::string_view(last_event_id).substr(colon + 1);
+    if (!job_id.empty() && !id_part.empty() && id_part != job_id) {
+      return 0;
+    }
+    return parse_event_seq(seq_part);
+  }
+  for (const std::string_view key : {"after_event_seq", "cursor"}) {
+    const std::string value = query_value(request, key);
+    if (!value.empty()) {
+      return parse_event_seq(value);
+    }
+  }
+  return 0;
 }
 
 int status_for(ErrorCode code) {
@@ -502,11 +632,16 @@ std::vector<Header> clear_cookie_header(std::string_view name) {
 }
 
 std::vector<Header> clear_session_cookie_header() {
-  return clear_cookie_header(SESSION_COOKIE_NAME);
+  std::vector<Header> headers = clear_cookie_header(SESSION_COOKIE_NAME);
+  for (const Header& header : clear_cookie_header(CSRF_COOKIE_NAME)) {
+    headers.push_back(header);
+  }
+  return headers;
 }
 
 Response session_redirect(std::string location, const std::string& token,
-                          std::string_view locale, std::vector<Header> extra) {
+                          std::string_view locale, std::string_view csrf_token,
+                          std::vector<Header> extra) {
   auto cookie = cookie_header(token);
   if (cookie.empty()) {
     Response response = error_page_response(
@@ -516,7 +651,41 @@ Response session_redirect(std::string location, const std::string& token,
     return response;
   }
   extra.push_back(cookie.front());
+  if (!csrf_token.empty()) {
+    auto csrf_cookie =
+        named_cookie_header(CSRF_COOKIE_NAME, csrf_token, SESSION_MAX_AGE_SECONDS);
+    if (!csrf_cookie.empty()) {
+      extra.push_back(csrf_cookie.front());
+    }
+  }
   return redirect_response(std::move(location), 303, extra);
+}
+
+bool is_state_changing_request(const Request& request) {
+  return request.method != "GET" && request.method != "HEAD" && request.method != "OPTIONS";
+}
+
+RequestContext request_context(const Request& request, bool is_state_changing,
+                               std::string_view idempotency_key) {
+  RequestContext context;
+  context.user_agent = header_value(request, "User-Agent");
+  context.client_ip = request.client_ip;
+  context.sec_fetch_site = header_value(request, "Sec-Fetch-Site");
+  context.origin = header_value(request, "Origin");
+  context.request_id = current_request_id();
+  context.is_state_changing = is_state_changing;
+  context.csrf_token = header_value(request, "X-CSRF-Token");
+  if (context.csrf_token.empty()) {
+    context.csrf_token = form_value(request, "csrf_token");
+  }
+  if (context.csrf_token.empty()) {
+    context.csrf_token = json_field(request.body, "csrf_token");
+  }
+  context.idempotency_key = std::string(idempotency_key);
+  if (context.idempotency_key.empty()) {
+    context.idempotency_key = header_value(request, "Idempotency-Key");
+  }
+  return context;
 }
 
 Task<Result<std::optional<SessionActor>>> cookie_actor(RouterState& state,
@@ -525,9 +694,16 @@ Task<Result<std::optional<SessionActor>>> cookie_actor(RouterState& state,
   if (token.empty()) {
     co_return Result<std::optional<SessionActor>>{std::nullopt};
   }
-  auto result = co_await state.services.auth->verify_session(token);
+  const RequestContext context =
+      request_context(request, is_state_changing_request(request));
+  auto result = co_await state.services.auth->verify_session(token, context);
   if (!result.has_value()) {
     if (result.error().code == ErrorCode::permission_denied) {
+      if (result.error().message.rfind("csrf", 0) == 0 ||
+          result.error().message.rfind("origin", 0) == 0 ||
+          result.error().message.rfind("fetch_site", 0) == 0) {
+        co_return std::unexpected(result.error());
+      }
       co_return Result<std::optional<SessionActor>>{std::nullopt};
     }
     co_return std::unexpected(result.error());
@@ -536,6 +712,12 @@ Task<Result<std::optional<SessionActor>>> cookie_actor(RouterState& state,
     result->session_token = token;
   } else if (result->session_token != token) {
     state.rotated_session = result->session_token;
+    if (!result->csrf_token.empty()) {
+      state.rotated_csrf = result->csrf_token;
+    }
+  }
+  if (result->csrf_token.empty()) {
+    result->csrf_token = cookie_value(request, CSRF_COOKIE_NAME);
   }
   co_return Result<std::optional<SessionActor>>{*result};
 }
@@ -617,6 +799,10 @@ Result<void> check_csrf(const Request& request, const SessionActor& actor,
   auto origin = check_origin(request, config);
   if (!origin.has_value()) {
     return origin;
+  }
+  if (actor.csrf_token.empty()) {
+    return std::unexpected(
+        Error::make(ErrorCode::permission_denied, "CSRF token is not established"));
   }
   std::string token = header_value(request, "X-CSRF-Token");
   if (token.empty()) {

@@ -14,42 +14,52 @@ Task<Result<T>> unavailable() {
 
 class UnavailableAuth : public AuthClient {
  public:
-  Task<Result<SessionActor>> verify_session(std::string_view) override {
+  Task<Result<SessionActor>> verify_session(std::string_view, const RequestContext&) override {
     return unavailable<SessionActor>();
   }
   Task<Result<SessionActor>> verify_api_token(std::string_view) override {
     return unavailable<SessionActor>();
   }
-  Task<Result<AuthOutcome>> password_sign_in(std::string_view, std::string_view) override {
+  Task<Result<AuthOutcome>> password_sign_in(std::string_view, std::string_view,
+                                              const RequestContext&) override {
     return unavailable<AuthOutcome>();
   }
-  Task<Result<AuthOutcome>> verify_totp(std::string_view, std::string_view) override {
+  Task<Result<AuthOutcome>> verify_totp(std::string_view, std::string_view,
+                                         const RequestContext&) override {
     return unavailable<AuthOutcome>();
   }
-  Task<Result<std::string>> passkey_challenge(std::string_view) override {
+  Task<Result<PasskeyChallenge>> passkey_challenge(std::string_view,
+                                                   const RequestContext&) override {
+    return unavailable<PasskeyChallenge>();
+  }
+  Task<Result<AuthOutcome>> passkey_finish(std::string_view, std::string_view,
+                                           const RequestContext&) override {
+    return unavailable<AuthOutcome>();
+  }
+  Task<Result<std::string>> oidc_authorize_url(std::string_view,
+                                               const RequestContext&) override {
     return unavailable<std::string>();
   }
-  Task<Result<AuthOutcome>> passkey_finish(std::string_view) override {
+  Task<Result<AuthOutcome>> oidc_callback(std::string_view, std::string_view,
+                                          const RequestContext&) override {
     return unavailable<AuthOutcome>();
   }
-  Task<Result<std::string>> oidc_authorize_url(std::string_view) override {
-    return unavailable<std::string>();
-  }
-  Task<Result<AuthOutcome>> oidc_callback(std::string_view, std::string_view) override {
-    return unavailable<AuthOutcome>();
-  }
-  Task<Result<SessionActor>> step_up(std::string_view, std::string_view) override {
+  Task<Result<SessionActor>> step_up(std::string_view, std::string_view,
+                                     const RequestContext&) override {
     return unavailable<SessionActor>();
   }
-  Task<Result<bool>> sign_out(std::string_view) override { return unavailable<bool>(); }
+  Task<Result<bool>> sign_out(std::string_view, const RequestContext&) override {
+    return unavailable<bool>();
+  }
 };
 
 class UnavailableBank : public BankClient {
  public:
-  Task<Result<TaskPage>> list_tasks(const TaskQuery&) override {
+  Task<Result<TaskPage>> list_tasks(const SessionActor&, const TaskQuery&) override {
     return unavailable<TaskPage>();
   }
-  Task<Result<TaskDetail>> get_task(std::string_view, std::string_view) override {
+  Task<Result<TaskDetail>> get_task(const SessionActor&, std::string_view,
+                                    std::string_view) override {
     return unavailable<TaskDetail>();
   }
 };
@@ -78,7 +88,8 @@ class UnavailableClassroom : public ClassroomClient {
     return unavailable<std::vector<SimilarityPair>>();
   }
   Task<Result<Announcement>> post_announcement(const SessionActor&, std::string_view,
-                                               std::string_view, std::string_view) override {
+                                               std::string_view, std::string_view,
+                                               std::string_view) override {
     return unavailable<Announcement>();
   }
 };

@@ -1,6 +1,7 @@
 #include <cms/bank/glicko2.hpp>
 #include <cms/bank/mathml_sanitizer.hpp>
 #include <cms/bank/task_bank.hpp>
+#include <cms/bank/task_manifest.hpp>
 
 #include <cmath>
 #include <cstdlib>
@@ -81,6 +82,78 @@ void test_mathml_sanitizer() {
   }
   const auto deep_res = cms::bank::sanitize_html(deep);
   expect(!deep_res.has_value(), "excessive nesting rejected");
+}
+
+void test_manifest_parser_and_helpers() {
+  const std::string manifest = R"({
+    "id": "sum-two",
+    "title": {"en": "Sum Two", "th": "ผลรวมสองعدد"},
+    "topics": ["math", "implementation"],
+    "difficulty": 1200,
+    "limits": {"time_ms": 1000, "memory_used_mb": 128, "memory_reserved_mb": 256},
+    "checker": {"kind": "token"},
+    "origin": {"kind": "imported"},
+    "statements": {"en": "Add $a+b$.", "th": "บวก $a+b$"},
+    "examples": [{"input": "1 2\n", "output": "3\n"}],
+    "starter_source": "int main() { return 0; }",
+    "subtasks": [{"position": 1, "points": 100, "depends_on_positions": [], "test_count": 4}],
+    "allowed_languages": ["cpp20", "python3_cpython"]
+  })";
+  auto parsed = cms::bank::parse_task_manifest(manifest);
+  expect(parsed.has_value(), "manifest parser accepts a valid content manifest");
+  if (parsed.has_value()) {
+    expect(parsed->task_id == "sum-two" && parsed->title_en == "Sum Two" &&
+               parsed->title_th == "ผลรวมสองعدد",
+           "manifest parses ASCII and Thai titles");
+    expect(parsed->difficulty == 1200 && parsed->time_limit_ms == 1000 &&
+               parsed->memory_used_limit_mb == 128 && parsed->memory_reserved_limit_mb == 256,
+           "manifest parses limits");
+    expect(parsed->topic_ids.size() == 2 && parsed->examples.size() == 1 &&
+               parsed->examples[0].output == "3\n" &&
+               parsed->statement_en_markdown == "Add $a+b$.",
+           "manifest parses topics, statements and examples");
+    expect(parsed->starter_source == "int main() { return 0; }" &&
+               parsed->allowed_languages.size() == 2,
+           "manifest parses starter source and languages");
+    const auto examples_json = cms::bank::encode_examples_json(parsed->examples);
+    auto examples_round = cms::bank::parse_examples_json(examples_json);
+    expect(examples_round.has_value() && examples_round->size() == 1 &&
+               (*examples_round)[0].input == "1 2\n",
+           "examples JSON round-trips");
+  }
+  const cms::bank::ManifestSubtask subtask{.position = 1,
+                                           .points = 100,
+                                           .depends_on_positions = {0},
+                                           .test_count = 3};
+  const std::vector<cms::bank::ManifestSubtask> subtasks{subtask};
+  const auto subtasks_json = cms::bank::encode_subtasks_json(subtasks);
+  auto subtasks_round = cms::bank::parse_subtasks_json(subtasks_json);
+  expect(subtasks_round.has_value() && subtasks_round->size() == 1 &&
+             (*subtasks_round)[0].test_count == 3,
+         "subtasks JSON round-trips");
+  expect(!cms::bank::parse_task_manifest("{").has_value(), "malformed manifest rejected");
+  expect(!cms::bank::parse_task_manifest(R"({"id":"x"})").has_value(),
+         "manifest missing required keys rejected");
+  expect(cms::bank::task_difficulty_label(1200) == "easy" &&
+             cms::bank::task_difficulty_label(1900) == "medium" &&
+             cms::bank::task_difficulty_label(2600) == "hard",
+         "difficulty labels map numeric bands");
+  const std::vector<std::string> languages{"cpp20", "cpp23", "c17", "python3_cpython",
+                                           "cpp", "cpp17", "python", "java", "rust"};
+  const auto tokens = cms::bank::language_tokens(languages);
+  const std::vector<std::string> expected_tokens{"cpp20", "cpp23", "c17", "python3_cpython",
+                                                 "cpp17", "java_lts", "rust"};
+  expect(tokens == expected_tokens,
+         "language tokens preserve exact variants and canonicalize legacy aliases");
+  expect(cms::bank::canonical_language_token("C17") == "c17" &&
+             cms::bank::canonical_language_token("c") == "c17" &&
+             cms::bank::canonical_language_token("cpp") == "cpp17" &&
+             cms::bank::canonical_language_token("cpp23") == "cpp23" &&
+             cms::bank::canonical_language_token("python") == "python3_cpython" &&
+             cms::bank::canonical_language_token("python3_pypy") == "python3_pypy" &&
+             cms::bank::canonical_language_token("java") == "java_lts" &&
+             cms::bank::canonical_language_token("cobol").empty(),
+         "canonical language tokens map each alias to one exact token");
 }
 
 void test_glicko2_reference_vector() {
@@ -271,6 +344,7 @@ void run_live_tests(const char* dsn) {
 
 
   cms::bank::ImportGitTaskInput git_in{
+      .idempotency_key = "git-import-1",
       .task_id = "git-task",
       .git_commit_sha = "0123456789abcdef",
       .title_en = "Git Task",
@@ -285,18 +359,32 @@ void run_live_tests(const char* dsn) {
       .subtasks_json = "[]",
       .statement_en_markdown = "Compute $n^2$ <script>bad()</script>",
       .statement_th_markdown = "จงคำนวณ $n^2$",
+      .examples_json = R"([{"input":"2\n","output":"4\n"}])",
+      .starter_source = "long long n;",
       .archive_bucket = "tasks",
       .archive_key = "git-task/1.tar.zst",
       .archive_sha256 = hash_a,
+      .archive_size_bytes = 1024,
       .content_hash_sha256 = hash_a,
   };
   const auto imp1 = bank.import_git_task(author, git_in);
   expect(imp1.has_value() && imp1->task_version == 1 && !imp1->unchanged, "initial git import v1");
-  const auto imp2 = bank.import_git_task(author, git_in);
+  auto git_in_second = git_in;
+  git_in_second.idempotency_key = "git-import-2";
+  const auto imp2 = bank.import_git_task(author, git_in_second);
   expect(imp2.has_value() && imp2->task_version == 1 && imp2->unchanged,
          "duplicate git import returns unchanged=true");
+  const auto imp3 = bank.import_git_task(author, git_in);
+  expect(imp3.has_value() && imp3->task_version == 1 && !imp3->unchanged,
+         "import idempotency key replays the stored version");
+  auto imp_conflict = git_in;
+  imp_conflict.title_en = "Different payload";
+  const auto imp4 = bank.import_git_task(author, imp_conflict);
+  expect(!imp4.has_value() && imp4.error().code == cms::ErrorCode::conflict,
+         "import idempotency key rejects a different payload");
 
   cms::bank::DraftRevisionInput draft_in{
+      .idempotency_key = "draft-1",
       .task_id = "plat-task",
       .title_en = "Platform Task",
       .title_th = "โจทย์แพลตฟอร์ม",
@@ -310,15 +398,40 @@ void run_live_tests(const char* dsn) {
       .subtasks_json = "[]",
       .statement_en_markdown = "Sum $a_i$ <p style=\"color:red\">ok</p>",
       .statement_th_markdown = "ผลรวม $a_i$",
+      .examples_json = R"([{"input":"1 2\n","output":"3\n"}])",
+      .starter_source = "int main() { return 0; }",
       .archive_bucket = "tasks",
       .archive_key = "plat-task/1.tar.zst",
       .archive_sha256 = hash_b,
+      .archive_size_bytes = 2048,
       .content_hash_sha256 = hash_b,
   };
   const auto draft = bank.upsert_draft_revision(author, draft_in);
   expect(draft.has_value() && draft->ownership_mode == "platform_managed" &&
-             draft->statement_en_html.find("style=") == std::string::npos,
+             draft->statement_en_html.find("style=") == std::string::npos &&
+             draft->starter_source == "int main() { return 0; }" &&
+             draft->examples_json.find("1 2") != std::string::npos &&
+             draft->archive_size_bytes == 2048,
          "platform_managed draft sanitized");
+  cms::bank::DraftRevisionInput zero_size_draft = draft_in;
+  zero_size_draft.task_id = "zero-size-task";
+  zero_size_draft.archive_size_bytes = 0;
+  zero_size_draft.idempotency_key = "draft-zero-size";
+  const auto zero_size = bank.upsert_draft_revision(author, zero_size_draft);
+  expect(!zero_size.has_value() &&
+             zero_size.error().code == cms::ErrorCode::invalid_argument,
+         "draft revision with archive_ref.size_bytes = 0 is rejected");
+  cms::bank::DraftRevisionInput unknown_language_draft = draft_in;
+  unknown_language_draft.task_id = "unknown-language-task";
+  unknown_language_draft.allowed_languages = {"cobol"};
+  unknown_language_draft.idempotency_key = "draft-unknown-language";
+  const auto unknown_language = bank.upsert_draft_revision(author, unknown_language_draft);
+  expect(!unknown_language.has_value() &&
+             unknown_language.error().code == cms::ErrorCode::invalid_argument,
+         "draft revision with an unknown allowed language is rejected");
+  const auto draft_replay = bank.upsert_draft_revision(author, draft_in);
+  expect(draft_replay.has_value() && draft_replay->task_version == draft->task_version,
+         "draft idempotency key replays the stored revision");
 
   cms::bank::ImportGitTaskInput overwrite_in = git_in;
   overwrite_in.task_id = "plat-task";
@@ -333,13 +446,26 @@ void run_live_tests(const char* dsn) {
          "DB trigger blocks publish without verified certificate");
 
   const auto cert =
-      bank.record_certification(judge, {"plat-task", 1, "verified", "c1", "run-1", "[\"examples\"]", "{}"});
+      bank.record_certification(judge, {"plat-task", 1, "verified", "c1", "run-1", "[\"examples\"]",
+                                        "{}", "cert-1"});
   expect(cert.has_value() && cert->outcome == "verified", "judge recorded verified certification");
-  const auto appr = bank.approve_task(author, "plat-task", 1);
+  const auto cert_replay = bank.record_certification(
+      judge, {"plat-task", 1, "verified", "c1", "run-1", "[\"examples\"]", "{}", "cert-1"});
+  expect(cert_replay.has_value() && cert_replay->certification_id == cert->certification_id,
+         "certification idempotency key replays the stored record");
+  const auto appr = bank.approve_task(author, "plat-task", 1, "approve-1");
   expect(appr.has_value() && appr->approved, "author approved task");
-  const auto pub = bank.publish_task(author, "plat-task", 1, "req-pub-1", "00-11-22-01");
+  const auto appr_replay = bank.approve_task(author, "plat-task", 1, "approve-1");
+  expect(appr_replay.has_value() && appr_replay->approved_at == appr->approved_at,
+         "approve idempotency key replays the approval timestamp");
+  const auto pub =
+      bank.publish_task(author, "plat-task", 1, "req-pub-1", "00-11-22-01", "publish-1");
   expect(pub.has_value() && pub->status == "published" && !pub->outbox_event_id.empty(),
          "publish succeeded and enqueued outbox event");
+  const auto pub_replay =
+      bank.publish_task(author, "plat-task", 1, "req-pub-1", "00-11-22-01", "publish-1");
+  expect(pub_replay.has_value() && pub_replay->published_at == pub->published_at,
+         "publish idempotency key replays the stored event");
 
   auto conn = (*pool)->acquire();
   expect(conn.has_value(), "acquire conn for verification queries");
@@ -361,7 +487,12 @@ void run_live_tests(const char* dsn) {
   const auto empty_list = bank.list_visible_tasks(learner);
   expect(empty_list.has_value() && empty_list->empty(), "ungranted task hidden from listing");
 
-  expect(bank.set_visibility_grant(author, {"plat-task", "classroom", "class-1", true}).has_value(),
+  const auto grant =
+      bank.set_visibility_grant(author, {"plat-task", "classroom", "class-1", true, "grant-1"});
+  expect(grant.has_value(), "classroom allow grant created");
+  const auto grant_replay =
+      bank.set_visibility_grant(author, {"plat-task", "classroom", "class-1", true, "grant-1"});
+  expect(grant_replay.has_value() && *grant_replay == *grant,
          "classroom allow grant created");
   const auto visible = bank.list_visible_tasks(learner);
   expect(visible.has_value() && visible->size() == 1 && (*visible)[0].task_id == "plat-task",
@@ -416,6 +547,21 @@ void run_live_tests(const char* dsn) {
   expect(!mismatch_outcome.has_value() && mismatch_outcome.error().code == cms::ErrorCode::conflict,
          "idempotency key reused with a different payload is rejected");
 
+  cms::bank::ListVisibleTasksFilter page_filter;
+  page_filter.search = "plat";
+  page_filter.principal_id = learner.principal_id;
+  page_filter.page_size = 10;
+  const auto page = bank.list_visible_tasks_page(learner, page_filter);
+  expect(page.has_value() && page->tasks.size() == 1 && page->total == 1 &&
+             page->tasks[0].task_id == "plat-task" && page->tasks[0].is_solved,
+         "list_visible_tasks_page returns search hits, total and solved marker");
+  cms::bank::ListVisibleTasksFilter unsolved_filter;
+  unsolved_filter.principal_id = "01950000-0000-7000-8000-000000000031";
+  const auto unsolved_page = bank.list_visible_tasks_page(learner, unsolved_filter);
+  expect(unsolved_page.has_value() && !unsolved_page->tasks.empty() &&
+             !unsolved_page->tasks[0].is_solved,
+         "list_visible_tasks_page leaves is_solved false for other principals");
+
   cms::bank::RecommendTasksRequest rec_req;
   rec_req.principal_id = learner.principal_id;
   rec_req.track_id = "t-usaco";
@@ -450,6 +596,7 @@ void run_live_tests(const char* dsn) {
   cms::bank::DraftRevisionInput draft2 = draft_in;
   draft2.task_id = "plat-task";
   draft2.content_hash_sha256 = hash_c;
+  draft2.idempotency_key = "draft-2";
   const auto newer_draft = bank.upsert_draft_revision(author, draft2);
   expect(newer_draft.has_value() && newer_draft->task_version == 2,
          "newer draft revision created for published task");
@@ -489,6 +636,7 @@ int main() {
     return 1;
   }
   test_mathml_sanitizer();
+  test_manifest_parser_and_helpers();
   test_glicko2_reference_vector();
   test_flow_recommender_and_authz();
 

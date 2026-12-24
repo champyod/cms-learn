@@ -65,6 +65,9 @@ class FakeBackend {
   /// @brief Sets the locale reported by every active fake session.
   void set_actor_locale(const std::string& locale);
 
+  /// @brief Sets the csrf token reported by every active fake session.
+  void set_actor_csrf_token(const std::string& csrf_token);
+
   /// @brief The services view pointing at this fake.
   [[nodiscard]] GatewayServices services();
 

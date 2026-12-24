@@ -63,6 +63,22 @@ cms_apply_warnings(cms_classroom_lib PRIVATE)
 cms_apply_hardening(cms_classroom_lib)
 cms_apply_sanitizers(cms_classroom_lib)
 
+if(TARGET cms::rpc AND TARGET cms::proto)
+  add_executable(cms_classroom_service
+    src/classroom_eligibility.cpp
+    src/classroom_service_read.cpp
+    src/classroom_service_write.cpp
+    src/grpc_util.cpp
+    src/service_main.cpp
+    src/submission_gateway.cpp)
+  set_target_properties(cms_classroom_service PROPERTIES OUTPUT_NAME cms_classroom)
+  target_link_libraries(cms_classroom_service PRIVATE cms::classroom_lib cms::rpc cms::proto)
+  target_compile_features(cms_classroom_service PRIVATE cxx_std_26)
+  cms_apply_warnings(cms_classroom_service PRIVATE)
+  cms_apply_hardening(cms_classroom_service)
+  cms_apply_sanitizers(cms_classroom_service)
+endif()
+
 if(CMS_BUILD_TESTS)
   add_executable(cms_classroom_tests tests/classroom_test.cpp)
   target_link_libraries(cms_classroom_tests PRIVATE cms::classroom_lib)
@@ -73,5 +89,23 @@ if(CMS_BUILD_TESTS)
   add_test(NAME cms_classroom_tests COMMAND cms_classroom_tests)
   if(DEFINED CMS_LEARN_TEST_ENVIRONMENT)
     set_tests_properties(cms_classroom_tests PROPERTIES ENVIRONMENT "${CMS_LEARN_TEST_ENVIRONMENT}")
+  endif()
+  if(TARGET cms::rpc AND TARGET cms::proto)
+    add_executable(cms_classroom_rpc_test
+      tests/classroom_rpc_test.cpp
+      src/classroom_eligibility.cpp
+      src/classroom_service_read.cpp
+      src/classroom_service_write.cpp
+      src/grpc_util.cpp
+      src/submission_gateway.cpp)
+    target_link_libraries(cms_classroom_rpc_test PRIVATE cms::classroom_lib cms::rpc cms::proto)
+    target_compile_features(cms_classroom_rpc_test PRIVATE cxx_std_26)
+    cms_apply_warnings(cms_classroom_rpc_test PRIVATE)
+    cms_apply_hardening(cms_classroom_rpc_test)
+    cms_apply_sanitizers(cms_classroom_rpc_test)
+    add_test(NAME cms_classroom_rpc_test COMMAND cms_classroom_rpc_test)
+    if(DEFINED CMS_LEARN_TEST_ENVIRONMENT)
+      set_tests_properties(cms_classroom_rpc_test PROPERTIES ENVIRONMENT "${CMS_LEARN_TEST_ENVIRONMENT}")
+    endif()
   endif()
 endif()

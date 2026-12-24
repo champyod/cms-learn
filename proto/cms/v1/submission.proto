@@ -3,6 +3,7 @@ syntax = "proto3";
 package cms.v1;
 
 import "cms/v1/common.proto";
+import "cms/v1/judge.proto";
 import "google/protobuf/timestamp.proto";
 
 // Submission lifecycle service: configurable scoring policies, immutable submission_runs
@@ -18,6 +19,15 @@ service SubmissionService {
   rpc ListSubmissions(ListSubmissionsRequest) returns (ListSubmissionsResponse);
   rpc TriggerRejudge(TriggerRejudgeRequest) returns (TriggerRejudgeResponse);
   rpc SetScoringPolicy(SetScoringPolicyRequest) returns (SetScoringPolicyResponse);
+  // Server-streaming live judge events for gateway SSE. Replays buffered events with
+  // event_seq > after_event_seq (best effort) then streams live events until cancelled.
+  rpc StreamJudgeEvents(StreamJudgeEventsRequest) returns (stream JudgeEvent);
+}
+
+message StreamJudgeEventsRequest {
+  string submission_id = 1;
+  string run_id = 2;
+  int64 after_event_seq = 3;
 }
 
 enum SubmissionStatus {
@@ -52,6 +62,9 @@ message CreateSubmissionResponse {
   SubmissionStatus status = 3;
   bool in_olympiad_window = 4;
   google.protobuf.Timestamp submitted_at = 5;
+  string job_id = 6;
+  // NATS subject carrying JudgeEvent frames for this run: cms.judge.events.submission.<job_id>.
+  string stream_topic = 7;
 }
 
 message TestcaseResult {
@@ -87,6 +100,8 @@ message SubmissionRun {
   repeated SubtaskResult subtasks = 11;
   google.protobuf.Timestamp created_at = 12;
   google.protobuf.Timestamp finished_at = 13;
+  string job_id = 14;
+  string stream_topic = 15;
 }
 
 message SubmissionDetail {
@@ -101,6 +116,8 @@ message SubmissionDetail {
   SubmissionRun active_run = 9;
   repeated SubmissionRun run_history = 10;
   google.protobuf.Timestamp submitted_at = 11;
+  string job_id = 12;
+  string stream_topic = 13;
 }
 
 message GetSubmissionRequest {

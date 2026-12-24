@@ -14,6 +14,7 @@
 
 #include <sodium.h>
 
+#include "idempotency.hpp"
 #include "json_util.hpp"
 
 namespace cms::control {
@@ -154,6 +155,102 @@ template <std::size_t N>
   return record;
 }
 
+
+[[nodiscard]] auto resolve_secret_caller_service(const cms::authz::ActorContext& actor,
+                                                 const MutationCallContext& context)
+    -> std::string {
+  if (!context.caller_service.empty()) {
+    return context.caller_service;
+  }
+  if (!actor.service_name.empty()) {
+    return actor.service_name;
+  }
+  if (actor.kind == cms::authz::ActorKind::peer_unix) {
+    return "cmsctl";
+  }
+  return "control";
+}
+
+[[nodiscard]] auto build_secret_meta_response(const std::string& secret_key,
+                                              const SealedSecretMeta& meta) -> std::string {
+  detail::JsonObject obj;
+  obj.emplace("key_version", detail::JsonValue{static_cast<std::int64_t>(meta.key_version)});
+  obj.emplace("master_key_id", detail::JsonValue{meta.master_key_id});
+  obj.emplace("secret_key", detail::JsonValue{secret_key});
+  obj.emplace("updated_at", detail::JsonValue{meta.updated_at});
+  return detail::to_canonical_json(detail::JsonValue{std::move(obj)});
+}
+
+[[nodiscard]] auto parse_secret_meta_response(std::string_view response_ref,
+                                              std::string_view expected_key)
+    -> Result<SealedSecretMeta> {
+  auto parsed = detail::parse_json_strict(response_ref);
+  if (!parsed.has_value() || !parsed->is_object()) {
+    return std::unexpected(
+        Error::make(ErrorCode::internal, "corrupt idempotency response for PutSealedSecret"));
+  }
+  const auto& obj = parsed->as_object();
+  const auto key_it = obj.find("secret_key");
+  const auto master_it = obj.find("master_key_id");
+  const auto version_it = obj.find("key_version");
+  const auto updated_it = obj.find("updated_at");
+  if (key_it == obj.end() || !key_it->second.is_string() || master_it == obj.end() ||
+      !master_it->second.is_string() || version_it == obj.end() || !version_it->second.is_int() ||
+      updated_it == obj.end() || !updated_it->second.is_string()) {
+    return std::unexpected(
+        Error::make(ErrorCode::internal, "corrupt idempotency response for PutSealedSecret"));
+  }
+  if (key_it->second.as_string() != expected_key) {
+    return std::unexpected(Error::make(
+        ErrorCode::conflict, "idempotency_key was already used for a different secret_key"));
+  }
+  const auto version = version_it->second.as_int();
+  if (version <= 0 || version > std::numeric_limits<std::int32_t>::max()) {
+    return std::unexpected(
+        Error::make(ErrorCode::internal, "corrupt key_version in idempotency response"));
+  }
+  return SealedSecretMeta{
+      .secret_key = key_it->second.as_string(),
+      .key_version = static_cast<std::int32_t>(version),
+      .master_key_id = master_it->second.as_string(),
+      .updated_at = updated_it->second.as_string(),
+  };
+}
+
+[[nodiscard]] auto build_rotate_response(const RotateSealResult& result) -> std::string {
+  detail::JsonObject obj;
+  obj.emplace("active_master_key_id", detail::JsonValue{result.active_master_key_id});
+  obj.emplace("rewrapped_secret_count",
+              detail::JsonValue{static_cast<std::int64_t>(result.rewrapped_secret_count)});
+  return detail::to_canonical_json(detail::JsonValue{std::move(obj)});
+}
+
+[[nodiscard]] auto parse_rotate_response(std::string_view response_ref)
+    -> Result<RotateSealResult> {
+  auto parsed = detail::parse_json_strict(response_ref);
+  if (!parsed.has_value() || !parsed->is_object()) {
+    return std::unexpected(
+        Error::make(ErrorCode::internal, "corrupt idempotency response for RotateSealKey"));
+  }
+  const auto& obj = parsed->as_object();
+  const auto active_it = obj.find("active_master_key_id");
+  const auto count_it = obj.find("rewrapped_secret_count");
+  if (active_it == obj.end() || !active_it->second.is_string() || count_it == obj.end() ||
+      !count_it->second.is_int()) {
+    return std::unexpected(
+        Error::make(ErrorCode::internal, "corrupt idempotency response for RotateSealKey"));
+  }
+  const auto count = count_it->second.as_int();
+  if (count < 0 || count > std::numeric_limits<std::int32_t>::max()) {
+    return std::unexpected(
+        Error::make(ErrorCode::internal, "corrupt rewrapped_secret_count in idempotency response"));
+  }
+  return RotateSealResult{
+      .active_master_key_id = active_it->second.as_string(),
+      .rewrapped_secret_count = static_cast<std::int32_t>(count),
+  };
+}
+
 }  // namespace
 
 auto validate_secret_key(std::string_view secret_key) -> Result<void> {
@@ -190,8 +287,8 @@ SecretStore::SecretStore(std::shared_ptr<cms::db::PgPool> app_pool,
     : app_pool_(std::move(app_pool)), sealer_(std::move(initial_ring)) {}
 
 auto SecretStore::put_secret(const cms::authz::ActorContext& actor, std::string_view secret_key,
-                             std::string_view plaintext, std::string_view reason)
-    -> Result<SealedSecretMeta> {
+                             std::string_view plaintext, std::string_view reason,
+                             const MutationCallContext& context) -> Result<SealedSecretMeta> {
   if (auto auth = check_secret_write(actor); !auth.has_value()) {
     return std::unexpected(auth.error());
   }
@@ -219,6 +316,27 @@ auto SecretStore::put_secret(const cms::authz::ActorContext& actor, std::string_
   if (auto locked = tx->exec_params("SELECT pg_advisory_xact_lock_shared($1::bigint)", lock_params);
       !locked.has_value()) {
     return std::unexpected(locked.error());
+  }
+  const std::string caller = resolve_secret_caller_service(actor, context);
+  if (auto idem_locked = detail::lock_idempotency_key(*tx, caller, "PutSealedSecret",
+                                                      context.idempotency_key);
+      !idem_locked.has_value()) {
+    return std::unexpected(idem_locked.error());
+  }
+  auto replayed = detail::load_idempotency_response(*tx, caller, "PutSealedSecret",
+                                                    context.idempotency_key);
+  if (!replayed.has_value()) {
+    return std::unexpected(replayed.error());
+  }
+  if (replayed->has_value()) {
+    auto meta = parse_secret_meta_response(**replayed, secret_key);
+    if (!meta.has_value()) {
+      return std::unexpected(meta.error());
+    }
+    if (auto committed = tx->commit(); !committed.has_value()) {
+      return std::unexpected(committed.error());
+    }
+    return *meta;
   }
 
   const std::array<cms::db::PgParam, 1> lookup_params{cms::db::PgParam::text(secret_key)};
@@ -303,16 +421,23 @@ auto SecretStore::put_secret(const cms::authz::ActorContext& actor, std::string_
     return std::unexpected(upserted.error());
   }
   const std::string updated_at{upserted->text(0, 0)};
-
-  if (auto committed = tx->commit(); !committed.has_value()) {
-    return std::unexpected(committed.error());
-  }
-  return SealedSecretMeta{
+  const SealedSecretMeta meta{
       .secret_key = std::string{secret_key},
       .key_version = next_version,
       .master_key_id = std::move(sealed->master_key_id),
       .updated_at = updated_at,
   };
+  const std::string response_ref = build_secret_meta_response(meta.secret_key, meta);
+  if (auto stored = detail::store_idempotency_response(*tx, caller, "PutSealedSecret",
+                                                       context.idempotency_key, response_ref);
+      !stored.has_value()) {
+    return std::unexpected(stored.error());
+  }
+
+  if (auto committed = tx->commit(); !committed.has_value()) {
+    return std::unexpected(committed.error());
+  }
+  return meta;
 }
 
 auto SecretStore::get_secret(const cms::authz::ActorContext& actor, std::string_view secret_key) const
@@ -390,7 +515,8 @@ auto SecretStore::get_secret_metadata(std::string_view secret_key) const
 
 auto SecretStore::rotate_seal_key(const cms::authz::ActorContext& actor,
                                   const cms::crypto::MasterKeyRing& new_ring,
-                                  std::string_view reason) -> Result<RotateSealResult> {
+                                  std::string_view reason, const MutationCallContext& context)
+    -> Result<RotateSealResult> {
   if (auto auth = check_secret_write(actor); !auth.has_value()) {
     return std::unexpected(auth.error());
   }
@@ -412,6 +538,27 @@ auto SecretStore::rotate_seal_key(const cms::authz::ActorContext& actor,
 
   if (auto locked = tx->acquire_advisory_xact_lock(SECRET_ROTATE_LOCK_KEY); !locked.has_value()) {
     return std::unexpected(locked.error());
+  }
+  const std::string caller = resolve_secret_caller_service(actor, context);
+  if (auto idem_locked = detail::lock_idempotency_key(*tx, caller, "RotateSealKey",
+                                                      context.idempotency_key);
+      !idem_locked.has_value()) {
+    return std::unexpected(idem_locked.error());
+  }
+  auto replayed = detail::load_idempotency_response(*tx, caller, "RotateSealKey",
+                                                    context.idempotency_key);
+  if (!replayed.has_value()) {
+    return std::unexpected(replayed.error());
+  }
+  if (replayed->has_value()) {
+    auto result = parse_rotate_response(**replayed);
+    if (!result.has_value()) {
+      return std::unexpected(result.error());
+    }
+    if (auto committed = tx->commit(); !committed.has_value()) {
+      return std::unexpected(committed.error());
+    }
+    return *result;
   }
 
   auto rows = tx->exec_params(
@@ -479,16 +626,24 @@ auto SecretStore::rotate_seal_key(const cms::authz::ActorContext& actor,
     ++rewrapped;
   }
 
+  const RotateSealResult result{
+      .active_master_key_id = std::string{new_ring.primary_id()},
+      .rewrapped_secret_count = rewrapped,
+  };
+  const std::string response_ref = build_rotate_response(result);
+  if (auto stored = detail::store_idempotency_response(*tx, caller, "RotateSealKey",
+                                                       context.idempotency_key, response_ref);
+      !stored.has_value()) {
+    return std::unexpected(stored.error());
+  }
+
   if (auto committed = tx->commit(); !committed.has_value()) {
     return std::unexpected(committed.error());
   }
 
   std::lock_guard lock{sealer_mutex_};
   sealer_ = std::move(next_sealer);
-  return RotateSealResult{
-      .active_master_key_id = std::string{sealer_.key_ring().primary_id()},
-      .rewrapped_secret_count = rewrapped,
-  };
+  return result;
 }
 
 auto SecretStore::active_master_key_id() const -> std::string {

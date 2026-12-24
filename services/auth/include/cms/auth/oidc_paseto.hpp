@@ -16,10 +16,12 @@
 
 namespace cms::auth {
 
-inline constexpr std::array<std::string_view, 3> ALLOWED_ASSERTION_CALLERS{
-    "gateway",
-    "control",
-    "generator",
+inline constexpr std::array<std::string_view, 5> ALLOWED_ASSERTION_CALLERS{
+    "cms-gateway",
+    "cms-control",
+    "cms-generator",
+    "cms-submission",
+    "cms-classroom",
 };
 inline constexpr std::int64_t DEFAULT_ASSERTION_TTL_SECONDS = 60;
 inline constexpr std::string_view ACCOUNT_CLOSED_EVENT_SUBJECT = "cms.domain.auth.account_closed";
@@ -90,8 +92,8 @@ struct CloseAccountResult {
 };
 
 /// @brief Checks whether a caller mTLS peer SAN is allowed to mint East-West assertions.
-/// @param caller_peer_san Verified mTLS peer SAN string.
-/// @return True strictly for gateway, control, or generator.
+/// @param caller_peer_san Verified raw mTLS peer SAN string (`cms-<service>`).
+/// @return True strictly for cms-gateway, cms-control, cms-generator, cms-submission, or cms-classroom.
 [[nodiscard]] auto is_allowed_assertion_caller(std::string_view caller_peer_san) noexcept -> bool;
 
 /// @brief Validates OIDC state, nonce, claims, mandatory email_verified, and allowed domain.
@@ -125,17 +127,10 @@ struct CloseAccountResult {
     const OidcIdTokenClaims& claims, std::int64_t now_epoch_seconds,
     std::span<const std::string> default_learner_caps = {}) -> Result<OidcLinkResult>;
 
-/// @brief Mints a Layer 3 PASETO v4.public assertion enforcing caller allowlist and 300s TTL cap.
-/// @param keypair Ed25519 signing keypair.
-/// @param kid Signing key identifier written to footer.
-/// @param input Assertion mint parameters.
-/// @return Minted PASETO v4.public assertion or error.
-[[nodiscard]] auto mint_service_assertion(const crypto::Ed25519Keypair& keypair,
-                                          std::string_view kid,
-                                          const MintServiceAssertionInput& input)
-    -> Result<MintedAssertion>;
-
 /// @brief Loads the active unsealed signing_keys Ed25519 key and mints a PASETO v4.public assertion.
+///
+/// This is the only assertion mint entry point: it enforces the per-caller scope table (caller
+/// SAN -> allowed targets, actor kinds, capability ceiling) and the 300s TTL cap.
 /// @param tx Active cms_auth database transaction.
 /// @param sealer Envelope sealer holding the matching master key ring.
 /// @param input Assertion mint parameters.
