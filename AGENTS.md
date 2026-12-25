@@ -38,7 +38,7 @@ bun run check:deploy       # compose contract: exposure, isolation, pinning, Cad
 bun run check:deploy:falsify
 bun run check:cpp          # CMake presets build under ASan+UBSan, ctest runs the examples, clang-tidy analyses
 bun run check:cpp:falsify  # proves the gate catches a use-after-free, an overflow, a warning and a tidy-only defect
-bun run check:live         # every [live] case against a scratch PostgreSQL cluster, and an empty selection fails
+bun run check:live         # the [live] Catch2 cases and the 12 Wave 7 service suites against a scratch PostgreSQL cluster; a skipped or empty selection fails
 bun run check:judge        # a claimed submission becomes one verdict through compile, run and checker
 bun run check:visibility   # the serving query hides a task visible to nobody and serves a granted one
 bun run gate               # content + references, in that order — the same gates CI's content and reference jobs run

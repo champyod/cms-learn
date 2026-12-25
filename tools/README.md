@@ -58,7 +58,7 @@ tool and is not counted.
 | `tools/check-island-fallback.sh` | shell | 44 | assertion | gate — the submission form posts without the editor island |
 | `tools/check-isolation.sh` | shell | 65 | assertion | gate — a fork bomb is contained by the sandbox and the box is torn down |
 | `tools/check-judge.sh` | shell | 139 | assertion | gate — a claimed submission is compiled, run, checked and written back as one verdict |
-| `tools/check-live.sh` | shell | 151 | assertion | gate — every `[live]` case runs against a scratch cluster, and selecting nothing fails |
+| `tools/check-live.sh` | shell | 433 | assertion | gate — every `[live]` case and the 12 Wave 7 service suites run against a scratch cluster (generator suites on `cms_generator`'s migrated schema, roles template applied), and a skipped or empty selection fails |
 | `tools/check-pm.sh` | shell | 57 | assertion | gate — exactly one lockfile, and it is `bun.lock` |
 | `tools/check-publish.sh` | shell | 89 | assertion | gate — a draft becomes published only through machine evidence |
 | `tools/check-registry.ts` | typescript | 206 | assertion | gate — every cited path and ADR in FEATURES.md resolves, and its counts line matches the rows |

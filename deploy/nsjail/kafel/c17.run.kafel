@@ -1,12 +1,16 @@
+// rseq is an x86_64 number the bundled nsjail 3.4 Kafel table predates.
+#define rseq 334
 POLICY c17_run {
   ALLOW {
-    read, write, openat, close, fstat, newfstatat, lseek, pread64, access,
+    readlinkat,
+    read, write, openat, close, newfstat, newfstatat, lseek, pread64, access,
     mmap, munmap, mprotect, mremap, brk, fadvise64,
     rt_sigaction, rt_sigprocmask, rt_sigreturn, sigaltstack,
     execve, getpid, gettid, getuid, geteuid, getgid, getegid,
-    uname, clock_gettime, sched_getaffinity,
+    newuname, clock_gettime, sched_getaffinity,
     arch_prctl, set_tid_address, set_robust_list, rseq, prlimit64, getrandom,
     futex, exit, exit_group
   }
 }
-USE c17_run DEFAULT
+USE c17_run
+DEFAULT KILL

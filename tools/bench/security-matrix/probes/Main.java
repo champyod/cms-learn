@@ -6,7 +6,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-public final class Attack {
+public final class Main {
   private static double nowMs() {
     return System.nanoTime() / 1_000_000.0;
   }

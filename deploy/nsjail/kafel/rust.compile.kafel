@@ -1,15 +1,24 @@
+// clone3, statx and rseq are x86_64 numbers the bundled nsjail 3.4 Kafel table predates.
+#define clone3 435
+#define statx 332
+#define rseq 334
+// rustc keeps its jobserver and its CLOEXEC child-spawn pipe on AF_UNIX socketpair/recvfrom; the
+// egress calls socket and connect stay denied.
 POLICY rust_compile {
   ALLOW {
-    read, write, openat, close, fstat, newfstatat, statx, lseek, access, readlink, readlinkat,
+    socketpair, recvfrom,
+    chmod, getrusage, poll, prctl, umask,
+    read, write, openat, close, newfstat, newfstatat, statx, lseek, access, readlink, readlinkat,
     pread64, pwrite64, mmap, munmap, mprotect, mremap, madvise, brk, fadvise64, ftruncate,
     fallocate, rt_sigaction, rt_sigprocmask, rt_sigreturn, sigaltstack, tgkill,
     execve, clone, clone3, futex, pipe, pipe2, dup, dup2, dup3, fcntl, ioctl, eventfd2,
     epoll_create1, epoll_ctl, epoll_pwait,
     getpid, gettid, getppid, getuid, geteuid, getgid, getegid, getcwd, chdir,
     getdents64, mkdir, unlink, unlinkat, rename, renameat, renameat2, link, linkat,
-    uname, sysinfo, clock_gettime, nanosleep, clock_nanosleep, sched_getaffinity,
+    newuname, sysinfo, clock_gettime, nanosleep, clock_nanosleep, sched_getaffinity,
     sched_yield, arch_prctl, set_tid_address, set_robust_list, rseq, prlimit64,
     getrlimit, setrlimit, getrandom, exit, exit_group, wait4
   }
 }
-USE rust_compile DEFAULT
+USE rust_compile
+DEFAULT KILL

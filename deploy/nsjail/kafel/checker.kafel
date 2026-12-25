@@ -1,12 +1,16 @@
+// statx and rseq are x86_64 numbers the bundled nsjail 3.4 Kafel table predates.
+#define statx 332
+#define rseq 334
 POLICY checker {
   ALLOW {
-    read, write, openat, close, fstat, newfstatat, statx, lseek, pread64, access,
+    read, write, openat, close, newfstat, newfstatat, statx, lseek, pread64, access,
     mmap, munmap, mprotect, mremap, brk, fadvise64,
     rt_sigaction, rt_sigprocmask, rt_sigreturn, sigaltstack,
     execve, getpid, gettid, getuid, geteuid, getgid, getegid,
-    uname, clock_gettime, clock_nanosleep, nanosleep, sched_getaffinity,
+    newuname, clock_gettime, clock_nanosleep, nanosleep, sched_getaffinity,
     arch_prctl, set_tid_address, set_robust_list, rseq, prlimit64, getrandom,
     futex, exit, exit_group
   }
 }
-USE checker DEFAULT
+USE checker
+DEFAULT KILL

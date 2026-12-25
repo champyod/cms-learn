@@ -26,6 +26,13 @@ auto ceil_seconds(std::int64_t milliseconds) noexcept -> std::int64_t {
   return (milliseconds + MILLIS_PER_SECOND - 1) / MILLIS_PER_SECOND;
 }
 
+auto ceil_mebibytes(std::int64_t bytes) noexcept -> std::int64_t {
+  if (bytes <= 0) {
+    return 0;
+  }
+  return (bytes + BYTES_PER_MIB - 1) / BYTES_PER_MIB;
+}
+
 auto quote_textproto(std::string_view text) -> std::string {
   auto out = std::string{"\""};
   for (const char ch : text) {
@@ -191,6 +198,9 @@ auto render_nsjail_config(const SandboxSpec& spec) -> Result<std::string> {
   out += "clone_newuts: true\n";
   out += "clone_newcgroup: true\n";
   out += "keep_env: false\n";
+  out += "envar: \"PATH=/usr/local/bin:/usr/bin:/bin\"\n";
+  out += "envar: " + quote_textproto("TMPDIR=" + spec.workdir) + "\n";
+  out += "envar: " + quote_textproto("HOME=" + spec.workdir) + "\n";
   out += "mount { src: " + quote_textproto(spec.rootfs_source) +
          " dst: " + quote_textproto(spec.rootfs_target) + " is_bind: true rw: false }\n";
   out += "mount { src: " + quote_textproto(spec.scratch_dir) + " dst: " +
@@ -199,9 +209,11 @@ auto render_nsjail_config(const SandboxSpec& spec) -> Result<std::string> {
     out += "mount { src: " + quote_textproto(mount.source) + " dst: " +
            quote_textproto(mount.target) + " is_bind: true rw: false }\n";
   }
-  out += "rlimit_as: " + std::to_string(spec.limits.address_space_bytes) + "\n";
+  // nsjail reads rlimit_as and rlimit_fsize in MiB, and applies rlimit_nproc only under the VALUE type.
+  out += "rlimit_as: " + std::to_string(ceil_mebibytes(spec.limits.address_space_bytes)) + "\n";
   out += "rlimit_nproc: " + std::to_string(spec.limits.processes) + "\n";
-  out += "rlimit_fsize: " + std::to_string(spec.limits.file_size_bytes) + "\n";
+  out += "rlimit_nproc_type: VALUE\n";
+  out += "rlimit_fsize: " + std::to_string(ceil_mebibytes(spec.limits.file_size_bytes)) + "\n";
   out += "rlimit_nofile: " + std::to_string(spec.limits.open_files) + "\n";
   out += "rlimit_cpu: " + std::to_string(spec.limits.cpu_time_seconds) + "\n";
   out += "time_limit: " + std::to_string(ceil_seconds(spec.time_limit_ms)) + "\n";

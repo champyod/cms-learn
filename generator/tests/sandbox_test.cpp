@@ -11,8 +11,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <unistd.h>
 #include <linux/audit.h>
@@ -424,6 +426,93 @@ TEST_CASE("the nsjail path is handed the equivalent seccomp policy", "[sandbox]"
   const auto status = std::string{std::istreambuf_iterator<char>{seccomp_stream},
                                   std::istreambuf_iterator<char>{}};
   CHECK(status.find("Seccomp:\t2") != std::string::npos);
+}
+
+TEST_CASE("nsjail receives the rlimits in MiB and the baseline PATH", "[sandbox]") {
+  const auto scratch = cms::testing::scratch_directory("generator-sandbox-rlimits");
+  std::filesystem::create_directories(scratch);
+  const auto args_file = scratch / "args.txt";
+  const auto fake = scratch / "fake-nsjail";
+  std::ofstream{fake} << "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\0' \"$a\"; done > '"
+                      << args_file.string() << "'\nexit 0\n";
+  std::filesystem::permissions(fake, std::filesystem::perms::owner_all);
+  const auto read_arguments = [&args_file]() -> std::vector<std::string> {
+    auto stream = std::ifstream{args_file};
+    const auto raw =
+        std::string{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+    auto args = std::vector<std::string>{};
+    auto start = std::size_t{0};
+    while (start < raw.size()) {
+      const auto end = raw.find('\0', start);
+      args.push_back(raw.substr(start, end == std::string::npos ? std::string::npos : end - start));
+      if (end == std::string::npos) {
+        break;
+      }
+      start = end + 1;
+    }
+    return args;
+  };
+  const auto after = [](const std::vector<std::string>& args, std::string_view flag) -> std::string {
+    const auto found = std::find(args.begin(), args.end(), flag);
+    return found == args.end() || found + 1 == args.end() ? std::string{} : *(found + 1);
+  };
+  const auto capture = [&](cms::generate::SandboxLimits limits) -> std::vector<std::string> {
+    std::filesystem::remove(args_file);
+    limits.nsjail_path = fake;
+    limits.require_nsjail = true;
+    const auto outcome = cms::generate::run_sandboxed(
+        {"/bin/sh", "-c", "exit 0"}, limits,
+        cms::generate::SandboxIo{.working_directory = scratch});
+    REQUIRE(outcome.has_value());
+    return read_arguments();
+  };
+
+  const auto defaults = cms::generate::default_sandbox_limits();
+  const auto default_args = capture(defaults);
+  CHECK(after(default_args, "--rlimit_as") == "1024");
+  CHECK(after(default_args, "--rlimit_fsize") == "64");
+  CHECK(after(default_args, "--rlimit_nproc") == "64");
+  CHECK(after(default_args, "--rlimit_nofile") == "64");
+  CHECK(after(default_args, "--env") == "PATH=/usr/local/bin:/usr/bin:/bin");
+
+  // The raw bytes are also the RLIMIT_AS/RLIMIT_FSIZE of the nsjail launcher, so the small probe keeps
+  // enough address space and file size for the fake nsjail to start and record its arguments.
+  auto small = defaults;
+  small.address_space_bytes = 32ULL * 1024ULL * 1024ULL + 1;
+  small.file_size_bytes = 4ULL * 1024ULL * 1024ULL + 1;
+  const auto small_args = capture(small);
+  CHECK(after(small_args, "--rlimit_as") == "33");
+  CHECK(after(small_args, "--rlimit_fsize") == "5");
+
+  auto large = defaults;
+  large.address_space_bytes = 8ULL * 1024ULL * 1024ULL * 1024ULL * 1024ULL;
+  large.file_size_bytes = 2ULL * 1024ULL * 1024ULL * 1024ULL;
+  const auto large_args = capture(large);
+  CHECK(after(large_args, "--rlimit_as") == "8388608");
+  CHECK(after(large_args, "--rlimit_fsize") == "2048");
+
+  auto address_overflow = defaults;
+  address_overflow.address_space_bytes = std::numeric_limits<std::uint64_t>::max();
+  address_overflow.nsjail_path = fake;
+  address_overflow.require_nsjail = true;
+  std::filesystem::remove(args_file);
+  const auto refused_address = cms::generate::run_sandboxed(
+      {"/bin/sh", "-c", "exit 0"}, address_overflow,
+      cms::generate::SandboxIo{.working_directory = scratch});
+  REQUIRE(!refused_address.has_value());
+  CHECK(refused_address.error().code == cms::ErrorCode::invalid_argument);
+  CHECK_FALSE(std::filesystem::exists(args_file));
+
+  auto file_overflow = defaults;
+  file_overflow.file_size_bytes = std::numeric_limits<std::uint64_t>::max();
+  file_overflow.nsjail_path = fake;
+  file_overflow.require_nsjail = true;
+  const auto refused_file = cms::generate::run_sandboxed(
+      {"/bin/sh", "-c", "exit 0"}, file_overflow,
+      cms::generate::SandboxIo{.working_directory = scratch});
+  REQUIRE(!refused_file.has_value());
+  CHECK(refused_file.error().code == cms::ErrorCode::invalid_argument);
+  CHECK_FALSE(std::filesystem::exists(args_file));
 }
 
 TEST_CASE("a non-native architecture value is killed by the ABI guard pattern", "[sandbox]") {

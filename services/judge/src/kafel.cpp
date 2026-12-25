@@ -1,9 +1,10 @@
 #include <cms/judge/kafel.hpp>
 
 #include <array>
-#include <cctype>
 #include <cstddef>
+#include <cstdint>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -12,69 +13,46 @@
 namespace cms::judge::nsjail {
 namespace {
 
+enum class TokenKind : std::uint8_t { identifier, number, open_brace, close_brace, open_paren, close_paren, comma };
+
 struct Token {
-  enum class Kind : std::uint8_t { identifier, open_brace, close_brace, comma };
-  Kind kind{Kind::identifier};
+  TokenKind kind{TokenKind::identifier};
   std::string text;
 };
 
-auto tokenize(std::string_view text) -> Result<std::vector<Token>> {
-  auto tokens = std::vector<Token>{};
-  std::size_t index = 0;
-  while (index < text.size()) {
-    const char ch = text[index];
-    if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
-      ++index;
-      continue;
-    }
-    if (ch == '#' || (ch == '/' && index + 1 < text.size() && text[index + 1] == '/')) {
-      while (index < text.size() && text[index] != '\n') {
-        ++index;
-      }
-      continue;
-    }
-    if (ch == '{') {
-      tokens.push_back(Token{Token::Kind::open_brace, "{"});
-      ++index;
-      continue;
-    }
-    if (ch == '}') {
-      tokens.push_back(Token{Token::Kind::close_brace, "}"});
-      ++index;
-      continue;
-    }
-    if (ch == ',') {
-      tokens.push_back(Token{Token::Kind::comma, ","});
-      ++index;
-      continue;
-    }
-    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_') {
-      const auto start = index;
-      while (index < text.size()) {
-        const char current = text[index];
-        const auto is_word = (current >= 'a' && current <= 'z') ||
-                             (current >= 'A' && current <= 'Z') ||
-                             (current >= '0' && current <= '9') || current == '_';
-        if (!is_word) {
-          break;
-        }
-        ++index;
-      }
-      tokens.push_back(Token{Token::Kind::identifier, std::string{text.substr(start, index - start)}});
-      continue;
-    }
-    return std::unexpected(Error::make(ErrorCode::invalid_argument,
-                                       "unexpected Kafel character in policy"));
-  }
-  return tokens;
+struct Lexed {
+  std::vector<Token> tokens;
+  std::vector<std::string> defined;
+};
+
+struct Action {
+  std::string name;
+};
+
+struct ParsedPolicy {
+  std::string name;
+  std::string default_action;
+  std::vector<std::string> allowed;
+  std::vector<std::string> denied;
+  std::vector<std::string> defined;
+};
+
+auto invalid(std::string_view message) -> std::unexpected<Error> {
+  return std::unexpected(Error::make(ErrorCode::invalid_argument, message));
 }
 
-auto is_network_syscall(std::string_view syscall) noexcept -> bool {
-  constexpr std::array<std::string_view, 17> NETWORK_SYSCALLS{
-      "socket",    "socketpair", "bind",    "listen",  "accept",   "accept4",
-      "connect",   "sendto",     "recvfrom", "sendmsg", "recvmsg", "sendmmsg",
-      "recvmmsg",  "shutdown",   "getsockname", "getpeername", "socketcall"};
-  for (const auto name : NETWORK_SYSCALLS) {
+auto is_deny_action(std::string_view name) noexcept -> bool {
+  return name == "ERRNO" || name == "KILL" || name == "KILL_PROCESS" || name == "KILL_THREAD" ||
+         name == "DENY";
+}
+
+// socketpair and recvfrom are AF_UNIX IPC primitives, never egress without socket or connect.
+auto is_network_egress_syscall(std::string_view syscall) noexcept -> bool {
+  constexpr std::array<std::string_view, 15> EGRESS{
+      "socket",       "bind",       "listen",      "accept",     "accept4",    "connect",
+      "sendto",       "sendmsg",    "recvmsg",     "sendmmsg",   "recvmmsg",   "shutdown",
+      "getsockname",  "getpeername", "socketcall"};
+  for (const auto name : EGRESS) {
     if (name == syscall) {
       return true;
     }
@@ -82,94 +60,262 @@ auto is_network_syscall(std::string_view syscall) noexcept -> bool {
   return false;
 }
 
-}  // namespace
+auto is_identifier_start(char ch) noexcept -> bool {
+  return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_';
+}
 
-auto validate_kafel_policy(std::string_view text) -> Result<std::string> {
-  if (text.empty() || text.size() > MAX_KAFEL_POLICY_BYTES) {
-    return std::unexpected(Error::make(ErrorCode::invalid_argument,
-                                       "Kafel policy must be 1..65536 bytes"));
-  }
-  auto tokens = tokenize(text);
-  if (!tokens.has_value()) {
-    return std::unexpected(tokens.error());
-  }
-  const auto& list = *tokens;
-  std::size_t index = 0;
-  auto expect_identifier = [&list, &index](std::string_view expected) -> Result<void> {
-    if (index >= list.size() || list[index].kind != Token::Kind::identifier ||
-        list[index].text != expected) {
-      return std::unexpected(Error::make(ErrorCode::invalid_argument,
-                                         "Kafel policy expected " + std::string{expected}));
-    }
+auto is_word_char(char ch) noexcept -> bool {
+  return is_identifier_start(ch) || (ch >= '0' && ch <= '9');
+}
+
+auto take_word_token(std::string_view text, std::size_t& index) -> std::string {
+  const auto start = index;
+  while (index < text.size() && is_word_char(text[index])) {
     ++index;
-    return {};
-  };
-  if (auto ok = expect_identifier("POLICY"); !ok.has_value()) {
-    return std::unexpected(ok.error());
   }
-  if (index >= list.size() || list[index].kind != Token::Kind::identifier) {
-    return std::unexpected(Error::make(ErrorCode::invalid_argument, "Kafel policy name is missing"));
+  return std::string{text.substr(start, index - start)};
+}
+
+auto take_define(std::string_view text, std::size_t& index, std::vector<std::string>& defined)
+    -> Result<void> {
+  constexpr std::string_view DIRECTIVE = "#define";
+  if (!text.substr(index).starts_with(DIRECTIVE)) {
+    return invalid("unsupported Kafel directive");
   }
-  auto name = list[index++].text;
-  if (index >= list.size() || list[index].kind != Token::Kind::open_brace) {
-    return std::unexpected(Error::make(ErrorCode::invalid_argument, "Kafel policy block is missing"));
+  index += DIRECTIVE.size();
+  while (index < text.size() && (text[index] == ' ' || text[index] == '\t')) {
+    ++index;
   }
-  ++index;
-  if (auto ok = expect_identifier("ALLOW"); !ok.has_value()) {
-    return std::unexpected(ok.error());
+  if (index >= text.size() || !is_identifier_start(text[index])) {
+    return invalid("Kafel #define name is missing");
   }
-  if (index >= list.size() || list[index].kind != Token::Kind::open_brace) {
-    return std::unexpected(
-        Error::make(ErrorCode::invalid_argument, "Kafel ALLOW block is missing"));
+  defined.push_back(take_word_token(text, index));
+  while (index < text.size() && (text[index] == ' ' || text[index] == '\t')) {
+    ++index;
   }
-  ++index;
-  auto allowed = std::vector<std::string>{};
-  while (index < list.size() && list[index].kind != Token::Kind::close_brace) {
-    if (list[index].kind == Token::Kind::comma) {
+  const auto digits = index;
+  while (index < text.size() && text[index] >= '0' && text[index] <= '9') {
+    ++index;
+  }
+  if (index == digits) {
+    return invalid("Kafel #define value is missing");
+  }
+  return {};
+}
+
+auto tokenize(std::string_view text) -> Result<Lexed> {
+  Lexed lexed;
+  std::size_t index = 0;
+  while (index < text.size()) {
+    const char ch = text[index];
+    if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
       ++index;
       continue;
     }
-    if (list[index].kind != Token::Kind::identifier) {
-      return std::unexpected(Error::make(ErrorCode::invalid_argument,
-                                         "Kafel ALLOW block contains a malformed entry"));
+    if (ch == '/' && index + 1 < text.size() && text[index + 1] == '/') {
+      while (index < text.size() && text[index] != '\n') {
+        ++index;
+      }
+      continue;
     }
-    allowed.push_back(list[index++].text);
+    if (ch == '#') {
+      auto defined = take_define(text, index, lexed.defined);
+      if (!defined.has_value()) {
+        return std::unexpected(defined.error());
+      }
+      continue;
+    }
+    if (is_identifier_start(ch)) {
+      lexed.tokens.push_back(Token{TokenKind::identifier, take_word_token(text, index)});
+      continue;
+    }
+    if (ch >= '0' && ch <= '9') {
+      const auto start = index;
+      while (index < text.size() && text[index] >= '0' && text[index] <= '9') {
+        ++index;
+      }
+      lexed.tokens.push_back(Token{TokenKind::number, std::string{text.substr(start, index - start)}});
+      continue;
+    }
+    switch (ch) {
+      case '{': lexed.tokens.push_back(Token{TokenKind::open_brace, "{"}); break;
+      case '}': lexed.tokens.push_back(Token{TokenKind::close_brace, "}"}); break;
+      case '(': lexed.tokens.push_back(Token{TokenKind::open_paren, "("}); break;
+      case ')': lexed.tokens.push_back(Token{TokenKind::close_paren, ")"}); break;
+      case ',': lexed.tokens.push_back(Token{TokenKind::comma, ","}); break;
+      default: return invalid("unexpected Kafel character in policy");
+    }
+    ++index;
   }
-  if (index >= list.size()) {
-    return std::unexpected(Error::make(ErrorCode::invalid_argument, "Kafel ALLOW block is unterminated"));
+  return lexed;
+}
+
+class PolicyParser {
+ public:
+  explicit PolicyParser(const Lexed& lexed) : tokens_{lexed.tokens}, defined_{lexed.defined} {}
+
+  auto parse() -> Result<ParsedPolicy> {
+    if (!take_identifier("POLICY")) {
+      return invalid("Kafel policy expected POLICY");
+    }
+    auto name = take_word();
+    if (!name.has_value()) {
+      return invalid("Kafel policy name is missing");
+    }
+    if (!take(TokenKind::open_brace)) {
+      return invalid("Kafel policy block is missing");
+    }
+    ParsedPolicy parsed{};
+    parsed.name = *name;
+    parsed.defined = defined_;
+    auto blocks = parse_blocks(parsed);
+    if (!blocks.has_value()) {
+      return std::unexpected(blocks.error());
+    }
+    if (!take_identifier("USE") || take_word() != name) {
+      return invalid("Kafel USE must reference the declared policy");
+    }
+    if (!take_identifier("DEFAULT")) {
+      return invalid("Kafel policy expected DEFAULT <deny action>");
+    }
+    auto action = parse_action();
+    if (!action.has_value()) {
+      return invalid("Kafel DEFAULT needs a deny action");
+    }
+    if (!is_deny_action(action->name)) {
+      return invalid("Kafel DEFAULT action must deny");
+    }
+    if (index_ != tokens_.size()) {
+      return invalid("trailing tokens after Kafel policy");
+    }
+    parsed.default_action = action->name;
+    return parsed;
   }
-  ++index;
-  if (index >= list.size() || list[index].kind != Token::Kind::close_brace) {
-    return std::unexpected(Error::make(ErrorCode::invalid_argument, "Kafel policy block is unterminated"));
+
+ private:
+  const std::vector<Token>& tokens_;
+  const std::vector<std::string>& defined_;
+  std::size_t index_{0};
+
+  auto peek() const -> const Token* {
+    return index_ < tokens_.size() ? &tokens_[index_] : nullptr;
   }
-  ++index;
-  if (allowed.empty()) {
-    return std::unexpected(Error::make(ErrorCode::invalid_argument, "Kafel ALLOW block is empty"));
+
+  auto take(TokenKind kind) -> bool {
+    const auto* token = peek();
+    if (token == nullptr || token->kind != kind) {
+      return false;
+    }
+    ++index_;
+    return true;
   }
-  if (auto ok = expect_identifier("USE"); !ok.has_value()) {
-    return std::unexpected(ok.error());
+
+  auto take_word() -> std::optional<std::string> {
+    const auto* token = peek();
+    if (token == nullptr || token->kind != TokenKind::identifier) {
+      return std::nullopt;
+    }
+    ++index_;
+    return token->text;
   }
-  if (index >= list.size() || list[index].kind != Token::Kind::identifier ||
-      list[index].text != name) {
-    return std::unexpected(
-        Error::make(ErrorCode::invalid_argument, "Kafel USE must reference the declared policy"));
+
+  auto take_identifier(std::string_view word) -> bool {
+    const auto* token = peek();
+    if (token == nullptr || token->kind != TokenKind::identifier || token->text != word) {
+      return false;
+    }
+    ++index_;
+    return true;
   }
-  ++index;
-  if (auto ok = expect_identifier("DEFAULT"); !ok.has_value()) {
-    return std::unexpected(ok.error());
+
+  auto parse_action() -> std::optional<Action> {
+    auto name = take_word();
+    if (!name.has_value()) {
+      return std::nullopt;
+    }
+    if (*name != "ERRNO") {
+      return Action{*name};
+    }
+    if (!take(TokenKind::open_paren) || peek() == nullptr || peek()->kind != TokenKind::number) {
+      return std::nullopt;
+    }
+    ++index_;
+    if (!take(TokenKind::close_paren)) {
+      return std::nullopt;
+    }
+    return Action{*name};
   }
-  if (index != list.size()) {
-    return std::unexpected(Error::make(ErrorCode::invalid_argument, "trailing tokens after Kafel policy"));
+
+  auto parse_blocks(ParsedPolicy& parsed) -> Result<void> {
+    auto is_first = true;
+    while (!take(TokenKind::close_brace)) {
+      if (!is_first && !take(TokenKind::comma)) {
+        return invalid("Kafel action blocks are separated by commas");
+      }
+      is_first = false;
+      auto action = parse_action();
+      if (!action.has_value()) {
+        return invalid("Kafel action block is missing");
+      }
+      auto* syscalls = &parsed.allowed;
+      if (action->name != "ALLOW") {
+        if (!is_deny_action(action->name)) {
+          return invalid("Kafel action must be ALLOW or a deny action");
+        }
+        syscalls = &parsed.denied;
+      }
+      if (!take(TokenKind::open_brace)) {
+        return invalid("Kafel action block is missing its syscall list");
+      }
+      auto count = std::size_t{0};
+      while (!take(TokenKind::close_brace)) {
+        if (take(TokenKind::comma)) {
+          continue;
+        }
+        auto word = take_word();
+        if (!word.has_value()) {
+          return invalid("Kafel action block contains a malformed entry");
+        }
+        syscalls->push_back(*word);
+        ++count;
+      }
+      if (count == 0) {
+        return invalid("Kafel action block is empty");
+      }
+    }
+    if (parsed.allowed.empty()) {
+      return invalid("Kafel ALLOW block is required");
+    }
+    return {};
   }
-  return name;
+};
+
+auto parse_policy(std::string_view text) -> Result<ParsedPolicy> {
+  if (text.empty() || text.size() > MAX_KAFEL_POLICY_BYTES) {
+    return invalid("Kafel policy must be 1..65536 bytes");
+  }
+  auto lexed = tokenize(text);
+  if (!lexed.has_value()) {
+    return std::unexpected(lexed.error());
+  }
+  return PolicyParser{*lexed}.parse();
+}
+
+}  // namespace
+
+auto validate_kafel_policy(std::string_view text) -> Result<std::string> {
+  auto parsed = parse_policy(text);
+  if (!parsed.has_value()) {
+    return std::unexpected(parsed.error());
+  }
+  return parsed->name;
 }
 
 auto load_kafel_policy(const std::filesystem::path& directory, std::string_view filename)
     -> Result<KafelPolicy> {
   if (filename.empty() || filename.find('/') != std::string_view::npos ||
       filename.find('\\') != std::string_view::npos || filename == "." || filename == "..") {
-    return std::unexpected(Error::make(ErrorCode::invalid_argument,
-                                       "Kafel policy file name must be a single file name"));
+    return invalid("Kafel policy file name must be a single file name");
   }
   const auto path = directory / std::string{filename};
   auto stream = std::ifstream{path, std::ios::binary};
@@ -186,58 +332,26 @@ auto load_kafel_policy(const std::filesystem::path& directory, std::string_view 
       text.append(buffer.data(), static_cast<std::size_t>(count));
     }
     if (text.size() > MAX_KAFEL_POLICY_BYTES) {
-      return std::unexpected(
-          Error::make(ErrorCode::invalid_argument, "Kafel policy exceeds 64 KiB"));
+      return invalid("Kafel policy exceeds 64 KiB");
     }
   }
-  auto name = validate_kafel_policy(text);
-  if (!name.has_value()) {
-    return std::unexpected(Error::make(ErrorCode::invalid_argument,
-                                       path.string() + ": " + name.error().message));
+  auto parsed = parse_policy(text);
+  if (!parsed.has_value()) {
+    return invalid(path.string() + ": " + parsed.error().message);
   }
-  auto tokens = tokenize(text);
-  auto policy = KafelPolicy{.name = *name, .filename = std::string{filename}, .allowed_syscalls = {}, .text = text};
-  if (tokens.has_value()) {
-    auto in_allow = false;
-    for (const auto& token : *tokens) {
-      if (token.kind == Token::Kind::identifier && token.text == "ALLOW") {
-        in_allow = true;
-        continue;
-      }
-      if (in_allow && token.kind == Token::Kind::identifier && token.text != "USE") {
-        policy.allowed_syscalls.push_back(token.text);
-      }
-      if (in_allow && token.kind == Token::Kind::close_brace) {
-        break;
-      }
-    }
-  }
-  return policy;
+  return KafelPolicy{.name = parsed->name,
+                     .filename = std::string{filename},
+                     .allowed_syscalls = parsed->allowed,
+                     .text = std::move(text)};
 }
 
 auto kafel_permits(std::string_view text, std::string_view syscall) -> bool {
-  auto tokens = tokenize(text);
-  if (!tokens.has_value()) {
+  auto parsed = parse_policy(text);
+  if (!parsed.has_value()) {
     return false;
   }
-  auto inside_allow = false;
-  auto depth = 0;
-  for (const auto& token : *tokens) {
-    if (token.kind == Token::Kind::identifier && token.text == "ALLOW") {
-      inside_allow = true;
-      continue;
-    }
-    if (!inside_allow) {
-      continue;
-    }
-    if (token.kind == Token::Kind::open_brace) {
-      ++depth;
-    } else if (token.kind == Token::Kind::close_brace) {
-      if (depth == 0) {
-        break;
-      }
-      --depth;
-    } else if (token.kind == Token::Kind::identifier && token.text == syscall) {
+  for (const auto& allowed : parsed->allowed) {
+    if (allowed == syscall) {
       return true;
     }
   }
@@ -245,23 +359,12 @@ auto kafel_permits(std::string_view text, std::string_view syscall) -> bool {
 }
 
 auto kafel_forbids_network(std::string_view text) -> bool {
-  auto tokens = tokenize(text);
-  if (!tokens.has_value()) {
+  auto parsed = parse_policy(text);
+  if (!parsed.has_value()) {
     return false;
   }
-  auto inside_allow = false;
-  for (const auto& token : *tokens) {
-    if (token.kind == Token::Kind::identifier && token.text == "ALLOW") {
-      inside_allow = true;
-      continue;
-    }
-    if (!inside_allow) {
-      continue;
-    }
-    if (token.kind == Token::Kind::close_brace) {
-      break;
-    }
-    if (token.kind == Token::Kind::identifier && is_network_syscall(token.text)) {
+  for (const auto& allowed : parsed->allowed) {
+    if (is_network_egress_syscall(allowed)) {
       return false;
     }
   }

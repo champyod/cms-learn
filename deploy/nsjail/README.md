@@ -7,7 +7,7 @@ inside its own `nsjail` sandbox. This directory is the declarative half of that 
 | File | Purpose |
 |---|---|
 | `languages.json` | Manifest of the ten polyglot profiles (`C17`, `C++11/14/17/20/23`, `Python 3` CPython and PyPy 3, `Java LTS`, `Rust`), compile/run argv templates, per-phase Kafel policy file names, and the separate checker/interactor program profiles. |
-| `kafel/*.kafel` | Per-language, per-phase Kafel seccomp-BPF allowlists. Every policy is default-deny (`USE <policy> DEFAULT`) and omits network, mount, namespace, ptrace, and credential syscalls. |
+| `kafel/*.kafel` | Per-language, per-phase Kafel seccomp-BPF allowlists. Every policy is default-deny (`USE <policy>` plus a `DEFAULT KILL` or `DEFAULT KILL_PROCESS` action) and its ALLOW block omits network egress, mount, namespace, ptrace, and credential syscalls. The Java policies return `EPERM` for `socket`, `connect` and `setsockopt` from an explicit `ERRNO(1)` deny block; `socketpair` and `recvfrom` appear only for AF_UNIX runtime IPC (Java run, rust compile). |
 | `README.md` | This contract and the host prerequisites the live sandbox proof needs. |
 
 ## Profile contract
@@ -69,7 +69,7 @@ implemented.
 | Component | Pinned target | Licence | Notes |
 |---|---|---|---|
 | `nsjail` | v3.4 | Apache-2.0 | Deployment path `/usr/sbin/nsjail`; worker requires an absolute path and checks executability at startup. |
-| Kafel policy language | bundled with nsjail v3.4 | Apache-2.0 | Policies live in `kafel/`; each is default-deny `POLICY ... ALLOW { ... } USE ... DEFAULT`. |
+| Kafel policy language | bundled with nsjail v3.4 | Apache-2.0 | Policies live in `kafel/`; each is default-deny `POLICY ... { ALLOW { ... } } USE ... DEFAULT <deny action>`. Syscall numbers the bundled Kafel table predates (`statx`, `rseq`, `clone3`, `faccessat2` on x86_64) are declared with `#define` above the policy. The Java policies return `EPERM` for `socket`, `connect` and `setsockopt` so the JVM's optional probes do not kill it, and default to `KILL_PROCESS` because plain `KILL` ends only the calling thread. `socketpair` and `recvfrom` are allowed only where a runtime's AF_UNIX IPC needs them; `socket` and `connect` stay denied. |
 | cgroups v2 | Linux kernel interface | n/a | `cpu.stat`, `memory.peak`, `memory.events`; delegated root configured at runtime. |
 
 These versions and licences are the figures to enter in `docs/dependencies.md` (see docs/dependencies.md).
@@ -90,6 +90,12 @@ requires a host that provides all of the following, none of which is present in 
    `java`, `rustc`), plus the task's `testlib.h` checker and interactor binaries.
 5. The `cms.v1` judge event/job NATS subjects (`CMS_JUDGE_JOBS`, `CMS_JUDGE_EVENTS`) and a
    SHA-256-verified object-store reader for source and task bundles.
+
+The rendered configurations drop the environment (`keep_env: false`) and set only `PATH`,
+`TMPDIR=<workdir>` and `HOME=<workdir>`, so `gcc`/`collect2` find `ld`, `rustc` finds `cc` and a writable
+temporary directory, and Python's `site` does not look the user up through nscd. `rlimit_as` and
+`rlimit_fsize` are rendered in MiB (nsjail's unit) and `rlimit_nproc_type: VALUE` makes the process cap
+effective.
 
 Until these exist on the runner, live sandbox execution is host-blocked; the generated
 configurations are covered by unit tests and are not claimed as live-proven.

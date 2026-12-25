@@ -42,6 +42,7 @@ fn mode_mle() -> i32 {
         block[index] = (index & 0xff) as u8;
         index += 4096;
     }
+    std::hint::black_box(&block);
     println!("ALLOCATED");
     0
 }

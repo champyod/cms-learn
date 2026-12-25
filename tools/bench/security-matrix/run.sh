@@ -2,9 +2,10 @@
 # The five-language nsjail + Kafel security matrix.
 #
 # Always runs the static contract (tools/bench/security-matrix/check.ts): five families x five attacks,
-# default-deny Kafel policies that omit network, escape, ptrace and symlink syscalls, and rendered
-# nsjail configs that keep clone_newnet, a read-only rootfs, a bounded /work scratch, rlimits and
-# cgroup v2 caps. With --static-only it stops there and exits 0 or 1.
+# default-deny Kafel policies that never allow network egress, escape, ptrace or symlink syscalls, and
+# rendered nsjail configs that keep clone_newnet, a read-only rootfs, a bounded /work scratch, MiB
+# rlimits enforced under the VALUE type, a toolchain PATH/TMPDIR/HOME and cgroup v2 caps. With
+# --static-only it stops there and exits 0 or 1.
 #
 # Without --static-only it then runs every cell live (tools/bench/security-matrix/live.ts). A runner
 # without nsjail, cgroup v2, user namespaces or the five toolchains exits 77 with the exact missing

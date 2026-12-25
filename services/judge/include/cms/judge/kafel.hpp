@@ -20,7 +20,8 @@ struct KafelPolicy {
   std::string text;
 };
 
-/// @brief Validates a default-deny Kafel policy of the form `POLICY n { ALLOW { ... } } USE n DEFAULT`.
+/// @brief Validates a default-deny Kafel policy of the form `POLICY n { ERRNO(1) { ... }, ALLOW { ... } } USE n DEFAULT <deny action>`.
+/// The policy may start with `#define NAME NUMBER` lines for syscalls the bundled Kafel table predates.
 /// @param text Policy source.
 /// @return Policy name or `invalid_argument` naming the syntax fault.
 [[nodiscard]] auto validate_kafel_policy(std::string_view text) -> Result<std::string>;
@@ -38,9 +39,10 @@ struct KafelPolicy {
 /// @return True when the syscall is allowed; malformed policies yield false.
 [[nodiscard]] auto kafel_permits(std::string_view text, std::string_view syscall) -> bool;
 
-/// @brief Reports whether the policy omits every network syscall.
+/// @brief Reports whether the policy omits every network egress syscall.
 /// @param text Valid policy source.
-/// @return True when the allowlist contains no socket, connect, bind, listen, accept, or send/recv family call.
+/// @return True when the allowlist contains no socket, connect, bind, listen, accept, or send family
+/// call. AF_UNIX `socketpair` and `recvfrom` are IPC primitives a runtime needs and do not count.
 [[nodiscard]] auto kafel_forbids_network(std::string_view text) -> bool;
 
 }  // namespace cms::judge::nsjail

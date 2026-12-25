@@ -18,12 +18,14 @@
 \set ON_ERROR_STOP on
 
 -- Frozen single-database plan template roles (NOLOGIN): deploy/schema and deploy/plan grant to these
--- names, so a scratch plan template applies against a fresh cluster. They cannot connect and hold no
+-- names, so a scratch plan template applies against a fresh cluster. All six cannot connect and hold no
 -- login credential; the per-service cms_*_app roles below are the runtime identities.
 CREATE ROLE cmslearn_app NOLOGIN;
 CREATE ROLE cmslearn_judge NOLOGIN;
 CREATE ROLE cmslearn_certifier NOLOGIN;
 CREATE ROLE cmslearn_generator NOLOGIN;
+CREATE ROLE cmslearn_backup NOLOGIN;
+CREATE ROLE cmslearn_migrate NOLOGIN;
 
 -- Migrator roles (DDL owners used only by dbmate during controlled migration windows).
 CREATE ROLE cms_auth_migrator WITH LOGIN PASSWORD :'auth_migrator_password' CONNECTION LIMIT 2 NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;

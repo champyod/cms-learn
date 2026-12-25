@@ -394,14 +394,30 @@ void test_kafel_and_manifest() {
              !kafel_permits(interactor->text, "clone") && kafel_forbids_network(interactor->text),
          "interactor policy covers two-pipe polling and forbids clone/network");
 
-  expect(!validate_kafel_policy("POLICY p { ALLOW { socket, read } } USE p DEFAULT").has_value() ||
-             kafel_forbids_network("POLICY p { ALLOW { socket, read } } USE p DEFAULT") == false,
+  expect(validate_kafel_policy("POLICY p { ALLOW { read } } USE p DEFAULT KILL").has_value(),
+         "default-deny policy with a KILL default accepted");
+  expect(validate_kafel_policy("#define clone3 435\nPOLICY p { ALLOW { clone3, read } } USE p DEFAULT KILL_PROCESS")
+             .has_value(),
+         "a #define for a syscall the bundled Kafel table predates is accepted");
+  const auto denied = std::string_view{"POLICY p { ERRNO(1) { socket, connect }, ALLOW { read } } USE p DEFAULT KILL"};
+  expect(validate_kafel_policy(denied).has_value() && kafel_permits(denied, "read") &&
+             !kafel_permits(denied, "socket") && kafel_forbids_network(denied),
+         "a deny block keeps socket out of the allowlist");
+  expect(!kafel_forbids_network("POLICY p { ALLOW { socket, read } } USE p DEFAULT KILL"),
          "socket in allowlist is detected");
   expect(!validate_kafel_policy("").has_value(), "empty policy rejected");
-  expect(!validate_kafel_policy("POLICY p { ALLOW { } } USE p DEFAULT").has_value(),
+  expect(!validate_kafel_policy("POLICY p { ALLOW { } } USE p DEFAULT KILL").has_value(),
          "empty ALLOW block rejected");
-  expect(!validate_kafel_policy("POLICY p { ALLOW { read } } USE q DEFAULT").has_value(),
+  expect(!validate_kafel_policy("POLICY p { ALLOW { read } } USE q DEFAULT KILL").has_value(),
          "USE must match declared policy");
+  expect(!validate_kafel_policy("POLICY p { ALLOW { read } } USE p DEFAULT").has_value(),
+         "DEFAULT without an action rejected");
+  expect(!validate_kafel_policy("POLICY p { ALLOW { read } } USE p DEFAULT ALLOW").has_value(),
+         "DEFAULT ALLOW rejected");
+  expect(!validate_kafel_policy("POLICY p { ALLOW { read } } USE p DEFAULT KILL extra").has_value(),
+         "trailing tokens after the DEFAULT action rejected");
+  expect(validate_kafel_policy("POLICY p { ALLOW { read } } USE p DEFAULT KILL\n").has_value(),
+         "a trailing newline is accepted");
   expect(!parse_polyglot_manifest("{\"schema_version\": 2}").has_value(),
          "manifest rejects wrong schema version");
   expect(!parse_polyglot_manifest("{duplicate: 1}").has_value(),
@@ -442,11 +458,12 @@ void test_nsjail_sandbox() {
            "rootfs bind is read-only");
     expect(config->find("dst: \"/work\" is_bind: true rw: true") != std::string::npos,
            "scratch mount is the only writable mount");
-    expect(config->find("rlimit_as: ") != std::string::npos &&
-               config->find("rlimit_nproc: 32") != std::string::npos &&
-               config->find("rlimit_fsize: ") != std::string::npos &&
-               config->find("rlimit_nofile: 64") != std::string::npos,
-           "RLIMIT_AS/NPROC/FSIZE/NOFILE are present");
+    expect(config->find("rlimit_as: 512\n") != std::string::npos &&
+               config->find("rlimit_nproc: 32\n") != std::string::npos &&
+               config->find("rlimit_nproc_type: VALUE\n") != std::string::npos &&
+               config->find("rlimit_fsize: 64\n") != std::string::npos &&
+               config->find("rlimit_nofile: 64\n") != std::string::npos,
+           "RLIMIT_AS/NPROC/FSIZE/NOFILE are rendered in nsjail's units and rlimit_nproc is enforced");
     expect(config->find("use_cgroupv2: true") != std::string::npos &&
                config->find("cgroup_mem_max: ") != std::string::npos &&
                config->find("cgroup_pids_max: ") != std::string::npos,
@@ -455,6 +472,10 @@ void test_nsjail_sandbox() {
            "Kafel seccomp policy is embedded");
     expect(config->find("time_limit: 2") != std::string::npos, "wall clock limit rendered");
     expect(config->find("keep_env: false") != std::string::npos, "environment is not inherited");
+    expect(config->find("envar: \"PATH=/usr/local/bin:/usr/bin:/bin\"") != std::string::npos &&
+               config->find("envar: \"TMPDIR=/work\"") != std::string::npos &&
+               config->find("envar: \"HOME=/work\"") != std::string::npos,
+           "toolchains get PATH, TMPDIR and HOME while no other environment is inherited");
     expect(config->find("clone_newuser: true") != std::string::npos &&
                config->find("uidmap { inside_id: \"99999\" outside_id: \"\" count: 1 }") !=
                    std::string::npos &&
@@ -474,7 +495,7 @@ void test_nsjail_sandbox() {
   bad.network_isolated = false;
   expect(!render_nsjail_config(bad).has_value(), "network_isolated=false rejected");
   bad = spec;
-  bad.kafel_policy = "POLICY p { ALLOW { read, socket, connect } } USE p DEFAULT";
+  bad.kafel_policy = "POLICY p { ALLOW { read, socket, connect } } USE p DEFAULT KILL";
   expect(!render_nsjail_config(bad).has_value(), "Kafel policy with network syscall rejected");
   bad = spec;
   bad.extra_mounts.push_back(MountSpec{.source = "/data", .target = "/data", .read_only = false});

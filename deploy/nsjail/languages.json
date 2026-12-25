@@ -98,8 +98,8 @@
       "kind": "jvm",
       "source_filename": "Main.java",
       "binary_name": "Main.class",
-      "compile_argv": ["javac", "-encoding", "UTF-8", "-d", "{workdir}", "{source}"],
-      "run_argv": ["java", "-XX:+UseSerialGC", "-XX:ActiveProcessorCount=1", "-cp", "{workdir}", "Main"],
+      "compile_argv": ["javac", "-J-XX:+UseSerialGC", "-J-Xshare:off", "-J-Xmx192m", "-J-Xss512k", "-J-XX:-UseCompressedClassPointers", "-J-XX:ReservedCodeCacheSize=32m", "-encoding", "UTF-8", "-d", "{workdir}", "{source}"],
+      "run_argv": ["java", "-XX:+UseSerialGC", "-XX:ActiveProcessorCount=1", "-XX:TieredStopAtLevel=1", "-XX:CICompilerCount=1", "-Xshare:off", "-Xmx64m", "-Xss512k", "-XX:-UseCompressedClassPointers", "-XX:ReservedCodeCacheSize=16m", "-XX:MaxDirectMemorySize=16m", "-XX:-UsePerfData", "-cp", "{workdir}", "Main"],
       "kafel_compile": "java.compile.kafel",
       "kafel_run": "java.run.kafel"
     },
