@@ -10,6 +10,8 @@
 # Without --static-only it then runs every cell live (tools/bench/security-matrix/live.ts). A runner
 # without nsjail, cgroup v2, user namespaces or the five toolchains exits 77 with the exact missing
 # prerequisites: a blocked run is neither a pass nor a failure, and --require-all turns it into exit 1.
+# On a GitHub-hosted runner the live half runs through ci-runner.sh, inside an ephemeral
+# `--privileged --cgroupns=host` container built from the pinned toolchain/nsjail recipe.
 set -uo pipefail
 
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

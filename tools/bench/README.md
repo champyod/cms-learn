@@ -56,11 +56,16 @@ bun tools/falsify/runner.ts deploy
 
 ## CI behaviour for the live proof
 
-- The live security matrix runs in its own `live-security-matrix` job. Its runner is selected by the
-  repository variable `CMS_LIVE_MATRIX_RUNNER` (default `ubuntu-latest`). A host without nsjail v3.4,
-  cgroup v2 and the five toolchains exits 77, which the job turns into an explicit
+- The live security matrix runs in its own `live-security-matrix` job. On a GitHub-hosted runner (the
+  default `ubuntu-latest`) the job runs `tools/bench/security-matrix/ci-runner.sh`: it builds the pinned
+  runner image (GCC 16.2.0 base by digest from `deploy/runner/Dockerfile`, the five toolchains, nsjail 3.4
+  at its commit-pinned source with the bundled Kafel, and bun 1.3.14) and runs
+  `tools/bench/security-matrix/run.sh` inside an ephemeral `docker run --privileged --cgroupns=host`
+  container, because the hosted runner has no nsjail and no delegated cgroup v2 hierarchy. When the
+  repository variable `CMS_LIVE_MATRIX_RUNNER` selects a self-hosted nsjail-capable runner, the job runs
+  `run.sh` natively on that host instead. Either path turns exit 77 into an explicit
   `::error::security matrix BLOCKED (not pass)` and exit 1 — a missing prerequisite is never greenwashed
-  into a skipped success. Point `CMS_LIVE_MATRIX_RUNNER` at a self-hosted nsjail-capable runner to pass.
+  into a skipped success.
 - The k6 load/soak benchmark stays operator-run against a deployed stack (pinned k6 2.4.0 plus
   `BASE_URL`, `TOKEN`, `TASK_ID`); CI prints that prerequisite as a notice while the static threshold
   contract and its falsifier run on every push.
@@ -69,7 +74,7 @@ bun tools/falsify/runner.ts deploy
 
 | Piece | Prerequisite absent on the current build runner |
 |---|---|
-| security matrix live cells | `nsjail` v3.4 (or `NSJAIL_BIN`), writable cgroup v2 (cpu/memory/pids), unprivileged user namespaces (`unshare -Urn`), `gcc`/`g++`/`python3`/`javac`+`java`/`rustc` |
+| security matrix live cells | `nsjail` v3.4 (or `NSJAIL_BIN`), writable cgroup v2 (cpu/memory/pids), unprivileged user namespaces (`unshare -Urn`), `gcc`/`g++`/`python3`/`javac`+`java`/`rustc`; hosted runners get them from `ci-runner.sh`'s `--privileged --cgroupns=host` container, otherwise point `CMS_LIVE_MATRIX_RUNNER` at a self-hosted runner |
 | k6 benchmarks | the pinned k6 2.4.0 CLI and a running deployment (`BASE_URL`, `TOKEN`, `TASK_ID`) |
 | mTLS / Valkey / NATS / Garage live drivers | docker with registry access (or locally loaded pinned images) and `openssl`; PostgreSQL also needs the pinned postgres image or server binaries; none are counted as passed without them |
 

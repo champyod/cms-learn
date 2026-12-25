@@ -225,12 +225,15 @@ jobs:
           name: trivy-sbom
           path: build/sbom/
 
-  # The live 5-language nsjail + Kafel security matrix needs host privileges a GitHub-hosted runner does not
-  # carry: nsjail v3.4, a cgroup v2 hierarchy (cpu, memory, pids), unprivileged user namespaces and the five
-  # toolchains (gcc, g++, python3, javac/java, rustc). Point the repository variable CMS_LIVE_MATRIX_RUNNER at
-  # a clearly-labelled self-hosted nsjail-capable runner to run it green. On the default ubuntu-latest runner
-  # the step fails with an explicit ::error:: BLOCKED (not pass) and exit 1: a missing prerequisite is never
-  # greenwashed into a skipped success.
+  # The live 5-language nsjail + Kafel security matrix needs nsjail v3.4, a writable cgroup v2 hierarchy
+  # (cpu, memory, pids), unprivileged user namespaces and the five toolchains (gcc, g++, python3,
+  # javac/java, rustc). A GitHub-hosted runner carries none of them, so the job builds
+  # tools/bench/security-matrix/ci-runner.sh's pinned runner image (GCC 16.2.0 base by digest, the five
+  # toolchains, nsjail 3.4 at its commit-pinned source, bun 1.3.14) and runs the matrix inside an ephemeral
+  # `docker run --privileged --cgroupns=host` container. Point the repository variable
+  # CMS_LIVE_MATRIX_RUNNER at a clearly-labelled self-hosted nsjail-capable runner to run run.sh natively on
+  # that host instead. Either path fails with an explicit ::error:: BLOCKED (not pass) and exit 1 on exit
+  # 77: a missing prerequisite is never greenwashed into a skipped success.
   live-security-matrix:
     name: live security matrix (nsjail-capable runner)
     runs-on: ${{ vars.CMS_LIVE_MATRIX_RUNNER || 'ubuntu-latest' }}
@@ -247,14 +250,20 @@ jobs:
       - name: live security matrix — BLOCKED fails, never greenwashed
         env:
           RUNNER_NAME: ${{ runner.name }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
           echo "live security matrix required host: nsjail v3.4 (or NSJAIL_BIN), cgroup v2 cpu/memory/pids, unprivileged user namespaces, gcc/g++/python3/javac/java/rustc"
           set +e
-          bash tools/bench/security-matrix/run.sh
+          if [ "${RUNNER_ENVIRONMENT}" = "github-hosted" ]; then
+            echo "GitHub-hosted runner: building tools/bench/security-matrix/ci-runner.sh and running the matrix in an ephemeral privileged container"
+            bash tools/bench/security-matrix/ci-runner.sh
+          else
+            bash tools/bench/security-matrix/run.sh
+          fi
           rc=$?
           set -e
           if [ "$rc" -eq 77 ]; then
-            echo "::error::security matrix BLOCKED (not pass): runner '${RUNNER_NAME}' lacks nsjail/cgroup v2/userns or the five toolchains; set repository variable CMS_LIVE_MATRIX_RUNNER to a self-hosted nsjail-capable runner to satisfy the proof bar"
+            echo "::error::security matrix BLOCKED (not pass): runner '${RUNNER_NAME}' lacks nsjail/cgroup v2/userns, the five toolchains or a startable privileged container (GitHub-hosted runners use tools/bench/security-matrix/ci-runner.sh); set repository variable CMS_LIVE_MATRIX_RUNNER to a self-hosted nsjail-capable runner to run run.sh natively"
             exit 1
           fi
           exit "$rc"
