@@ -14,6 +14,22 @@ export const SUPPLY_CHAIN_GATE: Gate = {
       expect: { status: "zero" },
     },
     {
+      name: "non-product-cache-dockerfiles-ignored",
+      plant: [
+        {
+          kind: "write",
+          path: ".vcpkg-root/ports/windows/Dockerfile",
+          content: "FROM mcr.microsoft.com/windows/servercore:ltsc2022\n",
+        },
+        {
+          kind: "write",
+          path: ".cache/tools/Dockerfile",
+          content: "FROM mcr.microsoft.com/windows/nanoserver:ltsc2022\n",
+        },
+      ],
+      expect: { status: "zero" },
+    },
+    {
       name: "compose-image-unpinned",
       plant: [
         {

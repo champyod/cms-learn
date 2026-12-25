@@ -55,12 +55,45 @@ status=$?
 set -e
 [ "$status" -eq 2 ] || fail "the worker started without configuration (exit $status)"
 # The model is the operator's record, so its four keys are gone from the configuration surface: the refusal names the
-# nine that remain, and an operator's first instruction is the page rather than an export.
-for key in CMSLEARN_DATABASE_URL CMSLEARN_CERTIFIER_DATABASE_URL CMSLEARN_S3_ENDPOINT CMSLEARN_CONTENT_ROOT CMSLEARN_COMMIT; do
+# nine REQUIRED_KEYS in generator/src/config.cpp, and an operator's first instruction is the page rather than an export.
+required_keys=(
+  CMSLEARN_DATABASE_URL
+  CMSLEARN_S3_ENDPOINT
+  CMSLEARN_S3_REGION
+  CMSLEARN_S3_BUCKET
+  CMSLEARN_S3_ACCESS_KEY_ID
+  CMSLEARN_S3_SECRET_ACCESS_KEY
+  CMSLEARN_CONTENT_ROOT
+  CMSLEARN_COMMIT
+  CMSLEARN_SEAL_KEY
+)
+for key in "${required_keys[@]}"; do
   printf '%s' "$refusal" | grep -q "$key" || fail "the refusal does not name $key: $refusal"
 done
-printf '%s' "$refusal" | grep -q "secret" && fail "the refusal printed a value"
+printf '%s' "$refusal" | grep -q '=' && fail "the refusal printed a value"
 note "the worker refuses to start and names every missing key, printing no value"
+
+# A partially configured worker refuses the one key it lacks and prints none of the values it was given.
+sentinel="sentinel-value-that-must-not-be-printed"
+set +e
+partial="$(env -i \
+  CMSLEARN_DATABASE_URL="postgres://$sentinel" \
+  CMSLEARN_S3_ENDPOINT="https://$sentinel.invalid" \
+  CMSLEARN_S3_REGION="$sentinel" \
+  CMSLEARN_S3_BUCKET="$sentinel" \
+  CMSLEARN_S3_ACCESS_KEY_ID="$sentinel" \
+  CMSLEARN_S3_SECRET_ACCESS_KEY="$sentinel" \
+  CMSLEARN_CONTENT_ROOT="/$sentinel" \
+  CMSLEARN_COMMIT="$sentinel" \
+  "$worker" --check 2>&1)"
+partial_status=$?
+set -e
+[ "$partial_status" -eq 2 ] || fail "the worker accepted a configuration missing CMSLEARN_SEAL_KEY (exit $partial_status)"
+printf '%s' "$partial" | grep -q "CMSLEARN_SEAL_KEY" || fail "the partial refusal does not name CMSLEARN_SEAL_KEY: $partial"
+if printf '%s' "$partial" | grep -q "$sentinel"; then
+  fail "the refusal printed a configuration value"
+fi
+note "a partial configuration is refused naming the missing key, without printing any supplied value"
 
 # ── 4. the worker's role cannot publish or verify ───────────────────────────────────────────────
 port=$((64800 + (RANDOM % 80)))
@@ -74,7 +107,11 @@ done
 pg_cluster_prepare "$work" || fail "the cluster cannot be handed to the postgres user"
 pg_cluster_init "$work" >/dev/null 2>&1 || fail "initdb failed"
 pg_cluster_start "$work" "$port" "$work/pg.log" >/dev/null 2>&1 || fail "the scratch cluster did not start"
-psql -X -h "$work" -p "$port" -U postgres -q -f "$repo/deploy/postgres/roles.sql" >/dev/null 2>&1
+roles_script="$work/roles-bootstrap.sql"
+pg_cluster_roles_script "$repo/deploy/postgres/roles.sql" "$roles_script"
+psql -X -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$roles_script" >/dev/null 2>&1 \
+  || fail "deploy/postgres/roles.sql failed"
+rm -f "$roles_script"
 createdb -h "$work" -p "$port" -U postgres pipeline_gate >/dev/null 2>&1
 PGHOST="$work" PGPORT="$port" PGDATABASE=pipeline_gate PGUSER=postgres \
   bash "$repo/tools/apply-plan.sh" >/dev/null 2>&1 || fail "the schema did not apply"

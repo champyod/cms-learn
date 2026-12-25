@@ -7,7 +7,8 @@ const SPDX = "cms-learn.spdx.json";
 const IMAGE_LINE = /^\s+image:\s+(\S+)\s*$/gm;
 const FROM_LINE = /^\s*FROM\s+(\S+)(?:\s+AS\s+\S+)?\s*$/gim;
 const IMAGE_REF = /^([^@]+?)(?::([^:@]+))?(@sha256:[0-9a-f]{64})?$/;
-const SKIPPED_DIRS = new Set([".git", "node_modules", "build"]);
+// Caches that can sit inside the tree (the gate container's vcpkg checkout, tool caches) are not product images.
+const SKIPPED_DIRS = new Set([".git", "node_modules", "build", ".vcpkg-root", ".cache"]);
 
 export interface PinArtifact {
   name: string;

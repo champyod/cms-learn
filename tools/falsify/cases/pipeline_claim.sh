@@ -25,7 +25,7 @@ trap cleanup EXIT
 
 # ── the statement the product sends ──────────────────────────────────────────────────────────────
 claim="$work/claim.sql"
-awk '/R"claim\(/{inside=1; next} /\)claim";/{inside=0} inside' "$root/generator/src/claim.cpp" >"$claim"
+awk '/R"claim\(/{inside=1; next} inside && /\)claim";/{inside=0; exit} inside' "$root/generator/src/claim.cpp" >"$claim"
 [ -s "$claim" ] || fail "generator/src/claim.cpp holds no claim statement to prove"
 grep -q 'UPDATE generation_jobs' "$claim" ||
   fail "the statement in generator/src/claim.cpp does not update generation_jobs"
@@ -39,7 +39,11 @@ done
 pg_cluster_prepare "$work" >/dev/null || fail "the cluster cannot be handed to the postgres user"
 pg_cluster_init "$work" >/dev/null 2>&1 || fail "initdb failed"
 pg_cluster_start "$work" "$port" "$work/pg.log" >/dev/null 2>&1 || fail "the scratch cluster did not start"
-psql -X -h "$work" -p "$port" -U postgres -q -f "$root/deploy/postgres/roles.sql" >/dev/null 2>&1
+roles_script="$work/roles-bootstrap.sql"
+pg_cluster_roles_script "$root/deploy/postgres/roles.sql" "$roles_script"
+psql -X -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$roles_script" >/dev/null 2>&1 \
+  || fail "deploy/postgres/roles.sql failed"
+rm -f "$roles_script"
 createdb -h "$work" -p "$port" -U postgres claim_proof >/dev/null 2>&1
 PGHOST="$work" PGPORT="$port" PGDATABASE=claim_proof PGUSER=postgres \
   bash "$root/tools/apply-plan.sh" >/dev/null 2>&1 || fail "the schema did not apply"
