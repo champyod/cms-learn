@@ -169,11 +169,16 @@ auto convert_ecdsa_signature(std::span<const std::uint8_t> raw) -> Result<std::v
   std::unique_ptr<ECDSA_SIG, EcdsaSigDeleter> sig(ECDSA_SIG_new());
   std::unique_ptr<BIGNUM, BnDeleter> r(BN_bin2bn(raw.data(), 32, nullptr));
   std::unique_ptr<BIGNUM, BnDeleter> s(BN_bin2bn(raw.data() + 32, 32, nullptr));
-  if (!sig || !r || !s || ECDSA_SIG_set0(sig.get(), r.get(), s.get()) != 1) {
+  if (!sig || !r || !s) {
     return std::unexpected(Error::make(ErrorCode::internal, "failed to convert ECDSA signature"));
   }
-  r.release();
-  s.release();
+  BIGNUM* raw_r = r.release();
+  BIGNUM* raw_s = s.release();
+  if (ECDSA_SIG_set0(sig.get(), raw_r, raw_s) != 1) {
+    BN_free(raw_r);
+    BN_free(raw_s);
+    return std::unexpected(Error::make(ErrorCode::internal, "failed to convert ECDSA signature"));
+  }
   const int len = i2d_ECDSA_SIG(sig.get(), nullptr);
   if (len <= 0) {
     return std::unexpected(Error::make(ErrorCode::internal, "failed to size ECDSA signature"));

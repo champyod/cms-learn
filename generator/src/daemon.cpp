@@ -368,7 +368,7 @@ void GeneratorDaemon::dispatch_job(WireMessage message) {
             decoded.error().message);
     return;
   }
-  const auto command = *decoded;
+  const auto& command = *decoded;
   if (command.job_id <= 0 || command.task_id.empty() || command.task_version <= 0 ||
       command.deadline_unix_ms <= 0) {
     discard(GENERATOR_JOB_STREAM, GENERATOR_DLQ_SUBJECT, GENERATOR_JOB_PROTO_TYPE,
@@ -526,12 +526,12 @@ void GeneratorDaemon::dispatch_job(WireMessage message) {
   }
   const auto deadline = command.deadline_unix_ms;
   std::thread([this, child = std::move(*child), active, message = std::move(message), deadline]() mutable {
-    supervise(std::move(child), std::move(active), std::move(message), deadline);
+    supervise(std::move(child), active, message, deadline);
   }).detach();
 }
 
-void GeneratorDaemon::supervise(ChildProcess child, std::shared_ptr<ActiveJob> active,
-                                WireMessage message, std::int64_t deadline_unix_ms) {
+void GeneratorDaemon::supervise(ChildProcess child, const std::shared_ptr<ActiveJob>& active,
+                                const WireMessage& message, std::int64_t deadline_unix_ms) {
   auto deadline = std::optional<std::chrono::steady_clock::time_point>{};
   if (deadline_unix_ms > 0) {
     const auto remaining = deadline_unix_ms - now_ms();
@@ -559,10 +559,7 @@ void GeneratorDaemon::supervise(ChildProcess child, std::shared_ptr<ActiveJob> a
     if (should_terminate && !term_started.has_value()) {
       (void)child.send_group(SIGTERM);
       term_started = now;
-      if (is_deadline && !deadline_failed && !active->cancel_requested.load()) {
-        (void)state_.fail_job(active->job_id);
-        deadline_failed = true;
-      } else if (shutdown_failed && !active->cancel_requested.load() && !deadline_failed) {
+      if ((is_deadline || shutdown_failed) && !active->cancel_requested.load() && !deadline_failed) {
         (void)state_.fail_job(active->job_id);
         deadline_failed = true;
       }
@@ -642,7 +639,7 @@ void GeneratorDaemon::handle_cancel(const WireMessage& message, MessageStream& s
     finish(decoded.error().message, true);
     return;
   }
-  const auto command = *decoded;
+  const auto& command = *decoded;
   if (command.job_id <= 0) {
     finish("GeneratorCancelCommand needs a positive job id", true);
     return;

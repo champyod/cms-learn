@@ -3,8 +3,8 @@
 namespace {
 
 struct SandboxTestOptOut {
-  SandboxTestOptOut() {
-    ::setenv("CMSLEARN_SANDBOX_ALLOW_BASELINE_WITHOUT_NSJAIL", "1", 1);
+  SandboxTestOptOut() noexcept {
+    (void)::setenv("CMSLEARN_SANDBOX_ALLOW_BASELINE_WITHOUT_NSJAIL", "1", 1);
   }
 };
 

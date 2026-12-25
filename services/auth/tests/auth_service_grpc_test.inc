@@ -42,8 +42,9 @@ void attach_metadata(grpc::ClientContext& context, const std::string& assertion)
 
 }  // namespace
 
-void run_grpc_tests(std::shared_ptr<cms::db::PgPool> pool, cms::auth::AuthServiceConfig& config,
-                    const std::string& principal_id, const std::string& email) {
+void run_grpc_tests(const std::shared_ptr<cms::db::PgPool>& pool,
+                    cms::auth::AuthServiceConfig& config, const std::string& principal_id,
+                    const std::string& email) {
   CertFixtures certs;
   if (!certs.generate()) {
     expect(false, "generate OpenSSL test certs for mTLS gRPC test");

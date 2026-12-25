@@ -421,7 +421,7 @@ auto SecretStore::put_secret(const cms::authz::ActorContext& actor, std::string_
     return std::unexpected(upserted.error());
   }
   const std::string updated_at{upserted->text(0, 0)};
-  const SealedSecretMeta meta{
+  SealedSecretMeta meta{
       .secret_key = std::string{secret_key},
       .key_version = next_version,
       .master_key_id = std::move(sealed->master_key_id),
@@ -626,7 +626,7 @@ auto SecretStore::rotate_seal_key(const cms::authz::ActorContext& actor,
     ++rewrapped;
   }
 
-  const RotateSealResult result{
+  RotateSealResult result{
       .active_master_key_id = std::string{new_ring.primary_id()},
       .rewrapped_secret_count = rewrapped,
   };

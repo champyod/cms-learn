@@ -4,6 +4,8 @@
 #include <cctype>
 #include <charconv>
 #include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -21,12 +23,12 @@ using JsonArray = std::vector<JsonValue>;
 using JsonObject = std::vector<std::pair<std::string, JsonValue>>;
 
 struct JsonValue {
-  enum class Kind { null_value, boolean, number, string, array, object };
+  enum class Kind : std::uint8_t { null_value, boolean, number, string, array, object };
   Kind kind{Kind::null_value};
   bool boolean{false};
   std::string text;
-  JsonArray array;
-  JsonObject object;
+  std::unique_ptr<JsonArray> array;
+  std::unique_ptr<JsonObject> object;
 };
 
 class JsonParser {
@@ -267,6 +269,7 @@ class JsonParser {
     ++pos_;
     JsonValue value;
     value.kind = JsonValue::Kind::array;
+    value.array = std::make_unique<JsonArray>();
     skip_space();
     if (pos_ < input_.size() && input_[pos_] == ']') {
       ++pos_;
@@ -278,7 +281,7 @@ class JsonParser {
       if (!item.has_value()) {
         return item;
       }
-      value.array.push_back(std::move(*item));
+      value.array->push_back(std::move(*item));
       skip_space();
       if (pos_ >= input_.size()) {
         return invalid("unterminated array");
@@ -299,6 +302,7 @@ class JsonParser {
     ++pos_;
     JsonValue value;
     value.kind = JsonValue::Kind::object;
+    value.object = std::make_unique<JsonObject>();
     skip_space();
     if (pos_ < input_.size() && input_[pos_] == '}') {
       ++pos_;
@@ -323,13 +327,13 @@ class JsonParser {
       if (!item.has_value()) {
         return item;
       }
-      for (const auto& [existing, ignored] : value.object) {
+      for (const auto& [existing, ignored] : *value.object) {
         (void)ignored;
         if (existing == *key) {
           return invalid("duplicate object key");
         }
       }
-      value.object.emplace_back(std::move(*key), std::move(*item));
+      value.object->emplace_back(std::move(*key), std::move(*item));
       skip_space();
       if (pos_ >= input_.size()) {
         return invalid("unterminated object");
@@ -384,8 +388,9 @@ auto to_json(const JsonValue& value, std::string& out) -> void {
             if (static_cast<unsigned char>(ch) < 0x20U) {
               out.append("\\u00");
               static constexpr char HEX[] = "0123456789abcdef";
-              out.push_back(HEX[(static_cast<unsigned char>(ch) >> 4U) & 0x0FU]);
-              out.push_back(HEX[static_cast<unsigned char>(ch) & 0x0FU]);
+              const auto byte = static_cast<unsigned int>(static_cast<unsigned char>(ch));
+              out.push_back(HEX[(byte >> 4U) & 0x0FU]);
+              out.push_back(HEX[byte & 0x0FU]);
             } else {
               out.push_back(ch);
             }
@@ -395,26 +400,26 @@ auto to_json(const JsonValue& value, std::string& out) -> void {
       return;
     case JsonValue::Kind::array:
       out.push_back('[');
-      for (std::size_t i = 0; i < value.array.size(); ++i) {
+      for (std::size_t i = 0; i < value.array->size(); ++i) {
         if (i > 0U) {
           out.push_back(',');
         }
-        to_json(value.array[i], out);
+        to_json((*value.array)[i], out);
       }
       out.push_back(']');
       return;
     case JsonValue::Kind::object:
       out.push_back('{');
-      for (std::size_t i = 0; i < value.object.size(); ++i) {
+      for (std::size_t i = 0; i < value.object->size(); ++i) {
         if (i > 0U) {
           out.push_back(',');
         }
         JsonValue key;
         key.kind = JsonValue::Kind::string;
-        key.text = value.object[i].first;
+        key.text = (*value.object)[i].first;
         to_json(key, out);
         out.push_back(':');
-        to_json(value.object[i].second, out);
+        to_json((*value.object)[i].second, out);
       }
       out.push_back('}');
       return;
@@ -425,7 +430,7 @@ auto field_of(const JsonValue& object, std::string_view key) -> const JsonValue*
   if (object.kind != JsonValue::Kind::object) {
     return nullptr;
   }
-  for (const auto& [name, value] : object.object) {
+  for (const auto& [name, value] : *object.object) {
     if (name == key) {
       return &value;
     }
@@ -481,7 +486,7 @@ auto read_string_array(const JsonValue& object, std::string_view key,
     return fail(key, "must be an array");
   }
   std::vector<std::string> items;
-  for (const auto& entry : value->array) {
+  for (const auto& entry : *value->array) {
     if (entry.kind != JsonValue::Kind::string || entry.text.empty()) {
       return fail(key, "entries must be non-empty strings");
     }
@@ -511,7 +516,7 @@ auto parse_examples(const JsonValue& root, std::vector<ManifestExample>& out) ->
   if (value->kind != JsonValue::Kind::array) {
     return fail("examples", "must be an array");
   }
-  for (const auto& entry : value->array) {
+  for (const auto& entry : *value->array) {
     if (entry.kind != JsonValue::Kind::object) {
       return fail("examples", "entries must be objects with input and output");
     }
@@ -677,14 +682,15 @@ auto encode_examples_json(const std::vector<ManifestExample>& examples) -> std::
     }
     JsonValue object;
     object.kind = JsonValue::Kind::object;
+    object.object = std::make_unique<JsonObject>();
     JsonValue input;
     input.kind = JsonValue::Kind::string;
     input.text = examples[i].input;
     JsonValue output;
     output.kind = JsonValue::Kind::string;
     output.text = examples[i].output;
-    object.object.emplace_back("input", std::move(input));
-    object.object.emplace_back("output", std::move(output));
+    object.object->emplace_back("input", std::move(input));
+    object.object->emplace_back("output", std::move(output));
     to_json(object, out);
   }
   out.push_back(']');
@@ -698,14 +704,14 @@ auto parse_examples_json(std::string_view examples_json)
     return std::unexpected(Error::make(ErrorCode::internal, "malformed examples_json"));
   }
   if (parsed->kind == JsonValue::Kind::null_value ||
-      (parsed->kind == JsonValue::Kind::array && parsed->array.empty())) {
+      (parsed->kind == JsonValue::Kind::array && parsed->array->empty())) {
     return std::vector<ManifestExample>{};
   }
   if (parsed->kind != JsonValue::Kind::array) {
     return std::unexpected(Error::make(ErrorCode::internal, "malformed examples_json"));
   }
   std::vector<ManifestExample> out;
-  for (const auto& entry : parsed->array) {
+  for (const auto& entry : *parsed->array) {
     if (entry.kind != JsonValue::Kind::object) {
       return std::unexpected(Error::make(ErrorCode::internal, "malformed examples_json entry"));
     }
@@ -753,7 +759,7 @@ auto parse_subtasks_json(std::string_view subtasks_json)
     return std::unexpected(Error::make(ErrorCode::internal, "malformed subtasks_json"));
   }
   std::vector<ManifestSubtask> out;
-  for (const auto& entry : parsed->array) {
+  for (const auto& entry : *parsed->array) {
     if (entry.kind != JsonValue::Kind::object) {
       return std::unexpected(Error::make(ErrorCode::internal, "malformed subtasks_json entry"));
     }
@@ -771,7 +777,7 @@ auto parse_subtasks_json(std::string_view subtasks_json)
       if (deps->kind != JsonValue::Kind::array) {
         return std::unexpected(Error::make(ErrorCode::internal, "malformed subtask depends_on"));
       }
-      for (const auto& dep : deps->array) {
+      for (const auto& dep : *deps->array) {
         std::int32_t value = 0;
         if (dep.kind != JsonValue::Kind::number) {
           return std::unexpected(Error::make(ErrorCode::internal, "malformed subtask dependency"));

@@ -157,9 +157,10 @@ auto parse_status_line(std::string_view line) -> int {
   if (code.size() < 3) {
     return 0;
   }
+  code = code.substr(0, 3);
   int value = 0;
-  const auto [ptr, ec] = std::from_chars(code.data(), code.data() + 3, value);
-  return ec == std::errc{} && ptr == code.data() + 3 ? value : 0;
+  const auto [ptr, ec] = std::from_chars(code.data(), code.data() + code.size(), value);
+  return ec == std::errc{} && ptr == code.data() + code.size() ? value : 0;
 }
 
 auto decode_chunked(std::string_view raw, std::size_t max_bytes) -> Result<std::string> {
@@ -285,13 +286,16 @@ class Transport {
       return std::unexpected(Error::make(ErrorCode::unavailable, "cannot resolve S3 endpoint host"));
     }
     auto fd = -1;
+    const auto nonblocking = static_cast<unsigned int>(O_NONBLOCK);
     for (auto* candidate = resolved; candidate != nullptr; candidate = candidate->ai_next) {
       fd = socket(candidate->ai_family, candidate->ai_socktype, candidate->ai_protocol);
       if (fd < 0) {
         continue;
       }
       const auto flags = fcntl(fd, F_GETFL, 0);
-      if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) != 0) {
+      if (flags < 0 ||
+          fcntl(fd, F_SETFL, static_cast<int>(static_cast<unsigned int>(flags) | nonblocking)) !=
+              0) {
         ::close(fd);
         fd = -1;
         continue;

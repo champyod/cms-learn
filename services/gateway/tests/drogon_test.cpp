@@ -229,12 +229,15 @@ std::string header_of(const HttpResult& result, std::string_view name) {
 }
 
 std::string request_text(std::string method, std::string target, std::string host,
-                         std::vector<std::pair<std::string, std::string>> headers = {},
-                         std::string body = {}) {
+                         const std::vector<std::pair<std::string, std::string>>& headers = {},
+                         const std::string& body = {}) {
   std::string request = std::move(method) + " " + std::move(target) + " HTTP/1.1\r\nHost: " +
                         std::move(host) + "\r\nConnection: close\r\n";
   for (const auto& [name, value] : headers) {
-    request += name + ": " + value + "\r\n";
+    request += name;
+    request += ": ";
+    request += value;
+    request += "\r\n";
   }
   if (!body.empty()) {
     request += "Content-Length: " + std::to_string(body.size()) + "\r\n";
@@ -881,7 +884,7 @@ int main(int argc, char** argv) {
 
     std::vector<std::string> assets;
     auto crawl = [&](const std::string& target,
-                     std::vector<std::pair<std::string, std::string>> headers) {
+                     const std::vector<std::pair<std::string, std::string>>& headers) {
       const auto response = send_raw(port, request_text("GET", target, host, headers));
       expect(response.status == 200, "route returns 200: " + target);
       const auto refs = asset_refs(response.body);

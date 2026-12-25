@@ -1082,8 +1082,9 @@ void test_live_oidc_two_phase(cms::db::PgPool& pool, cms::auth::AuthServiceConfi
 }
 }  // namespace
 
-void run_grpc_tests(std::shared_ptr<cms::db::PgPool> pool, cms::auth::AuthServiceConfig& config,
-                    const std::string& principal_id, const std::string& email);
+void run_grpc_tests(const std::shared_ptr<cms::db::PgPool>& pool,
+                    cms::auth::AuthServiceConfig& config, const std::string& principal_id,
+                    const std::string& email);
 
 void run_live_db_tests(std::string_view dsn) {
   auto pool = test_pool(dsn);

@@ -26,17 +26,17 @@ auto trim_ws(std::string_view text) -> std::string_view {
   return text;
 }
 
-auto hex_nibble(char ch) noexcept -> int {
+auto hex_nibble(char ch) noexcept -> std::optional<std::uint8_t> {
   if (ch >= '0' && ch <= '9') {
-    return ch - '0';
+    return static_cast<std::uint8_t>(ch - '0');
   }
   if (ch >= 'a' && ch <= 'f') {
-    return ch - 'a' + 10;
+    return static_cast<std::uint8_t>(ch - 'a' + 10);
   }
   if (ch >= 'A' && ch <= 'F') {
-    return ch - 'A' + 10;
+    return static_cast<std::uint8_t>(ch - 'A' + 10);
   }
-  return -1;
+  return std::nullopt;
 }
 
 auto decode_hex(std::string_view text) -> std::optional<std::array<std::uint8_t, SEAL_KEY_BYTES>> {
@@ -45,33 +45,34 @@ auto decode_hex(std::string_view text) -> std::optional<std::array<std::uint8_t,
   }
   std::array<std::uint8_t, SEAL_KEY_BYTES> out{};
   for (std::size_t i = 0; i < SEAL_KEY_BYTES; ++i) {
-    const int hi = hex_nibble(text[i * 2]);
-    const int lo = hex_nibble(text[i * 2 + 1]);
-    if (hi < 0 || lo < 0) {
+    const auto hi = hex_nibble(text[i * 2]);
+    const auto lo = hex_nibble(text[i * 2 + 1]);
+    if (!hi || !lo) {
       return std::nullopt;
     }
-    out[i] = static_cast<std::uint8_t>((hi << 4) | lo);
+    out[i] = static_cast<std::uint8_t>((static_cast<std::uint32_t>(*hi) << 4U) |
+                                       static_cast<std::uint32_t>(*lo));
   }
   return out;
 }
 
-auto b64_value(char ch) noexcept -> int {
+auto b64_value(char ch) noexcept -> std::optional<std::uint8_t> {
   if (ch >= 'A' && ch <= 'Z') {
-    return ch - 'A';
+    return static_cast<std::uint8_t>(ch - 'A');
   }
   if (ch >= 'a' && ch <= 'z') {
-    return ch - 'a' + 26;
+    return static_cast<std::uint8_t>(ch - 'a' + 26);
   }
   if (ch >= '0' && ch <= '9') {
-    return ch - '0' + 52;
+    return static_cast<std::uint8_t>(ch - '0' + 52);
   }
   if (ch == '+' || ch == '-') {
-    return 62;
+    return std::uint8_t{62};
   }
   if (ch == '/' || ch == '_') {
-    return 63;
+    return std::uint8_t{63};
   }
-  return -1;
+  return std::nullopt;
 }
 
 auto decode_base64(std::string_view text) -> std::optional<std::vector<std::uint8_t>> {
@@ -84,17 +85,15 @@ auto decode_base64(std::string_view text) -> std::optional<std::vector<std::uint
   std::vector<std::uint8_t> out;
   std::size_t pos = 0;
   while (pos + 4 <= text.size()) {
-    int d[4] = {0, 0, 0, 0};
-    for (int i = 0; i < 4; ++i) {
-      d[i] = b64_value(text[pos + static_cast<std::size_t>(i)]);
-      if (d[i] < 0) {
+    std::array<std::uint32_t, 4> d{};
+    for (std::size_t i = 0; i < 4; ++i) {
+      const auto decoded = b64_value(text[pos + i]);
+      if (!decoded) {
         return std::nullopt;
       }
+      d[i] = *decoded;
     }
-    const std::uint32_t v = (static_cast<std::uint32_t>(d[0]) << 18U) |
-                            (static_cast<std::uint32_t>(d[1]) << 12U) |
-                            (static_cast<std::uint32_t>(d[2]) << 6U) |
-                            static_cast<std::uint32_t>(d[3]);
+    const std::uint32_t v = (d[0] << 18U) | (d[1] << 12U) | (d[2] << 6U) | d[3];
     out.push_back(static_cast<std::uint8_t>((v >> 16U) & 0xFFU));
     out.push_back(static_cast<std::uint8_t>((v >> 8U) & 0xFFU));
     out.push_back(static_cast<std::uint8_t>(v & 0xFFU));
@@ -102,21 +101,25 @@ auto decode_base64(std::string_view text) -> std::optional<std::vector<std::uint
   }
   const std::size_t tail = text.size() - pos;
   if (tail == 2) {
-    const int a = b64_value(text[pos]);
-    const int b = b64_value(text[pos + 1]);
-    if (a < 0 || b < 0 || (b & 0x0F) != 0) {
+    const auto a = b64_value(text[pos]);
+    const auto b = b64_value(text[pos + 1]);
+    if (!a || !b || (static_cast<std::uint32_t>(*b) & 0x0FU) != 0U) {
       return std::nullopt;
     }
-    out.push_back(static_cast<std::uint8_t>((a << 2) | (b >> 4)));
+    out.push_back(static_cast<std::uint8_t>((static_cast<std::uint32_t>(*a) << 2U) |
+                                            (static_cast<std::uint32_t>(*b) >> 4U)));
   } else if (tail == 3) {
-    const int a = b64_value(text[pos]);
-    const int b = b64_value(text[pos + 1]);
-    const int c = b64_value(text[pos + 2]);
-    if (a < 0 || b < 0 || c < 0 || (c & 0x03) != 0) {
+    const auto a = b64_value(text[pos]);
+    const auto b = b64_value(text[pos + 1]);
+    const auto c = b64_value(text[pos + 2]);
+    if (!a || !b || !c || (static_cast<std::uint32_t>(*c) & 0x03U) != 0U) {
       return std::nullopt;
     }
-    out.push_back(static_cast<std::uint8_t>((a << 2) | (b >> 4)));
-    out.push_back(static_cast<std::uint8_t>(((b & 0x0F) << 4) | (c >> 2)));
+    const std::uint32_t av = *a;
+    const std::uint32_t bv = *b;
+    const std::uint32_t cv = *c;
+    out.push_back(static_cast<std::uint8_t>((av << 2U) | (bv >> 4U)));
+    out.push_back(static_cast<std::uint8_t>(((bv & 0x0FU) << 4U) | (cv >> 2U)));
   }
   return out;
 }

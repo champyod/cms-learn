@@ -540,7 +540,7 @@ grpc::Status ControlServiceImpl::RotateSealKey(grpc::ServerContext* /*context*/,
   if (auto allowed = require_secret_write(*actor); !allowed) {
     return cms::rpc::to_grpc_status(allowed.error());
   }
-  const std::string new_key_id = request->new_master_key_id();
+  const std::string& new_key_id = request->new_master_key_id();
   if (!new_key_id.empty() && new_key_id != seal_ring_.primary_id()) {
     auto audited = record_audit(*actor, *call, "secret.rotate", "master_key",
                                 new_key_id.empty() ? "active" : new_key_id, "failed", "{}");

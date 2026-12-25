@@ -307,7 +307,11 @@ SessionActor actor_from_session(const cms::v1::SessionContext& session,
                                             session.session_id());
   actor.display_name = session.display_name().empty() ? actor.principal_id : session.display_name();
   actor.locale = session.preferred_locale() == cms::v1::LOCALE_TH ? "th" : "en";
-  actor.csrf_token = session.csrf_token().empty() ? std::move(csrf_token) : session.csrf_token();
+  if (session.csrf_token().empty()) {
+    actor.csrf_token = std::move(csrf_token);
+  } else {
+    actor.csrf_token = session.csrf_token();
+  }
   if (session.step_up_expires_at().seconds() > 0) {
     actor.has_step_up = static_cast<std::int64_t>(std::time(nullptr)) <
                         session.step_up_expires_at().seconds();

@@ -83,7 +83,7 @@ WorkerPool::WorkerPool(std::size_t workers, std::chrono::milliseconds shutdown_g
   threads_.reserve(workers);
   for (std::size_t index = 0; index < workers; ++index) {
     std::shared_ptr<State> state = state_;
-    threads_.emplace_back([state]() { run(std::move(state)); });
+    threads_.emplace_back([state]() mutable { run(std::move(state)); });
   }
 }
 

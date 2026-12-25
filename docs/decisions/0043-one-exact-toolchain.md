@@ -95,9 +95,19 @@ not of the analyser, and a build image that can start containers holds privilege
 
 ## 9. Amendment, 2026-12-17 — the apt snapshot rotated; the pin follows it
 
-The pinned package `1:23.1.6~++20261116014037+5b10d2d74929-1~exp1~20261116134151.96` is no longer served by
-`apt.llvm.org`'s trixie-23 suite (its old `.deb` answers 404; the suite now carries
+The pinned package `1:23.1.6~++20261116014037+5b10d2d74929-1~exp1~20261116134151.96` was no longer served by
+`apt.llvm.org`'s trixie-23 suite (its old `.deb` answered 404; the suite then carried
 `1:23.1.8~++20261215074154+8bd1f7f0e771-1~exp1~20261215074216.107`). The rule in §2 is unchanged: the
 analyser stays one recorded version. The Dockerfile, `deploy/runner/README.md` and `docs/dependencies.md`
-now record that exact 23.1.8 package; the image must be rebuilt and its printed version checked before a gate
+recorded that exact 23.1.8 package; the image must be rebuilt and its printed version checked before a gate
+result from it is evidence.
+
+## 10. Amendment, 2026-12-25 — the apt snapshot rotated again; the pin follows it
+
+The pinned package `1:23.1.8~++20261215074154+8bd1f7f0e771-1~exp1~20261215074216.107` is no longer served by
+`apt.llvm.org`'s trixie-23 suite (its old `.deb` answers 404; the suite now carries
+`1:23.1.9~++20261222104032+e3402e4cd501-1~exp1~20261222104045.109`, whose `clang-tidy --list-checks` set is
+identical to 23.1.8's). The Dockerfile, `deploy/runner/README.md`, `docs/dependencies.md`,
+`docs/infra/runner-gate.md`, `tools/bench/supply-chain/pins.json` and the CI `cpp-full` gate container now
+record that exact 23.1.9 package; the image must be rebuilt and its printed version checked before a gate
 result from it is evidence.

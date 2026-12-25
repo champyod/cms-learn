@@ -526,11 +526,11 @@ auto key_refusal(std::string_view key, std::string_view value) -> std::string {
 
 auto locale_pair_refusal(std::string_view locales, std::string_view locale_default) -> std::string {
   auto tags = std::vector<std::string_view>{};
-  const auto list_refusal = parse_locales(locales, tags);
+  auto list_refusal = parse_locales(locales, tags);
   if (!list_refusal.empty()) {
     return list_refusal;
   }
-  const auto tag_refusal = locale_tag_refusal(locale_default);
+  auto tag_refusal = locale_tag_refusal(locale_default);
   if (!tag_refusal.empty()) {
     return tag_refusal;
   }

@@ -775,7 +775,7 @@ void test_live_postgres(std::string_view dsn) {
     const auto s2_learner = make_learner(s2, classroom_id);
 
     auto demote = cms::classroom::upsert_member(
-        *tx, gb_actor, classroom_id, std::string{owner_id}, cms::classroom::ClassroomRole::learner);
+        *tx, gb_actor, classroom_id, owner_id, cms::classroom::ClassroomRole::learner);
     expect(!demote.has_value() && demote.error().code == cms::ErrorCode::conflict,
            "last classroom owner cannot be demoted");
     auto hire = cms::classroom::upsert_member(
@@ -955,7 +955,7 @@ void test_live_postgres(std::string_view dsn) {
     const auto admin = make_admin(owner_id, org_id);
     auto manager = admin;
     manager.managed_classrooms.emplace_back(classroom_id);
-    auto learner_actor = make_learner(std::string{s2}, classroom_id);
+    auto learner_actor = make_learner(s2, classroom_id);
     auto review_res = cms::classroom::get_similarity_run(*tx, learner_actor, run_id, {10, ""});
     expect(!review_res.has_value() &&
                review_res.error().code == cms::ErrorCode::permission_denied,

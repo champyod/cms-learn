@@ -168,7 +168,7 @@ bool TrustedProxies::contains(std::string_view ip) const {
 
 std::string resolve_client_ip(std::string_view peer_ip, std::string_view forwarded_for,
                               const TrustedProxies& trusted) {
-  const std::string peer(trim(peer_ip));
+  std::string peer(trim(peer_ip));
   if (forwarded_for.empty() || forwarded_for.size() > 4096 || !trusted.contains(peer)) {
     return peer;
   }

@@ -38,11 +38,8 @@ auto make_channel(const ChannelConfig& config) -> Result<std::shared_ptr<grpc::C
   }
   auto service = service_from_peer_san(config.expected_peer_san);
   if (!service) {
-    return std::unexpected(config.expected_peer_san.empty()
-                               ? Error::make(ErrorCode::invalid_argument,
-                                             "expected_peer_san must be cms-<service>")
-                               : Error::make(ErrorCode::invalid_argument,
-                                             "expected_peer_san must be cms-<service>"));
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "expected_peer_san must be cms-<service>"));
   }
   std::string target_service = config.target_service.empty() ? *service : config.target_service;
   if (target_service != *service) {

@@ -103,7 +103,7 @@ auto fingerprint_fields(std::span<const std::string_view> fields) -> std::string
 
 namespace cms::control {
 
-auto prune_expired_idempotency_keys(std::shared_ptr<cms::db::PgPool> pool)
+auto prune_expired_idempotency_keys(const std::shared_ptr<cms::db::PgPool>& pool)
     -> Result<std::int64_t> {
   if (!pool) {
     return std::unexpected(Error::make(ErrorCode::unavailable, "idempotency prune pool is null"));

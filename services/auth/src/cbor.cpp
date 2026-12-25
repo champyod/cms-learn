@@ -198,9 +198,9 @@ auto parse_auth_data(std::span<const std::uint8_t> raw) -> Result<AttestationAut
   if ((out.flags & FLAG_ATTESTED_CREDENTIAL_DATA) == 0U) {
     return std::unexpected(invalid("authenticator data lacks attested credential data"));
   }
-  out.sign_count = (static_cast<std::int64_t>(raw[33]) << 24) |
-                   (static_cast<std::int64_t>(raw[34]) << 16) |
-                   (static_cast<std::int64_t>(raw[35]) << 8) | static_cast<std::int64_t>(raw[36]);
+  out.sign_count = static_cast<std::int64_t>(
+      (static_cast<std::uint32_t>(raw[33]) << 24U) | (static_cast<std::uint32_t>(raw[34]) << 16U) |
+      (static_cast<std::uint32_t>(raw[35]) << 8U) | static_cast<std::uint32_t>(raw[36]));
   const std::size_t len_pos = 37 + 16;
   const std::size_t cred_len = (static_cast<std::size_t>(raw[len_pos]) << 8U) |
                                static_cast<std::size_t>(raw[len_pos + 1]);

@@ -76,7 +76,7 @@ void test_mathml_sanitizer() {
   for (std::size_t i = 0; i < cms::bank::MAX_HTML_NESTING_DEPTH + 4; ++i) {
     deep += "<div>";
   }
-  deep += "x";
+  deep += 'x';
   for (std::size_t i = 0; i < cms::bank::MAX_HTML_NESTING_DEPTH + 4; ++i) {
     deep += "</div>";
   }

@@ -109,8 +109,9 @@ auto normalized_email_hash(std::string_view email) -> std::string {
   std::string out;
   out.reserve(digest.size() * 2U);
   for (const unsigned char byte : digest) {
-    out.push_back(HEX[(byte >> 4U) & 0x0FU]);
-    out.push_back(HEX[byte & 0x0FU]);
+    const std::uint32_t value = byte;
+    out.push_back(HEX[(value >> 4U) & 0x0FU]);
+    out.push_back(HEX[value & 0x0FU]);
   }
   return out;
 }

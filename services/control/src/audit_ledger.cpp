@@ -1027,7 +1027,7 @@ auto AuditLedger::create_checkpoint(const cms::authz::ActorContext& actor,
     return std::unexpected(inserted.error());
   }
   const std::string created_at{inserted->text(0, 0)};
-  const AuditCheckpoint checkpoint{
+  AuditCheckpoint checkpoint{
       .checkpoint_id = checkpoint_id,
       .from_seq = from_seq,
       .to_seq = *to_seq,

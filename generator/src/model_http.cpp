@@ -208,10 +208,9 @@ auto make_openai_chat_client(const ModelRecord& record, std::string_view key, st
   while (!base.empty() && base.back() == '/') {
     base.pop_back();
   }
+  const auto* allow_env = std::getenv("CMSLEARN_ALLOW_INSECURE_LOOPBACK");
   const auto allow_loopback =
-      record.allow_insecure_loopback ||
-      (std::getenv("CMSLEARN_ALLOW_INSECURE_LOOPBACK") != nullptr &&
-       std::string_view{std::getenv("CMSLEARN_ALLOW_INSECURE_LOOPBACK")} == "1");
+      record.allow_insecure_loopback || (allow_env != nullptr && std::string_view{allow_env} == "1");
   const auto protocols = validate_endpoint(base, allow_loopback);
   if (!protocols) {
     return std::unexpected(protocols.error());

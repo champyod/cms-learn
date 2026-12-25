@@ -64,13 +64,14 @@ auto sha256_bytes(std::string_view input) -> std::array<std::uint8_t, 32> {
 }
 
 void append_cbor_header(std::vector<std::uint8_t>& out, std::uint8_t major, std::uint64_t value) {
+  const std::uint32_t major_bits = static_cast<std::uint32_t>(major) << 5U;
   if (value < 24) {
-    out.push_back(static_cast<std::uint8_t>((major << 5U) | value));
+    out.push_back(static_cast<std::uint8_t>(major_bits | value));
   } else if (value < 256) {
-    out.push_back(static_cast<std::uint8_t>((major << 5U) | 24U));
+    out.push_back(static_cast<std::uint8_t>(major_bits | 24U));
     out.push_back(static_cast<std::uint8_t>(value));
   } else {
-    out.push_back(static_cast<std::uint8_t>((major << 5U) | 25U));
+    out.push_back(static_cast<std::uint8_t>(major_bits | 25U));
     out.push_back(static_cast<std::uint8_t>((value >> 8U) & 0xFFU));
     out.push_back(static_cast<std::uint8_t>(value & 0xFFU));
   }

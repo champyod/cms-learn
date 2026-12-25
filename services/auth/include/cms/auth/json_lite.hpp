@@ -13,7 +13,7 @@ namespace cms::auth {
 
 /// @brief Minimal strict JSON value used for WebAuthn, OIDC, and JWKS payloads.
 struct JsonValue {
-  enum class Type { null_value, boolean, integer, number, string, array, object };
+  enum class Type : std::uint8_t { null_value, boolean, integer, number, string, array, object };
 
   Type type{Type::null_value};
   bool boolean_value{false};

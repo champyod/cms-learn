@@ -41,8 +41,9 @@ auto random_hex(std::size_t byte_count) -> Result<std::string> {
   std::string out;
   out.reserve(byte_count * 2U);
   for (const unsigned char value : bytes) {
-    out.push_back(HEX_DIGITS[(value >> 4U) & 0x0FU]);
-    out.push_back(HEX_DIGITS[value & 0x0FU]);
+    const auto byte = static_cast<unsigned int>(value);
+    out.push_back(HEX_DIGITS[(byte >> 4U) & 0x0FU]);
+    out.push_back(HEX_DIGITS[byte & 0x0FU]);
   }
   return out;
 }
@@ -256,7 +257,7 @@ auto peer_san_from_context(const grpc::ServerContextBase& context) -> Result<std
     return std::unexpected(Error::make(ErrorCode::permission_denied,
                                        "mTLS peer certificate must carry exactly one SAN"));
   }
-  const std::string raw{identities.front().data(), identities.front().size()};
+  std::string raw{identities.front().data(), identities.front().size()};
   if (!service_from_peer_san(raw)) {
     return std::unexpected(
         Error::make(ErrorCode::permission_denied, "mTLS peer SAN is not cms-<service>"));
@@ -870,9 +871,9 @@ auto stamp_outgoing_metadata(grpc::ClientContext& context, AssertionProvider& pr
   if (!traceparent) {
     return std::unexpected(traceparent.error());
   }
-  context.AddMetadata(std::string(METADATA_ASSERTION), std::move(token));
-  context.AddMetadata(std::string(METADATA_REQUEST_ID), std::move(*request_id));
-  context.AddMetadata(std::string(METADATA_TRACEPARENT), std::move(*traceparent));
+  context.AddMetadata(std::string(METADATA_ASSERTION), token);
+  context.AddMetadata(std::string(METADATA_REQUEST_ID), *request_id);
+  context.AddMetadata(std::string(METADATA_TRACEPARENT), *traceparent);
   return {};
 }
 

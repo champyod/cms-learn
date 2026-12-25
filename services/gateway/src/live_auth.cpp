@@ -57,7 +57,7 @@ class LiveAuthClient final : public AuthClient {
       co_return std::unexpected(cms::rpc::from_grpc_status(status));
     }
     if (!response.valid()) {
-      const std::string reason = response.failure_reason();
+      const std::string& reason = response.failure_reason();
       if (is_csrf_reason(reason)) {
         co_return std::unexpected(
             Error::make(ErrorCode::permission_denied, "csrf: " + reason));

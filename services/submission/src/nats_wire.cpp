@@ -59,9 +59,11 @@ auto parse_headers(std::string_view block, NatsFrame& frame) -> Result<void> {
       rest = rest.substr(1);
     }
     if (rest.size() >= 3) {
+      const auto code_text = rest.substr(0, 3);
       int code = 0;
-      const auto [ptr, ec] = std::from_chars(rest.data(), rest.data() + 3, code);
-      if (ec == std::errc{} && ptr == rest.data() + 3) {
+      const auto [ptr, ec] =
+          std::from_chars(code_text.data(), code_text.data() + code_text.size(), code);
+      if (ec == std::errc{} && ptr == code_text.data() + code_text.size()) {
         frame.status_code = code;
       }
     }

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <utility>
 
 #include <sodium.h>
@@ -21,8 +22,9 @@ auto sha256_hex(std::string_view text) -> Result<std::string> {
   std::string out;
   out.reserve(digest.size() * 2U);
   for (const unsigned char byte : digest) {
-    out.push_back(HEX_DIGITS[(byte >> 4U) & 0x0FU]);
-    out.push_back(HEX_DIGITS[byte & 0x0FU]);
+    const std::uint32_t value = byte;
+    out.push_back(HEX_DIGITS[(value >> 4U) & 0x0FU]);
+    out.push_back(HEX_DIGITS[value & 0x0FU]);
   }
   return out;
 }

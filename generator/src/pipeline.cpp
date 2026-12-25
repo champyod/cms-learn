@@ -372,7 +372,7 @@ auto run_pipeline(ModelClient& client, cms::db::connection& database, std::strin
   if (!claimed->has_value()) {
     return PipelineReport{};
   }
-  return run_claimed_job(client, database, worker, **claimed, ports, facts);
+  return run_claimed_job(client, database, worker, **claimed, std::move(ports), facts);
 }
 
 auto run_job(ModelClient& client, cms::db::connection& database, std::string_view worker,
@@ -387,7 +387,7 @@ auto run_job(ModelClient& client, cms::db::connection& database, std::string_vie
                                        "generation job " + std::to_string(job_id) +
                                            " is not claimable by worker \"" + std::string{worker} + "\""));
   }
-  return run_claimed_job(client, database, worker, **claimed, ports, facts);
+  return run_claimed_job(client, database, worker, **claimed, std::move(ports), facts);
 }
 
 auto run_claimed_job(ModelClient& client, cms::db::connection& database, std::string_view worker,

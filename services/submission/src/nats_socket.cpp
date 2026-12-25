@@ -14,7 +14,6 @@
 namespace cms::submission::detail {
 namespace {
 
-constexpr int CONNECT_TIMEOUT_MS = 5000;
 constexpr int SEND_TIMEOUT_SECONDS = 5;
 constexpr std::size_t READ_CHUNK_BYTES = 8192;
 
@@ -96,7 +95,8 @@ auto NatsConnection::read_into(NatsFrameReader& reader, int timeout_ms) -> Resul
   if (ready == 0) {
     return false;
   }
-  if ((descriptor.revents & POLLIN) == 0) {
+  const auto revents = static_cast<unsigned int>(descriptor.revents);
+  if ((revents & static_cast<unsigned int>(POLLIN)) == 0U) {
     return std::unexpected(Error::make(ErrorCode::unavailable, "NATS connection closed"));
   }
   char buffer[READ_CHUNK_BYTES];

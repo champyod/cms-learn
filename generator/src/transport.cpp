@@ -17,7 +17,7 @@ auto make_bank_client(const ModelConfig& config) -> Result<std::unique_ptr<BankC
     return std::unexpected(Error::make(ErrorCode::invalid_argument,
                                        "CMSLEARN_BANK_ENDPOINT names no service endpoint"));
   }
-  return std::unexpected(Error::make(ErrorCode::unavailable, std::string{MISSING_TRANSPORT}));
+  return std::unexpected(Error::make(ErrorCode::unavailable, MISSING_TRANSPORT));
 }
 
 auto make_control_client(const ModelConfig& config) -> Result<std::unique_ptr<ControlClient>> {
@@ -25,7 +25,7 @@ auto make_control_client(const ModelConfig& config) -> Result<std::unique_ptr<Co
     return std::unexpected(Error::make(ErrorCode::invalid_argument,
                                        "CMSLEARN_CONTROL_ENDPOINT names no service endpoint"));
   }
-  return std::unexpected(Error::make(ErrorCode::unavailable, std::string{MISSING_TRANSPORT}));
+  return std::unexpected(Error::make(ErrorCode::unavailable, MISSING_TRANSPORT));
 }
 
 auto make_generator_transport(const ModelConfig& config)

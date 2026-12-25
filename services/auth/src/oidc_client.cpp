@@ -224,7 +224,7 @@ auto url_encode_component(std::string_view text) -> std::string {
   std::string out;
   out.reserve(text.size() + 8);
   for (const char ch : text) {
-    const auto uch = static_cast<unsigned char>(ch);
+    const std::uint32_t uch = static_cast<unsigned char>(ch);
     const bool unreserved = (uch >= 'A' && uch <= 'Z') || (uch >= 'a' && uch <= 'z') ||
                             (uch >= '0' && uch <= '9') || uch == '-' || uch == '.' ||
                             uch == '_' || uch == '~';

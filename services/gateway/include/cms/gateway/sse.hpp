@@ -59,7 +59,7 @@ class JudgeStreamHub {
 
   /// @brief Attaches a sink to a reservation created by reserve().
   [[nodiscard]] Result<std::uint64_t> attach(std::uint64_t reservation_id,
-                                             std::shared_ptr<SseSink> sink,
+                                             const std::shared_ptr<SseSink>& sink,
                                              std::int64_t now_ms);
 
   /// @brief Releases a reservation that never attached a sink.

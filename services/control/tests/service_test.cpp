@@ -118,8 +118,9 @@ void run_key_decode_tests() {
   std::string hex;
   hex.reserve(64);
   for (const auto byte : key) {
-    hex.push_back(HEX[(byte >> 4U) & 0x0FU]);
-    hex.push_back(HEX[byte & 0x0FU]);
+    const std::uint32_t value = byte;
+    hex.push_back(HEX[(value >> 4U) & 0x0FU]);
+    hex.push_back(HEX[value & 0x0FU]);
   }
   auto decoded_hex = cms::control::decode_master_key_material(hex + "\n", "TEST_KEY_FILE");
   expect(decoded_hex.has_value() && *decoded_hex == key, "master key decoded from 64-char hex");
@@ -319,7 +320,9 @@ auto hex_decode_local(std::string_view hex) -> std::array<std::uint8_t, 32> {
     return static_cast<std::uint8_t>(10 + (ch - 'a'));
   };
   for (std::size_t i = 0; i < 32; ++i) {
-    out[i] = static_cast<std::uint8_t>((nib(hex[i * 2]) << 4U) | nib(hex[(i * 2) + 1]));
+    const std::uint32_t hi = nib(hex[i * 2]);
+    const std::uint32_t lo = nib(hex[(i * 2) + 1]);
+    out[i] = static_cast<std::uint8_t>((hi << 4U) | lo);
   }
   return out;
 }
@@ -535,7 +538,8 @@ auto run_live_grpc_tests(std::string_view app_dsn, std::string_view audit_dsn) -
   std::uint32_t jti_counter = 1;
 
   auto make_stub = [&](std::string_view sub, std::string_view actor_kind,
-                       std::vector<std::string> caps, std::string_view peer_san = "cms-gateway")
+                       const std::vector<std::string>& caps,
+                       std::string_view peer_san = "cms-gateway")
       -> std::optional<ClientHandle> {
     auto token = mint_assertion_for(*auth_key, sub, actor_kind, caps, peer_san, jti_counter++);
     if (!token.has_value()) {

@@ -58,17 +58,17 @@ constexpr std::size_t MAX_KEY_FILE_BYTES = 8192;
   return text;
 }
 
-[[nodiscard]] auto hex_nibble(char ch) noexcept -> int {
+[[nodiscard]] auto hex_nibble(char ch) noexcept -> std::optional<std::uint8_t> {
   if (ch >= '0' && ch <= '9') {
-    return ch - '0';
+    return static_cast<std::uint8_t>(ch - '0');
   }
   if (ch >= 'a' && ch <= 'f') {
-    return 10 + (ch - 'a');
+    return static_cast<std::uint8_t>(10 + (ch - 'a'));
   }
   if (ch >= 'A' && ch <= 'F') {
-    return 10 + (ch - 'A');
+    return static_cast<std::uint8_t>(10 + (ch - 'A'));
   }
-  return -1;
+  return std::nullopt;
 }
 
 [[nodiscard]] auto decode_hex(std::string_view text) -> std::optional<std::vector<std::uint8_t>> {
@@ -77,12 +77,13 @@ constexpr std::size_t MAX_KEY_FILE_BYTES = 8192;
   }
   std::vector<std::uint8_t> out(text.size() / 2U);
   for (std::size_t i = 0; i < out.size(); ++i) {
-    const int hi = hex_nibble(text[i * 2U]);
-    const int lo = hex_nibble(text[(i * 2U) + 1U]);
-    if (hi < 0 || lo < 0) {
+    const auto hi = hex_nibble(text[i * 2U]);
+    const auto lo = hex_nibble(text[(i * 2U) + 1U]);
+    if (!hi || !lo) {
       return std::nullopt;
     }
-    out[i] = static_cast<std::uint8_t>((hi << 4) | lo);
+    out[i] = static_cast<std::uint8_t>((static_cast<std::uint32_t>(*hi) << 4U) |
+                                       static_cast<std::uint32_t>(*lo));
   }
   return out;
 }

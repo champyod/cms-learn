@@ -171,7 +171,8 @@ auto compile_probe() -> CompiledProbe {
   return CompiledProbe{.directory = scratch, .executable = scratch / "probe"};
 }
 
-auto run_probe(const CompiledProbe& probe, std::string_view mode, cms::generate::SandboxLimits limits,
+auto run_probe(const CompiledProbe& probe, std::string_view mode,
+               const cms::generate::SandboxLimits& limits,
                const std::filesystem::path& tag)
     -> cms::Result<cms::generate::SandboxOutcome> {
   return cms::generate::run_sandboxed(

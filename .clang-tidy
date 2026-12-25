@@ -14,16 +14,21 @@ Checks: >
   -bugprone-implicit-widening-of-multiplication-result,
   -bugprone-unchecked-optional-access,
   -bugprone-unchecked-string-to-number-conversion,
+  -bugprone-command-processor,
   -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
   -clang-analyzer-security.insecureAPI.strcpy,
   -performance-inefficient-vector-operation
 
-# Two families are disabled by name, each with its reason, because both fire on *correct* domain code:
+# Three families are disabled by name, each with its reason:
 #
 #   bugprone-unchecked-string-to-number-conversion
 #     Fires on `std::scanf("%d", &n)` even when the return count is checked — verified against both
 #     reference solutions, where every read is guarded (`!= 2`, `!= 1`). scanf's return value *is* the
 #     conversion report, so the check's premise does not hold here.
+#   bugprone-command-processor
+#     Every finding is a test harness invoking a pinned local CLI tool via system()/popen(); production
+#     code has no shell command-processor call — the judge hands the child process directly to isolate,
+#     checker or prover with exec*, never a shell — so the check flags test scaffold, not product code.
 #   clang-analyzer-security.insecureAPI.*
 #     Fires on every `scanf`/`printf` by policy. Competitive-programming I/O is `scanf`/`printf` by
 #     design (testlib compatibility, and the reference must read what the judge feeds it).
@@ -31,6 +36,13 @@ Checks: >
 # The judge's input path is `scanf`/`printf` by design (testlib compatibility), so the insecure-API
 # family would fire on every reference solution.
 WarningsAsErrors: '*'
-HeaderFilterRegex: '.*'
+# Only this repository's source headers are analysed: the catch2 headers under build/vcpkg are vendor code
+# and the generated proto headers under build/ are build output, so a diagnostic there is not ours to gate.
+HeaderFilterRegex: '/(api|bank|cmsctl|content|core|db|design|generator|judge|proto|tools)/(include|src|tests)/|/services/[^/]+/(include|src|tests)/'
+# A cast to void is the code's explicit statement that a return value is deliberately discarded; the check
+# still flags a return value dropped without saying so.
+CheckOptions:
+  - key: bugprone-unused-return-value.AllowCastToVoid
+    value: 'true'
 FormatStyle: none
 SystemHeaders: false

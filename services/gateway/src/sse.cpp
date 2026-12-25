@@ -173,7 +173,7 @@ Result<std::uint64_t> JudgeStreamHub::reserve(const std::string& session_key,
 }
 
 Result<std::uint64_t> JudgeStreamHub::attach(std::uint64_t reservation_id,
-                                             std::shared_ptr<SseSink> sink,
+                                             const std::shared_ptr<SseSink>& sink,
                                              std::int64_t now_ms) {
   if (!sink) {
     return std::unexpected(Error::make(ErrorCode::invalid_argument, "stream requires a sink"));

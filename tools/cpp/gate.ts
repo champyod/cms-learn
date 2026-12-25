@@ -283,6 +283,56 @@ const DATABASE_COMPONENTS = ["cms::db", "cms::db_drogon"];
 // analysis always builds its own tree regardless of the preset the caller gated.
 const TIDY_PRESET = "tidy";
 
+/** The proto target proto/CMakeLists.txt adds when the tidy tree resolved gRPC/protobuf support. */
+const PROTO_TARGET = "cms_proto";
+
+/**
+ * Where cms_proto writes its generated cms/v1 headers, relative to the build directory.
+ */
+const PROTO_GENERATED_DIR = join("proto", "generated", "cms", "v1");
+
+const PROTO_HEADER_INCLUDE = /^\s*#\s*include\s*[<"]cms\/v1\/[^>"]+[>"]/m;
+
+/** Whether the tidy configure wired proto/cms_proto, whose generated sources enter the compile database. */
+function tidyConfiguredProto(tidyBuild: string): boolean {
+  const database = join(tidyBuild, "compile_commands.json");
+  return existsSync(database) && readFileSync(database, "utf8").includes(join(tidyBuild, "proto", "generated"));
+}
+
+/** Units that include a generated cms/v1 header, which a tidy tree without cms_proto cannot resolve. */
+function protoHeaderUnitCount(units: readonly string[]): number {
+  let count = 0;
+  for (const unit of units) {
+    if (existsSync(unit) && PROTO_HEADER_INCLUDE.test(readFileSync(unit, "utf8"))) count += 1;
+  }
+  return count;
+}
+
+/**
+ * Generates the proto headers into the tidy tree before clang-tidy reads the compile database.
+ *
+ * The tidy configure records `-isystem build/tidy/proto/generated` in the compile commands but does not run
+ * the protoc custom command, so the cms/v1 headers the gRPC units include do not exist until cms_proto is
+ * built; without them every proto-using unit reports "file not found" instead of its real diagnostics.
+ */
+export function ensureTidyProtoHeaders(tidyBuild: string, units: readonly string[], cwd: string): string | null {
+  if (!tidyConfiguredProto(tidyBuild)) {
+    const needing = protoHeaderUnitCount(units);
+    if (needing === 0) return null;
+    return `${needing} translation unit(s) include cms/v1 headers but the tidy tree has no ${PROTO_TARGET} target; install the gRPC/protobuf toolchain so the tidy configure adds it`;
+  }
+  const built = run("cmake", ["--build", tidyBuild, "--target", PROTO_TARGET, "--parallel"], cwd);
+  if (built.status !== 0) {
+    const diagnostics = parseCompilerOutput(built.output);
+    return `tidy proto generation (${PROTO_TARGET}) failed: ${rulesOf(diagnostics).join(", ") || unexplainedReason(built.output)}`;
+  }
+  const generated = join(tidyBuild, PROTO_GENERATED_DIR);
+  if (!existsSync(generated) || !readdirSync(generated).some((name) => name.endsWith(".pb.h"))) {
+    return `tidy proto generation (${PROTO_TARGET}) left no cms/v1/*.pb.h under build/${TIDY_PRESET}/proto/generated`;
+  }
+  return null;
+}
+
 interface ComponentAudit {
   /** Components the configure never added, although the vcpkg tree is present. */
   missing: string[];
@@ -491,7 +541,8 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
     return report;
   }
   const tidyConfigured = run("cmake", ["--preset", TIDY_PRESET], cpp);
-  const database = join(root, "build", TIDY_PRESET, "compile_commands.json");
+  const tidyBuild = join(root, "build", TIDY_PRESET);
+  const database = join(tidyBuild, "compile_commands.json");
   if (tidyConfigured.status !== 0 || !existsSync(database)) {
     report.reasons.push("tidy configure produced no compile_commands.json");
     return report;
@@ -508,6 +559,13 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
     return report;
   }
 
+  const unitList = [...units].sort();
+  const protoRefusal = ensureTidyProtoHeaders(tidyBuild, unitList, cpp);
+  if (protoRefusal !== null) {
+    report.reasons.push(protoRefusal);
+    return report;
+  }
+
   // --config-file is explicit: the config lives at the repository root, while the sources live under content/tasks/,
   // and clang-tidy only walks up from the file — without this flag the curated check set silently
   // never applies and the gate reports a clean sweep it never performed.
@@ -515,7 +573,6 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
   // bare flag swallows the first source path and reports "no input files specified" — which then parses
   // as if it were a diagnostic. Promotion belongs in .clang-tidy (`WarningsAsErrors: '*'`), where it
   // is visible and applies the same way to a human running the tool by hand.
-  const unitList = [...units].sort();
   const pool = analyseTidy(cpp, unitList, tidyWorkerCount(unitList.length), standardLibrary.dir);
   report.findings.push(...pool.findings);
   report.analysed = unitList.length;

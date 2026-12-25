@@ -67,7 +67,7 @@ void prune_expired_challenge_rows(cms::db::PgPool& pool) {
 constexpr std::int64_t PRUNE_INTERVAL_SECONDS = 60;
 constexpr std::int64_t SHUTDOWN_GRACE_SECONDS = 10;
 
-void prune_loop(cms::db::PgPool& pool, std::stop_token stop) {
+void prune_loop(cms::db::PgPool& pool, const std::stop_token& stop) {
   while (!stop.stop_requested()) {
     for (int tick = 0; tick < 300 && !stop.stop_requested(); ++tick) {
       std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -130,7 +130,7 @@ int main() {
   std::cout << "cms_auth: listening on " << config->runtime.listen_addr << " (port "
             << server.bound_port() << ")\n"
             << std::flush;
-  std::jthread prune_thread([&pool](std::stop_token stop) { prune_loop(**pool, stop); });
+  std::jthread prune_thread([&pool](const std::stop_token& stop) { prune_loop(**pool, stop); });
   while (g_stop_requested == 0) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }

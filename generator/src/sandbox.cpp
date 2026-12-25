@@ -304,7 +304,7 @@ auto resolve_executable(std::string_view program, const std::filesystem::path& w
     }
     return path;
   }
-  const auto found = executable_in_path(program);
+  auto found = executable_in_path(program);
   if (found.empty()) {
     return std::unexpected(Error::make(ErrorCode::unavailable,
                                        "the sandboxed executable \"" + std::string{program} +

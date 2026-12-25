@@ -402,8 +402,6 @@ class FakeNatsServer {
         if (tokens[0] == "PING") {
           send_all(client, "PONG\r\n");
           buffer.erase(0, line_end + 2);
-        } else if (tokens[0] == "CONNECT" || tokens[0] == "SUB") {
-          buffer.erase(0, line_end + 2);
         } else if (tokens[0] == "PUB" || tokens[0] == "HPUB") {
           const auto is_hpub = tokens[0] == "HPUB";
           const bool has_reply = tokens.size() == (is_hpub ? 5U : 4U);
@@ -417,7 +415,7 @@ class FakeNatsServer {
             break;
           }
           const auto payload = buffer.substr(line_end + 2, payload_len);
-          const auto subject = tokens[1];
+          const auto& subject = tokens[1];
           buffer.erase(0, total);
           respond(client, subject, reply, header_len, payload);
         } else {
@@ -440,7 +438,7 @@ class FakeNatsServer {
     }
     return out;
   }
-  void send_deliveries(int client, std::vector<FakeDelivery> deliveries) const {
+  void send_deliveries(int client, const std::vector<FakeDelivery>& deliveries) const {
     for (const auto& delivery : deliveries) {
       send_all(client, "HMSG " + delivery.subject + " 1 " + delivery.reply + " " +
                            std::to_string(delivery.headers.size()) + " " +
@@ -473,7 +471,7 @@ class FakeNatsServer {
         }
       }
       if (!batch.empty()) {
-        send_deliveries(client, std::move(batch));
+        send_deliveries(client, batch);
         return;
       }
       const auto headers = std::string{"NATS/1.0 408 Request Timeout\r\n\r\n"};
@@ -661,7 +659,12 @@ void parse_json_object(std::string_view text, std::size_t& pos, const std::strin
     if (pos < text.size() && text[pos] == ':') {
       ++pos;
     }
-    parse_json_value(text, pos, prefix.empty() ? key : prefix + "." + key, fields);
+    auto path = prefix;
+    if (!path.empty()) {
+      path.append(".");
+    }
+    path.append(key);
+    parse_json_value(text, pos, path, fields);
     skip_json_whitespace(text, pos);
     if (pos < text.size() && text[pos] == ',') {
       ++pos;

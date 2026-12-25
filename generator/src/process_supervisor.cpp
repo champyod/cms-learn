@@ -81,7 +81,7 @@ auto wait_status_result(int status) -> ChildResult {
 ChildProcess::ChildProcess(ChildProcess&& other) noexcept
     : pid_(std::exchange(other.pid_, -1)),
       descriptor_(std::exchange(other.descriptor_, -1)),
-      result_(std::move(other.result_)) {}
+      result_(other.result_) {}
 
 auto ChildProcess::operator=(ChildProcess&& other) noexcept -> ChildProcess& {
   if (this == &other) {
@@ -96,7 +96,7 @@ auto ChildProcess::operator=(ChildProcess&& other) noexcept -> ChildProcess& {
   }
   pid_ = std::exchange(other.pid_, -1);
   descriptor_ = std::exchange(other.descriptor_, -1);
-  result_ = std::move(other.result_);
+  result_ = other.result_;
   return *this;
 }
 
@@ -189,7 +189,7 @@ auto ChildProcess::spawn(const std::vector<std::string>& arguments) -> Result<Ch
 
 auto ChildProcess::reap_now() -> Result<std::optional<ChildResult>> {
   if (result_.has_value()) {
-    return std::optional<ChildResult>{*result_};
+    return result_;
   }
   auto info = siginfo_t{};
   const auto observed = ::waitid(P_PID, static_cast<id_t>(pid_), &info, WEXITED | WNOHANG | WNOWAIT);
@@ -220,7 +220,7 @@ auto ChildProcess::reap_now() -> Result<std::optional<ChildResult>> {
     ::close(descriptor_);
     descriptor_ = -1;
   }
-  return std::optional<ChildResult>{*result_};
+  return result_;
 }
 
 auto ChildProcess::wait_for(std::chrono::milliseconds timeout)

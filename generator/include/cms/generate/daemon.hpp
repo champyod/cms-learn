@@ -150,8 +150,8 @@ class GeneratorDaemon {
 
   auto cancel_loop() -> void;
   auto dispatch_job(WireMessage message) -> void;
-  auto supervise(ChildProcess child, std::shared_ptr<ActiveJob> active, WireMessage message,
-                 std::int64_t deadline_unix_ms) -> void;
+  auto supervise(ChildProcess child, const std::shared_ptr<ActiveJob>& active,
+                 const WireMessage& message, std::int64_t deadline_unix_ms) -> void;
   auto handle_cancel(const WireMessage& message, MessageStream& stream) -> void;
   auto dead_letter(const WireMessage& original, std::string_view stream_name,
                    std::string_view dlq_subject, std::string_view proto_type, std::string_view reason)

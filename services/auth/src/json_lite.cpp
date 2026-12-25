@@ -403,7 +403,7 @@ auto json_escape(std::string_view text) -> std::string {
   std::string out;
   out.reserve(text.size() + 8);
   for (const char ch : text) {
-    const auto uch = static_cast<unsigned char>(ch);
+    const std::uint32_t uch = static_cast<unsigned char>(ch);
     switch (ch) {
       case '"':
         out.append("\\\"");

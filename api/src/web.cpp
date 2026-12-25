@@ -1,12 +1,12 @@
 #include <cms/api/web.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <exception>
 #include <filesystem>
 #include <functional>
 #include <initializer_list>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -154,24 +154,32 @@ auto lower(std::string_view text) -> std::string {
 }
 
 /// Every dictionary the shell knows; English is the base, and each other language is an entry here.
-const auto WORD_DICTIONARIES = std::map<std::string_view, const Words*, std::less<>>{
+constexpr std::array<std::pair<std::string_view, const Words*>, 1> WORD_DICTIONARIES{{
     {THAI, &THAI_WORDS},
-};
+}};
 
 auto words_for(const Locale& locale) -> const Words& {
-  const auto found = WORD_DICTIONARIES.find(locale.code);
-  return found == WORD_DICTIONARIES.end() ? ENGLISH_WORDS : *found->second;
+  for (const auto& [tag, words] : WORD_DICTIONARIES) {
+    if (locale.code == tag) {
+      return *words;
+    }
+  }
+  return ENGLISH_WORDS;
 }
 
-/// The language's own name, shown in the switch link. Thai first; a tag the map does not know is its own name.
-const auto LANGUAGE_NAMES = std::map<std::string_view, std::string_view, std::less<>>{
+/// The language's own name, shown in the switch link. Thai first; a tag the table does not know is its own name.
+constexpr std::array<std::pair<std::string_view, std::string_view>, 2> LANGUAGE_NAMES{{
     {THAI, "Thai"},
     {ENGLISH, "English"},
-};
+}};
 
 auto language_name(std::string_view tag) -> std::string {
-  const auto found = LANGUAGE_NAMES.find(tag);
-  return found == LANGUAGE_NAMES.end() ? std::string{tag} : std::string{found->second};
+  for (const auto& [code, name] : LANGUAGE_NAMES) {
+    if (tag == code) {
+      return std::string{name};
+    }
+  }
+  return std::string{tag};
 }
 
 /// The canonical link a page model carries: the site's public origin joined to the page's own path, or
@@ -264,20 +272,18 @@ auto choose_locale(std::string_view query_language, std::string_view accept_lang
     }
     return std::string{};
   }();
-  const auto chosen = [&] {
-    if (!requested.empty()) {
-      return requested;
-    }
+  auto chosen = requested;
+  if (chosen.empty()) {
     const auto default_tag = lower(default_locale);
-    if (std::find(declared.begin(), declared.end(), default_tag) != declared.end()) {
-      return default_tag;
-    }
     const auto english_tag = std::string{ENGLISH};
-    if (std::find(declared.begin(), declared.end(), english_tag) != declared.end()) {
-      return english_tag;
+    if (std::find(declared.begin(), declared.end(), default_tag) != declared.end()) {
+      chosen = default_tag;
+    } else if (std::find(declared.begin(), declared.end(), english_tag) != declared.end()) {
+      chosen = english_tag;
+    } else {
+      chosen = declared.front();
     }
-    return declared.front();
-  }();
+  }
   auto other = chosen;
   for (const auto& tag : declared) {
     if (tag != chosen) {

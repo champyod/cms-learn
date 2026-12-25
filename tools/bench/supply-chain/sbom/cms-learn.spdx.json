@@ -105,9 +105,9 @@
       "comment": "source: deploy/proxy/Dockerfile (digest-pinned)"
     },
     {
-      "SPDXID": "SPDXRef-clang-tidy-23.1.8",
+      "SPDXID": "SPDXRef-clang-tidy-23.1.9",
       "name": "clang-tidy",
-      "versionInfo": "23.1.8",
+      "versionInfo": "23.1.9",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "licenseConcluded": "Apache-2.0 WITH LLVM-exception",
@@ -784,7 +784,7 @@
     {
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
-      "relatedSpdxElement": "SPDXRef-clang-tidy-23.1.8"
+      "relatedSpdxElement": "SPDXRef-clang-tidy-23.1.9"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",

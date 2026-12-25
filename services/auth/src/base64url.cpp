@@ -1,6 +1,7 @@
 #include <cms/auth/base64url.hpp>
 
 #include <array>
+#include <optional>
 #include <vector>
 
 #include <sodium.h>
@@ -11,23 +12,23 @@ namespace {
 constexpr std::string_view ALPHABET =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
-auto decode_char(char ch) noexcept -> int {
+auto decode_char(char ch) noexcept -> std::optional<std::uint8_t> {
   if (ch >= 'A' && ch <= 'Z') {
-    return ch - 'A';
+    return static_cast<std::uint8_t>(ch - 'A');
   }
   if (ch >= 'a' && ch <= 'z') {
-    return ch - 'a' + 26;
+    return static_cast<std::uint8_t>(ch - 'a' + 26);
   }
   if (ch >= '0' && ch <= '9') {
-    return ch - '0' + 52;
+    return static_cast<std::uint8_t>(ch - '0' + 52);
   }
   if (ch == '-') {
-    return 62;
+    return std::uint8_t{62};
   }
   if (ch == '_') {
-    return 63;
+    return std::uint8_t{63};
   }
-  return -1;
+  return std::nullopt;
 }
 
 }  // namespace
@@ -72,37 +73,39 @@ auto decode_b64url(std::string_view text) -> Result<std::vector<std::uint8_t>> {
   std::vector<std::uint8_t> out;
   out.reserve(full_groups * 3 + (tail == 0 ? 0 : tail - 1));
   for (std::size_t i = 0; i < full_groups; ++i) {
-    std::array<int, 4> d{};
+    std::array<std::uint32_t, 4> d{};
     for (std::size_t j = 0; j < 4; ++j) {
-      d[j] = decode_char(text[i * 4 + j]);
-      if (d[j] < 0) {
+      const auto decoded = decode_char(text[i * 4 + j]);
+      if (!decoded) {
         return std::unexpected(Error::make(ErrorCode::invalid_argument, "invalid base64url char"));
       }
+      d[j] = *decoded;
     }
-    const std::uint32_t v = (static_cast<std::uint32_t>(d[0]) << 18U) |
-                            (static_cast<std::uint32_t>(d[1]) << 12U) |
-                            (static_cast<std::uint32_t>(d[2]) << 6U) |
-                            static_cast<std::uint32_t>(d[3]);
+    const std::uint32_t v = (d[0] << 18U) | (d[1] << 12U) | (d[2] << 6U) | d[3];
     out.push_back(static_cast<std::uint8_t>((v >> 16U) & 0xFFU));
     out.push_back(static_cast<std::uint8_t>((v >> 8U) & 0xFFU));
     out.push_back(static_cast<std::uint8_t>(v & 0xFFU));
   }
   if (tail == 2) {
-    const int a = decode_char(text[full_groups * 4]);
-    const int b = decode_char(text[full_groups * 4 + 1]);
-    if (a < 0 || b < 0 || (b & 0x0F) != 0) {
+    const auto a = decode_char(text[full_groups * 4]);
+    const auto b = decode_char(text[full_groups * 4 + 1]);
+    if (!a || !b || (static_cast<std::uint32_t>(*b) & 0x0FU) != 0U) {
       return std::unexpected(Error::make(ErrorCode::invalid_argument, "non-canonical base64url"));
     }
-    out.push_back(static_cast<std::uint8_t>((a << 2) | (b >> 4)));
+    out.push_back(static_cast<std::uint8_t>((static_cast<std::uint32_t>(*a) << 2U) |
+                                            (static_cast<std::uint32_t>(*b) >> 4U)));
   } else if (tail == 3) {
-    const int a = decode_char(text[full_groups * 4]);
-    const int b = decode_char(text[full_groups * 4 + 1]);
-    const int c = decode_char(text[full_groups * 4 + 2]);
-    if (a < 0 || b < 0 || c < 0 || (c & 0x03) != 0) {
+    const auto a = decode_char(text[full_groups * 4]);
+    const auto b = decode_char(text[full_groups * 4 + 1]);
+    const auto c = decode_char(text[full_groups * 4 + 2]);
+    if (!a || !b || !c || (static_cast<std::uint32_t>(*c) & 0x03U) != 0U) {
       return std::unexpected(Error::make(ErrorCode::invalid_argument, "non-canonical base64url"));
     }
-    out.push_back(static_cast<std::uint8_t>((a << 2) | (b >> 4)));
-    out.push_back(static_cast<std::uint8_t>(((b & 0x0F) << 4) | (c >> 2)));
+    const std::uint32_t av = *a;
+    const std::uint32_t bv = *b;
+    const std::uint32_t cv = *c;
+    out.push_back(static_cast<std::uint8_t>((av << 2U) | (bv >> 4U)));
+    out.push_back(static_cast<std::uint8_t>(((bv & 0x0FU) << 4U) | (cv >> 2U)));
   }
   return out;
 }

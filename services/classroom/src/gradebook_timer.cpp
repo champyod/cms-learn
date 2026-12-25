@@ -815,14 +815,13 @@ auto evaluate_submission_eligibility(db::PgTransaction& tx, const authz::ActorCo
   auto decision = evaluate_submission(policy, *now_us, 0.0);
   if (!decision.has_value()) {
     const std::string& message = decision.error().message;
-    if (message.find("not yet open") != std::string::npos) {
-      verdict.denial_code = "not_open";
-    } else if (message.find("timer") != std::string::npos) {
-      verdict.denial_code = "timer_not_started";
-    } else if (message.find("disallowed") != std::string::npos) {
-      verdict.denial_code = "late_disallowed";
-    } else {
-      verdict.denial_code = "not_open";
+    verdict.denial_code = "not_open";
+    if (message.find("not yet open") == std::string::npos) {
+      if (message.find("timer") != std::string::npos) {
+        verdict.denial_code = "timer_not_started";
+      } else if (message.find("disallowed") != std::string::npos) {
+        verdict.denial_code = "late_disallowed";
+      }
     }
     return verdict;
   }

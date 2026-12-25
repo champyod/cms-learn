@@ -20,8 +20,9 @@ auto hex_encode(std::span<const unsigned char> bytes) -> std::string {
   std::string out;
   out.reserve(bytes.size() * 2U);
   for (const unsigned char byte : bytes) {
-    out.push_back(HEX_DIGITS[(byte >> 4U) & 0x0FU]);
-    out.push_back(HEX_DIGITS[byte & 0x0FU]);
+    const auto value = static_cast<unsigned int>(byte);
+    out.push_back(HEX_DIGITS[(value >> 4U) & 0x0FU]);
+    out.push_back(HEX_DIGITS[value & 0x0FU]);
   }
   return out;
 }

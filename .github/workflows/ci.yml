@@ -628,6 +628,18 @@ jobs:
             printf "%s\n%s\n" "#!/bin/sh" "exit 101" > /usr/sbin/policy-rc.d
             chmod 0755 /usr/sbin/policy-rc.d
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq '"${BUILD_TOOLS}"'
+            # The gate findings belong to LLVM 23; Debian ships clang-tidy 19. Pin the current
+            # apt.llvm.org 23.1.9 snapshot (23.1.8 has rotated out) and link it into /usr/local/bin so
+            # the gate resolves it ahead of Debian 19; the check set matches 23.1.8.
+            clang_tidy_package="1:23.1.9~++20261222104032+e3402e4cd501-1~exp1~20261222104045.109"
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq wget gnupg ca-certificates
+            wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm.gpg
+            echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/trixie/ llvm-toolchain-trixie-23 main" > /etc/apt/sources.list.d/llvm.list
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+              "clang-tidy-23=${clang_tidy_package}" "clang-23=${clang_tidy_package}"
+            ln -sf /usr/bin/clang-tidy-23 /usr/local/bin/clang-tidy
+            ln -sf /usr/bin/clang-23 /usr/local/bin/clang++
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql-common postgresql-client
             server="$(apt-cache search --names-only "^postgresql-1[5-9]" | sort | tail -1 | cut -d" " -f1)"
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${server:-postgresql}"
