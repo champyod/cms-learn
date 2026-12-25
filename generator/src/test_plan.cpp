@@ -51,7 +51,9 @@ auto run_child(const std::vector<std::string>& arguments, const std::filesystem:
   complete.insert(complete.end(), files.begin(), files.end());
   auto limits = default_sandbox_limits();
   limits.wall_timeout = std::chrono::seconds{wall_seconds};
-  limits.allow_file_writes = complete.front() == "c++";
+  const auto is_compile = complete.front() == "c++";
+  limits.allow_file_writes = is_compile;
+  limits.enforce_process_limit = !is_compile;
   const auto outcome = run_sandboxed(complete, limits,
                                      SandboxIo{.working_directory = directory});
   if (!outcome || outcome->is_timed_out || outcome->is_signaled) {

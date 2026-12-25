@@ -21,6 +21,7 @@
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
@@ -97,6 +98,12 @@ int main(int argc, char** argv) {
     if (::getrlimit(RLIMIT_NPROC, &lim) != 0) return 3;
     return lim.rlim_cur == 64 ? 0 : 4;
   }
+  if (mode == "rlimit-value") {
+    rlimit lim{};
+    if (::getrlimit(RLIMIT_NPROC, &lim) != 0) return 3;
+    std::printf("%llu\n", static_cast<unsigned long long>(lim.rlim_cur));
+    return 0;
+  }
   if (mode == "alarm") {
     std::signal(SIGALRM, SIG_IGN);
     std::signal(SIGTERM, SIG_IGN);
@@ -144,6 +151,7 @@ auto compile_probe() -> CompiledProbe {
   auto limits = cms::generate::default_sandbox_limits();
   limits.wall_timeout = std::chrono::seconds{60};
   limits.allow_file_writes = true;
+  limits.enforce_process_limit = false;
   const auto outcome = cms::generate::run_sandboxed(
       {"c++", "-std=c++17", "-O2", "-o", "probe", "probe.cpp"}, limits,
       cms::generate::SandboxIo{.working_directory = scratch,
@@ -220,7 +228,9 @@ TEST_CASE("the sandbox installs its rlimits and kills an alarm-ignoring child an
   CHECK(alarm->signal == SIGKILL);
   CHECK(elapsed < std::chrono::milliseconds{2000});
 
-  const auto forked = run_probe(probe, "forkgroup", limits, "forkgroup");
+  auto forking_limits = limits;
+  forking_limits.enforce_process_limit = false;
+  const auto forked = run_probe(probe, "forkgroup", forking_limits, "forkgroup");
   REQUIRE(forked.has_value());
   CHECK(forked->is_timed_out);
   auto stream = std::ifstream{probe.directory / "forkgroup.out"};
@@ -233,6 +243,30 @@ TEST_CASE("the sandbox installs its rlimits and kills an alarm-ignoring child an
     std::this_thread::sleep_for(std::chrono::milliseconds{10});
   }
   CHECK(process_is_gone(static_cast<pid_t>(grandchild)));
+}
+
+TEST_CASE("a toolchain invocation leaves the per-user process limit to the caller", "[sandbox]") {
+  const auto probe = compile_probe();
+  auto parent = rlimit{};
+  REQUIRE(::getrlimit(RLIMIT_NPROC, &parent) == 0);
+
+  auto program = cms::generate::default_sandbox_limits();
+  program.wall_timeout = std::chrono::seconds{5};
+  const auto capped = run_probe(probe, "rlimit", program, "rlimit");
+  REQUIRE(capped.has_value());
+  CHECK(capped->exit_code == 0);
+
+  auto tool = cms::generate::default_sandbox_limits();
+  tool.wall_timeout = std::chrono::seconds{5};
+  tool.allow_file_writes = true;
+  tool.enforce_process_limit = false;
+  const auto inherited = run_probe(probe, "rlimit-value", tool, "rlimit-value");
+  REQUIRE(inherited.has_value());
+  CHECK(inherited->exit_code == 0);
+  auto stream = std::ifstream{probe.directory / "rlimit-value.out"};
+  auto value = 0ULL;
+  REQUIRE(static_cast<bool>(stream >> value));
+  CHECK(value == static_cast<unsigned long long>(parent.rlim_cur));
 }
 
 TEST_CASE("an untrusted program fails closed when nsjail is required and unavailable", "[sandbox]") {
@@ -304,6 +338,7 @@ TEST_CASE("a forked grandchild cannot escape the killed process group with setsi
   const auto probe = compile_probe();
   auto limits = cms::generate::default_sandbox_limits();
   limits.wall_timeout = std::chrono::milliseconds{200};
+  limits.enforce_process_limit = false;
   const auto forked = run_probe(probe, "setsidgroup", limits, "setsidgroup");
   REQUIRE(forked.has_value());
   CHECK(forked->is_timed_out);
@@ -474,6 +509,11 @@ TEST_CASE("nsjail receives the rlimits in MiB and the baseline PATH", "[sandbox]
   CHECK(after(default_args, "--rlimit_nproc") == "64");
   CHECK(after(default_args, "--rlimit_nofile") == "64");
   CHECK(after(default_args, "--env") == "PATH=/usr/local/bin:/usr/bin:/bin");
+
+  auto tool = defaults;
+  tool.enforce_process_limit = false;
+  const auto tool_args = capture(tool);
+  CHECK(after(tool_args, "--rlimit_nproc").empty());
 
   // The raw bytes are also the RLIMIT_AS/RLIMIT_FSIZE of the nsjail launcher, so the small probe keeps
   // enough address space and file size for the fake nsjail to start and record its arguments.

@@ -149,6 +149,7 @@ auto run_child(const std::vector<std::string>& arguments, const std::filesystem:
   auto limits = default_sandbox_limits();
   limits.wall_timeout = std::chrono::seconds{wall_seconds};
   limits.allow_file_writes = is_compile;
+  limits.enforce_process_limit = !is_compile;
   const auto io = SandboxIo{.working_directory = directory,
                             .stdin_path = input,
                             .stdout_path = output,

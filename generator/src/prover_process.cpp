@@ -93,6 +93,7 @@ auto run_checking(const std::vector<std::string>& arguments, const std::filesyst
   auto limits = default_sandbox_limits();
   limits.wall_timeout = std::chrono::seconds{CHECK_WALL_SECONDS};
   limits.allow_file_writes = true;
+  limits.enforce_process_limit = false;
   const auto verdict = directory / VERDICT_FILE;
   const auto outcome = run_sandboxed(arguments, limits,
                                      SandboxIo{.working_directory = directory,

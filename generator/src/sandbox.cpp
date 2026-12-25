@@ -401,11 +401,13 @@ auto nsjail_arguments(const std::filesystem::path& nsjail, const std::filesystem
       std::to_string(*file_size),
       "--rlimit_nofile",
       std::to_string(limits.open_files),
-      "--rlimit_nproc",
-      std::to_string(limits.process_limit),
-      "--",
-      executable.string(),
   };
+  if (limits.enforce_process_limit) {
+    wrapped.push_back("--rlimit_nproc");
+    wrapped.push_back(std::to_string(limits.process_limit));
+  }
+  wrapped.push_back("--");
+  wrapped.push_back(executable.string());
   for (std::size_t index = 1; index < arguments.size(); ++index) {
     wrapped.push_back(arguments[index]);
   }
@@ -663,12 +665,14 @@ auto run_sandboxed(const std::vector<std::string>& arguments, const SandboxLimit
     }
     if (!make_limit(RLIMIT_AS, limits.address_space_bytes) ||
         !make_limit(RLIMIT_FSIZE, limits.file_size_bytes) ||
-        !make_limit(RLIMIT_NPROC, limits.process_limit) ||
         !make_limit(RLIMIT_NOFILE, limits.open_files) || !make_limit(RLIMIT_CORE, 0) ||
         !make_limit(RLIMIT_CPU, static_cast<std::uint64_t>(
                                     std::chrono::duration_cast<std::chrono::seconds>(limits.wall_timeout)
                                         .count()) +
                                     1ULL)) {
+      fail();
+    }
+    if (limits.enforce_process_limit && !make_limit(RLIMIT_NPROC, limits.process_limit)) {
       fail();
     }
     if (::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {

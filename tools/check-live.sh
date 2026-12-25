@@ -409,7 +409,11 @@ while [ "$index" -lt "$binaries" ]; do
 
   ran=$((ran + matched - 0))
   if [ "$status" -ne 0 ] || [ "$failed_count" -ne 0 ]; then
-    bad "$(basename "$binary") passes its [$live_tag] cases" "$(printf '%s' "$ctest_output" | tail -6)"
+    bad "$(basename "$binary") passes its [$live_tag] cases" \
+      "$failed_count of $count failed (named below)"
+    printf '%s\n' "$ctest_output" \
+      | awk '/The following tests FAILED:/{show=1;next} show && /^$/{show=0} show' \
+      | sed -n 's/^[[:space:]]*[0-9][0-9]* - \(.*\) (Failed)$/    failed: \1/p'
   fi
 done
 
