@@ -12,16 +12,13 @@
 #include <string>
 #include <string_view>
 
-#include <drogon/orm/DbClient.h>
-
-#include <cms/db/connection.hpp>
+#include <cms/error.hpp>
 
 namespace {
 
 constexpr int DAEMON_DONE = 0;
 constexpr int DAEMON_FAILED = 1;
 constexpr int CONFIG_REFUSED = 2;
-constexpr double DATABASE_TIMEOUT_SECONDS = 10.0;
 
 auto fail(std::string_view message) -> int {
   std::fprintf(stderr, "cms-generate-daemon: %.*s\n", static_cast<int>(message.size()), message.data());
@@ -44,6 +41,7 @@ struct DaemonConfig {
   std::size_t max_concurrent{0};
   std::size_t max_concurrent_per_org{0};
   std::size_t max_llm_calls_per_org{0};
+  std::size_t db_max_connections{0};
   std::chrono::milliseconds cancel_grace{cms::generate::DEFAULT_CANCEL_GRACE};
 };
 
@@ -89,6 +87,11 @@ auto read_daemon_config(const std::function<std::string(std::string_view)>& look
     return std::unexpected(max_budget.error());
   }
   config.max_llm_calls_per_org = *max_budget;
+  const auto db_max = cms::generate::read_db_max_connections(lookup);
+  if (!db_max) {
+    return std::unexpected(db_max.error());
+  }
+  config.db_max_connections = *db_max;
   const auto grace = lookup("CMSLEARN_GENERATOR_CANCEL_GRACE_MS");
   if (!grace.empty()) {
     auto value = std::size_t{0};
@@ -110,15 +113,14 @@ auto run(const cms::generate::ModelConfig& model_config, const DaemonConfig& con
   if (!bank) {
     return fail(bank.error().message);
   }
-  auto client = ::drogon::orm::DbClient::newPgClient(model_config.database_url, 1);
-  client->setTimeout(DATABASE_TIMEOUT_SECONDS);
-  auto config_ptr = std::make_shared<const cms::db::connection_config>(
-      cms::db::connection_config{.client = client});
-  const auto handle = cms::db::connection_handle{config_ptr};
-  if (!handle.is_connected() || !handle.ping_server()) {
-    return fail("the database named by CMSLEARN_DATABASE_URL did not answer");
+  auto state = cms::generate::SqlJobStateStore::open(model_config.database_url,
+                                                     config.db_max_connections);
+  if (!state) {
+    if (state.error().code == cms::ErrorCode::unavailable) {
+      return fail("the database named by CMSLEARN_DATABASE_URL did not answer");
+    }
+    return fail(state.error().message);
   }
-  auto state = cms::generate::SqlJobStateStore{config_ptr};
   const auto transport = cms::generate::make_generator_transport(model_config);
   if (!transport) {
     return fail(transport.error().message);
@@ -130,7 +132,7 @@ auto run(const cms::generate::ModelConfig& model_config, const DaemonConfig& con
       .quota = cms::generate::QuotaPolicy{.max_concurrent_jobs = config.max_concurrent,
                                           .max_concurrent_jobs_per_org = config.max_concurrent_per_org,
                                           .max_llm_calls_per_org = config.max_llm_calls_per_org}};
-  auto daemon = cms::generate::GeneratorDaemon{**transport, **bank, state, std::move(limits)};
+  auto daemon = cms::generate::GeneratorDaemon{**transport, **bank, *state, std::move(limits)};
   const auto report = daemon.run();
   if (!report) {
     return fail(report.error().message);

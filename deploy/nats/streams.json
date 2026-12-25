@@ -11,9 +11,9 @@
       "x-cms-proto-type"
     ],
     "nats_msg_id_sources": {
-      "outbox_events": "outbox_events.id (UUIDv7)",
+      "outbox_events": "outbox_events.id (UUIDv7); the submission outbox relay stamps record.id for every outbox message it publishes, including cms.v1.JudgeJob commands on cms.judge.jobs.*",
       "judge_events": "<job_id>:<event_seq>",
-      "judge_jobs": "<job_id>",
+      "judge_jobs": "outbox_events.id (UUIDv7) of the submission outbox event carrying the cms.v1.JudgeJob",
       "generator_cancel": "cancel:<job_id>:<idempotency_key>"
     }
   },

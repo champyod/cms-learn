@@ -1,4 +1,6 @@
 #include <cms/generate/daemon.hpp>
+#include <cms/generate/config.hpp>
+#include <cms/generate/job_request.hpp>
 #include <cms/generate/judge_client.hpp>
 #include <cms/generate/quota.hpp>
 #include <cms/generate/wire.hpp>
@@ -6,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -22,9 +25,14 @@
 #include <utility>
 #include <vector>
 
+#include <unistd.h>
+
 #include <cms/bus/nats_bus.hpp>
+#include <cms/db/pg_pool.hpp>
 #include <cms/generate/bank.hpp>
 #include <cms/testing/scratch_directory.hpp>
+
+#include "live_database.hpp"
 
 namespace {
 
@@ -1009,4 +1017,220 @@ TEST_CASE("a command deadline beyond the horizon is dead-lettered", "[daemon]") 
   transport.jobs().interrupt();
   transport.cancels().interrupt();
   running.join();
+}
+
+TEST_CASE("the generator database pool size is read from the environment inside its bounds",
+          "[daemon]") {
+  const auto parse = [](std::string value) {
+    return cms::generate::read_db_max_connections(
+        [value = std::move(value)](std::string_view name) {
+          return name == cms::generate::DB_MAX_CONNECTIONS_VARIABLE ? value : std::string{};
+        });
+  };
+  const auto unset =
+      cms::generate::read_db_max_connections([](std::string_view) { return std::string{}; });
+  REQUIRE(unset.has_value());
+  CHECK(*unset == cms::generate::DEFAULT_DB_MAX_CONNECTIONS);
+  CHECK(*unset == 8);
+
+  const auto smallest = parse("1");
+  REQUIRE(smallest.has_value());
+  CHECK(*smallest == 1);
+  const auto normal = parse("8");
+  REQUIRE(normal.has_value());
+  CHECK(*normal == 8);
+  const auto largest = parse("64");
+  REQUIRE(largest.has_value());
+  CHECK(*largest == 64);
+
+  for (const auto refused : {"0", "65", "-1", "8x", " 8", "8 ", "eight", "999999999999999999999999"}) {
+    const auto parsed = parse(refused);
+    REQUIRE_FALSE(parsed.has_value());
+    CHECK(parsed.error().code == cms::ErrorCode::invalid_argument);
+    CHECK(parsed.error().message.find("CMS_GENERATOR_DB_MAX_CONNECTIONS") != std::string::npos);
+  }
+}
+
+TEST_CASE("the job state store refuses a pool size outside its bound", "[daemon]") {
+  const auto no_dsn = cms::generate::SqlJobStateStore::open("", 8);
+  REQUIRE_FALSE(no_dsn.has_value());
+  CHECK(no_dsn.error().code == cms::ErrorCode::invalid_argument);
+  const auto zero = cms::generate::SqlJobStateStore::open("host=127.0.0.1 port=1 dbname=absent", 0);
+  REQUIRE_FALSE(zero.has_value());
+  CHECK(zero.error().code == cms::ErrorCode::invalid_argument);
+  const auto too_many =
+      cms::generate::SqlJobStateStore::open("host=127.0.0.1 port=1 dbname=absent", 65);
+  REQUIRE_FALSE(too_many.has_value());
+  CHECK(too_many.error().code == cms::ErrorCode::invalid_argument);
+}
+
+TEST_CASE("the job state store reuses one pooled connection across its operations",
+          "[daemon][live]") {
+  if (!cms::generate::test::has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  auto database = cms::generate::test::live_database();
+  const auto task_id = "daemon-pool-reuse-" + std::to_string(::getpid());
+  const auto job = cms::generate::enqueue_job(
+      database, cms::generate::GenerationJobRequest{.task_id = task_id,
+                                                    .task_version = 1,
+                                                    .brief = "brief",
+                                                    .description = "description"});
+  REQUIRE(job.has_value());
+
+  auto opened = cms::generate::SqlJobStateStore::open(*cms::generate::test::captured_live_dsn(), 4);
+  REQUIRE(opened.has_value());
+  auto& store = *opened;
+  CHECK(store.pool().config().min_connections == 1);
+  CHECK(store.pool().config().max_connections == 4);
+  CHECK(store.pool().total_count() == 1);
+
+  for (auto round = 0; round < 10; ++round) {
+    const auto state = store.job_state(*job);
+    REQUIRE(state.has_value());
+    REQUIRE(state->has_value());
+    CHECK(**state == "queued");
+
+    const auto identity = store.job_task(*job);
+    REQUIRE(identity.has_value());
+    REQUIRE(identity->has_value());
+    CHECK((*identity)->task_id == task_id);
+    CHECK((*identity)->task_version == 1);
+
+    const auto calls = store.org_llm_calls("org-" + task_id);
+    REQUIRE(calls.has_value());
+    CHECK(*calls == 0);
+  }
+  CHECK(store.pool().total_count() == 1);
+  CHECK(store.pool().idle_count() == 1);
+  CHECK(store.pool().active_count() == 0);
+}
+
+TEST_CASE("the job state store persists cancellations and failures through its pool",
+          "[daemon][live]") {
+  if (!cms::generate::test::has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  auto database = cms::generate::test::live_database();
+  const auto prefix = "daemon-pool-end-" + std::to_string(::getpid());
+  const auto cancelled_job = cms::generate::enqueue_job(
+      database, cms::generate::GenerationJobRequest{.task_id = prefix + "-cancel",
+                                                    .task_version = 1,
+                                                    .brief = "brief",
+                                                    .description = "description"});
+  REQUIRE(cancelled_job.has_value());
+  const auto failed_job = cms::generate::enqueue_job(
+      database, cms::generate::GenerationJobRequest{.task_id = prefix + "-fail",
+                                                    .task_version = 1,
+                                                    .brief = "brief",
+                                                    .description = "description"});
+  REQUIRE(failed_job.has_value());
+
+  auto opened = cms::generate::SqlJobStateStore::open(*cms::generate::test::captured_live_dsn(), 2);
+  REQUIRE(opened.has_value());
+  auto& store = *opened;
+
+  const auto cancelled = store.cancel_job(*cancelled_job);
+  REQUIRE(cancelled.has_value());
+  CHECK(*cancelled);
+  const auto cancelled_state = store.job_state(*cancelled_job);
+  REQUIRE(cancelled_state.has_value());
+  CHECK(cancelled_state->value_or(std::string{}) == "cancelled");
+  const auto again = store.cancel_job(*cancelled_job);
+  REQUIRE(again.has_value());
+  CHECK_FALSE(*again);
+  const auto fail_terminal = store.fail_job(*cancelled_job);
+  REQUIRE(fail_terminal.has_value());
+  CHECK_FALSE(*fail_terminal);
+
+  const auto failed = store.fail_job(*failed_job);
+  REQUIRE(failed.has_value());
+  CHECK(*failed);
+  const auto failed_state = store.job_state(*failed_job);
+  REQUIRE(failed_state.has_value());
+  CHECK(failed_state->value_or(std::string{}) == "failed");
+
+  const auto missing_state = store.job_state(0);
+  REQUIRE(missing_state.has_value());
+  CHECK_FALSE(missing_state->has_value());
+  const auto missing_task = store.job_task(0);
+  REQUIRE(missing_task.has_value());
+  CHECK_FALSE(missing_task->has_value());
+
+  const auto invalid_cancel = store.cancel_job(0);
+  REQUIRE_FALSE(invalid_cancel.has_value());
+  CHECK(invalid_cancel.error().code == cms::ErrorCode::invalid_argument);
+  CHECK(invalid_cancel.error().message == "a cancellation names a positive generation job id");
+  const auto invalid_fail = store.fail_job(0);
+  REQUIRE_FALSE(invalid_fail.has_value());
+  CHECK(invalid_fail.error().message == "a failure names a positive generation job id");
+
+  CHECK(store.pool().total_count() == 1);
+}
+
+TEST_CASE("the job state store never exceeds its configured connection bound", "[daemon][live]") {
+  if (!cms::generate::test::has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  const auto dsn = std::string{*cms::generate::test::captured_live_dsn()};
+  auto opened = cms::generate::SqlJobStateStore::open(dsn, 2);
+  REQUIRE(opened.has_value());
+  auto& store = *opened;
+
+  auto admin = cms::db::PgPool::create(cms::db::PoolConfig{
+      .dsn = dsn,
+      .min_connections = 1,
+      .max_connections = 1,
+      .acquire_timeout_ms = 5'000,
+      .statement_timeout_ms = 5'000,
+      .application_name = std::string{"cms-generator-pool-lock"}});
+  REQUIRE(admin.has_value());
+  auto blocker = (*admin)->acquire();
+  REQUIRE(blocker.has_value());
+  auto transaction = cms::db::PgTransaction::begin(*blocker);
+  REQUIRE(transaction.has_value());
+  const auto locked =
+      transaction->exec_params("LOCK TABLE llm_budget_usage IN ACCESS EXCLUSIVE MODE", {});
+  REQUIRE(locked.has_value());
+
+  constexpr auto CALLERS = 4;
+  auto succeeded = std::atomic<int>{0};
+  auto failed = std::atomic<int>{0};
+  auto callers = std::vector<std::thread>{};
+  callers.reserve(CALLERS);
+  for (auto index = 0; index < CALLERS; ++index) {
+    callers.emplace_back([&store, &succeeded, &failed, index] {
+      const auto calls = store.org_llm_calls("pool-bound-" + std::to_string(index));
+      if (calls.has_value()) {
+        succeeded.fetch_add(1);
+      } else {
+        failed.fetch_add(1);
+      }
+    });
+  }
+  const auto wait_for = [](const auto& ready) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{5};
+    while (!ready() && std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::sleep_for(std::chrono::milliseconds{10});
+    }
+    return ready();
+  };
+  const auto reached_bound = wait_for([&store] { return store.pool().active_count() == 2; });
+  CHECK(reached_bound);
+  if (reached_bound) {
+    CHECK(store.pool().total_count() == 2);
+    std::this_thread::sleep_for(std::chrono::milliseconds{150});
+    CHECK(store.pool().active_count() == 2);
+    CHECK(store.pool().total_count() == 2);
+  }
+  const auto released = transaction->rollback();
+  for (auto& caller : callers) {
+    caller.join();
+  }
+  REQUIRE(released.has_value());
+  CHECK(succeeded.load() == CALLERS);
+  CHECK(failed.load() == 0);
+  CHECK(store.pool().active_count() == 0);
+  CHECK(store.pool().idle_count() == 2);
+  CHECK(store.pool().total_count() == 2);
 }

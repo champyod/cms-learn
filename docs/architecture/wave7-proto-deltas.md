@@ -126,8 +126,10 @@ and RPC signatures keep their meaning.
   `cms-submission`, `cms-classroom`. The first three are the Wave 0 callers; `cms-submission`
   and `cms-classroom` were added so a submission can mint assertions for its outbound Bank and
   Classroom calls and so the submission server accepts `aud=submission` assertions from the
-  Classroom service (for example eligibility lookups). The Auth `MintServiceAssertion`
-  allowlist is widened to the same five callers. Any other SAN fails closed.
+  Classroom service (for example eligibility lookups). The auth server additionally lists
+  `cms-bank` in its allowed peer SANs so Bank can fetch the auth JWKS through `GetJwks`; `cms-bank`
+  is not in the `MintServiceAssertion` allowlist, which stays at the same five callers. Any other
+  SAN fails closed.
 - `AssertionServerInterceptor` exempts only `/cms.v1.AuthService/GetJwks`,
   `/cms.v1.AuthService/MintServiceAssertion`, gRPC health (`/grpc.health.v1.Health/*`),
   and gRPC reflection (`/grpc.reflection.v1alpha.ServerReflection/*`,

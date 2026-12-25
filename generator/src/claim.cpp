@@ -206,6 +206,32 @@ auto fail_job(cms::db::connection& database, std::int64_t job_id) -> Result<bool
   }
 }
 
+auto cancel_job(cms::db::PgConnection& database, std::int64_t job_id) -> Result<bool> {
+  if (job_id <= 0) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                       "a cancellation names a positive generation job id"));
+  }
+  const cms::db::PgParam params[1] = {cms::db::PgParam::int64(job_id)};
+  const auto rows = database.exec_params(CANCEL_SQL, params);
+  if (!rows) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, rows.error().message));
+  }
+  return rows->row_count() > 0;
+}
+
+auto fail_job(cms::db::PgConnection& database, std::int64_t job_id) -> Result<bool> {
+  if (job_id <= 0) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                       "a failure names a positive generation job id"));
+  }
+  const cms::db::PgParam params[1] = {cms::db::PgParam::int64(job_id)};
+  const auto rows = database.exec_params(FAIL_SQL, params);
+  if (!rows) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, rows.error().message));
+  }
+  return rows->row_count() > 0;
+}
+
 auto renew_claim(cms::db::connection& database, std::int64_t job_id, std::string_view worker,
                  std::chrono::seconds lease) -> Result<bool> {
   if (job_id <= 0 || worker.empty() || lease.count() <= 0) {

@@ -71,14 +71,23 @@ else
     bad "a missing owner role is named, not left to apply-plan" "$(head -1 "$work/owner-probe.err")"
   fi
 fi
-psql -X -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$repo/deploy/postgres/roles.sql" >/dev/null 2>&1 \
+roles_script="$work/roles-bootstrap.sql"
+pg_cluster_roles_script "$repo/deploy/postgres/roles.sql" "$roles_script"
+psql -X -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$roles_script" >/dev/null 2>&1 \
   || { echo "  [!!] deploy/postgres/roles.sql failed"; exit 1; }
+rm -f "$roles_script"
 
 # One planned template; each live binary starts from a copy so apply-plan runs once, not once per case.
 psql -X -h "$work" -p "$port" -U postgres -q -c "CREATE DATABASE $template_database" >/dev/null 2>&1
 PGHOST="$work" PGPORT="$port" PGDATABASE="$template_database" PGUSER=postgres \
   bash "$repo/tools/apply-plan.sh" >"$work/apply.log" 2>&1 \
   || { echo "  [!!] apply-plan failed"; tail -5 "$work/apply.log"; exit 1; }
+
+# The generator's additive budget table is outside the frozen plan, so its own migration supplies it.
+awk '/^-- migrate:up/{flag=1;next}/^-- migrate:down/{flag=0}flag' \
+  "$repo/services/generator/migrations/0002_llm_budget.sql" \
+  | psql -X -h "$work" -p "$port" -U postgres -d "$template_database" -q -v ON_ERROR_STOP=1 -f - >/dev/null 2>&1 \
+  || { echo "  [!!] generator migration 0002_llm_budget.sql failed on the live template"; exit 1; }
 
 escaped_regex() { printf '%s' "$1" | sed 's/[][\\^$.|?*+(){}]/\\&/g'; }
 

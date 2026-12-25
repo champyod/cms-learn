@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include <cms/db/connection.hpp>
+#include <cms/db/pg_pool.hpp>
 #include <cms/error.hpp>
 
 namespace cms::generate {
@@ -65,9 +66,17 @@ struct JobClaim {
 /// @return True when the job moved to cancelled, false when it was already finished or missing.
 [[nodiscard]] auto cancel_job(cms::db::connection& database, std::int64_t job_id) -> Result<bool>;
 
+/// @brief Moves a queued or running job to `cancelled` over a leased libpq connection.
+/// @return True when the job moved to cancelled, false when it was already finished or missing.
+[[nodiscard]] auto cancel_job(cms::db::PgConnection& database, std::int64_t job_id) -> Result<bool>;
+
 /// @brief Moves a queued or running job to `failed` and releases any claim.
 /// @return True when the job moved to failed, false when it was already finished or missing.
 [[nodiscard]] auto fail_job(cms::db::connection& database, std::int64_t job_id) -> Result<bool>;
+
+/// @brief Moves a queued or running job to `failed` over a leased libpq connection.
+/// @return True when the job moved to failed, false when it was already finished or missing.
+[[nodiscard]] auto fail_job(cms::db::PgConnection& database, std::int64_t job_id) -> Result<bool>;
 
 /// @brief Extends the lease of a running claim held by @p worker.
 /// @return True when the claim was still held and its lease moved; false when the claim was lost.

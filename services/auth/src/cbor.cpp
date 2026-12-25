@@ -10,6 +10,7 @@ namespace {
 constexpr std::size_t MAX_CBOR_DEPTH = 16;
 constexpr std::uint8_t FLAG_ATTESTED_CREDENTIAL_DATA = 0x40U;
 constexpr std::size_t MIN_AUTH_DATA_BYTES = 37;
+constexpr std::string_view ACCEPTED_ATTESTATION_FORMAT = "none";
 
 auto invalid(std::string_view message) -> Error {
   return Error::make(ErrorCode::invalid_argument, message);
@@ -126,37 +127,65 @@ class Reader {
   std::size_t pos_{0};
 };
 
-auto extract_auth_data(std::span<const std::uint8_t> cbor) -> Result<std::vector<std::uint8_t>> {
+struct AttestationObjectFields {
+  std::string fmt;
+  std::vector<std::uint8_t> auth_data;
+  bool has_fmt{false};
+  bool has_auth_data{false};
+};
+
+auto extract_attestation_fields(std::span<const std::uint8_t> cbor)
+    -> Result<AttestationObjectFields> {
   Reader top(cbor);
   auto map_header = top.read_header();
   if (!map_header || map_header->major != 5) {
     return std::unexpected(invalid("attestationObject must be a CBOR map"));
   }
-  std::vector<std::uint8_t> auth_data;
-  bool found = false;
+  AttestationObjectFields fields;
   for (std::uint64_t i = 0; i < map_header->value; ++i) {
     auto key = top.read_text();
     if (!key) {
       return std::unexpected(key.error());
     }
-    if (*key == "authData") {
-      if (found) {
+    if (*key == "fmt") {
+      if (fields.has_fmt) {
+        return std::unexpected(invalid("duplicate fmt key in attestationObject"));
+      }
+      auto fmt = top.read_text();
+      if (!fmt) {
+        return std::unexpected(fmt.error());
+      }
+      fields.fmt = std::move(*fmt);
+      fields.has_fmt = true;
+    } else if (*key == "authData") {
+      if (fields.has_auth_data) {
         return std::unexpected(invalid("duplicate authData key in attestationObject"));
       }
       auto bytes = top.read_bytes();
       if (!bytes) {
         return std::unexpected(bytes.error());
       }
-      auth_data = std::move(*bytes);
-      found = true;
+      fields.auth_data = std::move(*bytes);
+      fields.has_auth_data = true;
     } else if (auto skipped = top.skip_item(); !skipped) {
       return std::unexpected(skipped.error());
     }
   }
-  if (!found) {
+  if (!fields.has_fmt) {
+    return std::unexpected(invalid("attestationObject missing fmt"));
+  }
+  if (!fields.has_auth_data) {
     return std::unexpected(invalid("attestationObject missing authData"));
   }
-  return auth_data;
+  return fields;
+}
+
+auto check_attestation_format(std::string_view fmt) -> Result<void> {
+  if (fmt == ACCEPTED_ATTESTATION_FORMAT) {
+    return {};
+  }
+  return std::unexpected(invalid("unsupported attestationObject fmt '" + std::string(fmt) +
+                                 "'; only 'none' is accepted"));
 }
 
 auto parse_auth_data(std::span<const std::uint8_t> raw) -> Result<AttestationAuthData> {
@@ -202,11 +231,14 @@ auto parse_auth_data(std::span<const std::uint8_t> raw) -> Result<AttestationAut
 
 auto parse_attestation_object(std::span<const std::uint8_t> cbor)
     -> Result<AttestationAuthData> {
-  auto auth_data = extract_auth_data(cbor);
-  if (!auth_data) {
-    return std::unexpected(auth_data.error());
+  auto fields = extract_attestation_fields(cbor);
+  if (!fields) {
+    return std::unexpected(fields.error());
   }
-  return parse_auth_data(*auth_data);
+  if (auto format = check_attestation_format(fields->fmt); !format) {
+    return std::unexpected(format.error());
+  }
+  return parse_auth_data(fields->auth_data);
 }
 
 }  // namespace cms::auth

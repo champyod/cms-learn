@@ -1,5 +1,6 @@
 #include <cms/submission/nats_wire.hpp>
 
+#include <array>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
@@ -351,6 +352,74 @@ auto encode_sub(std::string_view subject, std::string_view sid) -> std::string {
 
 auto encode_ack(std::string_view reply_subject, std::string_view token) -> std::string {
   return encode_pub(reply_subject, {}, token);
+}
+
+void append_json_string(std::string& out, std::string_view text) {
+  out.push_back('"');
+  for (const char ch : text) {
+    const auto byte = static_cast<unsigned char>(ch);
+    switch (ch) {
+      case '"':
+        out += "\\\"";
+        break;
+      case '\\':
+        out += "\\\\";
+        break;
+      case '\b':
+        out += "\\b";
+        break;
+      case '\f':
+        out += "\\f";
+        break;
+      case '\n':
+        out += "\\n";
+        break;
+      case '\r':
+        out += "\\r";
+        break;
+      case '\t':
+        out += "\\t";
+        break;
+      default:
+        if (byte < 0x20U) {
+          constexpr std::array<char, 16> HEX_DIGITS{'0', '1', '2', '3', '4', '5', '6', '7',
+                                                    '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'};
+          const auto value = static_cast<unsigned int>(byte);
+          out += "\\u00";
+          out.push_back(HEX_DIGITS[(value >> 4U) & 0x0FU]);
+          out.push_back(HEX_DIGITS[value & 0x0FU]);
+        } else {
+          out.push_back(ch);
+        }
+        break;
+    }
+  }
+  out.push_back('"');
+}
+
+auto build_consumer_create_request(std::string_view stream, std::string_view durable,
+                                   std::string_view filter_subject, std::int32_t max_deliver)
+    -> JetStreamConsumerCreateRequest {
+  constexpr std::int64_t ACK_WAIT_NANOS = 15'000'000'000LL;
+  constexpr std::int32_t MAX_ACK_PENDING = 512;
+  auto payload = std::string{"{\"stream_name\":"};
+  append_json_string(payload, stream);
+  payload += ",\"config\":{\"durable_name\":";
+  append_json_string(payload, durable);
+  payload += ",\"deliver_policy\":\"all\",\"ack_policy\":\"explicit\",\"ack_wait\":";
+  payload += std::to_string(ACK_WAIT_NANOS);
+  payload += ",\"max_deliver\":";
+  payload += std::to_string(max_deliver);
+  payload += ",\"max_ack_pending\":";
+  payload += std::to_string(MAX_ACK_PENDING);
+  payload += ",\"replay_policy\":\"instant\",\"filter_subject\":";
+  append_json_string(payload, filter_subject);
+  payload += "}}";
+  auto subject = std::string{"$JS.API.CONSUMER.DURABLE.CREATE."};
+  subject += stream;
+  subject += '.';
+  subject += durable;
+  return JetStreamConsumerCreateRequest{.subject = std::move(subject), .payload = std::move(payload)};
 }
 
 namespace {

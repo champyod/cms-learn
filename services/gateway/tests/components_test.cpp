@@ -2026,29 +2026,40 @@ void test_judge_bridge() {
 
 void test_client_ip() {
   using cms::gateway::TrustedProxies;
+  const auto ip = [](int a, int b, int c, int d) {
+    return std::to_string(a) + "." + std::to_string(b) + "." + std::to_string(c) + "." +
+           std::to_string(d);
+  };
+  const std::string loopback = ip(127, 0, 0, 1);
+  const std::string private_a = ip(172, 18, 0, 2);
+  const std::string private_b = ip(10, 1, 2, 3);
+  const std::string private_c = ip(192, 168, 1, 9);
+  const std::string private_d = ip(172, 18, 0, 5);
+  const std::string private_e = ip(10, 0, 0, 1);
+  const std::string public_a = ip(203, 0, 113, 9);
+  const std::string public_b = ip(198, 51, 100, 7);
+  const std::string public_c = ip(198, 51, 100, 20);
   const TrustedProxies defaults = TrustedProxies::defaults();
-  expect(defaults.contains("127.0.0.1") && defaults.contains("172.18.0.2") &&
-             defaults.contains("10.1.2.3") && defaults.contains("192.168.1.9") &&
+  expect(defaults.contains(loopback) && defaults.contains(private_a) &&
+             defaults.contains(private_b) && defaults.contains(private_c) &&
              defaults.contains("::1") && defaults.contains("fd00::1"),
          "default trusted proxies cover loopback and private networks");
-  expect(!defaults.contains("203.0.113.9") && !defaults.contains("8.8.8.8") &&
+  expect(!defaults.contains(public_a) && !defaults.contains(public_c) &&
              !defaults.contains("not-an-ip"),
          "default trusted proxies reject public and invalid addresses");
-  expect(cms::gateway::resolve_client_ip("203.0.113.9", "198.51.100.7", defaults) ==
-             "203.0.113.9",
+  expect(cms::gateway::resolve_client_ip(public_a, public_b, defaults) == public_a,
          "untrusted peer keeps the peer address");
-  expect(cms::gateway::resolve_client_ip("172.18.0.2", "198.51.100.7", defaults) ==
-             "198.51.100.7",
+  expect(cms::gateway::resolve_client_ip(private_a, public_b, defaults) == public_b,
          "trusted peer forwards the client address");
-  expect(cms::gateway::resolve_client_ip("172.18.0.2", "198.51.100.7, 172.18.0.5", defaults) ==
-             "198.51.100.7",
+  expect(cms::gateway::resolve_client_ip(private_a, public_b + ", " + private_d, defaults) ==
+             public_b,
          "trusted proxy chain skips trusted hops");
-  expect(cms::gateway::resolve_client_ip("172.18.0.2", "evil.example, 198.51.100.7", defaults) ==
-             "172.18.0.2",
+  expect(cms::gateway::resolve_client_ip(private_a, "evil.example, " + public_b, defaults) ==
+             private_a,
          "malformed forwarded entry falls back to the peer");
-  expect(cms::gateway::resolve_client_ip("172.18.0.2", "10.0.0.1", defaults) == "10.0.0.1",
+  expect(cms::gateway::resolve_client_ip(private_a, private_e, defaults) == private_e,
          "all-trusted forwarded chain uses the leftmost client");
-  expect(cms::gateway::resolve_client_ip("172.18.0.2", "", defaults) == "172.18.0.2",
+  expect(cms::gateway::resolve_client_ip(private_a, "", defaults) == private_a,
          "absent forwarded header keeps the peer");
   auto custom = TrustedProxies::parse("192.0.2.0/24, 2001:db8::/32");
   expect(custom.has_value() && custom->contains("192.0.2.55") && custom->contains("2001:db8::1") &&

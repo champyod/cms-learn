@@ -12,6 +12,8 @@
 #include <utility>
 #include <vector>
 
+#include <cms/submission/nats_wire.hpp>
+
 namespace cms::submission {
 namespace {
 
@@ -33,49 +35,6 @@ auto event_kind_token(cms::judge::wire::JudgeEventKind kind) noexcept -> std::st
       return {};
   }
   return {};
-}
-
-auto append_json_string(std::string& out, std::string_view text) {
-  out.push_back('"');
-  for (const char ch : text) {
-    const auto byte = static_cast<unsigned char>(ch);
-    switch (ch) {
-      case '"':
-        out += "\\\"";
-        break;
-      case '\\':
-        out += "\\\\";
-        break;
-      case '\b':
-        out += "\\b";
-        break;
-      case '\f':
-        out += "\\f";
-        break;
-      case '\n':
-        out += "\\n";
-        break;
-      case '\r':
-        out += "\\r";
-        break;
-      case '\t':
-        out += "\\t";
-        break;
-      default:
-        if (byte < 0x20U) {
-          constexpr std::array<char, 16> HEX_DIGITS{'0', '1', '2', '3', '4', '5', '6', '7',
-                                                    '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'};
-          const auto value = static_cast<unsigned int>(byte);
-          out += "\\u00";
-          out.push_back(HEX_DIGITS[(value >> 4U) & 0x0FU]);
-          out.push_back(HEX_DIGITS[value & 0x0FU]);
-        } else {
-          out.push_back(ch);
-        }
-        break;
-    }
-  }
-  out.push_back('"');
 }
 
 auto append_double(std::string& out, double value) {

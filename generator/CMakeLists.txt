@@ -21,7 +21,7 @@ add_library(cms::generate_model ALIAS cms_generate_model)
 target_include_directories(cms_generate_model PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
   PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(cms_generate_model PUBLIC cms::core cms::wave1_core cms::db cms::db_drogon cms::object_store cms::seal
+target_link_libraries(cms_generate_model PUBLIC cms::core cms::wave1_core cms::db cms::db_drogon cms::wave1_db cms::object_store cms::seal
                                      CURL::libcurl simdjson::simdjson)
 find_library(CMS_GENERATE_PGCOMMON NAMES pgcommon)
 find_library(CMS_GENERATE_PGPORT NAMES pgport)

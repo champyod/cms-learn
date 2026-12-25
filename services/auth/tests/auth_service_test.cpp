@@ -98,6 +98,37 @@ auto make_attestation_object(std::span<const std::uint8_t> auth_data) -> std::ve
   return out;
 }
 
+auto make_attestation_object_with_format(std::span<const std::uint8_t> auth_data,
+                                         std::optional<std::string_view> fmt)
+    -> std::vector<std::uint8_t> {
+  std::vector<std::uint8_t> out;
+  append_cbor_header(out, 5, fmt.has_value() ? 3 : 2);
+  if (fmt) {
+    append_cbor_text(out, "fmt");
+    append_cbor_text(out, *fmt);
+  }
+  append_cbor_text(out, "attStmt");
+  append_cbor_header(out, 5, 0);
+  append_cbor_text(out, "authData");
+  append_cbor_bytes(out, auth_data);
+  return out;
+}
+
+auto make_attestation_object_duplicate_fmt(std::span<const std::uint8_t> auth_data)
+    -> std::vector<std::uint8_t> {
+  std::vector<std::uint8_t> out;
+  append_cbor_header(out, 5, 4);
+  append_cbor_text(out, "fmt");
+  append_cbor_text(out, "none");
+  append_cbor_text(out, "fmt");
+  append_cbor_text(out, "packed");
+  append_cbor_text(out, "attStmt");
+  append_cbor_header(out, 5, 0);
+  append_cbor_text(out, "authData");
+  append_cbor_bytes(out, auth_data);
+  return out;
+}
+
 auto make_registration_auth_data(std::string_view rp_id, std::span<const std::uint8_t> cred_id,
                                  std::span<const std::uint8_t> cose_key) -> std::vector<std::uint8_t> {
   const auto rp_hash = sha256_bytes(rp_id);
@@ -205,6 +236,59 @@ void test_json_and_webauthn_parse() {
   expect(assertion.has_value() && assertion->authenticator_data == as_auth &&
              assertion->credential_id == cred_id && !assertion->signature.empty(),
          "assertion JSON parse extracts fields");
+}
+
+void test_attestation_format_policy() {
+  auto keypair = cms::crypto::Ed25519Keypair::generate();
+  assert(keypair.has_value());
+  auto cose = cms::auth::encode_cose_ed25519_public_key(keypair->public_key());
+  assert(cose.has_value());
+  const std::vector<std::uint8_t> cred_id{9, 8, 7, 6, 5, 4, 3, 2, 1};
+  const auto auth_data = make_registration_auth_data("learn.example.edu", cred_id, *cose);
+
+  auto accepted = cms::auth::parse_attestation_object(
+      make_attestation_object_with_format(auth_data, "none"));
+  expect(accepted.has_value() && accepted->credential_id == cred_id &&
+             accepted->public_key_cose == *cose,
+         "attestationObject fmt none accepted");
+
+  for (const std::string_view fmt : {"packed", "tpm", "unknown"}) {
+    auto rejected = cms::auth::parse_attestation_object(
+        make_attestation_object_with_format(auth_data, fmt));
+    expect(!rejected.has_value() &&
+               rejected.error().code == cms::ErrorCode::invalid_argument &&
+               rejected.error().message.find(fmt) != std::string::npos &&
+               rejected.error().message.find("none") != std::string::npos,
+           "attestationObject rejects fmt " + std::string(fmt) + " and names the format");
+  }
+
+  auto missing = cms::auth::parse_attestation_object(
+      make_attestation_object_with_format(auth_data, std::nullopt));
+  expect(!missing.has_value() && missing.error().code == cms::ErrorCode::invalid_argument &&
+             missing.error().message.find("missing fmt") != std::string::npos,
+         "attestationObject rejects missing fmt");
+
+  auto duplicate = cms::auth::parse_attestation_object(
+      make_attestation_object_duplicate_fmt(auth_data));
+  expect(!duplicate.has_value() && duplicate.error().code == cms::ErrorCode::invalid_argument &&
+             duplicate.error().message.find("duplicate fmt") != std::string::npos,
+         "attestationObject rejects duplicate fmt");
+
+  const std::string client_data =
+      "{\"type\":\"webauthn.create\",\"challenge\":\"AAAA\",\"origin\":\"https://learn.example.edu\"}";
+  const std::string packed_json = "{\"id\":\"" + cms::auth::encode_b64url(cred_id) +
+                                  "\",\"response\":{\"clientDataJSON\":\"" +
+                                  cms::auth::encode_b64url(std::span<const std::uint8_t>(
+                                      reinterpret_cast<const std::uint8_t*>(client_data.data()),
+                                      client_data.size())) +
+                                  "\",\"attestationObject\":\"" +
+                                  cms::auth::encode_b64url(make_attestation_object_with_format(
+                                      auth_data, "packed")) +
+                                  "\"}}";
+  auto registration = cms::auth::parse_attestation_json(packed_json);
+  expect(!registration.has_value() && registration.error().code == cms::ErrorCode::invalid_argument &&
+             registration.error().message.find("packed") != std::string::npos,
+         "registration JSON rejects packed attestationObject naming the format");
 }
 
 void test_seal_decode() {
@@ -484,6 +568,7 @@ int main() {
   }
   test_utilities();
   test_json_and_webauthn_parse();
+  test_attestation_format_policy();
   test_seal_decode();
   test_oidc_id_token_verify();
   const char* dsn = std::getenv("CMS_AUTH_SERVICE_DSN");

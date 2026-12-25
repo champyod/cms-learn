@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -9,6 +10,13 @@
 namespace cms::generate {
 
 inline constexpr std::string_view LLM_BUDGET_VARIABLE = "CMSLEARN_GENERATOR_MAX_LLM_CALLS_PER_ORG";
+
+/// The bounded pool of PostgreSQL connections the daemon keeps for its job state. The deployment
+/// role caps the same service at eight connections, so eight is the default and 64 the ceiling.
+inline constexpr std::string_view DB_MAX_CONNECTIONS_VARIABLE = "CMS_GENERATOR_DB_MAX_CONNECTIONS";
+inline constexpr std::size_t DEFAULT_DB_MAX_CONNECTIONS = 8;
+inline constexpr std::size_t MIN_DB_MAX_CONNECTIONS = 1;
+inline constexpr std::size_t MAX_DB_MAX_CONNECTIONS = 64;
 
 /// @brief The deployer's configuration (ADR 0028): the database the record is written to; the certifier's own connection;
 /// the object store every artefact's bytes go to; the content root the vocabulary is read from; the commit the
@@ -50,6 +58,11 @@ struct ModelConfig {
 /// @brief Reads the required positive per-organization LLM call cap, naming the key on any other value.
 [[nodiscard]] auto read_llm_budget_cap(const std::function<std::string(std::string_view)>& lookup)
     -> Result<std::uint64_t>;
+
+/// @brief Reads the daemon's bounded database pool size; unset or empty keeps the default of eight.
+/// @return A value in [1, 64], or a refusal naming the key and the accepted range.
+[[nodiscard]] auto read_db_max_connections(const std::function<std::string(std::string_view)>& lookup)
+    -> Result<std::size_t>;
 
 /// @brief Reads the worker's configuration from the environment.
 ///

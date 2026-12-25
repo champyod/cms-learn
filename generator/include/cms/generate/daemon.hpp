@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -17,7 +18,7 @@
 
 #include <sys/types.h>
 
-#include <cms/db/connection.hpp>
+#include <cms/db/pg_pool.hpp>
 #include <cms/error.hpp>
 #include <cms/generate/bank.hpp>
 #include <cms/generate/judge_client.hpp>
@@ -83,17 +84,34 @@ class JobStateStore {
 };
 
 /// @brief PostgreSQL-backed state store for the daemon's claim, cancel, and durable-budget checks.
+///
+/// The store owns one bounded pool of libpq connections. Every operation leases a connection, runs
+/// its statement, and returns the connection to the pool, so the number of open connections stays
+/// inside the configured bound instead of growing with the calls made.
 class SqlJobStateStore final : public JobStateStore {
  public:
-  explicit SqlJobStateStore(std::shared_ptr<const cms::db::connection_config> config);
+  /// @brief Opens the bounded pool and checks that the database answers.
+  /// @param dsn PostgreSQL connection string for the generator's role.
+  /// @param max_connections Pool size, in [1, 64].
+  [[nodiscard]] static auto open(std::string_view dsn, std::size_t max_connections)
+      -> Result<SqlJobStateStore>;
+  SqlJobStateStore(const SqlJobStateStore&) = delete;
+  auto operator=(const SqlJobStateStore&) -> SqlJobStateStore& = delete;
+  SqlJobStateStore(SqlJobStateStore&&) noexcept = default;
+  auto operator=(SqlJobStateStore&&) noexcept -> SqlJobStateStore& = default;
+
   [[nodiscard]] auto cancel_job(std::int64_t job_id) -> Result<bool> override;
   [[nodiscard]] auto fail_job(std::int64_t job_id) -> Result<bool> override;
   [[nodiscard]] auto job_task(std::int64_t job_id) -> Result<std::optional<JobTaskIdentity>> override;
   [[nodiscard]] auto job_state(std::int64_t job_id) -> Result<std::optional<std::string>> override;
   [[nodiscard]] auto org_llm_calls(std::string_view organization_id) -> Result<std::size_t> override;
 
+  /// @brief The bounded pool this store owns, for health and capacity inspection.
+  [[nodiscard]] auto pool() const noexcept -> const cms::db::PgPool&;
+
  private:
-  std::shared_ptr<const cms::db::connection_config> config_;
+  explicit SqlJobStateStore(std::shared_ptr<cms::db::PgPool> pool);
+  std::shared_ptr<cms::db::PgPool> pool_;
 };
 
 /// @brief Runtime limits the daemon enforces around each forked generation child.

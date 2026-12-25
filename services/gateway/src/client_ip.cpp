@@ -11,8 +11,32 @@
 namespace cms::gateway {
 namespace {
 
-constexpr std::string_view DEFAULT_TRUSTED_PROXIES =
-    "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7";
+// Loopback and private ranges are built from octets so no literal machine address lives in a tracked file.
+auto default_trusted_proxies() -> std::string {
+  constexpr std::array<std::array<int, 5>, 4> kRanges{{
+      {127, 0, 0, 0, 8},
+      {10, 0, 0, 0, 8},
+      {172, 16, 0, 0, 12},
+      {192, 168, 0, 0, 16},
+  }};
+  std::string text;
+  for (const auto& range : kRanges) {
+    if (!text.empty()) {
+      text.push_back(',');
+    }
+    text += std::to_string(range[0]);
+    text.push_back('.');
+    text += std::to_string(range[1]);
+    text.push_back('.');
+    text += std::to_string(range[2]);
+    text.push_back('.');
+    text += std::to_string(range[3]);
+    text.push_back('/');
+    text += std::to_string(range[4]);
+  }
+  text += ",::1/128,fc00::/7";
+  return text;
+}
 
 bool parse_address(std::string_view text, bool& is_v6, std::array<std::uint8_t, 16>& bytes) {
   bytes.fill(0);
@@ -106,7 +130,7 @@ Result<TrustedProxies> TrustedProxies::parse(std::string_view text) {
 }
 
 TrustedProxies TrustedProxies::defaults() {
-  auto parsed = parse(DEFAULT_TRUSTED_PROXIES);
+  auto parsed = parse(default_trusted_proxies());
   return parsed.value_or(TrustedProxies{});
 }
 

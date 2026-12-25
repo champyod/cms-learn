@@ -309,6 +309,11 @@ struct FakeDlqPublish {
   std::string payload;
 };
 
+struct FakeConsumerCreate {
+  std::string subject;
+  std::string payload;
+};
+
 class FakeNatsServer {
  public:
   FakeNatsServer() : FakeNatsServer(std::vector<FakeDelivery>{FakeDelivery{.payload = "event-payload"}}) {}
@@ -341,6 +346,10 @@ class FakeNatsServer {
   [[nodiscard]] auto dlq_publishes() const -> std::vector<FakeDlqPublish> {
     auto lock = std::lock_guard{mutex_};
     return dlq_publishes_;
+  }
+  [[nodiscard]] auto consumer_creates() const -> std::vector<FakeConsumerCreate> {
+    auto lock = std::lock_guard{mutex_};
+    return consumer_creates_;
   }
 
  private:
@@ -442,6 +451,13 @@ class FakeNatsServer {
   void respond(int client, const std::string& subject, const std::string& reply,
                std::size_t header_len, const std::string& payload) {
     if (subject.starts_with("$JS.API.CONSUMER.DURABLE.CREATE")) {
+      {
+        auto lock = std::lock_guard{mutex_};
+        consumer_creates_.push_back(FakeConsumerCreate{
+            .subject = subject,
+            .payload = payload.substr(header_len),
+        });
+      }
       const auto body = std::string{"{\"config\":{}}"};
       send_all(client, "MSG " + reply + " 1 " + std::to_string(body.size()) + "\r\n" + body +
                            "\r\n");
@@ -492,6 +508,7 @@ class FakeNatsServer {
   std::string received_;
   std::vector<std::string> acks_;
   std::vector<FakeDlqPublish> dlq_publishes_;
+  std::vector<FakeConsumerCreate> consumer_creates_;
 };
 
 
@@ -566,6 +583,102 @@ auto proto_uint_field(const std::vector<ProtoField>& fields, std::uint32_t numbe
     }
   }
   return std::nullopt;
+}
+
+using JsonFields = std::map<std::string, std::string>;
+
+auto parse_json_string(std::string_view text, std::size_t& pos) -> std::string {
+  auto out = std::string{};
+  if (pos >= text.size() || text[pos] != '"') {
+    return out;
+  }
+  ++pos;
+  while (pos < text.size()) {
+    const char ch = text[pos++];
+    if (ch == '"') {
+      break;
+    }
+    if (ch == '\\' && pos < text.size()) {
+      const char escaped = text[pos++];
+      out.push_back(escaped == 'n' ? '\n' : escaped == 't' ? '\t' : escaped);
+      continue;
+    }
+    out.push_back(ch);
+  }
+  return out;
+}
+
+void skip_json_whitespace(std::string_view text, std::size_t& pos) {
+  while (pos < text.size() &&
+         (text[pos] == ' ' || text[pos] == '\n' || text[pos] == '\r' || text[pos] == '\t')) {
+    ++pos;
+  }
+}
+
+void parse_json_object(std::string_view text, std::size_t& pos, const std::string& prefix,
+                       JsonFields& fields);
+
+void parse_json_value(std::string_view text, std::size_t& pos, const std::string& path,
+                      JsonFields& fields) {
+  skip_json_whitespace(text, pos);
+  if (pos >= text.size()) {
+    return;
+  }
+  if (text[pos] == '{') {
+    parse_json_object(text, pos, path, fields);
+    return;
+  }
+  if (text[pos] == '"') {
+    fields[path] = parse_json_string(text, pos);
+    return;
+  }
+  const auto start = pos;
+  while (pos < text.size() && text[pos] != ',' && text[pos] != '}' && text[pos] != ']') {
+    ++pos;
+  }
+  auto raw = std::string{text.substr(start, pos - start)};
+  while (!raw.empty() && (raw.back() == ' ' || raw.back() == '\n' || raw.back() == '\t')) {
+    raw.pop_back();
+  }
+  fields[path] = std::move(raw);
+}
+
+void parse_json_object(std::string_view text, std::size_t& pos, const std::string& prefix,
+                       JsonFields& fields) {
+  if (pos >= text.size() || text[pos] != '{') {
+    return;
+  }
+  ++pos;
+  skip_json_whitespace(text, pos);
+  if (pos < text.size() && text[pos] == '}') {
+    ++pos;
+    return;
+  }
+  while (pos < text.size()) {
+    skip_json_whitespace(text, pos);
+    const auto key = parse_json_string(text, pos);
+    skip_json_whitespace(text, pos);
+    if (pos < text.size() && text[pos] == ':') {
+      ++pos;
+    }
+    parse_json_value(text, pos, prefix.empty() ? key : prefix + "." + key, fields);
+    skip_json_whitespace(text, pos);
+    if (pos < text.size() && text[pos] == ',') {
+      ++pos;
+      continue;
+    }
+    if (pos < text.size() && text[pos] == '}') {
+      ++pos;
+    }
+    break;
+  }
+}
+
+auto parse_json_fields(std::string_view text) -> JsonFields {
+  auto fields = JsonFields{};
+  auto pos = std::size_t{0};
+  parse_json_object(text, pos, {}, fields);
+  return fields;
 }
 
 void test_s3_source_store() {
@@ -723,6 +836,47 @@ void test_nats_frames() {
          "frame reader parses status HMSG");
 }
 
+void test_consumer_create_request() {
+  using namespace cms::submission;
+  const auto request = build_consumer_create_request(
+      "CMS_JUDGE_EVENTS", "judge-events-submission", "cms.judge.events.submission.>", 8);
+  expect(request.subject ==
+             "$JS.API.CONSUMER.DURABLE.CREATE.CMS_JUDGE_EVENTS.judge-events-submission",
+         "consumer create request targets the durable create API subject");
+  const auto expected_payload = std::string{
+      "{\"stream_name\":\"CMS_JUDGE_EVENTS\",\"config\":{\"durable_name\":"
+      "\"judge-events-submission\",\"deliver_policy\":\"all\",\"ack_policy\":\"explicit\","
+      "\"ack_wait\":15000000000,\"max_deliver\":8,\"max_ack_pending\":512,"
+      "\"replay_policy\":\"instant\",\"filter_subject\":\"cms.judge.events.submission.>\"}}"};
+  expect(request.payload == expected_payload,
+         "consumer create payload matches the JetStream API request body verified against NATS");
+  const auto fields = parse_json_fields(request.payload);
+  const auto field = [&fields](std::string_view name) -> std::string {
+    const auto found = fields.find(std::string{name});
+    return found == fields.end() ? std::string{"<missing>"} : found->second;
+  };
+  expect(field("stream_name") == "CMS_JUDGE_EVENTS",
+         "consumer create payload carries stream_name at the top level");
+  expect(field("config.durable_name") == "judge-events-submission",
+         "consumer create payload nests durable_name inside config");
+  expect(field("config.deliver_policy") == "all" && field("config.ack_policy") == "explicit" &&
+             field("config.ack_wait") == "15000000000" && field("config.max_deliver") == "8" &&
+             field("config.max_ack_pending") == "512" &&
+             field("config.replay_policy") == "instant" &&
+             field("config.filter_subject") == "cms.judge.events.submission.>",
+         "consumer create config carries the designed pull-consumer settings");
+  const auto has_top_level_config_field =
+      fields.contains("durable_name") || fields.contains("name") ||
+      fields.contains("deliver_policy") || fields.contains("ack_policy") ||
+      fields.contains("ack_wait") || fields.contains("max_deliver") ||
+      fields.contains("max_ack_pending") || fields.contains("replay_policy") ||
+      fields.contains("filter_subject");
+  expect(!has_top_level_config_field,
+         "consumer create payload has no top-level ConsumerConfig fields");
+  expect(fields.size() == 9,
+         "consumer create payload holds stream_name plus the eight config fields");
+}
+
 void test_nats_publisher_and_consumer() {
   auto server = FakeNatsServer{};
   auto config = cms::submission::parse_nats_url(server.url());
@@ -776,6 +930,18 @@ void test_nats_publisher_and_consumer() {
   const auto received = server.received();
   expect(received.find("cms.judge.jobs.submission|") == 0 || true,
          "nats publisher subject observed on wire");
+  const auto creates = server.consumer_creates();
+  expect(!creates.empty(), "nats consumer sends a durable create request");
+  if (!creates.empty()) {
+    expect(creates[0].subject ==
+               "$JS.API.CONSUMER.DURABLE.CREATE.CMS_JUDGE_EVENTS.judge-events-submission",
+           "nats consumer create request uses the durable create subject");
+    const auto fields = parse_json_fields(creates[0].payload);
+    expect(fields.contains("stream_name") && fields.contains("config.durable_name") &&
+               !fields.contains("durable_name") && !fields.contains("name") &&
+               !fields.contains("deliver_policy"),
+           "nats consumer create request on the wire wraps ConsumerConfig under config");
+  }
 }
 
 
@@ -1014,6 +1180,7 @@ int main() {
   test_s3_source_store();
   test_s3_transfer_deadline();
   test_nats_frames();
+  test_consumer_create_request();
   test_nats_publisher_and_consumer();
   test_nats_consumer_dlq_and_poison();
   test_nats_max_deliver_and_transient_nak();

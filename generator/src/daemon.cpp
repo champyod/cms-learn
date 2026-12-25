@@ -4,17 +4,15 @@
 #include <charconv>
 #include <chrono>
 #include <csignal>
-#include <exception>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
 
-#include <sqlpp23/sqlpp23.h>
-
 #include <cms/bus/nats_bus.hpp>
 #include <cms/generate/claim.hpp>
+#include <cms/generate/config.hpp>
 
 #include "proto_wire.hpp"
 
@@ -25,19 +23,19 @@ constexpr std::string_view FALLBACK_TRACEPARENT =
     "00-00000000000000000000000000000001-0000000000000001-01";
 constexpr std::string_view FALLBACK_REQUEST_ID = "generator-daemon";
 constexpr std::int64_t MAX_JOB_DEADLINE_HORIZON_MS = 7LL * 24LL * 60LL * 60LL * 1000LL;
+constexpr std::size_t POOL_MIN_CONNECTIONS = 1;
+constexpr std::int64_t POOL_ACQUIRE_TIMEOUT_MS = 10'000;
+constexpr std::int64_t POOL_STATEMENT_TIMEOUT_MS = 10'000;
+constexpr std::string_view POOL_APPLICATION_NAME = "cms-generator";
 
-SQLPP_CREATE_NAME_TAG(daemon_task_id);
-SQLPP_CREATE_NAME_TAG(daemon_task_version);
-SQLPP_CREATE_NAME_TAG(daemon_job_state);
-SQLPP_CREATE_NAME_TAG(daemon_budget_calls);
-
-using task_row = ::sqlpp::result_row_t<
-    ::sqlpp::field_spec_t<daemon_task_id_t::_sqlpp_name_tag, ::sqlpp::text>,
-    ::sqlpp::field_spec_t<daemon_task_version_t::_sqlpp_name_tag, ::sqlpp::integral>>;
-using state_row = ::sqlpp::result_row_t<
-    ::sqlpp::field_spec_t<daemon_job_state_t::_sqlpp_name_tag, ::sqlpp::text>>;
-using budget_row = ::sqlpp::result_row_t<
-    ::sqlpp::field_spec_t<daemon_budget_calls_t::_sqlpp_name_tag, ::sqlpp::integral>>;
+constexpr std::string_view JOB_TASK_SQL =
+    "SELECT task_id, task_version FROM generation_jobs WHERE id = $1";
+constexpr std::string_view JOB_STATE_SQL =
+    "SELECT state::text FROM generation_jobs WHERE id = $1";
+constexpr std::string_view ORG_LLM_CALLS_SQL =
+    "SELECT COALESCE((SELECT reserved_calls FROM llm_budget_usage "
+    "WHERE organization_id = $1 "
+    "AND budget_period = to_char(now() at time zone 'UTC', 'YYYY-MM')), 0)::bigint";
 
 auto header_value(const WireMessage& message, std::string_view name) -> std::string {
   for (const auto& [key, value] : message.headers) {
@@ -76,70 +74,130 @@ auto terminal_state(std::string_view state) -> bool {
   return state == "done" || state == "failed" || state == "cancelled";
 }
 
+auto unavailable(const Error& failure) -> Error {
+  return Error::make(ErrorCode::unavailable, failure.message);
+}
+
+auto leased(cms::db::PgPool& pool) -> Result<cms::db::PgConnection> {
+  auto connection = pool.acquire();
+  if (!connection) {
+    return std::unexpected(unavailable(connection.error()));
+  }
+  return std::move(*connection);
+}
+
 }  // namespace
 
-SqlJobStateStore::SqlJobStateStore(std::shared_ptr<const cms::db::connection_config> config)
-    : config_(std::move(config)) {}
+SqlJobStateStore::SqlJobStateStore(std::shared_ptr<cms::db::PgPool> pool)
+    : pool_(std::move(pool)) {}
+
+auto SqlJobStateStore::open(std::string_view dsn, std::size_t max_connections)
+    -> Result<SqlJobStateStore> {
+  if (dsn.empty() || max_connections < MIN_DB_MAX_CONNECTIONS ||
+      max_connections > MAX_DB_MAX_CONNECTIONS) {
+    return std::unexpected(Error::make(
+        ErrorCode::invalid_argument,
+        "the generator database pool needs a connection string and a size from " +
+            std::to_string(MIN_DB_MAX_CONNECTIONS) + " to " +
+            std::to_string(MAX_DB_MAX_CONNECTIONS)));
+  }
+  auto pool = cms::db::PgPool::create(cms::db::PoolConfig{
+      .dsn = std::string{dsn},
+      .min_connections = POOL_MIN_CONNECTIONS,
+      .max_connections = max_connections,
+      .acquire_timeout_ms = POOL_ACQUIRE_TIMEOUT_MS,
+      .statement_timeout_ms = POOL_STATEMENT_TIMEOUT_MS,
+      .application_name = std::string{POOL_APPLICATION_NAME}});
+  if (!pool) {
+    return std::unexpected(pool.error());
+  }
+  return SqlJobStateStore{std::move(*pool)};
+}
+
+auto SqlJobStateStore::pool() const noexcept -> const cms::db::PgPool& {
+  return *pool_;
+}
 
 auto SqlJobStateStore::cancel_job(std::int64_t job_id) -> Result<bool> {
-  auto database = cms::db::connection{config_};
-  return cms::generate::cancel_job(database, job_id);
+  auto connection = leased(*pool_);
+  if (!connection) {
+    return std::unexpected(connection.error());
+  }
+  return cms::generate::cancel_job(*connection, job_id);
 }
 
 auto SqlJobStateStore::fail_job(std::int64_t job_id) -> Result<bool> {
-  auto database = cms::db::connection{config_};
-  return cms::generate::fail_job(database, job_id);
+  auto connection = leased(*pool_);
+  if (!connection) {
+    return std::unexpected(connection.error());
+  }
+  return cms::generate::fail_job(*connection, job_id);
 }
 
 auto SqlJobStateStore::job_task(std::int64_t job_id) -> Result<std::optional<JobTaskIdentity>> {
-  try {
-    auto database = cms::db::connection{config_};
-    auto rows = ::sqlpp::result_t<cms::db::result, task_row>{database.query_text(
-        "SELECT task_id AS daemon_task_id, task_version AS daemon_task_version "
-        "FROM generation_jobs WHERE id = $1",
-        {job_id})};
-    if (rows.empty()) {
-      return std::optional<JobTaskIdentity>{};
-    }
-    return std::optional<JobTaskIdentity>{JobTaskIdentity{
-        .task_id = std::string{rows.front().daemon_task_id},
-        .task_version = static_cast<std::int32_t>(rows.front().daemon_task_version)}};
-  } catch (const std::exception& failure) {
-    return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
+  auto connection = leased(*pool_);
+  if (!connection) {
+    return std::unexpected(connection.error());
   }
+  const cms::db::PgParam params[1] = {cms::db::PgParam::int64(job_id)};
+  const auto rows = connection->exec_params(JOB_TASK_SQL, params);
+  if (!rows) {
+    return std::unexpected(unavailable(rows.error()));
+  }
+  if (rows->row_count() == 0) {
+    return std::optional<JobTaskIdentity>{};
+  }
+  const auto version_text = rows->text(0, 1);
+  auto version = std::int32_t{0};
+  const auto parsed =
+      std::from_chars(version_text.data(), version_text.data() + version_text.size(), version);
+  if (parsed.ec != std::errc{} || parsed.ptr != version_text.data() + version_text.size()) {
+    return std::unexpected(Error::make(
+        ErrorCode::unavailable,
+        "generation job " + std::to_string(job_id) + " holds a task version that is not an integer"));
+  }
+  return std::optional<JobTaskIdentity>{JobTaskIdentity{
+      .task_id = std::string{rows->text(0, 0)}, .task_version = version}};
 }
 
 auto SqlJobStateStore::job_state(std::int64_t job_id) -> Result<std::optional<std::string>> {
-  try {
-    auto database = cms::db::connection{config_};
-    auto rows = ::sqlpp::result_t<cms::db::result, state_row>{database.query_text(
-        "SELECT state::text AS daemon_job_state FROM generation_jobs WHERE id = $1", {job_id})};
-    if (rows.empty()) {
-      return std::optional<std::string>{};
-    }
-    return std::optional<std::string>{std::string{rows.front().daemon_job_state}};
-  } catch (const std::exception& failure) {
-    return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
+  auto connection = leased(*pool_);
+  if (!connection) {
+    return std::unexpected(connection.error());
   }
+  const cms::db::PgParam params[1] = {cms::db::PgParam::int64(job_id)};
+  const auto rows = connection->exec_params(JOB_STATE_SQL, params);
+  if (!rows) {
+    return std::unexpected(unavailable(rows.error()));
+  }
+  if (rows->row_count() == 0) {
+    return std::optional<std::string>{};
+  }
+  return std::optional<std::string>{std::string{rows->text(0, 0)}};
 }
 
 auto SqlJobStateStore::org_llm_calls(std::string_view organization_id) -> Result<std::size_t> {
-  try {
-    auto database = cms::db::connection{config_};
-    auto rows = ::sqlpp::result_t<cms::db::result, budget_row>{database.query_text(
-        "SELECT COALESCE((SELECT reserved_calls FROM llm_budget_usage "
-        "WHERE organization_id = $1 "
-        "AND budget_period = to_char(now() at time zone 'UTC', 'YYYY-MM')), 0)::bigint "
-        "AS daemon_budget_calls",
-        {std::string{organization_id}})};
-    if (rows.empty()) {
-      return std::size_t{0};
-    }
-    const auto count = rows.front().daemon_budget_calls;
-    return static_cast<std::size_t>(count < 0 ? 0 : count);
-  } catch (const std::exception& failure) {
-    return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
+  auto connection = leased(*pool_);
+  if (!connection) {
+    return std::unexpected(connection.error());
   }
+  const cms::db::PgParam params[1] = {cms::db::PgParam::text(organization_id)};
+  const auto rows = connection->exec_params(ORG_LLM_CALLS_SQL, params);
+  if (!rows) {
+    return std::unexpected(unavailable(rows.error()));
+  }
+  if (rows->row_count() == 0) {
+    return std::size_t{0};
+  }
+  const auto count_text = rows->text(0, 0);
+  auto count = std::int64_t{0};
+  const auto parsed =
+      std::from_chars(count_text.data(), count_text.data() + count_text.size(), count);
+  if (parsed.ec != std::errc{} || parsed.ptr != count_text.data() + count_text.size()) {
+    return std::unexpected(
+        Error::make(ErrorCode::unavailable, "the reserved LLM call count came back unreadable"));
+  }
+  return static_cast<std::size_t>(count < 0 ? 0 : count);
 }
 
 GeneratorDaemon::GeneratorDaemon(GeneratorTransport& transport, BankClient& bank,

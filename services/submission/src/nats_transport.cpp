@@ -3,6 +3,7 @@
 #include <charconv>
 #include <chrono>
 #include <cstddef>
+#include <cstdio>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -344,15 +345,9 @@ struct NatsJudgeEventConsumer::Impl {
   }
 
   auto create_consumer() -> Result<void> {
-    const auto payload =
-        "{\"durable_name\":\"" + options.durable + "\",\"name\":\"" + options.durable +
-        "\",\"deliver_policy\":\"all\",\"ack_policy\":\"explicit\",\"ack_wait\":15000000000,"
-        "\"max_deliver\":" + std::to_string(options.max_deliver) +
-        ",\"max_ack_pending\":512,\"replay_policy\":\"instant\","
-        "\"filter_subject\":\"" +
-        options.filter_subject + "\"}";
-    const auto subject = "$JS.API.CONSUMER.DURABLE.CREATE." + options.stream + "." + options.durable;
-    auto response = request(subject, payload);
+    const auto create_request = build_consumer_create_request(
+        options.stream, options.durable, options.filter_subject, options.max_deliver);
+    auto response = request(create_request.subject, create_request.payload);
     if (!response.has_value()) {
       return std::unexpected(response.error());
     }
@@ -517,11 +512,15 @@ auto NatsJudgeEventConsumer::run() -> Result<void> {
   while (!impl_->stop.load()) {
     auto handshaked = impl_->handshake();
     if (!handshaked.has_value()) {
+      std::fprintf(stderr, "cms_submission: nats handshake failed: %s\n",
+                   handshaked.error().message.c_str());
       sleep_interruptible(impl_->stop, RECONNECT_DELAY_MS);
       continue;
     }
     auto created = impl_->create_consumer();
     if (!created.has_value()) {
+      std::fprintf(stderr, "cms_submission: nats consumer create failed: %s\n",
+                   created.error().message.c_str());
       impl_->connection.close();
       sleep_interruptible(impl_->stop, RECONNECT_DELAY_MS * 2);
       continue;
@@ -530,6 +529,8 @@ auto NatsJudgeEventConsumer::run() -> Result<void> {
     while (!impl_->stop.load()) {
       auto pulled = impl_->pull_once();
       if (!pulled.has_value()) {
+        std::fprintf(stderr, "cms_submission: nats pull failed: %s\n",
+                     pulled.error().message.c_str());
         impl_->connection.close();
         break;
       }

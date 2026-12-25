@@ -1079,6 +1079,7 @@ services:
       CMS_MTLS_IDENTITY: cms-generator
       DATABASE_URL: postgres://cms_generator_app@database:5432/cms_generator
       PGPASSFILE: /run/cmslearn/db.pgpass
+      CMS_GENERATOR_DB_MAX_CONNECTIONS: ${GENERATOR_DB_MAX_CONNECTIONS:-8}
       CMS_S3_ENDPOINT: http://garage:3900
       CMS_S3_BUCKET: ${GARAGE_BUCKET:-cms-learn}
       AWS_ACCESS_KEY_ID: ${GARAGE_ACCESS_KEY_ID:?set GARAGE_ACCESS_KEY_ID in .env}

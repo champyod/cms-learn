@@ -1,5 +1,6 @@
 #include <cms/generate/config.hpp>
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstdlib>
@@ -64,6 +65,29 @@ auto read_llm_budget_cap(const std::function<std::string(std::string_view)>& loo
         ErrorCode::invalid_argument,
         std::string{LLM_BUDGET_VARIABLE} + " holds \"" + text +
             "\": the per-organization LLM call cap must be a positive whole number, never zero"));
+  }
+  return value;
+}
+
+auto read_db_max_connections(const std::function<std::string(std::string_view)>& lookup)
+    -> Result<std::size_t> {
+  const auto text = lookup(DB_MAX_CONNECTIONS_VARIABLE);
+  if (text.empty()) {
+    return DEFAULT_DB_MAX_CONNECTIONS;
+  }
+  const auto numeric = std::all_of(text.begin(), text.end(), [](unsigned char character) {
+    return character >= '0' && character <= '9';
+  });
+  auto value = std::size_t{0};
+  const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
+  if (!numeric || parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() ||
+      value < MIN_DB_MAX_CONNECTIONS || value > MAX_DB_MAX_CONNECTIONS) {
+    return std::unexpected(Error::make(
+        ErrorCode::invalid_argument,
+        std::string{DB_MAX_CONNECTIONS_VARIABLE} + " holds \"" + text +
+            "\": the generator database pool size must be a whole number from " +
+            std::to_string(MIN_DB_MAX_CONNECTIONS) + " to " +
+            std::to_string(MAX_DB_MAX_CONNECTIONS)));
   }
   return value;
 }

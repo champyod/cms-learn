@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -86,6 +87,24 @@ class NatsFrameReader {
 
 /// @brief Encodes a small UTF-8 control reply such as "+ACK" to a reply subject.
 [[nodiscard]] auto encode_ack(std::string_view reply_subject, std::string_view token) -> std::string;
+
+/// @brief Appends a JSON string literal, escaping quotes, backslashes and control bytes.
+void append_json_string(std::string& out, std::string_view text);
+
+/// @brief JetStream API durable consumer-create request: API subject and JSON body.
+struct JetStreamConsumerCreateRequest {
+  std::string subject;
+  std::string payload;
+};
+
+/// @brief Builds the durable pull-consumer create request for a JetStream stream.
+///
+/// The JetStream API wraps the consumer configuration: `stream_name` and `config` are the only
+/// top-level fields and every ConsumerConfig field lives inside `config`.
+[[nodiscard]] auto build_consumer_create_request(std::string_view stream, std::string_view durable,
+                                                 std::string_view filter_subject,
+                                                 std::int32_t max_deliver)
+    -> JetStreamConsumerCreateRequest;
 
 /// @brief Dead-letter record for a judge event the consumer cannot apply.
 struct DeadLetterEnvelope {
