@@ -43,8 +43,13 @@ export const E2E_GATE: Gate = {
       expect: red("CMS_JUDGE_JOBS must be a workqueue with discard new"),
     },
     {
-      name: "service-migration-missing",
+      name: "service-init-migration-missing",
       plant: [{ kind: "remove", path: "services/bank/migrations/0001_init.sql" }],
+      expect: red("services/bank/migrations has no 0001_init.sql"),
+    },
+    {
+      name: "service-migrations-missing",
+      plant: [{ kind: "remove", path: "services/bank/migrations" }],
       expect: red("services/bank/migrations holds no forward migration for cms_bank"),
     },
     {

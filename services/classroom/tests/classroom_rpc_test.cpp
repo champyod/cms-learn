@@ -79,10 +79,13 @@ class FakeSubmissionService final : public cms::v1::SubmissionService::Service {
   std::size_t source_bytes{0};
   std::chrono::milliseconds delay{0};
   std::chrono::milliseconds source_delay{0};
+  int list_calls{0};
+  int get_calls{0};
 
   grpc::Status ListSubmissions(grpc::ServerContext* /*context*/,
                                const cms::v1::ListSubmissionsRequest* request,
                                cms::v1::ListSubmissionsResponse* response) override {
+    ++list_calls;
     if (delay.count() > 0) {
       std::this_thread::sleep_for(delay);
     }
@@ -101,6 +104,7 @@ class FakeSubmissionService final : public cms::v1::SubmissionService::Service {
   grpc::Status GetSubmission(grpc::ServerContext* /*context*/,
                              const cms::v1::GetSubmissionRequest* request,
                              cms::v1::GetSubmissionResponse* response) override {
+    ++get_calls;
     if (source_delay.count() > 0) {
       std::this_thread::sleep_for(source_delay);
     }
@@ -401,21 +405,38 @@ int main() {
       fake.detail_count = 1;
       fake.source_bytes = 1;
       fake.delay = std::chrono::milliseconds{300};
+      const auto far_run_deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
       auto timed_out = deferred->fetch_assignment_sources(
           "01950000-0000-7000-8000-000000000010", "01950000-0000-7000-8000-000000000020",
-          cpp_family);
+          cpp_family, far_run_deadline);
       expect(!timed_out.has_value() &&
                  timed_out.error().code == cms::ErrorCode::unavailable &&
                  timed_out.error().message.find("deadline exceeded") != std::string::npos &&
                  timed_out.error().message.find("50ms") != std::string::npos,
-             "gateway fails with unavailable naming the deadline on a slow submission call");
+             "gateway reports unavailable when a per-RPC deadline expires while the run deadline "
+             "is far away");
       fake.delay = std::chrono::milliseconds{0};
+
+      const int list_calls_before_exhausted = fake.list_calls;
+      const int get_calls_before_exhausted = fake.get_calls;
+      auto exhausted = make_gateway(fake_channel);
+      fake.source_delay = std::chrono::milliseconds{2000};
+      auto over_budget = exhausted->fetch_assignment_sources(
+          "01950000-0000-7000-8000-000000000010", "01950000-0000-7000-8000-000000000020",
+          cpp_family, std::chrono::steady_clock::now() - std::chrono::milliseconds{1});
+      expect(over_budget.has_value() && over_budget->deadline_exceeded &&
+                 over_budget->sources.empty() &&
+                 over_budget->deadline_message.find("deadline exceeded") != std::string::npos &&
+                 fake.list_calls == list_calls_before_exhausted &&
+                 fake.get_calls == get_calls_before_exhausted,
+             "gateway returns the deadline outcome without calling when the run budget is spent");
+      fake.source_delay = std::chrono::milliseconds{0};
 
       auto overall = make_gateway(fake_channel, cms::classroom::SubmissionFetchLimits{},
                                   std::chrono::milliseconds{5000});
       fake.detail_count = 3;
       fake.source_bytes = 1;
-      fake.source_delay = std::chrono::milliseconds{300};
+      fake.source_delay = std::chrono::milliseconds{2000};
       const auto started_at = std::chrono::steady_clock::now();
       auto over_deadline = overall->fetch_assignment_sources(
           "01950000-0000-7000-8000-000000000010", "01950000-0000-7000-8000-000000000020",
@@ -423,7 +444,8 @@ int main() {
       const auto elapsed = std::chrono::steady_clock::now() - started_at;
       expect(over_deadline.has_value() && over_deadline->deadline_exceeded &&
                  over_deadline->sources.empty() &&
-                 elapsed < std::chrono::seconds{2},
+                 over_deadline->deadline_message.find("deadline exceeded") != std::string::npos &&
+                 elapsed < std::chrono::milliseconds{1000},
              "gateway aborts promptly when the overall similarity deadline elapses");
       fake.source_delay = std::chrono::milliseconds{0};
       fake_server->Shutdown();

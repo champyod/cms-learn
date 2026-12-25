@@ -623,7 +623,15 @@ jobs:
             server="$(apt-cache search --names-only "^postgresql-1[5-9]" | sort | tail -1 | cut -d" " -f1)"
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${server:-postgresql}"
             if [ ! -d /src/.vcpkg-root/.git ]; then
+              if [ -d /src/.vcpkg-root/downloads ]; then
+                rm -rf /tmp/vcpkg-downloads
+                mv /src/.vcpkg-root/downloads /tmp/vcpkg-downloads
+              fi
+              rm -rf /src/.vcpkg-root
               git clone --filter=blob:none https://github.com/microsoft/vcpkg /src/.vcpkg-root
+              if [ -d /tmp/vcpkg-downloads ]; then
+                mv /tmp/vcpkg-downloads /src/.vcpkg-root/downloads
+              fi
             fi
             git -C /src/.vcpkg-root checkout --quiet ab9a05e70421507222d83861ac1a31be7e4272d4
             /src/.vcpkg-root/bootstrap-vcpkg.sh -disableMetrics

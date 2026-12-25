@@ -66,9 +66,9 @@ if(Catch2_FOUND)
   endif()
 
   # A claim is a database operation, so its test exists only where the connector does.
-  if(TARGET cms::judge_worker AND TARGET cms::db_drogon)
+  if(TARGET cms::legacy_judge_worker AND TARGET cms::db_drogon)
     add_executable(cms_judge_worker_tests worker_test.cpp)
-    target_link_libraries(cms_judge_worker_tests PRIVATE cms::judge_worker cms::db_drogon
+    target_link_libraries(cms_judge_worker_tests PRIVATE cms::legacy_judge_worker cms::db_drogon
                                                            Catch2::Catch2WithMain)
     cms_apply_warnings(cms_judge_worker_tests PRIVATE)
     cms_apply_hardening(cms_judge_worker_tests)

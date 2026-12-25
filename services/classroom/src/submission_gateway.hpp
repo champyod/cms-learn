@@ -47,7 +47,8 @@ class SubmissionGateway {
   /// @param run_deadline Absolute steady-clock instant after which fetching aborts with a
   ///        `deadline_exceeded` outcome naming the deadline.
   /// @return Sources within the hard caps, a `limit_exceeded` outcome naming the cap, or the
-  ///         first transport/contract error. A per-RPC deadline overrun is `unavailable`.
+  ///         first transport/contract error. A per-RPC deadline overrun is `unavailable`; a wait
+  ///         capped by `run_deadline` returns a `deadline_exceeded` outcome instead.
   [[nodiscard]] virtual auto fetch_assignment_sources(
       std::string_view classroom_id, std::string_view assignment_id,
       std::span<const SourceLanguage> languages,

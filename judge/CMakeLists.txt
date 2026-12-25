@@ -18,16 +18,16 @@ cms_apply_sanitizers(cms_judge_verdict)
 # The claim is the judge's only write to the database, and it is its own target so a build without the
 # sqlpp23 headers can still verify tasks: the claim is absent rather than present and unlinked.
 if(TARGET cms::db)
-  add_library(cms_judge_worker STATIC src/worker.cpp)
-  add_library(cms::judge_worker ALIAS cms_judge_worker)
-  target_link_libraries(cms_judge_worker PUBLIC cms::judge_verdict cms::db)
-  cms_apply_warnings(cms_judge_worker PRIVATE)
-  cms_apply_hardening(cms_judge_worker)
-  cms_apply_sanitizers(cms_judge_worker)
+  add_library(cms_legacy_judge_worker STATIC src/worker.cpp)
+  add_library(cms::legacy_judge_worker ALIAS cms_legacy_judge_worker)
+  target_link_libraries(cms_legacy_judge_worker PUBLIC cms::judge_verdict cms::db)
+  cms_apply_warnings(cms_legacy_judge_worker PRIVATE)
+  cms_apply_hardening(cms_legacy_judge_worker)
+  cms_apply_sanitizers(cms_legacy_judge_worker)
 
   # One invocation claims one row, judges it and finishes it: the process the worker loop runs.
   add_executable(cms_judge_run src/run_main.cpp)
-  target_link_libraries(cms_judge_run PRIVATE cms::judge_worker cms::db_drogon)
+  target_link_libraries(cms_judge_run PRIVATE cms::legacy_judge_worker cms::db_drogon)
   cms_apply_warnings(cms_judge_run PRIVATE)
   cms_apply_hardening(cms_judge_run)
   cms_apply_sanitizers(cms_judge_run)

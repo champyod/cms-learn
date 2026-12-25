@@ -88,15 +88,29 @@ auto GrpcSubmissionGateway::fetch_assignment_sources(
     capped.deadline_message = "similarity run deadline exceeded while fetching sources";
     return capped;
   };
-  const auto apply_rpc_deadline = [&](grpc::ClientContext& context) {
-    auto wait = rpc_deadline_;
-    if (run_deadline != std::chrono::steady_clock::time_point::max()) {
-      const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
-          run_deadline - std::chrono::steady_clock::now());
-      if (remaining > std::chrono::milliseconds{0} && remaining < wait) {
-        wait = remaining;
-      }
+  struct RpcDeadline {
+    std::chrono::steady_clock::duration wait{};
+    bool capped_by_run_deadline{false};
+    bool run_budget_exhausted{false};
+  };
+  const auto plan_rpc_deadline = [&]() -> RpcDeadline {
+    RpcDeadline plan{.wait = rpc_deadline_};
+    if (run_deadline == std::chrono::steady_clock::time_point::max()) {
+      return plan;
     }
+    const auto remaining = run_deadline - std::chrono::steady_clock::now();
+    if (remaining <= std::chrono::steady_clock::duration::zero()) {
+      plan.run_budget_exhausted = true;
+      return plan;
+    }
+    if (remaining <= rpc_deadline_) {
+      plan.wait = remaining;
+      plan.capped_by_run_deadline = true;
+    }
+    return plan;
+  };
+  const auto apply_rpc_deadline = [](grpc::ClientContext& context, const RpcDeadline& plan) {
+    const auto wait = std::chrono::duration_cast<std::chrono::system_clock::duration>(plan.wait);
     context.set_deadline(std::chrono::system_clock::now() + wait);
   };
   const auto timed_out = [this]() -> Error {
@@ -115,7 +129,8 @@ auto GrpcSubmissionGateway::fetch_assignment_sources(
   std::vector<cms::v1::SubmissionDetail> matched;
   std::string page_token;
   for (;;) {
-    if (run_deadline_hit()) {
+    const auto deadline = plan_rpc_deadline();
+    if (deadline.run_budget_exhausted) {
       return deadline_outcome();
     }
     cms::v1::ListSubmissionsRequest request;
@@ -129,10 +144,13 @@ auto GrpcSubmissionGateway::fetch_assignment_sources(
         !stamped.has_value()) {
       return std::unexpected(stamped.error());
     }
-    apply_rpc_deadline(context);
+    apply_rpc_deadline(context, deadline);
     const auto status = stub->ListSubmissions(&context, request, &response);
     if (!status.ok()) {
-      if (run_deadline_hit()) {
+      // A run-capped RPC can report DEADLINE_EXCEEDED just before the steady clock does.
+      if (run_deadline_hit() ||
+          (deadline.capped_by_run_deadline &&
+           status.error_code() == grpc::StatusCode::DEADLINE_EXCEEDED)) {
         return deadline_outcome();
       }
       return std::unexpected(failure(status));
@@ -165,7 +183,8 @@ auto GrpcSubmissionGateway::fetch_assignment_sources(
 
   CohortFetchOutcome out;
   for (const auto& detail : matched) {
-    if (run_deadline_hit()) {
+    const auto deadline = plan_rpc_deadline();
+    if (deadline.run_budget_exhausted) {
       return deadline_outcome();
     }
     auto language = language_from_proto(detail.language());
@@ -181,10 +200,12 @@ auto GrpcSubmissionGateway::fetch_assignment_sources(
         !stamped.has_value()) {
       return std::unexpected(stamped.error());
     }
-    apply_rpc_deadline(context);
+    apply_rpc_deadline(context, deadline);
     const auto status = stub->GetSubmission(&context, request, &response);
     if (!status.ok()) {
-      if (run_deadline_hit()) {
+      if (run_deadline_hit() ||
+          (deadline.capped_by_run_deadline &&
+           status.error_code() == grpc::StatusCode::DEADLINE_EXCEEDED)) {
         return deadline_outcome();
       }
       return std::unexpected(failure(status));
