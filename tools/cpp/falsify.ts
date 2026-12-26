@@ -141,15 +141,22 @@ const STAGED_CONFIG = ["CMakeLists.txt", "CMakePresets.json", ".clang-tidy", "cm
  * The staging rule: a staged tree must hold every directory the cases it runs reach for, because a case that cannot find
  * one either excludes itself or fails for the missing directory instead of for the defect it exists to catch — an
  * unanswered question wearing a pass. So the list is the full set of static data the suite reads: the content the gates
- * load, the deployment the deploy cases parse, and the tools the e2e cases invoke by path. A new case that needs a new
- * directory adds it here, and `stagedEntries` refuses to stage a tree when a listed directory is missing.
+ * load, the deployment the deploy cases parse, the tools the e2e cases invoke by path, and the web assets the api and
+ * gateway tests serve. A new case that needs a new directory adds it here, and `stagedEntries` refuses to stage a tree
+ * when a listed directory is missing.
  */
-const STAGED_DATA = ["content", "deploy", "tools", "docs"];
+const STAGED_DATA = ["content", "deploy", "tools", "docs", "web"];
 
 function stagedEntries(repo: string): string[] {
   const rootLists = join(repo, "CMakeLists.txt");
   const root = readFileSync(rootLists, "utf8");
-  const components = [...root.matchAll(/^\s*add_subdirectory\(([A-Za-z0-9_]+)\)/gm)].map((match) => match[1]);
+  const components = [
+    ...new Set(
+      [...root.matchAll(/^\s*add_subdirectory\(([A-Za-z0-9_./-]+)\)/gm)]
+        .map((match) => match[1] ?? "")
+        .filter((entry) => entry !== ""),
+    ),
+  ];
   if (components.length === 0) {
     throw new Error(`no add_subdirectory(...) found in ${rootLists}; a staged tree would not configure`);
   }
@@ -158,7 +165,7 @@ function stagedEntries(repo: string): string[] {
       throw new Error(`${rootLists} and the test data expect ${entry}/ but that directory is not in the tree`);
     }
   }
-  return [...STAGED_CONFIG, ...components, ...STAGED_DATA];
+  return [...new Set([...STAGED_CONFIG, ...components, ...STAGED_DATA])];
 }
 
 /**
@@ -202,8 +209,8 @@ function writeDemo(root: string, source: string, examples?: { input: string; out
   // the files") instead of on a defect. A case that supplies its own replaces these.
   const dir = join(demo, "examples");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "01.in"), examples?.input ?? "3\n");
-  writeFileSync(join(dir, "01.out"), examples?.output ?? "3\n");
+  writeFileSync(join(dir, "1.in"), examples?.input ?? "3\n");
+  writeFileSync(join(dir, "1.out"), examples?.output ?? "3\n");
 }
 
 /** Everything a staged tree is compiled from: the component sources, the data, the presets and the modules.
@@ -211,7 +218,7 @@ function writeDemo(root: string, source: string, examples?: { input: string; out
  * checkouts never share one. */
 function stagedTreeDigest(repo: string): string {
   const hash = createHash("sha256");
-  hash.update("cms-learn-cpp-falsify-tree-v1\n");
+  hash.update("cms-learn-cpp-falsify-tree-v2\n");
   hash.update(`repo ${repo}\n`);
   const hashPath = (path: string, relative: string): void => {
     if (statSync(path).isDirectory()) {
