@@ -31,13 +31,15 @@ worker="${CMS_GENERATE_BINARY:-$repo/build/safety/generator/cms_generate}"
 # ── 1. no vendor of ours ────────────────────────────────────────────────────────────────────────
 # A default endpoint, model name or region compiled in is the mistake ADR 0028 exists to prevent. The patterns are
 # vendor names and key shapes, never a value of a deployer's. The falsifiers are the one place allowed to name a
-# vendor, because naming one is how they prove this gate bites.
+# vendor, because naming one is how they prove this gate bites; the objects gate names the published AWS sample key
+# to prove its credential scan.
 vendors='api\.openai\.com|openai\.azure\.com|anthropic\.com|generativelanguage\.googleapis\.com|bedrock-runtime|dashscope|api\.mistral\.ai|api\.groq\.com|openrouter\.ai|api\.together\.(ai|xyz)|fireworks\.ai|sk-[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}'
 hits="$(grep -rlnE "$vendors" \
   "$repo/api" "$repo/bank" "$repo/core" "$repo/generator" "$repo/judge" "$repo/deploy" "$repo/tools" \
   --include='*.cpp' --include='*.hpp' --include='*.ts' --include='*.sh' --include='*.yml' --include='*.yml' \
   --include='*.json' --include='*.example' 2>/dev/null \
   | grep -v "^$repo/tools/check-pipeline.sh$" \
+  | grep -v "^$repo/tools/check-objects.sh$" \
   | grep -v "^$repo/tools/falsify/cases/" || true)"
 [ -z "$hits" ] || fail "a vendor of ours appears in the tree: $(printf '%s' "$hits" | tr '\n' ' ')"
 note "no model vendor, endpoint or key of ours anywhere in the tree"

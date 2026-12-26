@@ -13,10 +13,13 @@
 set -uo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=tools/postgres-cluster.sh
+. "$repo/tools/postgres-cluster.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 export TMPDIR="$work"
 
+pg_cluster_binaries
 for tool in initdb pg_ctl createdb psql; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     printf 'cannot be exercised: %s is not installed, so the gate cannot start its cluster\n' "$tool" >&2

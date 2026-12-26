@@ -8,19 +8,9 @@ export const CLAIM_GATE: Gate = {
   stage: ["deploy", "docs/dependencies.md", "judge", "tools"],
   requires: [
     {
-      command: "initdb",
-      provide:
-        "install PostgreSQL (initdb, pg_ctl, psql) on PATH — the claim gate starts its own scratch cluster and sets the PG* connection apply-plan.sh and the seeder read (PGHOST, PGPORT, PGDATABASE, PGUSER)",
-    },
-    {
-      command: "pg_ctl",
-      provide:
-        "install PostgreSQL (initdb, pg_ctl, psql) on PATH — the claim gate starts its own scratch cluster and sets the PG* connection apply-plan.sh and the seeder read (PGHOST, PGPORT, PGDATABASE, PGUSER)",
-    },
-    {
       command: "psql",
       provide:
-        "install PostgreSQL (initdb, pg_ctl, psql) on PATH — the claim gate starts its own scratch cluster and sets the PG* connection apply-plan.sh and the seeder read (PGHOST, PGPORT, PGDATABASE, PGUSER)",
+        "install PostgreSQL (the initdb/pg_ctl server binaries and the psql client) — psql must be on PATH; the claim gate starts its own scratch cluster and resolves the server binaries through tools/postgres-cluster.sh, and sets the PG* connection apply-plan.sh and the seeder read (PGHOST, PGPORT, PGDATABASE, PGUSER)",
     },
     {
       command: "pgschema",
