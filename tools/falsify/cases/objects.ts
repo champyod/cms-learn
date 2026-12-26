@@ -35,6 +35,29 @@ export const OBJECTS_GATE: Gate = {
       expect: { status: "zero" },
     },
     {
+      // The CI gate container clones vcpkg into the checkout root, so its buildtrees name the SDK's own
+      // types; the other generated package trees do too. None of them is a second client of ours.
+      name: "generated-caches-are-not-clients",
+      plant: [
+        {
+          kind: "write",
+          path: ".vcpkg-root/buildtrees/aws-sdk-cpp/src/1.11.900-probe/ListObjectsV2PaginationIntegrationTest.cpp",
+          content: "#include <aws/s3/S3Client.h>\n// a vcpkg buildtree file, not a client of ours\n",
+        },
+        {
+          kind: "write",
+          path: ".cache/aws-sdk-cpp/include/aws/s3/S3Client.hpp",
+          content: "#pragma once\nnamespace Aws::S3 {}\n",
+        },
+        {
+          kind: "write",
+          path: "node_modules/aws-sdk-probe/src/client.cpp",
+          content: "#include <aws/s3/S3Client.h>\n",
+        },
+      ],
+      expect: { status: "zero" },
+    },
+    {
       // A second client: one more file that names the SDK's types is a second place the refusal rules can
       // drift, and the gate's job is to keep the count at one.
       name: "second-client",
@@ -48,18 +71,18 @@ export const OBJECTS_GATE: Gate = {
       expect: { status: "non-zero", message: "a second client speaks to the store" },
     },
     {
-      // The deployment loses its refusal: with the compose no longer requiring the credential, a stack
-      // would start against an allow-all store and nothing would say so.
+      // The deployment loses its refusal: with the compose no longer requiring the Garage credential, a
+      // stack would start against an allow-all store and nothing would say so.
       name: "credential-not-required",
       plant: [
         {
           kind: "run",
           script:
-            "sed -i 's|${CMSLEARN_S3_ACCESS_KEY_ID:?set CMSLEARN_S3_ACCESS_KEY_ID in .env}|${CMSLEARN_S3_ACCESS_KEY_ID:-}|' deploy/docker-compose.yml",
-          verify: "grep -q 'CMSLEARN_S3_ACCESS_KEY_ID:-' deploy/docker-compose.yml",
+            "sed -i 's|${GARAGE_ACCESS_KEY_ID:?set GARAGE_ACCESS_KEY_ID in .env}|${GARAGE_ACCESS_KEY_ID:-}|' deploy/docker-compose.yml",
+          verify: "grep -q 'GARAGE_ACCESS_KEY_ID:-' deploy/docker-compose.yml",
         },
       ],
-      expect: { status: "non-zero", message: "does not require CMSLEARN_S3_ACCESS_KEY_ID" },
+      expect: { status: "non-zero", message: "does not require GARAGE_ACCESS_KEY_ID" },
     },
     {
       // The proof lost: with the readers case forced to skip, the gate must refuse rather than report success.
@@ -80,9 +103,9 @@ export const OBJECTS_GATE: Gate = {
       plant: [
         {
           kind: "patch",
-          path: "deploy/host.env.example",
-          find: "CMSLEARN_S3_SECRET_ACCESS_KEY=\n",
-          replace: "CMSLEARN_S3_SECRET_ACCESS_KEY=probe-secret-key\n",
+          path: "deploy/.env.example",
+          find: "GARAGE_SECRET_ACCESS_KEY=\n",
+          replace: "GARAGE_SECRET_ACCESS_KEY=probe-secret-key\n",
         },
       ],
       expect: { status: "non-zero", message: "ships a credential" },

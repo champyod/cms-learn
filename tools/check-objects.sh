@@ -28,32 +28,37 @@ writer="${CMS_OBJECT_PUT:-$repo/build/safety/core/cms_object_put}"
 
 # ── 1. one client ────────────────────────────────────────────────────────────────────────────────
 # Anything in the tree that names the SDK's own types is a second client, and a second client is a
-# second place the key shape and the refusal rules can drift.
-others="$(grep -rln "aws/s3/\|Aws::S3" --include=*.cpp --include=*.hpp "$repo" 2>/dev/null |
+# second place the key shape and the refusal rules can drift. The CI gate container clones vcpkg into
+# the checkout root, whose buildtrees carry AWS SDK sources, and the other generated trees hold no
+# sources of ours.
+generated_trees=(--exclude-dir=.vcpkg-root --exclude-dir=.cache --exclude-dir=node_modules)
+others="$(grep -rln "aws/s3/\|Aws::S3" --include=*.cpp --include=*.hpp "${generated_trees[@]}" "$repo" 2>/dev/null |
   grep -v "^$repo/build/" | grep -v "^$repo/core/src/object_store.cpp$" || true)"
 [ -z "$others" ] || fail "a second client speaks to the store: $others"
 note "one client: core/src/object_store.cpp"
 
-# ── 2. the deployment names the keys, empty, and the compose refuses without them ────────────────
-for key in CMSLEARN_S3_ENDPOINT CMSLEARN_S3_REGION CMSLEARN_S3_BUCKET CMSLEARN_S3_ACCESS_KEY_ID \
-  CMSLEARN_S3_SECRET_ACCESS_KEY; do
-  grep -q "^$key=" "$deploy/host.env.example" || fail "deploy/host.env.example does not name $key"
-  value="$(sed -n "s/^$key=//p" "$deploy/host.env.example")"
+# ── 2. the deployment names the bucket and keys, empty, and the compose refuses without them ─────
+for key in GARAGE_BUCKET GARAGE_ACCESS_KEY_ID GARAGE_SECRET_ACCESS_KEY; do
+  grep -q "^$key=" "$deploy/.env.example" || fail "deploy/.env.example does not name $key"
+  value="$(sed -n "s/^$key=//p" "$deploy/.env.example")"
   case "$key" in
-    *ACCESS_KEY_ID | *SECRET_ACCESS_KEY) [ -z "$value" ] || fail "deploy/host.env.example ships a credential in $key" ;;
-    *) [ -n "$value" ] || fail "deploy/host.env.example leaves $key empty" ;;
+    *ACCESS_KEY_ID | *SECRET_ACCESS_KEY) [ -z "$value" ] || fail "deploy/.env.example ships a credential in $key" ;;
+    *) [ -n "$value" ] || fail "deploy/.env.example leaves $key empty" ;;
   esac
 done
-for key in CMSLEARN_S3_ACCESS_KEY_ID CMSLEARN_S3_SECRET_ACCESS_KEY; do
-  grep -q "^$key=$" "$deploy/.env.example" || fail "deploy/.env.example does not name $key, empty"
-  grep -q "\${$key:?" "$deploy/docker-compose.yml" || fail "docker-compose.yml does not require $key"
+for key in GARAGE_ACCESS_KEY_ID GARAGE_SECRET_ACCESS_KEY; do
+  grep -qF "\${$key:?" "$deploy/docker-compose.yml" || fail "docker-compose.yml does not require $key"
 done
-note "the examples name the keys empty; the compose requires the credential"
+grep -qF 'CMS_S3_ENDPOINT: http://garage:3900' "$deploy/docker-compose.yml" \
+  || fail "docker-compose.yml does not point the services at Garage S3"
+note "the example names the bucket and leaves the credential empty; the compose requires the credential"
 
 # ── 3. no credential in a tracked file ───────────────────────────────────────────────────────────
-# A literal that looks like a store credential is a leak whether or not it is the live one.
-if git -C "$repo" ls-files -z | xargs -0 grep -lnE "AKIA[0-9A-Z]{16}|aws_secret_access_key *= *[A-Za-z0-9/+=]{20,}" 2>/dev/null |
-  grep -q .; then
+# A literal that looks like a store credential is a leak whether or not it is the live one. The AWS
+# documentation example key the S3 signature test signs with is a published sample, not a credential.
+credential_pattern="AKIA[0-9A-Z]{16}|aws_secret_access_key *= *[A-Za-z0-9/+=]{20,}"
+if git -C "$repo" ls-files -z | xargs -0 grep -nHE "$credential_pattern" 2>/dev/null |
+  sed 's/AKIAIOSFODNN7EXAMPLE//g' | grep -qE "$credential_pattern"; then
   fail "a tracked file carries what looks like a store credential"
 fi
 note "no credential in a tracked file"
