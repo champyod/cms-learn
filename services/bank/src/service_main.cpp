@@ -13,6 +13,7 @@
 #include <cms/rpc/assertion.hpp>
 #include <cms/rpc/client.hpp>
 #include <cms/rpc/config.hpp>
+#include <cms/rpc/endpoint.hpp>
 #include <cms/rpc/mtls.hpp>
 #include <cms/rpc/server.hpp>
 
@@ -68,9 +69,15 @@ int main() {
     std::fprintf(stderr, "cms_bank: %s\n", auth_endpoint.error().message.c_str());
     return 1;
   }
+  auto auth_target = cms::rpc::endpoint_to_target(*auth_endpoint);
+  if (!auth_target.has_value()) {
+    std::fprintf(stderr, "cms_bank: CMS_AUTH_ENDPOINT: %s\n",
+                 auth_target.error().message.c_str());
+    return 1;
+  }
   const auto mtls = build_mtls_config(*runtime);
   auto auth_channel = cms::rpc::make_channel(cms::rpc::ChannelConfig{
-      .target = *auth_endpoint,
+      .target = *auth_target,
       .mtls = mtls,
       .expected_peer_san = cms::rpc::peer_san_for_service("auth"),
       .target_service = "auth",

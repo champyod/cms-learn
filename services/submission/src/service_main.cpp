@@ -17,6 +17,7 @@
 #include <cms/rpc/assertion.hpp>
 #include <cms/rpc/client.hpp>
 #include <cms/rpc/config.hpp>
+#include <cms/rpc/endpoint.hpp>
 #include <cms/rpc/mtls.hpp>
 #include <cms/rpc/server.hpp>
 #include <cms/rpc/status.hpp>
@@ -99,10 +100,12 @@ auto client_mtls_config(const cms::rpc::RuntimeConfig& config) -> cms::rpc::Mtls
 }
 
 auto make_service_channel(const cms::rpc::RuntimeConfig& config, std::string_view service,
-                          std::string_view endpoint) -> cms::Result<std::shared_ptr<grpc::Channel>> {
-  auto target = cms::submission::endpoint_to_grpc_target(endpoint);
+                          std::string_view endpoint_key, std::string_view endpoint)
+    -> cms::Result<std::shared_ptr<grpc::Channel>> {
+  auto target = cms::rpc::endpoint_to_target(endpoint);
   if (!target.has_value()) {
-    return std::unexpected(target.error());
+    return std::unexpected(cms::Error::make(
+        target.error().code, std::string{endpoint_key} + ": " + target.error().message));
   }
   auto channel_config = cms::rpc::ChannelConfig{};
   channel_config.target = *target;
@@ -237,16 +240,18 @@ int main() {
     return fail(resources.error().message);
   }
 
-  auto auth_channel = make_service_channel(*runtime, "auth", runtime->auth_endpoint);
+  auto auth_channel =
+      make_service_channel(*runtime, "auth", "CMS_AUTH_ENDPOINT", runtime->auth_endpoint);
   if (!auth_channel.has_value()) {
     return fail(auth_channel.error().message);
   }
-  auto bank_channel = make_service_channel(*runtime, "bank", runtime->bank_endpoint);
+  auto bank_channel =
+      make_service_channel(*runtime, "bank", "CMS_BANK_ENDPOINT", runtime->bank_endpoint);
   if (!bank_channel.has_value()) {
     return fail(bank_channel.error().message);
   }
-  auto classroom_channel =
-      make_service_channel(*runtime, "classroom", runtime->classroom_endpoint);
+  auto classroom_channel = make_service_channel(*runtime, "classroom", "CMS_CLASSROOM_ENDPOINT",
+                                                runtime->classroom_endpoint);
   if (!classroom_channel.has_value()) {
     return fail(classroom_channel.error().message);
   }

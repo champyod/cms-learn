@@ -7,6 +7,7 @@
 #include <string_view>
 #include <utility>
 
+#include <cms/rpc/endpoint.hpp>
 #include <cms/rpc/status.hpp>
 #include <cms/submission/proto_mapping.hpp>
 
@@ -71,25 +72,7 @@ auto grading_from_detail(const cms::v1::TaskDetail& detail) -> Result<GradingInp
 }  // namespace
 
 auto endpoint_to_grpc_target(std::string_view endpoint) -> Result<std::string> {
-  const auto scheme_end = endpoint.find("://");
-  if (scheme_end == std::string_view::npos) {
-    return std::unexpected(
-        Error::make(ErrorCode::invalid_argument, "service endpoint has no scheme"));
-  }
-  const auto scheme = endpoint.substr(0, scheme_end);
-  if (scheme != "https" && scheme != "http") {
-    return std::unexpected(
-        Error::make(ErrorCode::invalid_argument, "service endpoint scheme must be http or https"));
-  }
-  auto rest = endpoint.substr(scheme_end + 3);
-  const auto slash = rest.find('/');
-  if (slash != std::string_view::npos) {
-    rest = rest.substr(0, slash);
-  }
-  if (rest.empty() || rest.find('@') != std::string_view::npos) {
-    return std::unexpected(Error::make(ErrorCode::invalid_argument, "service endpoint host is invalid"));
-  }
-  return std::string{rest};
+  return cms::rpc::endpoint_to_target(endpoint);
 }
 
 GrpcBankGradingSource::GrpcBankGradingSource(std::shared_ptr<grpc::Channel> channel,

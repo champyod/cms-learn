@@ -425,10 +425,19 @@ void test_endpoint_target() {
   expect(https.has_value() && *https == "bank:8443", "https endpoint maps to host:port");
   const auto no_port = cms::submission::endpoint_to_grpc_target("https://bank");
   expect(no_port.has_value() && *no_port == "bank", "endpoint host without port kept");
+  const auto http = cms::submission::endpoint_to_grpc_target("http://bank:8443");
+  expect(http.has_value() && *http == "bank:8443", "http endpoint maps to host:port");
+  const auto trailing_slash = cms::submission::endpoint_to_grpc_target("https://bank:8443/");
+  expect(trailing_slash.has_value() && *trailing_slash == "bank:8443",
+         "trailing slash is accepted");
+  const auto bare = cms::submission::endpoint_to_grpc_target("bank:8443");
+  expect(bare.has_value() && *bare == "bank:8443", "bare host:port is accepted");
   expect(!cms::submission::endpoint_to_grpc_target("ftp://bank:21").has_value(),
          "non-http endpoint rejected");
   expect(!cms::submission::endpoint_to_grpc_target("https://user@bank:8443").has_value(),
          "userinfo endpoint rejected");
+  expect(!cms::submission::endpoint_to_grpc_target("https://bank:8443\n").has_value(),
+         "control byte endpoint rejected");
 }
 
 void test_timestamp_mapping() {

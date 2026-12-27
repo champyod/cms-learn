@@ -123,6 +123,7 @@ cms_apply_warnings(cms_core INTERFACE)
 if(TARGET cms::proto)
   set(CMS_RPC_SOURCES
     src/rpc/config.cpp
+    src/rpc/endpoint.cpp
     src/rpc/mtls.cpp
     src/rpc/assertion.cpp
     src/rpc/status.cpp

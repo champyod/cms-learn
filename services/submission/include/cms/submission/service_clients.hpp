@@ -84,7 +84,7 @@ class GrpcClassroomEligibilitySource final : public ClassroomEligibilitySource {
   std::unique_ptr<cms::v1::ClassroomService::Stub> stub_;
 };
 
-/// @brief Converts an https://host:port endpoint into the host:port target gRPC channels take.
+/// @brief Converts a service endpoint into the host:port target gRPC channels take.
 [[nodiscard]] auto endpoint_to_grpc_target(std::string_view endpoint) -> Result<std::string>;
 
 }  // namespace cms::submission

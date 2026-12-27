@@ -26,6 +26,7 @@
 #include <cms/rpc/assertion.hpp>
 #include <cms/rpc/client.hpp>
 #include <cms/rpc/config.hpp>
+#include <cms/rpc/endpoint.hpp>
 #include <cms/rpc/mtls.hpp>
 #include <cms/rpc/server.hpp>
 #include <cms/rpc/status.hpp>
@@ -510,6 +511,42 @@ void test_config() {
   CHECK(!cms::rpc::service_from_peer_san("bank").has_value());
 }
 
+void test_endpoint_target() {
+  const auto https = cms::rpc::endpoint_to_target("https://bank:8443");
+  CHECK(https.has_value() && *https == "bank:8443");
+  const auto trailing_slash = cms::rpc::endpoint_to_target("https://bank:8443/");
+  CHECK(trailing_slash.has_value() && *trailing_slash == "bank:8443");
+  const auto http = cms::rpc::endpoint_to_target("http://bank:8443");
+  CHECK(http.has_value() && *http == "bank:8443");
+  const auto http_trailing_slash = cms::rpc::endpoint_to_target("http://bank:8443/");
+  CHECK(http_trailing_slash.has_value() && *http_trailing_slash == "bank:8443");
+  const auto host_only = cms::rpc::endpoint_to_target("https://bank");
+  CHECK(host_only.has_value() && *host_only == "bank");
+  const auto bare_host_port = cms::rpc::endpoint_to_target("bank:8443");
+  CHECK(bare_host_port.has_value() && *bare_host_port == "bank:8443");
+  const auto bare_host = cms::rpc::endpoint_to_target("bank");
+  CHECK(bare_host.has_value() && *bare_host == "bank");
+
+  const auto bad_scheme = cms::rpc::endpoint_to_target("ftp://bank:21");
+  CHECK(!bad_scheme.has_value());
+  if (!bad_scheme) {
+    CHECK(bad_scheme.error().message.find("scheme") != std::string::npos);
+  }
+  const auto bad_userinfo = cms::rpc::endpoint_to_target("https://user:secret@bank:8443");
+  CHECK(!bad_userinfo.has_value());
+  if (!bad_userinfo) {
+    CHECK(bad_userinfo.error().message.find("secret") == std::string::npos);
+  }
+  CHECK(!cms::rpc::endpoint_to_target("").has_value());
+  CHECK(!cms::rpc::endpoint_to_target(" https://bank:8443").has_value());
+  CHECK(!cms::rpc::endpoint_to_target("https://bank:8443 ").has_value());
+  CHECK(!cms::rpc::endpoint_to_target("https://bank:8443\n").has_value());
+  CHECK(!cms::rpc::endpoint_to_target("https://bank:8443\t").has_value());
+  CHECK(!cms::rpc::endpoint_to_target("https://bank:8443\x7f").has_value());
+  CHECK(!cms::rpc::endpoint_to_target("https://bank:8443/health").has_value());
+  CHECK(!cms::rpc::endpoint_to_target("https://").has_value());
+}
+
 void test_status_mapping() {
   CHECK(cms::rpc::to_grpc_status(cms::Error::make(cms::ErrorCode::invalid_argument, "x")).error_code() ==
         grpc::StatusCode::INVALID_ARGUMENT);
@@ -881,6 +918,7 @@ int main() {
     return 1;
   }
   test_config();
+  test_endpoint_target();
   test_status_mapping();
   test_jwks_and_keys();
   CertFixtures certs;
