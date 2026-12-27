@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace {
@@ -41,6 +42,18 @@ void expect(bool condition, std::string_view label) {
 
 auto deploy_dir() -> std::filesystem::path {
   return std::filesystem::path{CMS_NSJAIL_DEPLOY_DIR};
+}
+
+auto test_sandbox_uid() -> std::uint32_t {
+  const auto uid = ::geteuid();
+  return uid == 0 ? cms::judge::nsjail::DEFAULT_SANDBOX_OUTSIDE_UID
+                  : static_cast<std::uint32_t>(uid);
+}
+
+auto test_sandbox_gid() -> std::uint32_t {
+  const auto gid = ::getegid();
+  return gid == 0 ? cms::judge::nsjail::DEFAULT_SANDBOX_OUTSIDE_GID
+                  : static_cast<std::uint32_t>(gid);
 }
 
 struct TempDirectory {
@@ -1105,7 +1118,9 @@ void test_worker_job_id_validation() {
   auto config = WorkerConfig{.ack_wait_ns = 3,
                              .scratch_root = scratch_root.string(),
                              .deploy_dir = deploy_dir().string(),
-                             .manifest = *manifest};
+                             .manifest = *manifest,
+                             .outside_uid = test_sandbox_uid(),
+                             .outside_gid = test_sandbox_gid()};
   const auto source = std::string{"int main() { return 0; }\n"};
   const auto archive = tar_archive({tar_entry("input.txt", "1\n", '0'),
                                     tar_entry("answer.txt", "1\n", '0')});
@@ -1174,7 +1189,9 @@ void test_worker_lifecycle() {
   auto config = WorkerConfig{.ack_wait_ns = 3,
                              .scratch_root = scratch_root,
                              .deploy_dir = deploy_dir().string(),
-                             .manifest = *manifest};
+                             .manifest = *manifest,
+                             .outside_uid = test_sandbox_uid(),
+                             .outside_gid = test_sandbox_gid()};
   const auto source = std::string{"int main() { return 0; }\n"};
   const auto archive = tar_archive({tar_entry("input.txt", "1\n", '0'),
                                     tar_entry("answer.txt", "1\n", '0'),
@@ -1208,6 +1225,37 @@ void test_worker_lifecycle() {
       (std::filesystem::path{scratch_root} / "job-w1" / "task" / "input.txt").string();
   expect(executor.stdin_files == std::vector<std::string>{"", expected_stdin, ""},
          "run sandbox binds task input.txt to stdin while compile and checker inherit none");
+  const auto job_scratch = std::filesystem::path{scratch_root} / "job-w1";
+  auto owned_by_sandbox = [&](const std::filesystem::path& path) -> bool {
+    struct stat info{};
+    if (::stat(path.c_str(), &info) != 0) {
+      return false;
+    }
+    return static_cast<std::uint32_t>(info.st_uid) == test_sandbox_uid() &&
+           static_cast<std::uint32_t>(info.st_gid) == test_sandbox_gid();
+  };
+  auto mode_of = [](const std::filesystem::path& path) -> unsigned {
+    struct stat info{};
+    if (::stat(path.c_str(), &info) != 0) {
+      return 0;
+    }
+    return static_cast<unsigned>(info.st_mode) & 07777U;
+  };
+  expect(owned_by_sandbox(job_scratch) && owned_by_sandbox(job_scratch / "student") &&
+             owned_by_sandbox(job_scratch / "task") &&
+             owned_by_sandbox(job_scratch / "student" / "solution.cpp") &&
+             owned_by_sandbox(job_scratch / "student" / "output.txt") &&
+             owned_by_sandbox(job_scratch / "task" / "input.txt") &&
+             owned_by_sandbox(job_scratch / "task" / "checker"),
+         "scratch dirs, task files and student files are owned by the mapped sandbox uid");
+  expect((mode_of(job_scratch / "student") & 0700U) == 0700U &&
+             (mode_of(job_scratch / "student") & 0002U) == 0U &&
+             (mode_of(job_scratch / "task") & 0700U) == 0700U &&
+             (mode_of(job_scratch / "task" / "checker") & 0500U) == 0500U &&
+             (mode_of(job_scratch / "student" / "solution.cpp") & 0400U) == 0400U &&
+             (mode_of(job_scratch / "task" / "input.txt") & 0400U) == 0400U &&
+             (mode_of(job_scratch / "task" / "input.txt") & 0002U) == 0U,
+         "scratch modes let the mapped outside uid read, execute checkers and write /work");
   expect(publisher.events.size() == 5, "five judge events published");
   auto kinds = std::vector<JudgeEventKind>{};
   for (std::size_t index = 0; index < publisher.events.size(); ++index) {
@@ -1515,7 +1563,9 @@ void test_worker_interpreted_and_binary_check() {
   auto config = WorkerConfig{.ack_wait_ns = 3,
                              .scratch_root = scratch_root,
                              .deploy_dir = deploy_dir().string(),
-                             .manifest = *manifest};
+                             .manifest = *manifest,
+                             .outside_uid = test_sandbox_uid(),
+                             .outside_gid = test_sandbox_gid()};
   const auto source = std::string{"print(42)\n"};
   const auto archive = tar_archive({tar_entry("input.txt", "1\n", '0'),
                                     tar_entry("answer.txt", "42\n", '0'),

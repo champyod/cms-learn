@@ -35,6 +35,7 @@
 #include <string>
 #include <string_view>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
 #include <utility>
@@ -75,6 +76,18 @@ struct TempDirectory {
 
 auto deploy_dir() -> std::filesystem::path {
   return std::filesystem::path{CMS_NSJAIL_DEPLOY_DIR};
+}
+
+auto test_sandbox_uid() -> std::uint32_t {
+  const auto uid = ::geteuid();
+  return uid == 0 ? cms::judge::nsjail::DEFAULT_SANDBOX_OUTSIDE_UID
+                  : static_cast<std::uint32_t>(uid);
+}
+
+auto test_sandbox_gid() -> std::uint32_t {
+  const auto gid = ::getegid();
+  return gid == 0 ? cms::judge::nsjail::DEFAULT_SANDBOX_OUTSIDE_GID
+                  : static_cast<std::uint32_t>(gid);
 }
 
 auto env_lookup(std::map<std::string, std::string> values) -> EnvironmentLookup {
@@ -1270,9 +1283,13 @@ void test_roles_and_handoff() {
       {"CMS_JUDGE_CGROUP_ROOT", (root.path / "cgroup").string()},
       {"CMS_JUDGE_SCRATCH_ROOT", (root.path / "scratch").string()},
       {"CMS_JUDGE_ACK_WAIT_MS", "180000"},
+      {"CMS_JUDGE_SANDBOX_UID", std::to_string(test_sandbox_uid())},
+      {"CMS_JUDGE_SANDBOX_GID", std::to_string(test_sandbox_gid())},
   }));
   expect(runner_cfg.has_value() && runner_cfg->nats_mode.role == cms::judge::runtime::JudgeRole::runner &&
-             runner_cfg->nats_mode.concurrency == 3,
+             runner_cfg->nats_mode.concurrency == 3 &&
+             runner_cfg->worker.outside_uid == test_sandbox_uid() &&
+             runner_cfg->worker.outside_gid == test_sandbox_gid(),
          "runner role loads without NATS or S3 credentials");
 
   const auto bad_cfg = cms::judge::runtime::load_runtime_config(env_lookup({
@@ -1398,6 +1415,24 @@ void test_roles_and_handoff() {
     expect(executor.stdin_files.size() >= 3 && executor.stdin_files[0].empty() &&
                executor.stdin_files[1] == expected_stdin && executor.stdin_files[2].empty(),
            "runner binds the staged task input.txt to the run sandbox stdin");
+  }
+  {
+    auto owned_by_sandbox = [&](const std::filesystem::path& path) -> bool {
+      struct stat info{};
+      if (::stat(path.c_str(), &info) != 0) {
+        return false;
+      }
+      return static_cast<std::uint32_t>(info.st_uid) == test_sandbox_uid() &&
+             static_cast<std::uint32_t>(info.st_gid) == test_sandbox_gid();
+    };
+    const auto job_scratch = root.path / "scratch" / "job-handoff-1";
+    expect(owned_by_sandbox(job_scratch / "student") &&
+               owned_by_sandbox(job_scratch / "task") &&
+               owned_by_sandbox(job_scratch / "task" / "input.txt") &&
+               owned_by_sandbox(job_scratch / "task" / "answer.txt") &&
+               owned_by_sandbox(job_scratch / "student" / "solution.cpp") &&
+               owned_by_sandbox(job_scratch / "student" / "output.txt"),
+           "handoff runner scratch and task files are owned by the mapped sandbox uid");
   }
   if (!publisher.events.empty()) {
     const auto& headers = publisher.events.back().headers;

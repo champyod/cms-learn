@@ -329,6 +329,8 @@ auto load_runtime_config(const EnvironmentLookup& lookup,
   auto worker = nsjail::WorkerConfig{};
   worker.max_deliver = max_deliver;
   worker.retry_delay_ms = retry_delay_ms;
+  worker.outside_uid = outside_uid;
+  worker.outside_gid = outside_gid;
   if (needs_sandbox && has_deploy && has_scratch && has_ack) {
     auto loaded = nsjail::load_worker_config(scratch_root, nsjail_config,
                                              ack_wait_ms * NANOSECONDS_PER_MILLISECOND);
@@ -338,6 +340,8 @@ auto load_runtime_config(const EnvironmentLookup& lookup,
       worker = std::move(*loaded);
       worker.max_deliver = max_deliver;
       worker.retry_delay_ms = retry_delay_ms;
+      worker.outside_uid = outside_uid;
+      worker.outside_gid = outside_gid;
     }
   }
   if (!issues.empty()) {

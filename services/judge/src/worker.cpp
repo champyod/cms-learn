@@ -117,6 +117,50 @@ auto write_file(const std::filesystem::path& path, std::string_view data,
   return {};
 }
 
+auto set_scratch_owner(const std::filesystem::path& path, std::uint32_t uid,
+                       std::uint32_t gid) -> Result<void> {
+  if (::chown(path.c_str(), static_cast<uid_t>(uid), static_cast<gid_t>(gid)) != 0) {
+    return std::unexpected(Error::make(
+        ErrorCode::internal,
+        "cannot set scratch ownership: " + path.string() + ": " +
+            std::error_code(errno, std::generic_category()).message()));
+  }
+  return {};
+}
+
+auto set_scratch_owner_tree(const std::filesystem::path& root, std::uint32_t uid,
+                            std::uint32_t gid) -> Result<void> {
+  if (auto owned = set_scratch_owner(root, uid, gid); !owned.has_value()) {
+    return owned;
+  }
+  auto error = std::error_code{};
+  auto iterator = std::filesystem::recursive_directory_iterator(root, error);
+  if (error) {
+    return std::unexpected(Error::make(ErrorCode::internal,
+                                       "cannot walk scratch directory: " + error.message()));
+  }
+  const auto end = std::filesystem::recursive_directory_iterator{};
+  while (iterator != end) {
+    if (auto owned = set_scratch_owner(iterator->path(), uid, gid); !owned.has_value()) {
+      return owned;
+    }
+    iterator.increment(error);
+    if (error) {
+      return std::unexpected(Error::make(ErrorCode::internal,
+                                         "cannot walk scratch directory: " + error.message()));
+    }
+  }
+  return {};
+}
+
+auto write_scratch_file(const std::filesystem::path& path, std::string_view data,
+                        std::uint32_t uid, std::uint32_t gid) -> Result<void> {
+  if (auto written = write_file(path, data); !written.has_value()) {
+    return written;
+  }
+  return set_scratch_owner(path, uid, gid);
+}
+
 auto read_file(const std::filesystem::path& path) -> Result<std::string> {
   auto stream = std::ifstream{path, std::ios::binary};
   if (!stream) {
@@ -756,6 +800,10 @@ auto JudgeWorker::process_message(const StreamMessage& message) -> Result<Worker
                                    std::filesystem::perm_options::replace, error);
       error.clear();
     }
+    if (auto owned = set_scratch_owner_tree(scratch, config_.outside_uid, config_.outside_gid);
+        !owned.has_value()) {
+      return fail_system(owned.error().message);
+    }
   }
   if (job->source_ref.bucket.empty() || job->source_ref.key.empty()) {
     return fail_system("job source_ref is missing");
@@ -795,6 +843,10 @@ auto JudgeWorker::process_message(const StreamMessage& message) -> Result<Worker
     auto error = std::error_code{};
     std::filesystem::create_directories(task_directory, error);
   }
+  if (auto owned = set_scratch_owner_tree(task_directory, config_.outside_uid, config_.outside_gid);
+      !owned.has_value()) {
+    return fail_system(owned.error().message);
+  }
   if (!std::filesystem::is_regular_file(task_directory / std::string{WORKER_BUNDLE_INPUT_FILE}) ||
       !std::filesystem::is_regular_file(task_directory / std::string{WORKER_BUNDLE_ANSWER_FILE})) {
     return fail_system("task bundle must contain input.txt and answer.txt");
@@ -806,12 +858,14 @@ auto JudgeWorker::process_message(const StreamMessage& message) -> Result<Worker
   const auto student_source = scratch / "student" / (*profile)->source_filename;
   const auto student_output = scratch / "student" / "output.txt";
   if (is_output_only) {
-    auto written = write_file(student_output, *source);
+    auto written =
+        write_scratch_file(student_output, *source, config_.outside_uid, config_.outside_gid);
     if (!written.has_value()) {
       return retry_or_fail(written.error());
     }
   } else {
-    auto written = write_file(student_source, *source);
+    auto written =
+        write_scratch_file(student_source, *source, config_.outside_uid, config_.outside_gid);
     if (!written.has_value()) {
       return retry_or_fail(written.error());
     }
@@ -918,7 +972,8 @@ auto JudgeWorker::process_message(const StreamMessage& message) -> Result<Worker
       run_verdict = wire::Verdict::runtime_error;
       run_message = wire::truncate_utf8(executed->stderr_text, wire::MAX_EVENT_MESSAGE_BYTES);
     }
-    auto written = write_file(student_output, executed->stdout_text);
+    auto written = write_scratch_file(student_output, executed->stdout_text,
+                                      config_.outside_uid, config_.outside_gid);
     if (!written.has_value()) {
       return retry_or_fail(written.error());
     }

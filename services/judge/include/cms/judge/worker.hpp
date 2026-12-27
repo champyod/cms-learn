@@ -136,6 +136,8 @@ struct WorkerConfig {
   PolyglotManifest manifest;
   std::int32_t max_deliver{DEFAULT_MAX_DELIVER};
   std::int64_t retry_delay_ms{DEFAULT_RETRY_DELAY_MS};
+  std::uint32_t outside_uid{DEFAULT_SANDBOX_OUTSIDE_UID};
+  std::uint32_t outside_gid{DEFAULT_SANDBOX_OUTSIDE_GID};
 };
 
 /// @brief Summary of one processed job.
