@@ -6,7 +6,7 @@ const HARDENING_ANCHOR = "x-hardening: &hardening\n  restart: unless-stopped\n  
 const GUARD_ANCHOR = "x-guard-dep: &guard-dep\n  obs-guard: { condition: service_completed_successfully }\n";
 const NON_EXEMPT_HANDLE = "\thandle {\n\t\tcrowdsec\n\t\tappsec\n\t\treverse_proxy gateway:8080\n\t}\n";
 const JUDGE_NETWORKS =
-  "      - /run/isolate:rw,noexec,nosuid,nodev,size=64m\n    networks: [internal]\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pgrep -f /usr/local/bin/cms_judge >/dev/null\"]\n";
+  "      - /tmp:rw,exec,nosuid,nodev,size=64m,mode=1777\n    networks: [internal]\n    healthcheck:\n      test: [\"CMD-SHELL\", \"test -f /run/cmslearn/judge-ready\"]\n";
 const BACKUP_RESTIC_ENV =
   "      WALG_PGP_KEY_PATH: /run/secrets/walg_pg_public_key\n      RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:?set RESTIC_REPOSITORY in .env}";
 
@@ -725,7 +725,7 @@ export const DEPLOY_GATE: Gate = {
         {
           kind: "patch",
           path: "deploy/docker-compose.yml",
-          find: '    healthcheck:\n      test: ["CMD-SHELL", "pgrep -f /usr/local/bin/cms_judge >/dev/null"]\n      interval: 30s\n      timeout: 5s\n      retries: 3\n      start_period: 20s\n',
+          find: '    healthcheck:\n      test: ["CMD-SHELL", "test -f /run/cmslearn/judge-ready"]\n      interval: 30s\n      timeout: 5s\n      retries: 3\n      start_period: 20s\n',
           replace: "",
         },
       ],
@@ -865,7 +865,7 @@ export const DEPLOY_GATE: Gate = {
           path: "deploy/docker-compose.yml",
           find: "      AWS_SECRET_ACCESS_KEY: ${GARAGE_SECRET_ACCESS_KEY:?set GARAGE_SECRET_ACCESS_KEY in .env}\n",
           replace: "",
-          matches: 7,
+          matches: 6,
         },
       ],
       expect: red("submission does not set AWS_SECRET_ACCESS_KEY"),
@@ -920,6 +920,314 @@ export const DEPLOY_GATE: Gate = {
         },
       ],
       expect: red("docker-compose.yml does not declare seal_master_key from ./secrets/seal_master_key"),
+    },
+    // ── Wave 17 runtime contract: canonical endpoints, judge NATS mode, generator env/health ─────
+    {
+      name: "w17-control-endpoint-not-canonical-https",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      CMS_AUTH_ENDPOINT: https://auth:8443\n      CMS_ADMIN_SOCKET: /run/cmslearn/admin.sock\n",
+          replace: "      CMS_AUTH_ENDPOINT: auth:8443\n      CMS_ADMIN_SOCKET: /run/cmslearn/admin.sock\n",
+        },
+      ],
+      expect: red("control does not set CMS_AUTH_ENDPOINT to https://auth:8443"),
+    },
+    {
+      name: "w17-classroom-submission-endpoint-not-canonical-https",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      CMS_SUBMISSION_ENDPOINT: https://submission:8443\n",
+          replace: "      CMS_SUBMISSION_ENDPOINT: submission:8443\n",
+        },
+      ],
+      expect: red("classroom does not set CMS_SUBMISSION_ENDPOINT to https://submission:8443"),
+    },
+    {
+      name: "w17-generator-endpoint-not-canonical-https",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      CMSLEARN_CONTROL_ENDPOINT: https://control:8443\n",
+          replace: "      CMSLEARN_CONTROL_ENDPOINT: control:8443\n",
+        },
+      ],
+      expect: red("generator does not set CMSLEARN_CONTROL_ENDPOINT to https://control:8443"),
+    },
+    {
+      name: "w17-shared-env-valkey-missing",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "  CMS_NATS_URL: nats://nats:4222\n  CMS_VALKEY_URL: redis://valkey:6379\n",
+          replace: "  CMS_NATS_URL: nats://nats:4222\n",
+        },
+      ],
+      expect: red("auth does not set CMS_VALKEY_URL=redis://valkey:6379"),
+    },
+    {
+      name: "w17-submission-nats-url-not-explicit",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      PGPASSFILE: /run/cmslearn/db.pgpass\n      CMS_NATS_URL: nats://nats:4222\n      CMS_GRPC_LISTEN_ADDR: 0.0.0.0:8443\n",
+          replace: "      PGPASSFILE: /run/cmslearn/db.pgpass\n      CMS_GRPC_LISTEN_ADDR: 0.0.0.0:8443\n",
+        },
+      ],
+      expect: red("submission does not set CMS_NATS_URL explicitly in its own environment block"),
+    },
+    {
+      name: "w17-judge-nats-url-not-explicit",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      CMS_MTLS_IDENTITY: cms-judge\n      CMS_NATS_URL: nats://nats:4222\n      CMS_S3_ENDPOINT: http://garage:3900\n",
+          replace: "      CMS_MTLS_IDENTITY: cms-judge\n      CMS_S3_ENDPOINT: http://garage:3900\n",
+        },
+      ],
+      expect: red("judge does not set CMS_NATS_URL explicitly in its own environment block"),
+    },
+    {
+      name: "w17-judge-command-not-nats-mode",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '    command: ["--mode", "nats"]\n', replace: '    command: ["--mode", "file"]\n' }],
+      expect: red("judge does not run in NATS production mode (command --mode nats)"),
+    },
+    {
+      name: "w17-judge-nsjail-path-missing",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_JUDGE_NSJAIL_PATH: /usr/sbin/nsjail\n", replace: "" }],
+      expect: red("judge does not set CMS_JUDGE_NSJAIL_PATH=/usr/sbin/nsjail"),
+    },
+    {
+      name: "w17-judge-cgroup-root-missing",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_JUDGE_CGROUP_ROOT: /sys/fs/cgroup\n", replace: "" }],
+      expect: red("judge does not set CMS_JUDGE_CGROUP_ROOT=/sys/fs/cgroup"),
+    },
+    {
+      name: "w17-judge-ack-wait-not-180s",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '      CMS_JUDGE_ACK_WAIT_MS: "180000"\n', replace: '      CMS_JUDGE_ACK_WAIT_MS: "60000"\n' }],
+      expect: red("judge does not set CMS_JUDGE_ACK_WAIT_MS=180000"),
+    },
+    {
+      name: "w17-judge-s3-region-missing",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_S3_REGION: us-east-1\n", replace: "" }],
+      expect: red("judge does not set CMS_S3_REGION=us-east-1"),
+    },
+    {
+      name: "w17-judge-keeps-isolate-tmpfs",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      - /tmp:rw,exec,nosuid,nodev,size=64m,mode=1777\n    networks: [internal]\n",
+          replace:
+            "      - /var/lib/isolate:rw,exec,nosuid,nodev,size=512m\n      - /tmp:rw,exec,nosuid,nodev,size=64m,mode=1777\n    networks: [internal]\n",
+        },
+      ],
+      expect: red("judge still mounts the retired isolate tmpfs paths"),
+    },
+    {
+      name: "w17-judge-tmpfs-missing",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      - /tmp:rw,exec,nosuid,nodev,size=64m,mode=1777\n    networks: [internal]\n",
+          replace: "    networks: [internal]\n",
+        },
+      ],
+      expect: red("judge has no writable /tmp tmpfs for nsjail"),
+    },
+    {
+      name: "w17-judge-healthcheck-old-process-probe",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: '      test: ["CMD-SHELL", "test -f /run/cmslearn/judge-ready"]\n',
+          replace: '      test: ["CMD-SHELL", "pgrep -f /usr/local/bin/cms_judge >/dev/null"]\n',
+        },
+      ],
+      expect: red("judge healthcheck does not probe the ready marker /run/cmslearn/judge-ready"),
+    },
+    {
+      name: "w17-generator-seal-key-missing",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      CMSLEARN_SEAL_KEY: ${GENERATOR_SEAL_KEY:?set GENERATOR_SEAL_KEY (32 raw bytes) in .env}\n",
+          replace: "",
+        },
+      ],
+      expect: red("generator does not set CMSLEARN_SEAL_KEY"),
+    },
+    {
+      name: "w17-generator-commit-missing",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      CMSLEARN_COMMIT: ${GENERATOR_COMMIT:?set GENERATOR_COMMIT in .env}\n",
+          replace: "",
+        },
+      ],
+      expect: red("generator does not set CMSLEARN_COMMIT"),
+    },
+    {
+      name: "w17-generator-database-url-mismatch",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      CMSLEARN_DATABASE_URL: postgres://cms_generator_app@database:5432/cms_generator\n",
+          replace: "      CMSLEARN_DATABASE_URL: postgres://cms_generator_app@database:5432/cms_other\n",
+        },
+      ],
+      expect: red("generator CMSLEARN_DATABASE_URL does not equal DATABASE_URL"),
+    },
+    {
+      name: "w17-generator-worker-path-changed",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      CMSLEARN_GENERATOR_WORKER: /usr/local/bin/cms_generate\n",
+          replace: "      CMSLEARN_GENERATOR_WORKER: /usr/local/bin/cms_generator\n",
+        },
+      ],
+      expect: red("generator does not set CMSLEARN_GENERATOR_WORKER=/usr/local/bin/cms_generate"),
+    },
+    {
+      name: "w17-generator-ready-file-changed",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      CMSLEARN_GENERATOR_READY_FILE: /run/cmslearn/generator-ready\n",
+          replace: "      CMSLEARN_GENERATOR_READY_FILE: /run/cmslearn/ready\n",
+        },
+      ],
+      expect: red("generator does not set CMSLEARN_GENERATOR_READY_FILE=/run/cmslearn/generator-ready"),
+    },
+    {
+      name: "w17-generator-healthcheck-tcp-probe",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: '      test: ["CMD-SHELL", "test -f /run/cmslearn/generator-ready"]\n',
+          replace: '      test: ["CMD-SHELL", "bash -c \'exec 3<>/dev/tcp/127.0.0.1/8443\'"]\n',
+        },
+      ],
+      expect: red("generator healthcheck does not probe the ready marker /run/cmslearn/generator-ready"),
+    },
+    {
+      name: "w17-generator-tmpfs-missing",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      - /tmp:rw,exec,nosuid,nodev,size=64m,mode=1777\n    networks: [internal, egress]\n",
+          replace: "    networks: [internal, egress]\n",
+        },
+      ],
+      expect: red("generator has no writable /tmp tmpfs for the worker sandbox"),
+    },
+    {
+      name: "w17-generator-missing-control-dependency",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      control: { condition: service_healthy }\n      step-ca-issuer: { condition: service_healthy }\n      <<: *guard-dep\n\nvolumes:\n",
+          replace: "      step-ca-issuer: { condition: service_healthy }\n      <<: *guard-dep\n\nvolumes:\n",
+        },
+      ],
+      expect: red("generator does not depend on control healthy"),
+    },
+    {
+      name: "w17-generator-missing-garage-dependency",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      database: { condition: service_healthy }\n      nats: { condition: service_healthy }\n      garage: { condition: service_healthy }\n      auth: { condition: service_healthy }\n      bank: { condition: service_healthy }\n      control: { condition: service_healthy }\n",
+          replace: "      database: { condition: service_healthy }\n      nats: { condition: service_healthy }\n      auth: { condition: service_healthy }\n      bank: { condition: service_healthy }\n      control: { condition: service_healthy }\n",
+        },
+      ],
+      expect: red("generator does not depend on garage healthy"),
+    },
+    {
+      name: "w17-submission-missing-garage-dependency",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      database: { condition: service_healthy }\n      nats: { condition: service_healthy }\n      garage: { condition: service_healthy }\n      auth: { condition: service_healthy }\n      step-ca-issuer: { condition: service_healthy }\n      <<: *guard-dep\n\n  judge:\n",
+          replace: "      database: { condition: service_healthy }\n      nats: { condition: service_healthy }\n      auth: { condition: service_healthy }\n      step-ca-issuer: { condition: service_healthy }\n      <<: *guard-dep\n\n  judge:\n",
+        },
+      ],
+      expect: red("submission does not depend on garage healthy"),
+    },
+    {
+      name: "w17-control-missing-auth-dependency",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      database: { condition: service_healthy }\n      valkey: { condition: service_healthy }\n      step-ca-issuer: { condition: service_healthy }\n      auth: { condition: service_healthy }\n      <<: *guard-dep\n\n  bank:\n",
+          replace: "      database: { condition: service_healthy }\n      valkey: { condition: service_healthy }\n      step-ca-issuer: { condition: service_healthy }\n      <<: *guard-dep\n\n  bank:\n",
+        },
+      ],
+      expect: red("control does not depend on auth healthy"),
+    },
+    {
+      name: "w17-generator-s3-endpoint-wrong",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      CMSLEARN_S3_ENDPOINT: http://garage:3900\n",
+          replace: "      CMSLEARN_S3_ENDPOINT: https://garage:3900\n",
+        },
+      ],
+      expect: red("generator does not point at Garage S3 (CMSLEARN_S3_ENDPOINT=http://garage:3900)"),
+    },
+    {
+      name: "w17-env-example-generator-seal-key-missing",
+      plant: [{ kind: "patch", path: "deploy/.env.example", find: "GENERATOR_SEAL_KEY=\n", replace: "GENERATOR_SEAL_KEY=operator-fills-this-value\n" }],
+      expect: red("deploy/.env.example does not declare GENERATOR_SEAL_KEY"),
+    },
+    {
+      name: "w17-readme-generator-env-undocumented",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/README.md",
+          find: "`GENERATOR_COMMIT` and `GENERATOR_SEAL_KEY`",
+          replace: "The generator commit and seal key",
+        },
+      ],
+      expect: red("README.md does not document the generator .env keys (GENERATOR_COMMIT and GENERATOR_SEAL_KEY)"),
+    },
+    {
+      name: "w17-readme-judge-ready-undocumented",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/README.md",
+          find: "CMS_JUDGE_READY_FILE=/run/cmslearn/judge-ready",
+          replace: "CMS_JUDGE_READY_FILE is not documented",
+        },
+      ],
+      expect: red("README.md does not document the judge ready marker"),
     },
   ],
 };

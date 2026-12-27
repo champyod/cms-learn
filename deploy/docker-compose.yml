@@ -860,7 +860,7 @@ services:
       CMS_CONTROL_AUDIT_DATABASE_URL: postgres://cms_control_audit_writer@database:5432/cms_control
       PGPASSFILE: /run/cmslearn/db.pgpass
       CMS_GRPC_LISTEN_ADDR: 0.0.0.0:8443
-      CMS_AUTH_ENDPOINT: auth:8443
+      CMS_AUTH_ENDPOINT: https://auth:8443
       CMS_ADMIN_SOCKET: /run/cmslearn/admin.sock
       CMS_SEAL_MASTER_KEY_FILE: /run/secrets/seal_master_key
       CMS_SEAL_MASTER_KEY_ID: ${SEAL_MASTER_KEY_ID:-seal-mk-1}
@@ -891,6 +891,7 @@ services:
       database: { condition: service_healthy }
       valkey: { condition: service_healthy }
       step-ca-issuer: { condition: service_healthy }
+      auth: { condition: service_healthy }
       <<: *guard-dep
 
   bank:
@@ -903,7 +904,7 @@ services:
       DATABASE_URL: postgres://cms_bank_app@database:5432/cms_bank
       PGPASSFILE: /run/cmslearn/db.pgpass
       CMS_GRPC_LISTEN_ADDR: 0.0.0.0:8443
-      CMS_AUTH_ENDPOINT: auth:8443
+      CMS_AUTH_ENDPOINT: https://auth:8443
       CMS_S3_ENDPOINT: http://garage:3900
       CMS_S3_BUCKET: ${GARAGE_BUCKET:-cms-learn}
       AWS_ACCESS_KEY_ID: ${GARAGE_ACCESS_KEY_ID:?set GARAGE_ACCESS_KEY_ID in .env}
@@ -931,6 +932,7 @@ services:
       database: { condition: service_healthy }
       garage: { condition: service_healthy }
       step-ca-issuer: { condition: service_healthy }
+      auth: { condition: service_healthy }
       <<: *guard-dep
 
   classroom:
@@ -943,8 +945,8 @@ services:
       DATABASE_URL: postgres://cms_classroom_app@database:5432/cms_classroom
       PGPASSFILE: /run/cmslearn/db.pgpass
       CMS_GRPC_LISTEN_ADDR: 0.0.0.0:8443
-      CMS_AUTH_ENDPOINT: auth:8443
-      CMS_SUBMISSION_ENDPOINT: submission:8443
+      CMS_AUTH_ENDPOINT: https://auth:8443
+      CMS_SUBMISSION_ENDPOINT: https://submission:8443
       CMS_S3_ENDPOINT: http://garage:3900
       CMS_S3_BUCKET: ${GARAGE_BUCKET:-cms-learn}
       AWS_ACCESS_KEY_ID: ${GARAGE_ACCESS_KEY_ID:?set GARAGE_ACCESS_KEY_ID in .env}
@@ -973,6 +975,7 @@ services:
       garage: { condition: service_healthy }
       submission: { condition: service_healthy }
       step-ca-issuer: { condition: service_healthy }
+      auth: { condition: service_healthy }
       <<: *guard-dep
 
   submission:
@@ -984,6 +987,7 @@ services:
       CMS_MTLS_IDENTITY: cms-submission
       DATABASE_URL: postgres://cms_submission_app@database:5432/cms_submission
       PGPASSFILE: /run/cmslearn/db.pgpass
+      CMS_NATS_URL: nats://nats:4222
       CMS_GRPC_LISTEN_ADDR: 0.0.0.0:8443
       CMS_AUTH_ENDPOINT: https://auth:8443
       CMS_BANK_ENDPOINT: https://bank:8443
@@ -1014,21 +1018,34 @@ services:
     depends_on:
       database: { condition: service_healthy }
       nats: { condition: service_healthy }
+      garage: { condition: service_healthy }
+      auth: { condition: service_healthy }
       step-ca-issuer: { condition: service_healthy }
       <<: *guard-dep
 
   judge:
     <<: *hardening
     build: { <<: *app-build, args: { SERVICE: judge } }
+    command: ["--mode", "nats"]
+    # nsjail creates its cgroups under /sys/fs/cgroup, whose root the host owns as root.
+    user: "0:0"
     environment:
       <<: *otel-env
       CMS_SERVICE: judge
       CMS_MTLS_IDENTITY: cms-judge
+      CMS_NATS_URL: nats://nats:4222
       CMS_S3_ENDPOINT: http://garage:3900
+      CMS_S3_REGION: us-east-1
       CMS_S3_BUCKET: ${GARAGE_BUCKET:-cms-learn}
+      CMS_S3_DEADLINE_SECONDS: "30"
       AWS_ACCESS_KEY_ID: ${GARAGE_ACCESS_KEY_ID:?set GARAGE_ACCESS_KEY_ID in .env}
       AWS_SECRET_ACCESS_KEY: ${GARAGE_SECRET_ACCESS_KEY:?set GARAGE_SECRET_ACCESS_KEY in .env}
       CMS_JUDGE_NSJAIL_CONFIG: /etc/cms-learn/nsjail
+      CMS_JUDGE_NSJAIL_PATH: /usr/sbin/nsjail
+      CMS_JUDGE_CGROUP_ROOT: /sys/fs/cgroup
+      CMS_JUDGE_SCRATCH_ROOT: /var/lib/cms-learn/work
+      CMS_JUDGE_ACK_WAIT_MS: "180000"
+      CMS_JUDGE_READY_FILE: /run/cmslearn/judge-ready
     cgroup: host
     security_opt:
       - no-new-privileges:true
@@ -1049,11 +1066,10 @@ services:
       - ./nsjail:/etc/cms-learn/nsjail:ro
     tmpfs:
       - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777
-      - /var/lib/isolate:rw,exec,nosuid,nodev,size=512m
-      - /run/isolate:rw,noexec,nosuid,nodev,size=64m
+      - /tmp:rw,exec,nosuid,nodev,size=64m,mode=1777
     networks: [internal]
     healthcheck:
-      test: ["CMD-SHELL", "pgrep -f /usr/local/bin/cms_judge >/dev/null"]
+      test: ["CMD-SHELL", "test -f /run/cmslearn/judge-ready"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -1078,21 +1094,38 @@ services:
       CMS_SERVICE: generator
       CMS_MTLS_IDENTITY: cms-generator
       DATABASE_URL: postgres://cms_generator_app@database:5432/cms_generator
+      CMSLEARN_DATABASE_URL: postgres://cms_generator_app@database:5432/cms_generator
       PGPASSFILE: /run/cmslearn/db.pgpass
       CMS_GENERATOR_DB_MAX_CONNECTIONS: ${GENERATOR_DB_MAX_CONNECTIONS:-8}
-      CMS_S3_ENDPOINT: http://garage:3900
-      CMS_S3_BUCKET: ${GARAGE_BUCKET:-cms-learn}
-      AWS_ACCESS_KEY_ID: ${GARAGE_ACCESS_KEY_ID:?set GARAGE_ACCESS_KEY_ID in .env}
-      AWS_SECRET_ACCESS_KEY: ${GARAGE_SECRET_ACCESS_KEY:?set GARAGE_SECRET_ACCESS_KEY in .env}
+      CMSLEARN_S3_ENDPOINT: http://garage:3900
+      CMSLEARN_S3_REGION: us-east-1
+      CMSLEARN_S3_BUCKET: ${GARAGE_BUCKET:-cms-learn}
+      CMSLEARN_S3_ACCESS_KEY_ID: ${GARAGE_ACCESS_KEY_ID:?set GARAGE_ACCESS_KEY_ID in .env}
+      CMSLEARN_S3_SECRET_ACCESS_KEY: ${GARAGE_SECRET_ACCESS_KEY:?set GARAGE_SECRET_ACCESS_KEY in .env}
+      CMSLEARN_CONTENT_ROOT: /usr/local/share/cms-learn/content
+      CMSLEARN_COMMIT: ${GENERATOR_COMMIT:?set GENERATOR_COMMIT in .env}
+      CMSLEARN_SEAL_KEY: ${GENERATOR_SEAL_KEY:?set GENERATOR_SEAL_KEY (32 raw bytes) in .env}
+      CMSLEARN_GENERATOR_WORKER: /usr/local/bin/cms_generate
+      CMSLEARN_GENERATOR_MAX_CONCURRENT_JOBS: ${GENERATOR_MAX_CONCURRENT_JOBS:-2}
+      CMSLEARN_GENERATOR_MAX_CONCURRENT_PER_ORG: ${GENERATOR_MAX_CONCURRENT_PER_ORG:-1}
+      CMSLEARN_GENERATOR_MAX_LLM_CALLS_PER_ORG: ${GENERATOR_MAX_LLM_CALLS_PER_ORG:-100}
+      CMSLEARN_NATS_URL: nats://nats:4222
+      CMS_NATS_URL: nats://nats:4222
+      CMSLEARN_BANK_ENDPOINT: https://bank:8443
+      CMSLEARN_CONTROL_ENDPOINT: https://control:8443
+      CMS_AUTH_ENDPOINT: https://auth:8443
+      CMSLEARN_NSJAIL_PATH: /usr/sbin/nsjail
+      CMSLEARN_GENERATOR_READY_FILE: /run/cmslearn/generator-ready
     secrets:
       - { source: generator_db_password, target: db_password }
     volumes:
       - step-ca-cert-generator:/var/lib/cms-learn/tls:ro
     tmpfs:
       - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777
+      - /tmp:rw,exec,nosuid,nodev,size=64m,mode=1777
     networks: [internal, egress]
     healthcheck:
-      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8443'"]
+      test: ["CMD-SHELL", "test -f /run/cmslearn/generator-ready"]
       interval: 15s
       timeout: 5s
       retries: 6
@@ -1106,6 +1139,10 @@ services:
     depends_on:
       database: { condition: service_healthy }
       nats: { condition: service_healthy }
+      garage: { condition: service_healthy }
+      auth: { condition: service_healthy }
+      bank: { condition: service_healthy }
+      control: { condition: service_healthy }
       step-ca-issuer: { condition: service_healthy }
       <<: *guard-dep
 

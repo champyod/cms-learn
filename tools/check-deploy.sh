@@ -613,10 +613,12 @@ if any(s.get("source") in ("garage_rpc_secret", "garage_admin_token") for s in (
     fail("garage secrets are mounted world-readable through compose secrets")
 if str(services["garage"].get("command") or "") == "" or "/garage" not in " ".join(str(p) for p in (services["garage"].get("command") or [])):
     fail("garage command does not invoke /garage with the config")
-for name in ("bank", "classroom", "submission", "judge", "generator"):
+for name in ("bank", "classroom", "submission", "judge"):
     env = services[name].get("environment") or {}
     if env.get("CMS_S3_ENDPOINT") != "http://garage:3900":
         fail(f"{name} does not point at Garage S3 (http://garage:3900)")
+if (services["generator"].get("environment") or {}).get("CMSLEARN_S3_ENDPOINT") != "http://garage:3900":
+    fail("generator does not point at Garage S3 (CMSLEARN_S3_ENDPOINT=http://garage:3900)")
 
 valkey_conf = read("valkey/valkey.conf")
 if "maxmemory-policy allkeys-lfu" not in valkey_conf:
@@ -1105,11 +1107,11 @@ for name in ("auth", "control", "bank", "classroom", "submission", "gateway"):
         fail(f"{name} does not set CMS_ASSERTION_ISSUER=cms-auth")
 
 endpoint_expectations = {
-    "control": {"CMS_AUTH_ENDPOINT": "auth:8443"},
-    "bank": {"CMS_AUTH_ENDPOINT": "auth:8443"},
+    "control": {"CMS_AUTH_ENDPOINT": "https://auth:8443"},
+    "bank": {"CMS_AUTH_ENDPOINT": "https://auth:8443"},
     "classroom": {
-        "CMS_AUTH_ENDPOINT": "auth:8443",
-        "CMS_SUBMISSION_ENDPOINT": "submission:8443",
+        "CMS_AUTH_ENDPOINT": "https://auth:8443",
+        "CMS_SUBMISSION_ENDPOINT": "https://submission:8443",
     },
     "submission": {
         "CMS_AUTH_ENDPOINT": "https://auth:8443",
@@ -1123,12 +1125,26 @@ endpoint_expectations = {
         "CMS_GATEWAY_SUBMISSION_ENDPOINT": "https://submission:8443",
         "CMS_GATEWAY_ADMIN_ENDPOINT": "https://control:8443",
     },
+    "generator": {
+        "CMS_AUTH_ENDPOINT": "https://auth:8443",
+        "CMSLEARN_BANK_ENDPOINT": "https://bank:8443",
+        "CMSLEARN_CONTROL_ENDPOINT": "https://control:8443",
+    },
 }
 for name, expected in endpoint_expectations.items():
     env = services[name].get("environment") or {}
     for variable, value in expected.items():
         if env.get(variable) != value:
             fail(f"{name} does not set {variable} to {value}")
+
+ENDPOINT_SHAPE = re.compile(r"^https://(gateway|auth|control|bank|classroom|submission|judge|generator):8443$")
+for name in app_services:
+    env = services[name].get("environment") or {}
+    for variable, value in env.items():
+        if not variable.endswith("_ENDPOINT") or variable in ("OTEL_EXPORTER_OTLP_ENDPOINT", "CMS_S3_ENDPOINT", "CMSLEARN_S3_ENDPOINT"):
+            continue
+        if not ENDPOINT_SHAPE.fullmatch(str(value)):
+            fail(f"{name} sets {variable} to {value}; every endpoint must be https://<service>:8443")
 
 auth_env = services["auth"].get("environment") or {}
 if auth_env.get("CMS_AUTH_SIGNING_KID") != "cms-auth-k1":
@@ -1191,6 +1207,165 @@ readme = read("README.md")
 if "control.pgpass carries both cms_control_app and cms_control_audit_writer lines" not in readme:
     fail("README.md does not document the control.pgpass audit-writer line")
 note("Wave 7 services declare assertion issuer, per-service endpoints, seal/checkpoint key material, audit-writer DSN and S3/NATS inputs")
+
+# ── Wave 17 shared env contract, judge NATS production mode, and generator runtime ───────────────
+shared_env = {
+    "OTEL_EXPORTER_OTLP_ENDPOINT": "http://otel-collector:4317",
+    "CMS_MTLS_CERT_FILE": "/var/lib/cms-learn/tls/tls.crt",
+    "CMS_MTLS_KEY_FILE": "/var/lib/cms-learn/tls/tls.key",
+    "CMS_MTLS_CA_FILE": "/var/lib/cms-learn/tls/ca.crt",
+    "CMS_ASSERTION_ISSUER": "cms-auth",
+    "CMS_NATS_URL": "nats://nats:4222",
+    "CMS_VALKEY_URL": "redis://valkey:6379",
+}
+for name in ("auth", "control", "bank", "classroom", "submission", "gateway", "judge", "generator"):
+    env = services[name].get("environment") or {}
+    for variable, value in shared_env.items():
+        if env.get(variable) != value:
+            fail(f"{name} does not set {variable}={value}")
+
+
+def raw_service(name):
+    match = re.search(rf"^  {re.escape(name)}:\n(.*?)(?=^  [a-z0-9-]+:\n|^volumes:\n|\Z)", compose_raw, re.M | re.S)
+    return match.group(1) if match else ""
+
+
+for name in ("submission", "judge"):
+    if not re.search(r"^      CMS_NATS_URL: nats://nats:4222$", raw_service(name), re.M):
+        fail(f"{name} does not set CMS_NATS_URL explicitly in its own environment block")
+if not re.search(r"^      CMSLEARN_NATS_URL: nats://nats:4222$", raw_service("generator"), re.M):
+    fail("generator does not set CMSLEARN_NATS_URL explicitly in its own environment block")
+
+judge_command = judge.get("command") or []
+if isinstance(judge_command, str):
+    judge_command = judge_command.split()
+if [str(part) for part in judge_command] != ["--mode", "nats"]:
+    fail("judge does not run in NATS production mode (command --mode nats)")
+judge_env = judge.get("environment") or {}
+judge_required = {
+    "CMS_SERVICE": "judge",
+    "CMS_MTLS_IDENTITY": "cms-judge",
+    "CMS_NATS_URL": "nats://nats:4222",
+    "CMS_S3_ENDPOINT": "http://garage:3900",
+    "CMS_S3_REGION": "us-east-1",
+    "CMS_JUDGE_NSJAIL_CONFIG": "/etc/cms-learn/nsjail",
+    "CMS_JUDGE_NSJAIL_PATH": "/usr/sbin/nsjail",
+    "CMS_JUDGE_CGROUP_ROOT": "/sys/fs/cgroup",
+    "CMS_JUDGE_SCRATCH_ROOT": "/var/lib/cms-learn/work",
+    "CMS_JUDGE_ACK_WAIT_MS": "180000",
+    "CMS_JUDGE_READY_FILE": "/run/cmslearn/judge-ready",
+}
+for variable, value in judge_required.items():
+    if str(judge_env.get(variable, "")) != value:
+        fail(f"judge does not set {variable}={value}")
+for variable in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"):
+    if not str(judge_env.get(variable, "")).strip():
+        fail(f"judge does not set {variable}")
+judge_mounts = {
+    volume.get("target"): volume
+    for volume in (judge.get("volumes") or [])
+    if isinstance(volume, dict)
+}
+for target in ("/sys/fs/cgroup", "/var/lib/cms-learn/work", "/etc/cms-learn/nsjail"):
+    if target not in judge_mounts:
+        fail(f"judge does not mount {target}")
+if judge_mounts["/sys/fs/cgroup"].get("read_only") is True:
+    fail("judge mounts /sys/fs/cgroup read-only; nsjail must create cgroups")
+if judge_mounts["/etc/cms-learn/nsjail"].get("read_only") is not True:
+    fail("judge does not mount the nsjail manifest read-only")
+judge_tmpfs = dict(tmpfs_entries(judge))
+if "/var/lib/isolate" in judge_tmpfs or "/run/isolate" in judge_tmpfs:
+    fail("judge still mounts the retired isolate tmpfs paths")
+if "/tmp" not in judge_tmpfs:
+    fail("judge has no writable /tmp tmpfs for nsjail")
+judge_health = " ".join(str(part) for part in ((judge.get("healthcheck") or {}).get("test") or []))
+if "test -f" not in judge_health or "/run/cmslearn/judge-ready" not in judge_health:
+    fail("judge healthcheck does not probe the ready marker /run/cmslearn/judge-ready")
+
+generator = services["generator"]
+generator_env = generator.get("environment") or {}
+generator_required = {
+    "CMS_SERVICE": "generator",
+    "CMS_MTLS_IDENTITY": "cms-generator",
+    "PGPASSFILE": "/run/cmslearn/db.pgpass",
+    "CMS_GENERATOR_DB_MAX_CONNECTIONS": "8",
+    "CMSLEARN_S3_ENDPOINT": "http://garage:3900",
+    "CMSLEARN_S3_REGION": "us-east-1",
+    "CMSLEARN_S3_BUCKET": "cms-learn",
+    "CMSLEARN_CONTENT_ROOT": "/usr/local/share/cms-learn/content",
+    "CMSLEARN_GENERATOR_WORKER": "/usr/local/bin/cms_generate",
+    "CMSLEARN_GENERATOR_MAX_CONCURRENT_JOBS": "2",
+    "CMSLEARN_GENERATOR_MAX_CONCURRENT_PER_ORG": "1",
+    "CMSLEARN_GENERATOR_MAX_LLM_CALLS_PER_ORG": "100",
+    "CMSLEARN_NATS_URL": "nats://nats:4222",
+    "CMS_NATS_URL": "nats://nats:4222",
+    "CMSLEARN_NSJAIL_PATH": "/usr/sbin/nsjail",
+    "CMSLEARN_GENERATOR_READY_FILE": "/run/cmslearn/generator-ready",
+}
+for variable, value in generator_required.items():
+    if str(generator_env.get(variable, "")) != value:
+        fail(f"generator does not set {variable}={value}")
+for variable in ("CMSLEARN_COMMIT", "CMSLEARN_SEAL_KEY", "CMSLEARN_S3_ACCESS_KEY_ID", "CMSLEARN_S3_SECRET_ACCESS_KEY"):
+    if not str(generator_env.get(variable, "")).strip():
+        fail(f"generator does not set {variable}")
+if generator_env.get("CMSLEARN_DATABASE_URL") != generator_env.get("DATABASE_URL"):
+    fail("generator CMSLEARN_DATABASE_URL does not equal DATABASE_URL")
+if not str(generator_env.get("DATABASE_URL", "")).endswith("/cms_generator"):
+    fail("generator DATABASE_URL does not name cms_generator")
+generator_tmpfs = dict(tmpfs_entries(generator))
+if "/tmp" not in generator_tmpfs:
+    fail("generator has no writable /tmp tmpfs for the worker sandbox")
+generator_health = " ".join(str(part) for part in ((generator.get("healthcheck") or {}).get("test") or []))
+if "test -f" not in generator_health or "/run/cmslearn/generator-ready" not in generator_health:
+    fail("generator healthcheck does not probe the ready marker /run/cmslearn/generator-ready")
+if "/dev/tcp/" in generator_health:
+    fail("generator healthcheck still probes TCP 8443")
+generator_deps = generator.get("depends_on") or {}
+for target in ("database", "nats", "garage", "auth", "bank", "control", "step-ca-issuer"):
+    if (generator_deps.get(target) or {}).get("condition") != "service_healthy":
+        fail(f"generator does not depend on {target} healthy")
+
+submission_deps = services["submission"].get("depends_on") or {}
+if (submission_deps.get("garage") or {}).get("condition") != "service_healthy":
+    fail("submission does not depend on garage healthy")
+for name in ("control", "bank", "classroom", "submission", "generator"):
+    deps = services[name].get("depends_on") or {}
+    if (deps.get("auth") or {}).get("condition") != "service_healthy":
+        fail(f"{name} does not depend on auth healthy")
+
+for name in ("auth", "control", "bank", "classroom", "submission", "generator"):
+    env = services[name].get("environment") or {}
+    url = str(env.get("DATABASE_URL", ""))
+    if not re.fullmatch(r"postgres://cms_[a-z_]+@database:5432/cms_[a-z_]+", url):
+        fail(f"{name} DATABASE_URL is not postgres://<role>@database:5432/<database> without an embedded password")
+    if env.get("PGPASSFILE") != "/run/cmslearn/db.pgpass":
+        fail(f"{name} does not set PGPASSFILE=/run/cmslearn/db.pgpass")
+    secrets_targets = {item.get("target") for item in (services[name].get("secrets") or []) if isinstance(item, dict)}
+    if "db_password" not in secrets_targets:
+        fail(f"{name} does not mount its db_password secret")
+
+env_example = read(".env.example")
+for line in (
+    "GENERATOR_COMMIT=local",
+    "GENERATOR_SEAL_KEY=",
+    "GENERATOR_MAX_CONCURRENT_JOBS=2",
+    "GENERATOR_MAX_CONCURRENT_PER_ORG=1",
+    "GENERATOR_MAX_LLM_CALLS_PER_ORG=100",
+    "GENERATOR_DB_MAX_CONNECTIONS=8",
+):
+    if not any(entry.strip() == line for entry in env_example.splitlines()):
+        fail(f"deploy/.env.example does not declare {line.split('=')[0]}")
+
+readme_text = read("README.md")
+if "`GENERATOR_COMMIT` and `GENERATOR_SEAL_KEY`" not in readme_text:
+    fail("README.md does not document the generator .env keys (GENERATOR_COMMIT and GENERATOR_SEAL_KEY)")
+if "CMSLEARN_GENERATOR_READY_FILE=/run/cmslearn/generator-ready" not in readme_text:
+    fail("README.md does not document the generator ready marker")
+if "CMS_JUDGE_READY_FILE=/run/cmslearn/judge-ready" not in readme_text:
+    fail("README.md does not document the judge ready marker")
+if "https://<service>:8443" not in readme_text:
+    fail("README.md does not document the canonical endpoint format https://<service>:8443")
+note("Wave 17 env contract, judge NATS mode/ready marker, and generator runtime env/health/depends verified")
 PY
 
 # ── 4. restore-drill preflight proves the operator gates bite ───────────────────────────────────

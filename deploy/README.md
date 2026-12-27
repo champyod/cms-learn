@@ -44,14 +44,23 @@ classroom similarity engine uses; the C grammar is installed as
 source-built dependencies are installed under `/usr/local/share/doc/<name>/LICENSE`.
 `tools/check-deploy.sh` asserts the Dockerfile maps every service to its real target.
 
-The five gRPC services and the gateway share the mTLS certificate variables in the compose
-`x-otel-env` anchor and the identity `cms-<service>` from `step-ca/claims.json`. Every
-assertion-verifying service receives `CMS_ASSERTION_ISSUER=cms-auth` and the auth endpoint it
-uses: `control`, `bank`, and `classroom` pass `CMS_AUTH_ENDPOINT=auth:8443` (and `classroom`
-`CMS_SUBMISSION_ENDPOINT=submission:8443`) directly to their gRPC mTLS channel, while `submission`
-receives `https://` URLs for `CMS_AUTH_ENDPOINT`, `CMS_BANK_ENDPOINT`, and
-`CMS_CLASSROOM_ENDPOINT` because its endpoint parser requires a scheme; the gateway receives
-`CMS_GATEWAY_*_ENDPOINT` `https://` URLs. Key files and role passwords arrive only through
+The judge image builds pinned nsjail 3.4 (`079d70dda4aa1edd9512cfd25ff1e47e316dc355`) with Kafel
+(`1af0975af45ca4404f357b9a4e1636f53a01bfd3`) at `/usr/sbin/nsjail`, with C/C++ (gcc/g++), Python 3,
+PyPy 3, OpenJDK 21 (`javac`/`java`), and Rust toolchains on PATH for the language manifest. The
+generator image builds both `cms_generate_daemon` (installed as `/usr/local/bin/cms_generator`) and
+`cms_generate` (installed as `/usr/local/bin/cms_generate`) and installs the content tree at
+`/usr/local/share/cms-learn/content`.
+
+The five gRPC services, the gateway, the judge, and the generator share the mTLS certificate
+variables in the compose `x-otel-env` anchor and the identity `cms-<service>` from
+`step-ca/claims.json`. Every service receives `CMS_ASSERTION_ISSUER=cms-auth`; the assertion-verifying
+services receive the auth endpoint they use. Every `*_ENDPOINT` value in compose is canonical
+`https://<service>:8443`: gateway `CMS_GATEWAY_*_ENDPOINT`, control/bank/classroom
+`CMS_AUTH_ENDPOINT` (plus classroom `CMS_SUBMISSION_ENDPOINT`), submission `CMS_AUTH_ENDPOINT`,
+`CMS_BANK_ENDPOINT`, and `CMS_CLASSROOM_ENDPOINT`, and generator `CMSLEARN_BANK_ENDPOINT`,
+`CMSLEARN_CONTROL_ENDPOINT`, and `CMS_AUTH_ENDPOINT`. Services convert an endpoint URL to a gRPC
+channel target with the shared `cms::rpc::endpoint_to_target` helper (`https://host:port` or bare
+`host:port`; other schemes are rejected). Key files and role passwords arrive only through
 `deploy/secrets/`:
 
 - `seal_master_key` (mounted into `auth` and `control`; 32 raw bytes, 64 hex chars, or base64)
@@ -66,6 +75,58 @@ bucket `submissions` at key `submissions/<submission_id>/source` and consumes ju
 `CMS_JUDGE_EVENTS` NATS stream (`CMS_NATS_URL=nats://nats:4222`). Garage bucket creation is
 operator-provisioned, not automated by compose: create `submissions` in addition to `GARAGE_BUCKET`
 and allow the `GARAGE_ACCESS_KEY_ID` key read/write on both.
+
+## Judge runtime (NATS production mode)
+
+`judge` runs `cms_judge --mode nats` and holds no PostgreSQL credentials. It consumes
+`CMS_JUDGE_JOBS` through the durable `judge-workers` consumer (ack wait 180 s, max deliver 3, max
+ack pending 64) and publishes `CMS_JUDGE_EVENTS`; each `ObjectRef` resolves its own Garage bucket.
+Compose sets `CMS_NATS_URL=nats://nats:4222`, `CMS_S3_ENDPOINT=http://garage:3900`,
+`CMS_S3_REGION=us-east-1`, `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`,
+`CMS_JUDGE_NSJAIL_CONFIG=/etc/cms-learn/nsjail` (mounted read-only from `deploy/nsjail`),
+`CMS_JUDGE_NSJAIL_PATH=/usr/sbin/nsjail`, `CMS_JUDGE_CGROUP_ROOT=/sys/fs/cgroup`,
+`CMS_JUDGE_SCRATCH_ROOT=/var/lib/cms-learn/work`, `CMS_JUDGE_ACK_WAIT_MS=180000`, and
+`CMS_JUDGE_READY_FILE=/run/cmslearn/judge-ready`. Judge mounts `/sys/fs/cgroup` read-write with
+`cgroup: host`, drops the retired isolate tmpfs (`/tmp` is a 64 MiB writable tmpfs for nsjail), and
+runs as `user: "0:0"` inside the container because nsjail creates cgroups under the host-owned cgroup
+root. Its healthcheck is `test -f /run/cmslearn/judge-ready`, written after config, manifest, nsjail,
+cgroup root, S3, NATS, and consumer readiness; the marker is removed at startup.
+
+## Generator runtime
+
+`generator` runs the NATS daemon `cms_generator` and spawns the worker `/usr/local/bin/cms_generate`;
+it holds `DATABASE_URL` and the equal `CMSLEARN_DATABASE_URL` (no embedded password; `PGPASSFILE`
+comes from the mounted secret). Compose sets `CMSLEARN_S3_ENDPOINT=http://garage:3900`,
+`CMSLEARN_S3_REGION=us-east-1`, `CMSLEARN_S3_BUCKET=${GARAGE_BUCKET:-cms-learn}`,
+`CMSLEARN_S3_ACCESS_KEY_ID`/`CMSLEARN_S3_SECRET_ACCESS_KEY`,
+`CMSLEARN_CONTENT_ROOT=/usr/local/share/cms-learn/content`, `CMSLEARN_COMMIT` from
+`GENERATOR_COMMIT`, `CMSLEARN_SEAL_KEY` from `GENERATOR_SEAL_KEY` (exactly 32 bytes),
+`CMSLEARN_GENERATOR_WORKER=/usr/local/bin/cms_generate`,
+`CMSLEARN_GENERATOR_MAX_CONCURRENT_JOBS` (default 2),
+`CMSLEARN_GENERATOR_MAX_CONCURRENT_PER_ORG` (default 1),
+`CMSLEARN_GENERATOR_MAX_LLM_CALLS_PER_ORG` (default 100), `CMS_GENERATOR_DB_MAX_CONNECTIONS`
+(default 8), `CMSLEARN_NATS_URL=nats://nats:4222`, `CMS_NATS_URL=nats://nats:4222`,
+`CMSLEARN_BANK_ENDPOINT=https://bank:8443`, `CMSLEARN_CONTROL_ENDPOINT=https://control:8443`,
+`CMS_AUTH_ENDPOINT=https://auth:8443`, `CMSLEARN_NSJAIL_PATH=/usr/sbin/nsjail`, and
+`CMSLEARN_GENERATOR_READY_FILE=/run/cmslearn/generator-ready`; the optional
+`CMSLEARN_GENERATOR_CANCEL_GRACE_MS` is unset. The daemon writes the ready marker after the database
+opens and both durable subscriptions are ready; compose healthchecks it with
+`test -f /run/cmslearn/generator-ready` (not TCP 8443). Generator waits for `database`, `nats`,
+`garage`, `auth`, `bank`, `control`, and `step-ca-issuer` healthy and mounts a 64 MiB writable `/tmp`
+tmpfs for the worker sandbox.
+
+Generator operator `.env` keys are in `deploy/.env.example` (`GENERATOR_COMMIT=local`,
+`GENERATOR_SEAL_KEY=` with exactly 32 bytes, `GENERATOR_MAX_CONCURRENT_JOBS=2`,
+`GENERATOR_MAX_CONCURRENT_PER_ORG=1`, `GENERATOR_MAX_LLM_CALLS_PER_ORG=100`,
+`GENERATOR_DB_MAX_CONNECTIONS=8`). The generator operator keys are `GENERATOR_COMMIT` and `GENERATOR_SEAL_KEY` in `deploy/.env`; never commit them.
+
+`deploy/nats/streams.json` declares the seven JetStream streams (including `CMS_JUDGE_JOBS`,
+`CMS_JUDGE_EVENTS`, `CMS_GENERATOR_JOBS`, `CMS_GENERATOR_CANCEL`, `CMS_DLQ`); compose does not
+create them. Provision them from that file against the running NATS (the W17 stack proof under
+`tools/bench/stack/` does this on the compose network, so no host `nats` CLI is required). NATS auth
+defaults to an empty anonymous include; if the operator defines users in
+`deploy/secrets/nats.auth.conf`, the `CMS_NATS_URL`/`CMSLEARN_NATS_URL` values must carry
+`nats://user:pass@nats:4222` (URL userinfo only, never argv).
 
 ## Observability profiles
 
@@ -87,9 +148,10 @@ Each profile has its own OTel collector, reached through the `otel-collector` ne
 - `otel/collector-lean.yaml`: metrics -> `victoriametrics:8428`, logs -> `victorialogs:9428`,
   traces -> `victoriatraces:10428` (separate pipelines, one backend per signal).
 - Both collectors expose the OTel health_check extension on 13133; the contrib image has no shell, so
-  its compose healthcheck runs the collector binary's `validate --config` check. `judge` runs a
-  `pgrep` healthcheck (procps installed in the service image), `signoz-otel-collector` probes its
-  13133 port with bash, and `step-ca-issuer` checks issued cert files.
+  its compose healthcheck runs the collector binary's `validate --config` check. `judge` and
+  `generator` probe their ready markers (`test -f /run/cmslearn/judge-ready` and
+  `test -f /run/cmslearn/generator-ready`), `signoz-otel-collector` probes its 13133 port with bash,
+  and `step-ca-issuer` checks issued cert files.
 - `otel/collector-apm.yaml`: metrics/logs/traces -> `signoz-otel-collector:4317`; the SigNoz
   collector (`signoz/signoz-otel-collector:v0.144.0`) exports `clickhousetraces`,
   `signozclickhousemetrics`, and `clickhouselogsexporter` to ClickHouse (`signoz_traces`,

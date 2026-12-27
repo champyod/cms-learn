@@ -28,14 +28,14 @@ A competitive-programming learning platform: one shared task bank, two student-c
 | Seed tasks | **2 drafts**, bilingual, references reproduce their own examples | `content/tasks/` |
 | Design tokens | **shipped** — `judge mono`, contrast measured, Thai rules in the token layer | `web/tokens.css` |
 | Identity | **shipped** — the mark, its favicon, mono and tile builds | `design/logo.svg` |
-| Backend services | **partly built** — C++26 libraries and tests for all eight services, gateway routes, judge worker, generator daemon; auth/control/bank/classroom/submission have no executable target yet | `services/`, `core/`, `db/`, `generator/` |
+| Backend services | **built** — C++26 libraries and executable CMake targets for all eight services: gateway, auth, control, bank, classroom, submission, judge, and generator | `services/`, `core/`, `db/`, `generator/` |
 | `cmsctl` | **C++26** — CMake target; the Rust `Cargo.toml` tooling is retired (ADR 0075) | `cmsctl/` |
 | Deployment contract | **gated** — single-server compose, digest pins, per-service step-ca 24h mTLS, Caddy bouncer + separate AppSec, Garage v2, Valkey, NATS JetStream, PostgreSQL 18, per-profile OTel routing, WAL-G time-based PITR + restic data/meta backups + real PITR drill | `deploy/`, `tools/check-deploy.sh` |
 | Schema *tooling* | **legacy** — `deploy/schema/` and `deploy/plan/` serve the retired monolith tools; per-service `dbmate` migrations live under `services/*/migrations/` | `services/*/migrations/` |
 
 The data layer, the design foundation, the backend service libraries, and the deployment contract
-are real and gated. Service image buildability is tracked in `deploy/services/targets.json`: only
-gateway, judge, and generator have executable targets today. A document claiming more is wrong.
+are real and gated. Service image buildability is tracked in `deploy/services/targets.json`: all
+eight services have executable targets today. A document claiming more is wrong.
 
 ## Architecture
 
