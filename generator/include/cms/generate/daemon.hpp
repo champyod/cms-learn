@@ -5,6 +5,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -123,6 +124,8 @@ struct DaemonLimits {
   std::chrono::milliseconds cancel_retry_delay{50};
   std::size_t cancel_persist_attempts{3};
   QuotaPolicy quota{};
+  /// Called after both subscriptions are established, so the ready marker follows real readiness.
+  std::function<Result<void>()> on_ready{};
 };
 
 /// @brief The JetStream daemon: one fresh fork/exec child per job, broadcast cancel, and quota caps.

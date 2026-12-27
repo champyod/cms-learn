@@ -226,6 +226,16 @@ auto GeneratorDaemon::run() -> Result<void> {
   jobs_stream_ = std::move(*jobs);
   cancels_stream_ = std::move(*cancels);
   cancel_thread_ = std::thread([this] { cancel_loop(); });
+  if (limits_.on_ready) {
+    auto ready = limits_.on_ready();
+    if (!ready) {
+      stop();
+      if (cancel_thread_.joinable()) {
+        cancel_thread_.join();
+      }
+      return std::unexpected(ready.error());
+    }
+  }
   while (!stopping_) {
     auto message = jobs_stream_->next();
     if (!message) {

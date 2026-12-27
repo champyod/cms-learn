@@ -51,6 +51,14 @@ struct ModelConfig {
   std::string control_endpoint;
   /// The NATS endpoint the worker and its daemon speak to judge probes on.
   std::string nats_url;
+  /// The Auth service endpoint the client channels mint their East-West assertions from.
+  std::string auth_endpoint;
+  /// The mTLS files the client channels present and verify the service peers with.
+  std::string mtls_cert_file;
+  std::string mtls_key_file;
+  std::string mtls_ca_file;
+  /// The certificate identity the generator presents on an East-West channel.
+  std::string mtls_identity;
   /// The per-organization monthly LLM call budget; must be positive (zero is never unlimited).
   std::uint64_t llm_budget_per_org{0};
 };

@@ -8,6 +8,8 @@
 #include <string_view>
 #include <vector>
 
+#include <cms/rpc/config.hpp>
+
 namespace cms::generate {
 namespace {
 
@@ -40,6 +42,12 @@ constexpr auto OPTIONAL_KEYS = std::array{
     OptionalKey{"CMSLEARN_CONTROL_ENDPOINT", &ModelConfig::control_endpoint},
     OptionalKey{"CMSLEARN_NATS_URL", &ModelConfig::nats_url},
 };
+
+auto optional_or(const std::function<std::string(std::string_view)>& lookup, std::string_view name,
+                 std::string_view fallback) -> std::string {
+  const auto value = lookup(name);
+  return value.empty() ? std::string{fallback} : value;
+}
 
 }  // namespace
 
@@ -118,6 +126,11 @@ auto read_model_config(const std::function<std::string(std::string_view)>& looku
   for (const auto& key : OPTIONAL_KEYS) {
     config.*(key.member) = lookup(key.variable);
   }
+  config.auth_endpoint = lookup("CMS_AUTH_ENDPOINT");
+  config.mtls_cert_file = optional_or(lookup, "CMS_MTLS_CERT_FILE", cms::rpc::DEFAULT_TLS_CERT_FILE);
+  config.mtls_key_file = optional_or(lookup, "CMS_MTLS_KEY_FILE", cms::rpc::DEFAULT_TLS_KEY_FILE);
+  config.mtls_ca_file = optional_or(lookup, "CMS_MTLS_CA_FILE", cms::rpc::DEFAULT_TLS_CA_FILE);
+  config.mtls_identity = optional_or(lookup, "CMS_MTLS_IDENTITY", "cms-generator");
   const auto budget = read_llm_budget_cap(lookup);
   if (!budget) {
     return std::unexpected(budget.error());

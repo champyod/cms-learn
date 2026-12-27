@@ -8,9 +8,11 @@ cms_learn_align_jsoncpp()
 
 add_library(cms_generate_model STATIC src/artefact.cpp src/bank.cpp src/brief.cpp src/budget.cpp src/candidate.cpp
                                    src/candidates.cpp src/certify.cpp src/certify_checks.cpp src/claim.cpp
-                                   src/config.cpp src/control_client.cpp src/daemon.cpp src/data_frame.cpp
+                                   src/config.cpp src/control_client.cpp src/daemon.cpp src/daemon_config.cpp src/data_frame.cpp
+                                   src/grpc_clients.cpp src/grpc_mapping.cpp
                                    src/job_request.cpp src/judge.cpp src/judge_client.cpp src/limits.cpp
                                    src/model.cpp src/model_http.cpp src/oracle.cpp src/pipeline.cpp src/planner.cpp src/recorded.cpp src/sampler.cpp src/solution.cpp
+                                   src/nats_socket.cpp src/nats_transport.cpp src/nats_wire.cpp
                                    src/process_supervisor.cpp src/quota.cpp src/solution_proof.cpp src/solution_sink.cpp
                                    src/sandbox.cpp
                                    src/specification.cpp
@@ -21,7 +23,11 @@ add_library(cms::generate_model ALIAS cms_generate_model)
 target_include_directories(cms_generate_model PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
   PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+if(NOT TARGET cms::rpc)
+  message(FATAL_ERROR "the generator links cms::rpc; the proto/gRPC foundation is required (CMS_RPC_BUILD=ON)")
+endif()
 target_link_libraries(cms_generate_model PUBLIC cms::core cms::wave1_core cms::db cms::db_drogon cms::wave1_db cms::object_store cms::seal
+                                     cms::rpc cms::proto
                                      CURL::libcurl simdjson::simdjson)
 find_library(CMS_GENERATE_PGCOMMON NAMES pgcommon)
 find_library(CMS_GENERATE_PGPORT NAMES pgport)
