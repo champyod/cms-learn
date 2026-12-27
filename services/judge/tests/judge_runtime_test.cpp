@@ -346,7 +346,7 @@ struct CapturedPublish {
 
 class FakeNatsServer {
  public:
-  FakeNatsServer() {
+  explicit FakeNatsServer(SSL_CTX* tls_ctx = nullptr) : ctx_(tls_ctx) {
     listen_fd_ = listen_loopback(port_);
     expect(listen_fd_ >= 0, "fake NATS server listens");
     thread_ = std::thread([this] { serve(); });
@@ -369,6 +369,13 @@ class FakeNatsServer {
   auto operator=(const FakeNatsServer&) -> FakeNatsServer& = delete;
 
   auto url() const -> std::string { return "nats://127.0.0.1:" + std::to_string(port_); }
+  auto tls_url() const -> std::string { return "tls://localhost:" + std::to_string(port_); }
+  auto port() const -> std::uint16_t { return port_; }
+
+  auto connect_line() -> std::string {
+    const auto lock = std::lock_guard{mutex_};
+    return connect_line_;
+  }
 
   void enqueue_delivery(ScriptedDelivery delivery) {
     const auto lock = std::lock_guard{mutex_};
@@ -404,10 +411,19 @@ class FakeNatsServer {
   }
 
   void serve_client(int client) {
-    if (!send_all(client,
-                  "INFO {\"server_id\":\"test\",\"version\":\"1.0.0\",\"proto\":1,"
-                  "\"headers\":true,\"max_payload\":1048576}\r\n")) {
+    if (!send_data(client,
+                   "INFO {\"server_id\":\"test\",\"version\":\"1.0.0\",\"proto\":1,"
+                   "\"headers\":true,\"max_payload\":1048576}\r\n")) {
       return;
+    }
+    if (ctx_ != nullptr) {
+      ssl_ = SSL_new(ctx_);
+      SSL_set_fd(ssl_, client);
+      if (SSL_accept(ssl_) != 1) {
+        SSL_free(ssl_);
+        ssl_ = nullptr;
+        return;
+      }
     }
     auto buffer = std::string{};
     auto bytes = std::array<char, 8192>{};
@@ -416,15 +432,36 @@ class FakeNatsServer {
       if (::poll(&descriptor, 1, 50) <= 0) {
         continue;
       }
-      const auto count = ::recv(client, bytes.data(), bytes.size(), 0);
+      const auto count = ssl_ != nullptr ? SSL_read(ssl_, bytes.data(), static_cast<int>(bytes.size()))
+                                         : ::recv(client, bytes.data(), bytes.size(), 0);
       if (count <= 0) {
-        return;
+        break;
       }
       buffer.append(bytes.data(), static_cast<std::size_t>(count));
       if (!process_buffer(client, buffer)) {
-        return;
+        break;
       }
     }
+    if (ssl_ != nullptr) {
+      SSL_free(ssl_);
+      ssl_ = nullptr;
+    }
+  }
+
+  auto send_data(int client, std::string_view data) -> bool {
+    if (ssl_ == nullptr) {
+      return send_all(client, data);
+    }
+    std::size_t offset = 0;
+    while (offset < data.size()) {
+      const auto written =
+          SSL_write(ssl_, data.data() + offset, static_cast<int>(data.size() - offset));
+      if (written <= 0) {
+        return false;
+      }
+      offset += static_cast<std::size_t>(written);
+    }
+    return true;
   }
 
   auto process_buffer(int client, std::string& buffer) -> bool {
@@ -440,12 +477,16 @@ class FakeNatsServer {
       }
       const auto command = tokens[0];
       if (command == "CONNECT") {
+        {
+          const auto lock = std::lock_guard{mutex_};
+          connect_line_ = buffer.substr(0, line_end);
+        }
         buffer.erase(0, line_end + 2);
         continue;
       }
       if (command == "PING") {
         buffer.erase(0, line_end + 2);
-        if (!send_all(client, "PONG\r\n")) {
+        if (!send_data(client, "PONG\r\n")) {
           return false;
         }
         continue;
@@ -503,8 +544,8 @@ class FakeNatsServer {
     if (message.subject.starts_with("$JS.API.CONSUMER.DURABLE.CREATE.")) {
       const auto response = std::string{
           "{\"stream_name\":\"CMS_JUDGE_JOBS\",\"config\":{\"durable_name\":\"judge-workers\"}}"};
-      send_all(client, "MSG " + message.reply + " 1 " + std::to_string(response.size()) + "\r\n" +
-                           response + "\r\n");
+      send_data(client, "MSG " + message.reply + " 1 " + std::to_string(response.size()) + "\r\n" +
+                            response + "\r\n");
       return;
     }
     if (!message.subject.starts_with("$JS.API.CONSUMER.MSG.NEXT.")) {
@@ -530,19 +571,22 @@ class FakeNatsServer {
     }
     header_block += "\r\n";
     const auto total = header_block.size() + delivery->payload.size();
-    send_all(client, "HMSG " + delivery->subject + " 1 " + delivery->reply + " " +
-                         std::to_string(header_block.size()) + " " + std::to_string(total) + "\r\n" +
-                         header_block + delivery->payload + "\r\n");
+    send_data(client, "HMSG " + delivery->subject + " 1 " + delivery->reply + " " +
+                          std::to_string(header_block.size()) + " " + std::to_string(total) +
+                          "\r\n" + header_block + delivery->payload + "\r\n");
   }
 
   std::atomic<bool> stop_{false};
   std::atomic<int> client_{-1};
   std::uint16_t port_{0};
   int listen_fd_{-1};
+  SSL_CTX* ctx_{nullptr};
+  SSL* ssl_{nullptr};
   std::thread thread_;
   mutable std::mutex mutex_;
   std::vector<ScriptedDelivery> deliveries_;
   std::vector<CapturedPublish> published_;
+  std::string connect_line_;
 };
 
 auto nats_config(const FakeNatsServer& server) -> cms::judge::runtime::NatsConfig {
@@ -607,6 +651,18 @@ void test_nats_url() {
          "nats URL credentials parse");
   const auto default_port = cms::judge::runtime::parse_nats_url("nats://nats", "cms-judge");
   expect(default_port.has_value() && default_port->port == "4222", "nats URL defaults to port 4222");
+  const auto tls_plain = cms::judge::runtime::parse_nats_url("tls://nats:4222", "cms-judge");
+  expect(tls_plain.has_value() && tls_plain->tls && tls_plain->host == "nats" &&
+             tls_plain->port == "4222" && !cms::judge::runtime::parse_nats_url(
+                                                "nats://nats:4222", "cms-judge")
+                                                .value()
+                                                .tls,
+         "tls URL parses with the tls flag while nats URL stays plain");
+  const auto tls_credentials =
+      cms::judge::runtime::parse_nats_url("tls://user:pass@nats:4222", "cms-judge");
+  expect(tls_credentials.has_value() && tls_credentials->tls && tls_credentials->username == "user" &&
+             tls_credentials->password == "pass",
+         "tls URL credentials parse");
   expect(!cms::judge::runtime::parse_nats_url("http://nats:4222", "cms-judge").has_value(),
          "nats URL rejects a foreign scheme");
   expect(!cms::judge::runtime::parse_nats_url("nats://user@nats:4222", "cms-judge").has_value(),
@@ -906,6 +962,37 @@ auto make_cert(std::string_view common_name, const GeneratedCert* issuer, std::i
   return out;
 }
 
+auto write_pem_cert(const std::filesystem::path& path, X509* cert) -> void {
+  auto* file = ::fopen(path.c_str(), "wb");
+  if (file != nullptr) {
+    PEM_write_X509(file, cert);
+    ::fclose(file);
+  }
+}
+
+auto write_pem_key(const std::filesystem::path& path, EVP_PKEY* key) -> void {
+  auto* file = ::fopen(path.c_str(), "wb");
+  if (file != nullptr) {
+    PEM_write_PrivateKey(file, key, nullptr, nullptr, 0, nullptr, nullptr);
+    ::fclose(file);
+  }
+}
+
+auto make_nats_server_ctx(const GeneratedCert& leaf, const GeneratedCert& ca) -> SSL_CTX* {
+  auto* ctx = SSL_CTX_new(TLS_server_method());
+  if (ctx == nullptr) {
+    return nullptr;
+  }
+  if (SSL_CTX_use_certificate(ctx, leaf.cert) != 1 ||
+      SSL_CTX_use_PrivateKey(ctx, leaf.key) != 1) {
+    SSL_CTX_free(ctx);
+    return nullptr;
+  }
+  X509_STORE_add_cert(SSL_CTX_get_cert_store(ctx), ca.cert);
+  SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, nullptr);
+  return ctx;
+}
+
 class FakeTlsS3Server {
  public:
   explicit FakeTlsS3Server(const GeneratedCert& leaf) {
@@ -1129,6 +1216,11 @@ class PassingExecutor final : public cms::judge::nsjail::SandboxExecutor {
   auto execute(const cms::judge::nsjail::SandboxSpec& spec, const Tick& tick)
       -> cms::Result<cms::judge::nsjail::ProcessOutcome> override {
     (void)tick;
+    {
+      const auto lock = std::lock_guard{mutex};
+      roles.push_back(spec.role);
+      stdin_files.push_back(spec.stdin_file);
+    }
     auto outcome = cms::judge::nsjail::ProcessOutcome{};
     outcome.exit_code = 0;
     outcome.time_ms = 5;
@@ -1144,6 +1236,10 @@ class PassingExecutor final : public cms::judge::nsjail::SandboxExecutor {
     }
     return outcome;
   }
+
+  std::vector<cms::judge::nsjail::SandboxRole> roles;
+  std::vector<std::string> stdin_files;
+  std::mutex mutex;
 };
 
 void test_roles_and_handoff() {
@@ -1194,6 +1290,18 @@ void test_roles_and_handoff() {
   const auto layout =
       cms::judge::runtime::ensure_handoff_directories(root.path / "scratch" / "handoff");
   expect(layout.has_value(), "handoff directories created");
+  if (layout.has_value()) {
+    constexpr auto DIR_BITS = std::filesystem::perms::owner_all |
+                              std::filesystem::perms::group_all | std::filesystem::perms::others_all;
+    auto dirs_ok = true;
+    for (const auto* path : {&layout->root, &layout->staging, &layout->inbox, &layout->processing,
+                             &layout->outbox}) {
+      auto error = std::error_code{};
+      const auto status = std::filesystem::status(*path, error);
+      dirs_ok = dirs_ok && !error && (status.permissions() & DIR_BITS) == DIR_BITS;
+    }
+    expect(dirs_ok, "handoff directories are writable across broker and runner uids");
+  }
   if (!layout.has_value() || !runner_cfg.has_value()) {
     return;
   }
@@ -1236,6 +1344,21 @@ void test_roles_and_handoff() {
       .ack_token = "ack-h1",
       .delivery_count = 1,
   };
+  {
+    auto perm_job = job;
+    perm_job.job_id = "job-perm";
+    auto perm_message = message;
+    perm_message.ack_token = "ack-perm";
+    const auto staged = cms::judge::runtime::stage_handoff_job(
+        *layout, perm_message, perm_job, source, archive);
+    auto error = std::error_code{};
+    const auto perms =
+        std::filesystem::status(layout->inbox / "job-perm" / "job.pb", error).permissions();
+    expect(staged.has_value() && !error &&
+               (perms & std::filesystem::perms::others_read) == std::filesystem::perms::others_read,
+           "handoff files are readable across broker and runner uids");
+    cms::judge::runtime::cleanup_handoff_job(*layout, "job-perm");
+  }
   auto stream = MemoryStream{};
   auto bundles = MemoryBundles{};
   bundles.blobs["submissions/source"] = source;
@@ -1268,6 +1391,14 @@ void test_roles_and_handoff() {
              !broker_summary->system_failed && broker_summary->events_published == 5 &&
              stream.acked == 1 && publisher.events.size() == 5,
          "broker published all 5 runner events and acknowledged the job");
+  {
+    const auto expected_stdin =
+        (root.path / "scratch" / "job-handoff-1" / "task" / "input.txt").string();
+    const auto lock = std::lock_guard{executor.mutex};
+    expect(executor.stdin_files.size() >= 3 && executor.stdin_files[0].empty() &&
+               executor.stdin_files[1] == expected_stdin && executor.stdin_files[2].empty(),
+           "runner binds the staged task input.txt to the run sandbox stdin");
+  }
   if (!publisher.events.empty()) {
     const auto& headers = publisher.events.back().headers;
     auto has_request_id = false;
@@ -1442,6 +1573,119 @@ void test_nats_publisher() {
   }
 }
 
+void test_nats_tls_runtime_config() {
+  const auto root = TempDirectory{"nats-tls-config"};
+  const auto ca_path = root.path / "ca.crt";
+  const auto cert_path = root.path / "tls.crt";
+  const auto key_path = root.path / "tls.key";
+  {
+    std::ofstream{ca_path} << "ca";
+    std::ofstream{cert_path} << "cert";
+    std::ofstream{key_path} << "key";
+  }
+  auto base = std::map<std::string, std::string>{
+      {"CMS_JUDGE_ROLE", "broker"},
+      {"CMS_NATS_URL", "tls://nats:4222"},
+      {"CMS_JUDGE_SCRATCH_ROOT", (root.path / "scratch").string()},
+      {"CMS_JUDGE_ACK_WAIT_MS", "180000"},
+      {"CMS_S3_ENDPOINT", "http://garage:3900"},
+      {"AWS_ACCESS_KEY_ID", "access"},
+      {"AWS_SECRET_ACCESS_KEY", "secret"},
+      {"CMS_MTLS_CA_FILE", ca_path.string()},
+      {"CMS_MTLS_CERT_FILE", cert_path.string()},
+      {"CMS_MTLS_KEY_FILE", key_path.string()},
+  };
+  const auto tls_config = cms::judge::runtime::load_runtime_config(env_lookup(base));
+  expect(tls_config.has_value() && tls_config->nats_mode.nats.tls &&
+             tls_config->nats_mode.nats.ca_file == ca_path.string() &&
+             tls_config->nats_mode.nats.cert_file == cert_path.string() &&
+             tls_config->nats_mode.nats.key_file == key_path.string(),
+         "tls runtime config loads the mTLS CA, cert and key");
+
+  auto fallback = base;
+  fallback.erase("CMS_MTLS_CA_FILE");
+  fallback["CMS_NATS_CA_FILE"] = ca_path.string();
+  const auto fallback_config = cms::judge::runtime::load_runtime_config(env_lookup(fallback));
+  expect(fallback_config.has_value() && fallback_config->nats_mode.nats.ca_file == ca_path.string(),
+         "CMS_NATS_CA_FILE is the CA fallback");
+
+  auto missing = base;
+  missing.erase("CMS_MTLS_CA_FILE");
+  missing.erase("CMS_MTLS_CERT_FILE");
+  missing.erase("CMS_MTLS_KEY_FILE");
+  const auto missing_config = cms::judge::runtime::load_runtime_config(env_lookup(missing));
+  expect(!missing_config.has_value() &&
+             missing_config.error().message.find("CMS_MTLS_CA_FILE") != std::string::npos &&
+             missing_config.error().message.find("CMS_MTLS_CERT_FILE") != std::string::npos &&
+             missing_config.error().message.find("CMS_MTLS_KEY_FILE") != std::string::npos,
+         "tls runtime config names every missing certificate key");
+}
+
+void test_nats_tls_stream() {
+  const auto root = TempDirectory{"nats-tls"};
+  const auto ca = make_cert("cms-test-ca", nullptr, 10, nullptr);
+  const auto server_leaf = make_cert("localhost", &ca, 11, "DNS:localhost,IP:127.0.0.1");
+  const auto client_leaf = make_cert("cms-judge", &ca, 12, "DNS:cms-judge");
+  const auto ca_path = root.path / "ca.pem";
+  const auto cert_path = root.path / "client.pem";
+  const auto key_path = root.path / "client.key";
+  write_pem_cert(ca_path, ca.cert);
+  write_pem_cert(cert_path, client_leaf.cert);
+  write_pem_key(key_path, client_leaf.key);
+  auto* ctx = make_nats_server_ctx(server_leaf, ca);
+  expect(ctx != nullptr, "fake NATS TLS server context builds");
+  if (ctx == nullptr) {
+    return;
+  }
+  {
+    auto server = FakeNatsServer{ctx};
+    auto parsed = cms::judge::runtime::parse_nats_url(server.tls_url(), "cms-judge");
+    expect(parsed.has_value() && parsed->tls, "tls URL parses for the fake server");
+    auto config = parsed.has_value() ? *parsed : cms::judge::runtime::NatsConfig{};
+    config.ca_file = ca_path.string();
+    config.cert_file = cert_path.string();
+    config.key_file = key_path.string();
+    auto options = cms::judge::runtime::JudgeJobConsumerOptions{};
+    options.pull_expires_ms = 200;
+    auto stream = cms::judge::runtime::JetStreamJobStream{config, options};
+    expect(stream.connect().has_value(), "judge job stream connects over mTLS NATS");
+    expect(server.connect_line().find("\"tls_required\":true") != std::string::npos,
+           "TLS CONNECT sets tls_required true");
+    const auto ack = std::string{"$JS.ACK.CMS_JUDGE_JOBS.judge-workers.1.1.1.1700000000000000000.0"};
+    server.enqueue_delivery({.subject = "cms.judge.jobs.submission",
+                             .reply = ack,
+                             .payload = "tls-job",
+                             .headers = valid_job_headers("msg-tls", "req-tls")});
+    const auto message = stream.next_message();
+    expect(message.has_value() && message->has_value() &&
+               payload_string((*message)->payload) == "tls-job",
+           "TLS stream pulls a job payload");
+    if (message.has_value() && message->has_value()) {
+      expect(stream.acknowledge((*message)->ack_token).has_value(),
+             "TLS stream acknowledges over TLS");
+    }
+  }
+  {
+    const auto rogue_ca = make_cert("rogue-ca", nullptr, 20, nullptr);
+    const auto rogue_leaf = make_cert("cms-judge", &rogue_ca, 21, "DNS:cms-judge");
+    const auto rogue_cert = root.path / "rogue.pem";
+    const auto rogue_key = root.path / "rogue.key";
+    write_pem_cert(rogue_cert, rogue_leaf.cert);
+    write_pem_key(rogue_key, rogue_leaf.key);
+    auto server = FakeNatsServer{ctx};
+    auto parsed = cms::judge::runtime::parse_nats_url(server.tls_url(), "cms-judge");
+    auto config = parsed.has_value() ? *parsed : cms::judge::runtime::NatsConfig{};
+    config.ca_file = ca_path.string();
+    config.cert_file = rogue_cert.string();
+    config.key_file = rogue_key.string();
+    auto options = cms::judge::runtime::JudgeJobConsumerOptions{};
+    options.pull_expires_ms = 200;
+    auto stream = cms::judge::runtime::JetStreamJobStream{config, options};
+    expect(!stream.connect().has_value(), "NATS server rejects a client cert from another CA");
+  }
+  SSL_CTX_free(ctx);
+}
+
 }  // namespace
 
 int main() {
@@ -1462,6 +1706,8 @@ int main() {
     test_roles_and_handoff();
     test_nats_stream();
     test_nats_publisher();
+    test_nats_tls_runtime_config();
+    test_nats_tls_stream();
   } catch (const std::exception& error) {
     std::cerr << "uncaught exception: " << error.what() << '\n';
     return 1;

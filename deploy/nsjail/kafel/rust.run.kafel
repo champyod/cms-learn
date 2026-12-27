@@ -1,8 +1,10 @@
-// rseq is an x86_64 number the bundled nsjail 3.4 Kafel table predates.
+// fstat, statx and rseq are x86_64 numbers the bundled nsjail 3.4 Kafel table predates.
+#define fstat 5
+#define statx 332
 #define rseq 334
 POLICY rust_run {
   ALLOW {
-    poll,
+    poll, dup, fcntl, statx, fstat,
     read, write, openat, close, newfstat, newfstatat, lseek, pread64, access,
     mmap, munmap, mprotect, mremap, brk, fadvise64,
     rt_sigaction, rt_sigprocmask, rt_sigreturn, sigaltstack, tgkill,

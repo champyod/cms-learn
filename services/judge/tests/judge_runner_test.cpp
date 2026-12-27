@@ -9,6 +9,7 @@
 #include <cms/judge/worker.hpp>
 #include <cms/judge/wire_protocol.hpp>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -365,7 +366,10 @@ void test_kafel_and_manifest() {
   const auto pypy = find_profile(*manifest, cms::judge::wire::LanguageId::python3_pypy);
   expect(pypy.has_value() && pypy.value()->run_argv[0] == "pypy3", "PyPy3 run profile");
   const auto java = find_profile(*manifest, cms::judge::wire::LanguageId::java_lts);
-  expect(java.has_value() && java.value()->run_argv[0] == "java", "Java LTS run profile");
+  expect(java.has_value() && java.value()->run_argv[0] == "java" &&
+             std::find(java.value()->run_argv.begin(), java.value()->run_argv.end(),
+                       "-XX:-UseContainerSupport") != java.value()->run_argv.end(),
+         "Java LTS run profile suppresses the cgroup container warning");
   const auto rust = find_profile(*manifest, cms::judge::wire::LanguageId::rust);
   expect(rust.has_value() && rust.value()->compile_argv[0] == "rustc", "Rust compile profile");
 
@@ -527,6 +531,9 @@ void test_nsjail_sandbox() {
   bad = spec;
   bad.limits.processes = 0;
   expect(!render_nsjail_config(bad).has_value(), "zero rlimit rejected");
+  bad = spec;
+  bad.stdin_file = "relative/input";
+  expect(!render_nsjail_config(bad).has_value(), "relative stdin file rejected");
   bad = std::move(spec);
   bad.scratch_dir = "relative/path";
   expect(!render_nsjail_config(bad).has_value(), "relative scratch path rejected");
@@ -987,11 +994,13 @@ class FakeExecutor : public cms::judge::nsjail::SandboxExecutor {
   bool fail_tick{false};
   bool create_compile_binary{true};
   std::vector<cms::judge::nsjail::SandboxRole> roles;
+  std::vector<std::string> stdin_files;
 
   auto execute(const cms::judge::nsjail::SandboxSpec& spec, const Tick& tick)
       -> cms::Result<cms::judge::nsjail::ProcessOutcome> override {
     ++calls;
     roles.push_back(spec.role);
+    stdin_files.push_back(spec.stdin_file);
     for (int index = 0; index < 2; ++index) {
       auto ticked = tick();
       if (!ticked.has_value()) {
@@ -1195,6 +1204,10 @@ void test_worker_lifecycle() {
            "worker completes lifecycle and acknowledges after publishing five events");
   }
   expect(stream.extended >= 2, "InProgress heartbeat extends during compile and run");
+  const auto expected_stdin =
+      (std::filesystem::path{scratch_root} / "job-w1" / "task" / "input.txt").string();
+  expect(executor.stdin_files == std::vector<std::string>{"", expected_stdin, ""},
+         "run sandbox binds task input.txt to stdin while compile and checker inherit none");
   expect(publisher.events.size() == 5, "five judge events published");
   auto kinds = std::vector<JudgeEventKind>{};
   for (std::size_t index = 0; index < publisher.events.size(); ++index) {
@@ -1425,6 +1438,7 @@ void test_worker_lifecycle() {
     script << "#!/bin/sh\n"
            << "PROCS=\"" << (cgroup_root / "job-exec-run" / "cgroup.procs").string() << "\"\n"
            << "if [ -f \"$PROCS\" ]; then cat \"$PROCS\"; else echo missing-procs; fi\n"
+           << "cat\n"
            << "if grep -q 'outside_id: \"10001\"' \"$2\" && ! grep -q 'use_cgroupv2: true' \"$2\"; then\n"
            << "  echo config-ok\n"
            << "fi\n"
@@ -1453,6 +1467,11 @@ void test_worker_lifecycle() {
       spec.scratch_dir = (root.path / "exec-scratch").string();
       std::filesystem::create_directories(spec.scratch_dir);
       spec.executable = "/work/solution";
+      const auto stdin_file = root.path / "input.txt";
+      {
+        std::ofstream{stdin_file} << "stdin-line\n";
+      }
+      spec.stdin_file = stdin_file.string();
       spec.limits = ResourceLimits{.address_space_bytes = 64LL * BYTES_PER_MIB,
                                    .processes = 4,
                                    .file_size_bytes = 1024,
@@ -1470,8 +1489,10 @@ void test_worker_lifecycle() {
       });
       expect(outcome.has_value() && outcome->exit_code == 0 &&
                  outcome->stdout_text.find("missing-procs") == std::string::npos &&
+                 outcome->stdout_text.find("stdin-line") != std::string::npos &&
                  outcome->stdout_text.find("config-ok") != std::string::npos && ticks >= 1,
-             "NsjailExecutor attaches child PID to cgroup.procs and disables implicit UID 0/nested cgroup");
+             "NsjailExecutor attaches child PID to cgroup.procs, binds stdin and disables implicit "
+             "UID 0/nested cgroup");
       expect(!std::filesystem::exists(cgroup_root / "job-exec-run"),
              "NsjailExecutor removes its cgroup child directory after the phase");
       expect(!std::filesystem::exists(root.path / "nsjail-config" / "cms-run-job-exec.cfg"),

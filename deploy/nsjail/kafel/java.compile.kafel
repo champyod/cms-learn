@@ -1,6 +1,7 @@
-// clone3, statx, faccessat2 and rseq are x86_64 numbers the bundled nsjail 3.4 Kafel table predates.
+// clone3, statx, fstat, faccessat2 and rseq are x86_64 numbers the bundled nsjail 3.4 Kafel table predates.
 #define clone3 435
 #define statx 332
+#define fstat 5
 #define rseq 334
 #define faccessat2 439
 // The JVM probes sockets and nscd at startup; EPERM keeps it alive, and KILL_PROCESS ends the whole
@@ -10,7 +11,7 @@ POLICY java_compile {
   ALLOW {
     getsockopt,
     clock_getres, faccessat2, prctl, statfs,
-    read, write, openat, close, newfstat, newfstatat, statx, lseek, access, readlink, readlinkat,
+    read, write, openat, close, newfstat, newfstatat, statx, fstat, lseek, access, readlink, readlinkat,
     pread64, pwrite64, mmap, munmap, mprotect, mremap, madvise, brk, fadvise64, ftruncate,
     rt_sigaction, rt_sigprocmask, rt_sigreturn, sigaltstack, tgkill,
     execve, clone, clone3, futex, pipe, pipe2, dup, dup2, dup3, fcntl, ioctl,

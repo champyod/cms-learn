@@ -185,15 +185,19 @@ auto connect_fd(const NatsConfig& config) -> int {
 }  // namespace
 
 auto parse_nats_url(std::string_view url, std::string_view client_name) -> Result<NatsConfig> {
-  if (!url.starts_with("nats://")) {
-    return std::unexpected(Error::make(ErrorCode::invalid_argument, "NATS URL must start with nats://"));
+  const auto scheme_end = url.find("://");
+  const auto scheme = scheme_end == std::string_view::npos ? std::string_view{} : url.substr(0, scheme_end);
+  if (scheme_end == std::string_view::npos || (scheme != "nats" && scheme != "tls")) {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "NATS URL must start with nats:// or tls://"));
   }
-  auto rest = url.substr(7);
+  auto rest = url.substr(scheme_end + 3);
   if (rest.empty() || rest.find_first_of("?#/ \t\r\n") != std::string_view::npos) {
     return std::unexpected(Error::make(ErrorCode::invalid_argument, "NATS URL is malformed"));
   }
   auto config = NatsConfig{};
   config.client_name = std::string{client_name};
+  config.tls = scheme == "tls";
   const auto at = rest.find('@');
   if (at != std::string_view::npos) {
     const auto credentials = rest.substr(0, at);
@@ -334,11 +338,90 @@ auto NatsConnection::connect(const NatsConfig& config) -> Result<void> {
   return {};
 }
 
+auto NatsConnection::upgrade_tls(const NatsConfig& config) -> Result<void> {
+  if (config.ca_file.empty() || config.cert_file.empty() || config.key_file.empty()) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                       "NATS TLS requires CA, client certificate and client key files"));
+  }
+  timeval recv_timeout{SEND_TIMEOUT_SECONDS, 0};
+  if (setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &recv_timeout, sizeof(recv_timeout)) != 0) {
+    return std::unexpected(
+        Error::make(ErrorCode::unavailable, "cannot configure NATS socket receive timeout"));
+  }
+  ctx_ = SSL_CTX_new(TLS_client_method());
+  if (ctx_ == nullptr) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, "NATS TLS context creation failed"));
+  }
+  if (SSL_CTX_load_verify_locations(ctx_, config.ca_file.c_str(), nullptr) != 1) {
+    return std::unexpected(
+        Error::make(ErrorCode::unavailable, "NATS TLS CA file cannot be loaded"));
+  }
+  if (SSL_CTX_use_certificate_chain_file(ctx_, config.cert_file.c_str()) != 1) {
+    return std::unexpected(
+        Error::make(ErrorCode::unavailable, "NATS TLS client certificate cannot be loaded"));
+  }
+  if (SSL_CTX_use_PrivateKey_file(ctx_, config.key_file.c_str(), SSL_FILETYPE_PEM) != 1) {
+    return std::unexpected(
+        Error::make(ErrorCode::unavailable, "NATS TLS client key cannot be loaded"));
+  }
+  if (SSL_CTX_check_private_key(ctx_) != 1) {
+    return std::unexpected(
+        Error::make(ErrorCode::unavailable, "NATS TLS client key does not match certificate"));
+  }
+  SSL_CTX_set_verify(ctx_, SSL_VERIFY_PEER, nullptr);
+  ssl_ = SSL_new(ctx_);
+  if (ssl_ == nullptr) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, "NATS TLS session creation failed"));
+  }
+  if (SSL_set_fd(ssl_, fd_) != 1) {
+    return std::unexpected(
+        Error::make(ErrorCode::unavailable, "NATS TLS socket binding failed"));
+  }
+  auto* param = SSL_get0_param(ssl_);
+  if (param == nullptr || X509_VERIFY_PARAM_set1_host(param, config.host.c_str(), 0) != 1) {
+    return std::unexpected(
+        Error::make(ErrorCode::unavailable, "NATS TLS hostname verification setup failed"));
+  }
+  if (SSL_ctrl(ssl_, SSL_CTRL_SET_TLSEXT_HOSTNAME, TLSEXT_NAMETYPE_host_name,
+               const_cast<char*>(config.host.c_str())) != 1) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, "NATS TLS SNI setup failed"));
+  }
+  if (SSL_connect(ssl_) != 1) {
+    const auto verify = SSL_get_verify_result(ssl_);
+    auto message = std::string{"NATS TLS handshake failed"};
+    if (verify != X509_V_OK) {
+      message += ": ";
+      message += X509_verify_cert_error_string(verify);
+    }
+    return std::unexpected(Error::make(ErrorCode::unavailable, message));
+  }
+  return {};
+}
+
 auto NatsConnection::write_all(std::string_view data) -> Result<void> {
   if (fd_ < 0) {
     return std::unexpected(Error::make(ErrorCode::unavailable, "NATS connection is closed"));
   }
   std::size_t offset = 0;
+  if (ssl_ != nullptr) {
+    while (offset < data.size()) {
+      const auto remaining = data.size() - offset;
+      const auto chunk =
+          SSL_write(ssl_, data.data() + offset, static_cast<int>(remaining));
+      if (chunk <= 0) {
+        const auto ssl_error = SSL_get_error(ssl_, chunk);
+        if (ssl_error == SSL_ERROR_WANT_READ || ssl_error == SSL_ERROR_WANT_WRITE) {
+          continue;
+        }
+        if (ssl_error == SSL_ERROR_SYSCALL && errno == EINTR) {
+          continue;
+        }
+        return std::unexpected(Error::make(ErrorCode::unavailable, "NATS write failed"));
+      }
+      offset += static_cast<std::size_t>(chunk);
+    }
+    return {};
+  }
   while (offset < data.size()) {
     const auto sent = ::send(fd_, data.data() + offset, data.size() - offset, MSG_NOSIGNAL);
     if (sent < 0) {
@@ -356,22 +439,38 @@ auto NatsConnection::read_into(NatsFrameReader& reader, int timeout_ms) -> Resul
   if (fd_ < 0) {
     return std::unexpected(Error::make(ErrorCode::unavailable, "NATS connection is closed"));
   }
-  pollfd descriptor{fd_, POLLIN, 0};
-  const auto ready = ::poll(&descriptor, 1, timeout_ms);
-  if (ready < 0) {
-    if (errno == EINTR) {
+  const auto buffered = ssl_ != nullptr ? SSL_pending(ssl_) > 0 : false;
+  if (!buffered) {
+    pollfd descriptor{fd_, POLLIN, 0};
+    const auto ready = ::poll(&descriptor, 1, timeout_ms);
+    if (ready < 0) {
+      if (errno == EINTR) {
+        return false;
+      }
+      return std::unexpected(Error::make(ErrorCode::unavailable, "NATS poll failed"));
+    }
+    if (ready == 0) {
       return false;
     }
-    return std::unexpected(Error::make(ErrorCode::unavailable, "NATS poll failed"));
-  }
-  if (ready == 0) {
-    return false;
-  }
-  const auto revents = static_cast<unsigned int>(descriptor.revents);
-  if ((revents & static_cast<unsigned int>(POLLIN)) == 0U) {
-    return std::unexpected(Error::make(ErrorCode::unavailable, "NATS connection closed"));
+    const auto revents = static_cast<unsigned int>(descriptor.revents);
+    if ((revents & static_cast<unsigned int>(POLLIN)) == 0U) {
+      return std::unexpected(Error::make(ErrorCode::unavailable, "NATS connection closed"));
+    }
   }
   auto buffer = std::array<char, READ_CHUNK_BYTES>{};
+  if (ssl_ != nullptr) {
+    const auto received = SSL_read(ssl_, buffer.data(), static_cast<int>(buffer.size()));
+    if (received > 0) {
+      reader.append(std::string_view{buffer.data(), static_cast<std::size_t>(received)});
+      return true;
+    }
+    const auto ssl_error = SSL_get_error(ssl_, received);
+    if (ssl_error == SSL_ERROR_WANT_READ || ssl_error == SSL_ERROR_WANT_WRITE ||
+        (ssl_error == SSL_ERROR_SYSCALL && errno == EINTR)) {
+      return false;
+    }
+    return std::unexpected(Error::make(ErrorCode::unavailable, "NATS connection closed"));
+  }
   const auto received = ::recv(fd_, buffer.data(), buffer.size(), 0);
   if (received <= 0) {
     if (received < 0 && errno == EINTR) {
@@ -384,6 +483,14 @@ auto NatsConnection::read_into(NatsFrameReader& reader, int timeout_ms) -> Resul
 }
 
 void NatsConnection::close() {
+  if (ssl_ != nullptr) {
+    SSL_free(ssl_);
+    ssl_ = nullptr;
+  }
+  if (ctx_ != nullptr) {
+    SSL_CTX_free(ctx_);
+    ctx_ = nullptr;
+  }
   if (fd_ >= 0) {
     ::close(fd_);
     fd_ = -1;
@@ -391,7 +498,9 @@ void NatsConnection::close() {
 }
 
 auto encode_connect(const NatsConfig& config) -> std::string {
-  auto out = std::string{"CONNECT {\"verbose\":false,\"pedantic\":false,\"tls_required\":false,"};
+  auto out = std::string{"CONNECT {\"verbose\":false,\"pedantic\":false,\"tls_required\":"};
+  out += config.tls ? "true" : "false";
+  out += ",";
   out += "\"name\":\"" + config.client_name + "\",\"lang\":\"cpp\",\"version\":\"1\",";
   out += "\"protocol\":1,\"headers\":true,\"no_responders\":true";
   if (!config.username.empty()) {
@@ -483,6 +592,12 @@ auto connect_and_handshake(const NatsConfig& config, NatsConnection& connection,
       const auto& frame = **parsed;
       if (frame.kind == NatsFrameKind::info && !sent_connect) {
         saw_info = true;
+        if (config.tls && !connection.is_tls()) {
+          if (auto upgraded = connection.upgrade_tls(config); !upgraded.has_value()) {
+            connection.close();
+            return std::unexpected(upgraded.error());
+          }
+        }
         auto written = connection.write_all(encode_connect(config) + "PING\r\n");
         if (!written.has_value()) {
           connection.close();

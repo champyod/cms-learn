@@ -19,11 +19,17 @@ Every generated `nsjail` configuration sets:
   sandbox `rlimit_fsize`; a per-job disk quota is not enforced by the bind mount.
 - `rlimit_as`, `rlimit_nproc`, `rlimit_fsize`, `rlimit_nofile`, and a wall-clock `time_limit`.
 - `seccomp_string` containing the language-and-phase Kafel allowlist loaded from `kafel/`.
-- `use_cgroupv2: true` with `cgroup_mem_max`, `cgroup_pids_max`, and `cgroup_cpu_ms_per_sec`; the
-  judge reads `cpu.stat`, `memory.peak`, and `memory.events` after each phase.
+- The worker owns the cgroup v2 child (`<job_id>-<role>`): it writes `memory.max`, `memory.swap.max`,
+  `pids.max`, and `cpu.max`, attaches the nsjail child PID to `cgroup.procs`, and reads `cpu.stat`,
+  `memory.peak`, and `memory.events` after each phase. The rendered nsjail config keeps
+  `use_cgroupv2: false` so nsjail neither creates a sibling `NSJAIL.<pid>` cgroup nor overrides the
+  worker limits and accounting.
 - Compile-phase walls from `compile_time_limit_ms` and `compile_memory_limit_mb`, plus
   `max_binary_bytes`; execution walls from `time_limit_ms`, `memory_*_limit_mb`, and
   `output_limit_bytes`.
+
+The Java run profile adds `-XX:-UseContainerSupport` so the JVM does not print its cgroup container
+warning on stdout.
 
 Checkers and interactors never share a sandbox with the student process: each gets its own
 configuration with only the task's checker/interactor binary and the input/output/answer files
@@ -43,9 +49,10 @@ lifecycle adapter over the injected `MessageStream`, `BundleReader`, `EventPubli
    verifying size and SHA-256 before use.
 3. Extracts the task archive into a fresh directory with the safe archive rules below.
 4. Writes the rendered nsjail textproto config, creates a fresh cgroup v2 child (removing a stale
-   child of the same name first), executes the configured **absolute** nsjail path (`--nsjail` flag,
-   never PATH lookup), and ticks the JetStream `InProgress` heartbeat every `ack_wait / 3` while
-   waiting for the phase.
+   child of the same name first), attaches the nsjail child PID to that cgroup, binds the task
+   `input.txt` to stdin for the student run phase, executes the configured **absolute** nsjail path
+   (`--nsjail` flag, never PATH lookup), and ticks the JetStream `InProgress` heartbeat every
+   `ack_wait / 3` while waiting for the phase.
 5. Reads `cpu.stat`, `memory.peak`, and `memory.events` before removing the cgroup child, applies
    the compile/output/binary limits, and publishes `COMPILING`, `COMPILED`, `TEST_FINISHED`,
    `SUBTASK_FINISHED`, and `RUN_FINISHED` (or `SYSTEM_FAILED`) with the 4 KiB message and 64 KiB
@@ -69,7 +76,7 @@ implemented.
 | Component | Pinned target | Licence | Notes |
 |---|---|---|---|
 | `nsjail` | v3.4 | Apache-2.0 | Deployment path `/usr/sbin/nsjail`; worker requires an absolute path and checks executability at startup. |
-| Kafel policy language | bundled with nsjail v3.4 | Apache-2.0 | Policies live in `kafel/`; each is default-deny `POLICY ... { ALLOW { ... } } USE ... DEFAULT <deny action>`. Syscall numbers the bundled Kafel table predates (`statx`, `rseq`, `clone3`, `faccessat2` on x86_64) are declared with `#define` above the policy. The Java policies return `EPERM` for `socket`, `connect` and `setsockopt` so the JVM's optional probes do not kill it, and default to `KILL_PROCESS` because plain `KILL` ends only the calling thread. `socketpair` and `recvfrom` are allowed only where a runtime's AF_UNIX IPC needs them; `socket` and `connect` stay denied. |
+| Kafel policy language | bundled with nsjail v3.4 | Apache-2.0 | Policies live in `kafel/`; each is default-deny `POLICY ... { ALLOW { ... } } USE ... DEFAULT <deny action>`. Syscall numbers the bundled Kafel table predates (`fstat`, `statx`, `rseq`, `clone3`, `faccessat2` on x86_64) are declared with `#define` above the policy. The Java policies return `EPERM` for `socket`, `connect` and `setsockopt` so the JVM's optional probes do not kill it, and default to `KILL_PROCESS` because plain `KILL` ends only the calling thread. `socketpair` and `recvfrom` are allowed only where a runtime's AF_UNIX IPC needs them; `socket` and `connect` stay denied. The checker allows `readlinkat`; the Rust run policy allows `statx` and the `dup`/`fcntl` pair the runtime's stdio uses; the native and JVM policies allow `fstat` for static glibc stdio. |
 | cgroups v2 | Linux kernel interface | n/a | `cpu.stat`, `memory.peak`, `memory.events`; delegated root configured at runtime. |
 
 These versions and licences are the figures to enter in `docs/dependencies.md` (see docs/dependencies.md).
@@ -90,6 +97,10 @@ requires a host that provides all of the following, none of which is present in 
    `java`, `rustc`), plus the task's `testlib.h` checker and interactor binaries.
 5. The `cms.v1` judge event/job NATS subjects (`CMS_JUDGE_JOBS`, `CMS_JUDGE_EVENTS`) and a
    SHA-256-verified object-store reader for source and task bundles.
+
+In the split topology `judge-broker` (uid 10001) and `judge-runner` (uid 0) share the handoff
+volume: handoff directories are 0777 and handoff files 0664 so either user can claim, read, and
+clean job, bundle, result, and event files across the boundary.
 
 The rendered configurations drop the environment (`keep_env: false`) and set only `PATH`,
 `TMPDIR=<workdir>` and `HOME=<workdir>`, so `gcc`/`collect2` find `ld`, `rustc` finds `cc` and a writable

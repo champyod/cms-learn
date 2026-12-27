@@ -151,7 +151,8 @@ auto write_bytes(const std::filesystem::path& path, std::span<const std::byte> d
   constexpr auto FILE_PERMS = std::filesystem::perms::owner_read |
                               std::filesystem::perms::owner_write |
                               std::filesystem::perms::group_read |
-                              std::filesystem::perms::group_write;
+                              std::filesystem::perms::group_write |
+                              std::filesystem::perms::others_read;
   std::filesystem::permissions(path, FILE_PERMS, std::filesystem::perm_options::replace, error);
   return {};
 }
@@ -349,7 +350,8 @@ auto ensure_handoff_directories(const std::filesystem::path& handoff_dir) -> Res
       .processing = handoff_dir / "processing",
       .outbox = handoff_dir / "outbox",
   };
-  constexpr auto DIR_PERMS = std::filesystem::perms::owner_all | std::filesystem::perms::group_all;
+  constexpr auto DIR_PERMS = std::filesystem::perms::owner_all | std::filesystem::perms::group_all |
+                             std::filesystem::perms::others_all;
   auto error = std::error_code{};
   for (const auto* path :
        {&layout.root, &layout.staging, &layout.inbox, &layout.processing, &layout.outbox}) {
@@ -434,7 +436,8 @@ auto stage_handoff_job(const HandoffLayout& layout, const nsjail::StreamMessage&
     return std::unexpected(
         Error::make(ErrorCode::unavailable, "cannot create staging directory: " + error.message()));
   }
-  constexpr auto DIR_PERMS = std::filesystem::perms::owner_all | std::filesystem::perms::group_all;
+  constexpr auto DIR_PERMS = std::filesystem::perms::owner_all | std::filesystem::perms::group_all |
+                             std::filesystem::perms::others_all;
   std::filesystem::permissions(staging_dir, DIR_PERMS, std::filesystem::perm_options::replace, error);
   error.clear();
   if (auto wrote = write_bytes(staging_dir / std::string{JOB_FILE}, message.payload);

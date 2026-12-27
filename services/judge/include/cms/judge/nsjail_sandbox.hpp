@@ -59,6 +59,8 @@ struct SandboxSpec {
   std::string scratch_dir;
   std::string executable;
   std::vector<std::string> arguments;
+  /// @brief Host input file bound to the sandbox stdin; empty inherits the runner stdin.
+  std::string stdin_file{};
   std::vector<MountSpec> extra_mounts;
   ResourceLimits limits;
   std::int64_t time_limit_ms{0};

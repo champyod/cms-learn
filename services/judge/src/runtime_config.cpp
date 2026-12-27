@@ -41,6 +41,51 @@ auto read_required_path(const EnvironmentLookup& lookup, std::string_view key,
   return true;
 }
 
+auto read_readable_file(const EnvironmentLookup& lookup, std::string_view key,
+                        std::vector<std::string>& issues, std::string& target) -> bool {
+  auto value = lookup(key);
+  if (value.empty()) {
+    issues.push_back(std::string{key} + " is missing");
+    return false;
+  }
+  if (!is_safe_absolute_path(value)) {
+    issues.push_back(std::string{key} + " must be an absolute path without '..'");
+    return false;
+  }
+  if (::access(value.c_str(), R_OK) != 0) {
+    issues.push_back(std::string{key} + " is not readable at " + value);
+    return false;
+  }
+  target = std::move(value);
+  return true;
+}
+
+auto read_nats_tls_files(const EnvironmentLookup& lookup, NatsConfig& nats,
+                         std::vector<std::string>& issues) -> void {
+  const auto mtls_ca = lookup("CMS_MTLS_CA_FILE");
+  if (!mtls_ca.empty()) {
+    if (!is_safe_absolute_path(mtls_ca)) {
+      issues.push_back("CMS_MTLS_CA_FILE must be an absolute path without '..'");
+    } else if (::access(mtls_ca.c_str(), R_OK) != 0) {
+      issues.push_back("CMS_MTLS_CA_FILE is not readable at " + mtls_ca);
+    } else {
+      nats.ca_file = mtls_ca;
+    }
+  } else if (auto fallback = lookup("CMS_NATS_CA_FILE"); !fallback.empty()) {
+    if (!is_safe_absolute_path(fallback)) {
+      issues.push_back("CMS_NATS_CA_FILE must be an absolute path without '..'");
+    } else if (::access(fallback.c_str(), R_OK) != 0) {
+      issues.push_back("CMS_NATS_CA_FILE is not readable at " + fallback);
+    } else {
+      nats.ca_file = std::move(fallback);
+    }
+  } else {
+    issues.push_back("CMS_MTLS_CA_FILE is missing (CMS_NATS_CA_FILE fallback is also unset)");
+  }
+  read_readable_file(lookup, "CMS_MTLS_CERT_FILE", issues, nats.cert_file);
+  read_readable_file(lookup, "CMS_MTLS_KEY_FILE", issues, nats.key_file);
+}
+
 auto parse_integer(std::string_view text, std::int64_t& out) -> bool {
   const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), out);
   return ec == std::errc{} && ptr == text.data() + text.size();
@@ -226,6 +271,9 @@ auto load_runtime_config(const EnvironmentLookup& lookup,
       issues.push_back("CMS_NATS_URL: " + parsed.error().message);
     } else {
       nats = std::move(*parsed);
+      if (nats.tls) {
+        read_nats_tls_files(lookup, nats, issues);
+      }
     }
   }
 

@@ -11,6 +11,8 @@
 #include <cms/error.hpp>
 #include <cms/judge/nats_runtime.hpp>
 
+#include <openssl/ssl.h>
+
 namespace cms::judge::runtime::detail {
 
 enum class NatsFrameKind : std::uint8_t { msg, hmsg, ping, pong, ok, err, info, other };
@@ -57,11 +59,17 @@ class NatsConnection {
   /// @return True when bytes were appended; false on timeout; error on disconnect.
   [[nodiscard]] auto read_into(NatsFrameReader& reader, int timeout_ms) -> Result<bool>;
 
+  /// @brief Performs the TLS client handshake on the connected socket (NATS upgrades after INFO).
+  [[nodiscard]] auto upgrade_tls(const NatsConfig& config) -> Result<void>;
+
   void close();
   [[nodiscard]] auto is_open() const -> bool { return fd_ >= 0; }
+  [[nodiscard]] auto is_tls() const -> bool { return ssl_ != nullptr; }
 
  private:
   int fd_{-1};
+  SSL_CTX* ctx_{nullptr};
+  SSL* ssl_{nullptr};
 };
 
 /// @brief Encodes CONNECT plus the header flag used by every publish/subscribe path.

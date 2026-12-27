@@ -140,6 +140,9 @@ auto render_nsjail_config(const SandboxSpec& spec) -> Result<std::string> {
   if (!is_safe_path(spec.executable)) {
     problems.emplace_back("executable must be an absolute sandbox path");
   }
+  if (!spec.stdin_file.empty() && !is_safe_path(spec.stdin_file)) {
+    problems.emplace_back("stdin_file must be an absolute host path without traversal");
+  }
   if (!spec.network_isolated) {
     problems.emplace_back("network_isolated must stay true (clone_newnet)");
   }

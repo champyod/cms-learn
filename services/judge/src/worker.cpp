@@ -282,6 +282,21 @@ auto redirect_to_pipe(int write_fd, int target_fd) -> void {
   }
 }
 
+auto redirect_stdin(const std::string& path) -> bool {
+  const auto fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) {
+    return false;
+  }
+  while (::dup2(fd, STDIN_FILENO) < 0) {
+    if (errno != EINTR) {
+      ::close(fd);
+      return false;
+    }
+  }
+  ::close(fd);
+  return true;
+}
+
 auto current_steady_ms(const std::chrono::steady_clock::time_point& start) -> std::int64_t {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
              std::chrono::steady_clock::now() - start)
@@ -453,6 +468,9 @@ auto NsjailExecutor::execute(const SandboxSpec& spec, const Tick& tick) -> Resul
     ::close(stdout_pipe[1]);
     ::close(stderr_pipe[0]);
     ::close(stderr_pipe[1]);
+    if (!effective_spec.stdin_file.empty() && !redirect_stdin(effective_spec.stdin_file)) {
+      ::_exit(124);
+    }
     auto pointers = std::vector<char*>{};
     pointers.reserve(argv->size() + 1);
     for (auto& argument : *argv) {
@@ -809,6 +827,9 @@ auto JudgeWorker::process_message(const StreamMessage& message) -> Result<Worker
                            request);
   if (!job_plan.has_value()) {
     return retry_or_fail(job_plan.error());
+  }
+  if (job_plan->run.has_value() && job_plan->execution.stdin_source == "input_file") {
+    job_plan->run->stdin_file = request.input_file;
   }
   auto compiler_output = std::string{};
   if (job_plan->compile.has_value()) {
