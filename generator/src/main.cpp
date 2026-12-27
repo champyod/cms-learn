@@ -14,6 +14,7 @@
 #include <array>
 #include <charconv>
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <memory>
@@ -73,7 +74,7 @@ auto database_answers(const std::shared_ptr<::drogon::orm::DbClient>& client) ->
 auto run(const cms::generate::ModelConfig& config, std::optional<std::int64_t> job_id) -> int {
   const auto client = client_from(config.database_url);
   if (!database_answers(client)) {
-    return fail("the database named by CMSLEARN_DATABASE_URL did not answer");
+    return fail("the database named by DATABASE_URL did not answer");
   }
   auto control_client = cms::generate::make_control_client(config);
   if (!control_client) {
@@ -90,6 +91,10 @@ auto run(const cms::generate::ModelConfig& config, std::optional<std::int64_t> j
                                                     .bucket = config.store_bucket,
                                                     .access_key_id = config.store_access_key_id,
                                                     .secret_access_key = config.store_secret_access_key};
+  if (!config.store_ca_file.empty()) {
+    // The AWS SDK reads its CA bundle from AWS_CA_BUNDLE; StoreConfig has no CA field.
+    ::setenv("AWS_CA_BUNDLE", config.store_ca_file.c_str(), 1);
+  }
   const auto store = cms::store::make_store(store_config);
   if (!store) {
     return fail(store.error().message);
@@ -126,7 +131,7 @@ auto run(const cms::generate::ModelConfig& config, std::optional<std::int64_t> j
     auto inner = cms::generate::RecordBackedClient::with_model(
         control, std::string{cms::generate::PROMPT_VERSION}, MODEL_CALL_SEED, config.proof_model);
     if (!inner) {
-      return fail("CMSLEARN_PROOF_MODEL \"" + config.proof_model + "\" cannot be used: " +
+      return fail("CMS_GENERATOR_PROOF_MODEL \"" + config.proof_model + "\" cannot be used: " +
                   inner.error().message);
     }
     proof_model = std::make_unique<cms::generate::BudgetedModelClient>(std::move(*inner), budget);
@@ -188,7 +193,7 @@ auto run(const cms::generate::ModelConfig& config, std::optional<std::int64_t> j
 auto certify_content(const cms::generate::ModelConfig& config, std::string_view task_id) -> int {
   const auto client = client_from(config.database_url);
   if (!database_answers(client)) {
-    return fail("the database named by CMSLEARN_DATABASE_URL did not answer");
+    return fail("the database named by DATABASE_URL did not answer");
   }
   const auto bank = cms::generate::make_bank_client(config);
   if (!bank) {

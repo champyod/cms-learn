@@ -9,7 +9,7 @@
 
 namespace cms::generate {
 
-inline constexpr std::string_view LLM_BUDGET_VARIABLE = "CMSLEARN_GENERATOR_MAX_LLM_CALLS_PER_ORG";
+inline constexpr std::string_view LLM_BUDGET_VARIABLE = "CMS_GENERATOR_MAX_LLM_CALLS_PER_ORG";
 
 /// The bounded pool of PostgreSQL connections the daemon keeps for its job state. The deployment
 /// role caps the same service at eight connections, so eight is the default and 64 the ceiling.
@@ -35,6 +35,8 @@ struct ModelConfig {
   std::string store_bucket;
   std::string store_access_key_id;
   std::string store_secret_access_key;
+  /// The CA bundle the HTTPS object store endpoint verifies against (CMS_S3_CA_FILE).
+  std::string store_ca_file;
   std::string content_root;
   std::string commit_id;
   std::string seal_key;
@@ -57,6 +59,8 @@ struct ModelConfig {
   std::string mtls_cert_file;
   std::string mtls_key_file;
   std::string mtls_ca_file;
+  /// The CA bundle the TLS NATS connection verifies against; empty uses mtls_ca_file.
+  std::string nats_ca_file;
   /// The certificate identity the generator presents on an East-West channel.
   std::string mtls_identity;
   /// The per-organization monthly LLM call budget; must be positive (zero is never unlimited).

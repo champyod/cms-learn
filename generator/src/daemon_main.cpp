@@ -47,7 +47,7 @@ auto run(const cms::generate::ModelConfig& model_config, const cms::generate::Da
                                                      config.db_max_connections);
   if (!state) {
     if (state.error().code == cms::ErrorCode::unavailable) {
-      return fail("the database named by CMSLEARN_DATABASE_URL did not answer");
+      return fail("the database named by DATABASE_URL did not answer");
     }
     return fail(state.error().message);
   }
@@ -105,7 +105,7 @@ auto main(int argc, char** argv) -> int {
       return CONFIG_REFUSED;
     }
     if (model_config->nats_url.empty()) {
-      std::fprintf(stderr, "cms-generate-daemon: CMSLEARN_NATS_URL names no service endpoint\n");
+      std::fprintf(stderr, "cms-generate-daemon: CMS_NATS_URL names no service endpoint\n");
       return CONFIG_REFUSED;
     }
     return run(*model_config, *daemon_config);

@@ -122,15 +122,23 @@ auto encode_header_block(std::span<const std::pair<std::string, std::string>> he
 }  // namespace
 
 auto parse_nats_url(std::string_view url, std::string_view client_name) -> Result<NatsConfig> {
-  if (!url.starts_with("nats://")) {
-    return std::unexpected(Error::make(ErrorCode::invalid_argument, "NATS URL must start with nats://"));
+  auto rest = std::string_view{};
+  auto tls_enabled = false;
+  if (url.starts_with("nats://")) {
+    rest = url.substr(7);
+  } else if (url.starts_with("tls://")) {
+    rest = url.substr(6);
+    tls_enabled = true;
+  } else {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "NATS URL must start with nats:// or tls://"));
   }
-  auto rest = url.substr(7);
   if (rest.empty() || rest.find_first_of("?#/ \t\r\n") != std::string_view::npos) {
     return std::unexpected(Error::make(ErrorCode::invalid_argument, "NATS URL is malformed"));
   }
   auto config = NatsConfig{};
   config.client_name = std::string{client_name};
+  config.tls_enabled = tls_enabled;
   const auto at = rest.find('@');
   if (at != std::string_view::npos) {
     const auto credentials = rest.substr(0, at);
@@ -286,7 +294,9 @@ auto NatsFrameReader::next() -> std::optional<Result<NatsFrame>> {
 }
 
 auto encode_connect(const NatsConfig& config) -> std::string {
-  auto out = std::string{"CONNECT {\"verbose\":false,\"pedantic\":false,\"tls_required\":false,\"name\":"};
+  auto out = std::string{"CONNECT {\"verbose\":false,\"pedantic\":false,\"tls_required\":"};
+  out += config.tls_enabled ? "true" : "false";
+  out += ",\"name\":";
   append_json_string(out, config.client_name);
   out += ",\"lang\":\"cpp\",\"version\":\"1\",\"protocol\":1,\"headers\":true,\"no_responders\":true";
   if (!config.username.empty()) {

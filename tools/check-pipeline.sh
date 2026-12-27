@@ -57,17 +57,17 @@ status=$?
 set -e
 [ "$status" -eq 2 ] || fail "the worker started without configuration (exit $status)"
 # The model is the operator's record, so its four keys are gone from the configuration surface: the refusal names the
-# nine REQUIRED_KEYS in generator/src/config.cpp, and an operator's first instruction is the page rather than an export.
+# nine REQUIRED_KEYS in generator/src/config.cpp, now in the unified CMS_* names of ADR 0091.
 required_keys=(
-  CMSLEARN_DATABASE_URL
-  CMSLEARN_S3_ENDPOINT
-  CMSLEARN_S3_REGION
-  CMSLEARN_S3_BUCKET
-  CMSLEARN_S3_ACCESS_KEY_ID
-  CMSLEARN_S3_SECRET_ACCESS_KEY
-  CMSLEARN_CONTENT_ROOT
-  CMSLEARN_COMMIT
-  CMSLEARN_SEAL_KEY
+  DATABASE_URL
+  CMS_S3_ENDPOINT
+  CMS_S3_REGION
+  CMS_S3_BUCKET
+  AWS_ACCESS_KEY_ID
+  AWS_SECRET_ACCESS_KEY
+  CMS_CONTENT_ROOT
+  CMS_GENERATOR_COMMIT
+  CMS_GENERATOR_SEAL_KEY_FILE
 )
 for key in "${required_keys[@]}"; do
   printf '%s' "$refusal" | grep -q "$key" || fail "the refusal does not name $key: $refusal"
@@ -79,19 +79,19 @@ note "the worker refuses to start and names every missing key, printing no value
 sentinel="sentinel-value-that-must-not-be-printed"
 set +e
 partial="$(env -i \
-  CMSLEARN_DATABASE_URL="postgres://$sentinel" \
-  CMSLEARN_S3_ENDPOINT="https://$sentinel.invalid" \
-  CMSLEARN_S3_REGION="$sentinel" \
-  CMSLEARN_S3_BUCKET="$sentinel" \
-  CMSLEARN_S3_ACCESS_KEY_ID="$sentinel" \
-  CMSLEARN_S3_SECRET_ACCESS_KEY="$sentinel" \
-  CMSLEARN_CONTENT_ROOT="/$sentinel" \
-  CMSLEARN_COMMIT="$sentinel" \
+  DATABASE_URL="postgres://$sentinel" \
+  CMS_S3_ENDPOINT="https://$sentinel.invalid" \
+  CMS_S3_REGION="$sentinel" \
+  CMS_S3_BUCKET="$sentinel" \
+  AWS_ACCESS_KEY_ID="$sentinel" \
+  AWS_SECRET_ACCESS_KEY="$sentinel" \
+  CMS_CONTENT_ROOT="/$sentinel" \
+  CMS_GENERATOR_COMMIT="$sentinel" \
   "$worker" --check 2>&1)"
 partial_status=$?
 set -e
-[ "$partial_status" -eq 2 ] || fail "the worker accepted a configuration missing CMSLEARN_SEAL_KEY (exit $partial_status)"
-printf '%s' "$partial" | grep -q "CMSLEARN_SEAL_KEY" || fail "the partial refusal does not name CMSLEARN_SEAL_KEY: $partial"
+[ "$partial_status" -eq 2 ] || fail "the worker accepted a configuration missing CMS_GENERATOR_SEAL_KEY_FILE (exit $partial_status)"
+printf '%s' "$partial" | grep -q "CMS_GENERATOR_SEAL_KEY_FILE" || fail "the partial refusal does not name CMS_GENERATOR_SEAL_KEY_FILE: $partial"
 if printf '%s' "$partial" | grep -q "$sentinel"; then
   fail "the refusal printed a configuration value"
 fi

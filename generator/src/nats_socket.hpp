@@ -2,6 +2,8 @@
 
 #include <string_view>
 
+#include <openssl/ssl.h>
+
 #include <cms/error.hpp>
 #include <cms/generate/nats_wire.hpp>
 
@@ -16,6 +18,8 @@ class NatsConnection {
   ~NatsConnection();
 
   [[nodiscard]] auto connect(const NatsConfig& config) -> Result<void>;
+  /// @brief Upgrades the connected socket to TLS with the configured CA, client certificate and SNI.
+  [[nodiscard]] auto start_tls(const NatsConfig& config) -> Result<void>;
   [[nodiscard]] auto write_all(std::string_view data) -> Result<void>;
 
   /// @brief Polls up to @p timeout_ms for bytes, appending them to @p reader.
@@ -27,6 +31,8 @@ class NatsConnection {
 
  private:
   int fd_{-1};
+  SSL_CTX* ctx_{nullptr};
+  SSL* ssl_{nullptr};
 };
 
 }  // namespace cms::generate::detail

@@ -75,7 +75,7 @@ auto sanitize_replica(std::string_view raw) -> std::string {
 }
 
 auto replica_name() -> std::string {
-  if (const char* configured = std::getenv("CMSLEARN_GENERATOR_REPLICA");
+  if (const char* configured = std::getenv("CMS_GENERATOR_REPLICA");
       configured != nullptr && configured[0] != '\0') {
     return sanitize_replica(configured);
   }
@@ -223,6 +223,15 @@ class JetStreamStream final : public MessageStream {
       }
       if ((*frame)->kind == NatsFrameKind::info && !sent_connect) {
         saw_info = true;
+        if (config_.tls_enabled) {
+          auto upgraded = [this]() -> Result<void> {
+            const auto lock = std::lock_guard{write_mutex_};
+            return connection_.start_tls(config_);
+          }();
+          if (!upgraded) {
+            return std::unexpected(upgraded.error());
+          }
+        }
         if (auto written = write_command(encode_connect(config_) + "PING\r\n"); !written) {
           return std::unexpected(written.error());
         }
@@ -440,6 +449,11 @@ class NatsPublisher {
       }
       if ((*frame)->kind == NatsFrameKind::info && !sent_connect) {
         saw_info = true;
+        if (config_.tls_enabled) {
+          if (auto upgraded = connection_.start_tls(config_); !upgraded) {
+            return std::unexpected(upgraded.error());
+          }
+        }
         if (auto written = connection_.write_all(encode_connect(config_) + "PING\r\n"); !written) {
           return std::unexpected(written.error());
         }
@@ -536,6 +550,10 @@ auto make_jetstream_transport(const ModelConfig& config)
   if (!nats) {
     return std::unexpected(nats.error());
   }
+  nats->ca_file = config.nats_ca_file.empty() ? config.mtls_ca_file : config.nats_ca_file;
+  nats->cert_file = config.mtls_cert_file;
+  nats->key_file = config.mtls_key_file;
+  nats->server_name = "nats";
   return std::unique_ptr<GeneratorTransport>{
       std::make_unique<JetStreamTransport>(*nats, replica_name())};
 }

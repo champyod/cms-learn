@@ -1,4 +1,5 @@
 #include <cms/generate/config.hpp>
+#include <cms/generate/seal_key.hpp>
 
 #include <algorithm>
 #include <array>
@@ -15,33 +16,48 @@ namespace {
 
 struct RequiredKey {
   std::string_view variable;
+  std::string_view legacy;
   std::string ModelConfig::*member;
 };
 
 constexpr auto REQUIRED_KEYS = std::array{
-    RequiredKey{"CMSLEARN_DATABASE_URL", &ModelConfig::database_url},
-    RequiredKey{"CMSLEARN_S3_ENDPOINT", &ModelConfig::store_endpoint},
-    RequiredKey{"CMSLEARN_S3_REGION", &ModelConfig::store_region},
-    RequiredKey{"CMSLEARN_S3_BUCKET", &ModelConfig::store_bucket},
-    RequiredKey{"CMSLEARN_S3_ACCESS_KEY_ID", &ModelConfig::store_access_key_id},
-    RequiredKey{"CMSLEARN_S3_SECRET_ACCESS_KEY", &ModelConfig::store_secret_access_key},
-    RequiredKey{"CMSLEARN_CONTENT_ROOT", &ModelConfig::content_root},
-    RequiredKey{"CMSLEARN_COMMIT", &ModelConfig::commit_id},
-    RequiredKey{"CMSLEARN_SEAL_KEY", &ModelConfig::seal_key},
+    RequiredKey{"DATABASE_URL", "CMSLEARN_DATABASE_URL", &ModelConfig::database_url},
+    RequiredKey{"CMS_S3_ENDPOINT", "CMSLEARN_S3_ENDPOINT", &ModelConfig::store_endpoint},
+    RequiredKey{"CMS_S3_REGION", "CMSLEARN_S3_REGION", &ModelConfig::store_region},
+    RequiredKey{"CMS_S3_BUCKET", "CMSLEARN_S3_BUCKET", &ModelConfig::store_bucket},
+    RequiredKey{"AWS_ACCESS_KEY_ID", "CMSLEARN_S3_ACCESS_KEY_ID", &ModelConfig::store_access_key_id},
+    RequiredKey{"AWS_SECRET_ACCESS_KEY", "CMSLEARN_S3_SECRET_ACCESS_KEY", &ModelConfig::store_secret_access_key},
+    RequiredKey{"CMS_CONTENT_ROOT", "CMSLEARN_CONTENT_ROOT", &ModelConfig::content_root},
+    RequiredKey{"CMS_GENERATOR_COMMIT", "CMSLEARN_COMMIT", &ModelConfig::commit_id},
 };
 
 struct OptionalKey {
   std::string_view variable;
+  std::string_view legacy;
   std::string ModelConfig::*member;
 };
 
 constexpr auto OPTIONAL_KEYS = std::array{
-    OptionalKey{"CMSLEARN_PROVER_COMMAND", &ModelConfig::prover_command},
-    OptionalKey{"CMSLEARN_PROOF_MODEL", &ModelConfig::proof_model},
-    OptionalKey{"CMSLEARN_BANK_ENDPOINT", &ModelConfig::bank_endpoint},
-    OptionalKey{"CMSLEARN_CONTROL_ENDPOINT", &ModelConfig::control_endpoint},
-    OptionalKey{"CMSLEARN_NATS_URL", &ModelConfig::nats_url},
+    OptionalKey{"CMS_GENERATOR_PROVER_COMMAND", "CMSLEARN_PROVER_COMMAND", &ModelConfig::prover_command},
+    OptionalKey{"CMS_GENERATOR_PROOF_MODEL", "CMSLEARN_PROOF_MODEL", &ModelConfig::proof_model},
+    OptionalKey{"CMS_BANK_ENDPOINT", "CMSLEARN_BANK_ENDPOINT", &ModelConfig::bank_endpoint},
+    OptionalKey{"CMS_CONTROL_ENDPOINT", "CMSLEARN_CONTROL_ENDPOINT", &ModelConfig::control_endpoint},
+    OptionalKey{"CMS_NATS_URL", "CMSLEARN_NATS_URL", &ModelConfig::nats_url},
+    OptionalKey{"CMS_S3_CA_FILE", "", &ModelConfig::store_ca_file},
+    OptionalKey{"CMS_NATS_CA_FILE", "", &ModelConfig::nats_ca_file},
 };
+
+constexpr std::string_view SEAL_KEY_FILE_VARIABLE = "CMS_GENERATOR_SEAL_KEY_FILE";
+constexpr std::string_view LEGACY_SEAL_KEY_VARIABLE = "CMSLEARN_SEAL_KEY";
+
+auto pick(const std::function<std::string(std::string_view)>& lookup, std::string_view variable,
+          std::string_view legacy) -> std::string {
+  auto value = lookup(variable);
+  if (value.empty() && !legacy.empty()) {
+    value = lookup(legacy);
+  }
+  return value;
+}
 
 auto optional_or(const std::function<std::string(std::string_view)>& lookup, std::string_view name,
                  std::string_view fallback) -> std::string {
@@ -60,7 +76,10 @@ auto environment_lookup() -> std::function<std::string(std::string_view)> {
 
 auto read_llm_budget_cap(const std::function<std::string(std::string_view)>& lookup)
     -> Result<std::uint64_t> {
-  const auto text = lookup(LLM_BUDGET_VARIABLE);
+  auto text = lookup(LLM_BUDGET_VARIABLE);
+  if (text.empty()) {
+    text = lookup("CMSLEARN_GENERATOR_MAX_LLM_CALLS_PER_ORG");
+  }
   if (text.empty()) {
     return std::unexpected(Error::make(
         ErrorCode::invalid_argument,
@@ -105,12 +124,17 @@ auto read_model_config(const std::function<std::string(std::string_view)>& looku
   auto config = ModelConfig{};
   auto missing = std::vector<std::string>{};
   for (const auto& key : REQUIRED_KEYS) {
-    const auto value = lookup(key.variable);
+    const auto value = pick(lookup, key.variable, key.legacy);
     if (value.empty()) {
       missing.emplace_back(key.variable);
       continue;
     }
     config.*(key.member) = value;
+  }
+  const auto seal_file = lookup(SEAL_KEY_FILE_VARIABLE);
+  const auto legacy_seal = lookup(LEGACY_SEAL_KEY_VARIABLE);
+  if (seal_file.empty() && legacy_seal.empty()) {
+    missing.emplace_back(SEAL_KEY_FILE_VARIABLE);
   }
   if (!missing.empty()) {
     auto named = std::string{};
@@ -123,8 +147,21 @@ auto read_model_config(const std::function<std::string(std::string_view)>& looku
     return std::unexpected(Error::make(ErrorCode::invalid_argument,
                                        "the generator worker is missing its configuration: " + named));
   }
+  if (!seal_file.empty()) {
+    auto decoded = read_seal_key_file(seal_file, SEAL_KEY_FILE_VARIABLE);
+    if (!decoded) {
+      return std::unexpected(decoded.error());
+    }
+    config.seal_key = std::move(*decoded);
+  } else {
+    auto decoded = decode_seal_key_material(legacy_seal, LEGACY_SEAL_KEY_VARIABLE);
+    if (!decoded) {
+      return std::unexpected(decoded.error());
+    }
+    config.seal_key = std::move(*decoded);
+  }
   for (const auto& key : OPTIONAL_KEYS) {
-    config.*(key.member) = lookup(key.variable);
+    config.*(key.member) = pick(lookup, key.variable, key.legacy);
   }
   config.auth_endpoint = lookup("CMS_AUTH_ENDPOINT");
   config.mtls_cert_file = optional_or(lookup, "CMS_MTLS_CERT_FILE", cms::rpc::DEFAULT_TLS_CERT_FILE);

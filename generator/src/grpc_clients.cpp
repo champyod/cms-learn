@@ -308,7 +308,7 @@ class GrpcControlClient final : public ControlClient {
 
 auto make_bank_client(const ModelConfig& config) -> Result<std::unique_ptr<BankClient>> {
   auto channels =
-      make_channels(config, "bank", config.bank_endpoint, "CMSLEARN_BANK_ENDPOINT");
+      make_channels(config, "bank", config.bank_endpoint, "CMS_BANK_ENDPOINT");
   if (!channels) {
     return std::unexpected(channels.error());
   }
@@ -318,7 +318,7 @@ auto make_bank_client(const ModelConfig& config) -> Result<std::unique_ptr<BankC
 
 auto make_control_client(const ModelConfig& config) -> Result<std::unique_ptr<ControlClient>> {
   auto channels =
-      make_channels(config, "control", config.control_endpoint, "CMSLEARN_CONTROL_ENDPOINT");
+      make_channels(config, "control", config.control_endpoint, "CMS_CONTROL_ENDPOINT");
   if (!channels) {
     return std::unexpected(channels.error());
   }

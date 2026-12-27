@@ -8,7 +8,7 @@
 
 namespace cms::generate {
 
-/// @brief Builds the JetStream transport from CMSLEARN_NATS_URL, or refuses the malformed URL.
+/// @brief Builds the JetStream transport from CMS_NATS_URL, or refuses the malformed URL.
 [[nodiscard]] auto make_jetstream_transport(const ModelConfig& config)
     -> Result<std::unique_ptr<GeneratorTransport>>;
 

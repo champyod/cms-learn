@@ -1,7 +1,9 @@
 #include <cms/generate/daemon_config.hpp>
 #include <cms/generate/grpc_mapping.hpp>
 #include <cms/generate/nats_wire.hpp>
+#include <cms/generate/seal_key.hpp>
 #include <cms/generate/transport.hpp>
+#include <cms/seal.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -42,10 +44,10 @@ auto make_worker(const std::filesystem::path& path, std::string_view body,
 
 auto daemon_values(std::string worker) -> std::map<std::string, std::string> {
   return {
-      {"CMSLEARN_GENERATOR_WORKER", std::move(worker)},
-      {"CMSLEARN_GENERATOR_MAX_CONCURRENT_JOBS", "2"},
-      {"CMSLEARN_GENERATOR_MAX_CONCURRENT_PER_ORG", "1"},
-      {"CMSLEARN_GENERATOR_MAX_LLM_CALLS_PER_ORG", "10"},
+      {"CMS_GENERATOR_WORKER", std::move(worker)},
+      {"CMS_GENERATOR_MAX_CONCURRENT_JOBS", "2"},
+      {"CMS_GENERATOR_MAX_CONCURRENT_PER_ORG", "1"},
+      {"CMS_GENERATOR_MAX_LLM_CALLS_PER_ORG", "10"},
   };
 }
 
@@ -58,15 +60,15 @@ TEST_CASE("the daemon config names every missing or invalid key and validates th
 
   const auto nothing = cms::generate::read_daemon_config(lookup_from({}));
   REQUIRE(!nothing.has_value());
-  CHECK(nothing.error().message.find("CMSLEARN_GENERATOR_WORKER") != std::string::npos);
-  CHECK(nothing.error().message.find("CMSLEARN_GENERATOR_MAX_CONCURRENT_JOBS") != std::string::npos);
-  CHECK(nothing.error().message.find("CMSLEARN_GENERATOR_MAX_CONCURRENT_PER_ORG") != std::string::npos);
+  CHECK(nothing.error().message.find("CMS_GENERATOR_WORKER") != std::string::npos);
+  CHECK(nothing.error().message.find("CMS_GENERATOR_MAX_CONCURRENT_JOBS") != std::string::npos);
+  CHECK(nothing.error().message.find("CMS_GENERATOR_MAX_CONCURRENT_PER_ORG") != std::string::npos);
 
   auto missing_budget = daemon_values(worker.string());
-  missing_budget.erase("CMSLEARN_GENERATOR_MAX_LLM_CALLS_PER_ORG");
+  missing_budget.erase("CMS_GENERATOR_MAX_LLM_CALLS_PER_ORG");
   const auto budget = cms::generate::read_daemon_config(lookup_from(missing_budget));
   REQUIRE(!budget.has_value());
-  CHECK(budget.error().message.find("CMSLEARN_GENERATOR_MAX_LLM_CALLS_PER_ORG") != std::string::npos);
+  CHECK(budget.error().message.find("CMS_GENERATOR_MAX_LLM_CALLS_PER_ORG") != std::string::npos);
 
   const auto defaults = cms::generate::read_daemon_config(lookup_from(daemon_values(worker.string())));
   REQUIRE(defaults.has_value());
@@ -79,8 +81,8 @@ TEST_CASE("the daemon config names every missing or invalid key and validates th
   CHECK(defaults->ready_file == std::string{cms::generate::DEFAULT_READY_FILE});
 
   auto overridden = daemon_values(worker.string());
-  overridden["CMSLEARN_GENERATOR_READY_FILE"] = (scratch / "custom-ready").string();
-  overridden["CMSLEARN_GENERATOR_CANCEL_GRACE_MS"] = "1500";
+  overridden["CMS_GENERATOR_READY_FILE"] = (scratch / "custom-ready").string();
+  overridden["CMS_GENERATOR_CANCEL_GRACE_MS"] = "1500";
   overridden["CMS_GENERATOR_DB_MAX_CONNECTIONS"] = "12";
   const auto configured = cms::generate::read_daemon_config(lookup_from(overridden));
   REQUIRE(configured.has_value());
@@ -91,7 +93,7 @@ TEST_CASE("the daemon config names every missing or invalid key and validates th
   auto absent = daemon_values((scratch / "absent").string());
   const auto missing_worker = cms::generate::read_daemon_config(lookup_from(absent));
   REQUIRE(!missing_worker.has_value());
-  CHECK(missing_worker.error().message.find("CMSLEARN_GENERATOR_WORKER") != std::string::npos);
+  CHECK(missing_worker.error().message.find("CMS_GENERATOR_WORKER") != std::string::npos);
   CHECK(missing_worker.error().message.find("does not exist") != std::string::npos);
 
   const auto plain = make_worker(scratch / "plain.txt", "not executable\n", 0644);
@@ -142,6 +144,12 @@ TEST_CASE("NATS URLs parse userinfo, IPv6 and default ports and refuse malformed
   REQUIRE(ipv6.has_value());
   CHECK(ipv6->host == "::1");
   CHECK(ipv6->port == "4222");
+
+  const auto tls = cms::generate::parse_nats_url("tls://nats:4222");
+  REQUIRE(tls.has_value());
+  CHECK(tls->tls_enabled);
+  CHECK(tls->host == "nats");
+  CHECK(!plain->tls_enabled);
 
   CHECK(!cms::generate::parse_nats_url("http://nats:4222").has_value());
   CHECK(!cms::generate::parse_nats_url("nats://user@nats:4222").has_value());
@@ -210,6 +218,10 @@ TEST_CASE("NATS encoders carry headers and consumer settings", "[nats]") {
   CHECK(connect.starts_with("CONNECT {"));
   CHECK(connect.find("\"name\":\"cms-generator-daemon\"") != std::string::npos);
   CHECK(connect.find("\"user\":\"u\",\"pass\":\"p\"") != std::string::npos);
+  CHECK(connect.find("\"tls_required\":false") != std::string::npos);
+  const auto tls_connect = cms::generate::encode_connect(cms::generate::NatsConfig{
+      .host = "nats", .client_name = "cms-generator-daemon", .tls_enabled = true});
+  CHECK(tls_connect.find("\"tls_required\":true") != std::string::npos);
 
   const auto create = cms::generate::build_consumer_create_request(cms::generate::JetStreamConsumerSpec{
       .stream = "CMS_GENERATOR_CANCEL",
@@ -289,10 +301,46 @@ TEST_CASE("gRPC mappings use the GetTask and snapshot fields", "[proto]") {
         "pending");
 }
 
+TEST_CASE("the seal key file accepts 64 hex, 32 raw bytes and base64 of 32 bytes", "[generate]") {
+  const auto scratch = cms::testing::scratch_directory("generator-seal-key");
+  std::filesystem::create_directories(scratch);
+  auto write = [&scratch](std::string_view name, std::string_view body) {
+    const auto path = scratch / name;
+    auto file = std::ofstream{path, std::ios::binary};
+    file << body;
+    file.close();
+    return path;
+  };
+  const auto hex = cms::generate::read_seal_key_file(
+      write("hex", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n").string(),
+      "CMS_GENERATOR_SEAL_KEY_FILE");
+  REQUIRE(hex.has_value());
+  CHECK(hex->size() == 32);
+  REQUIRE(cms::seal::Sealer::from_key(*hex).has_value());
+  const auto raw = cms::generate::read_seal_key_file(
+      write("raw", "0123456789abcdef0123456789abcdef").string(), "CMS_GENERATOR_SEAL_KEY_FILE");
+  REQUIRE(raw.has_value());
+  CHECK(*raw == "0123456789abcdef0123456789abcdef");
+  const auto base64 = cms::generate::read_seal_key_file(
+      write("b64", "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\n").string(),
+      "CMS_GENERATOR_SEAL_KEY_FILE");
+  REQUIRE(base64.has_value());
+  CHECK(base64->size() == 32);
+  CHECK(base64->front() == '\1');
+  const auto bad = cms::generate::read_seal_key_file(
+      write("bad", "short\n").string(), "CMS_GENERATOR_SEAL_KEY_FILE");
+  REQUIRE(!bad.has_value());
+  CHECK(bad.error().message.find("CMS_GENERATOR_SEAL_KEY_FILE") != std::string::npos);
+  const auto missing = cms::generate::read_seal_key_file((scratch / "absent").string(),
+                                                         "CMS_GENERATOR_SEAL_KEY_FILE");
+  REQUIRE(!missing.has_value());
+  CHECK(missing.error().message.find("CMS_GENERATOR_SEAL_KEY_FILE") != std::string::npos);
+}
+
 TEST_CASE("the generator transports refuse missing configuration and parse a NATS URL", "[transport]") {
   const auto bank = cms::generate::make_bank_client(cms::generate::ModelConfig{});
   REQUIRE(!bank.has_value());
-  CHECK(bank.error().message.find("CMSLEARN_BANK_ENDPOINT") != std::string::npos);
+  CHECK(bank.error().message.find("CMS_BANK_ENDPOINT") != std::string::npos);
 
   auto with_bank = cms::generate::ModelConfig{};
   with_bank.bank_endpoint = "https://bank:8443";
@@ -302,11 +350,11 @@ TEST_CASE("the generator transports refuse missing configuration and parse a NAT
 
   const auto control = cms::generate::make_control_client(cms::generate::ModelConfig{});
   REQUIRE(!control.has_value());
-  CHECK(control.error().message.find("CMSLEARN_CONTROL_ENDPOINT") != std::string::npos);
+  CHECK(control.error().message.find("CMS_CONTROL_ENDPOINT") != std::string::npos);
 
   const auto no_nats = cms::generate::make_generator_transport(cms::generate::ModelConfig{});
   REQUIRE(!no_nats.has_value());
-  CHECK(no_nats.error().message.find("CMSLEARN_NATS_URL") != std::string::npos);
+  CHECK(no_nats.error().message.find("CMS_NATS_URL") != std::string::npos);
 
   auto bad_url = cms::generate::ModelConfig{};
   bad_url.nats_url = "http://nats:4222";

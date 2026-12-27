@@ -1,6 +1,7 @@
 # The generation worker: its own process, its own database role, and the deployer's model configuration. The api
 # never links this, so the service cannot hold a model key even by accident (ADR 0028).
 find_package(CURL REQUIRED)
+find_package(OpenSSL REQUIRED)
 find_package(simdjson CONFIG REQUIRED)
 find_package(Drogon CONFIG REQUIRED)
 include(DrogonCompat)
@@ -13,7 +14,7 @@ add_library(cms_generate_model STATIC src/artefact.cpp src/bank.cpp src/brief.cp
                                    src/job_request.cpp src/judge.cpp src/judge_client.cpp src/limits.cpp
                                    src/model.cpp src/model_http.cpp src/oracle.cpp src/pipeline.cpp src/planner.cpp src/recorded.cpp src/sampler.cpp src/solution.cpp
                                    src/nats_socket.cpp src/nats_transport.cpp src/nats_wire.cpp
-                                   src/process_supervisor.cpp src/quota.cpp src/solution_proof.cpp src/solution_sink.cpp
+                                   src/process_supervisor.cpp src/quota.cpp src/seal_key.cpp src/solution_proof.cpp src/solution_sink.cpp
                                    src/sandbox.cpp
                                    src/specification.cpp
                                    src/specification_sink.cpp
@@ -28,7 +29,7 @@ if(NOT TARGET cms::rpc)
 endif()
 target_link_libraries(cms_generate_model PUBLIC cms::core cms::wave1_core cms::db cms::db_drogon cms::wave1_db cms::object_store cms::seal
                                      cms::rpc cms::proto
-                                     CURL::libcurl simdjson::simdjson)
+                                     CURL::libcurl simdjson::simdjson OpenSSL::SSL OpenSSL::Crypto)
 find_library(CMS_GENERATE_PGCOMMON NAMES pgcommon)
 find_library(CMS_GENERATE_PGPORT NAMES pgport)
 if(CMS_GENERATE_PGCOMMON AND CMS_GENERATE_PGPORT)

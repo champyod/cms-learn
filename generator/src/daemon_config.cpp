@@ -25,8 +25,20 @@ auto parse_size(std::string_view name, std::string_view text, std::size_t& into)
 }
 
 auto ready_file_from(const std::function<std::string(std::string_view)>& lookup) -> std::string {
-  const auto configured = lookup("CMSLEARN_GENERATOR_READY_FILE");
+  auto configured = lookup("CMS_GENERATOR_READY_FILE");
+  if (configured.empty()) {
+    configured = lookup("CMSLEARN_GENERATOR_READY_FILE");
+  }
   return configured.empty() ? std::string{DEFAULT_READY_FILE} : configured;
+}
+
+auto pick(const std::function<std::string(std::string_view)>& lookup, std::string_view variable,
+          std::string_view legacy) -> std::string {
+  auto value = lookup(variable);
+  if (value.empty() && !legacy.empty()) {
+    value = lookup(legacy);
+  }
+  return value;
 }
 
 }  // namespace
@@ -37,17 +49,17 @@ auto validate_worker_executable(std::string_view path) -> Result<void> {
   if (::stat(text.c_str(), &status) != 0) {
     return std::unexpected(Error::make(
         ErrorCode::invalid_argument,
-        "CMSLEARN_GENERATOR_WORKER \"" + text + "\" does not exist: " + std::strerror(errno)));
+        "CMS_GENERATOR_WORKER \"" + text + "\" does not exist: " + std::strerror(errno)));
   }
   if (!S_ISREG(status.st_mode)) {
     return std::unexpected(Error::make(
         ErrorCode::invalid_argument,
-        "CMSLEARN_GENERATOR_WORKER \"" + text + "\" is not a regular file"));
+        "CMS_GENERATOR_WORKER \"" + text + "\" is not a regular file"));
   }
   if (::access(text.c_str(), X_OK) != 0) {
     return std::unexpected(Error::make(
         ErrorCode::invalid_argument,
-        "CMSLEARN_GENERATOR_WORKER \"" + text + "\" is not executable: " + std::strerror(errno)));
+        "CMS_GENERATOR_WORKER \"" + text + "\" is not executable: " + std::strerror(errno)));
   }
   return {};
 }
@@ -62,31 +74,33 @@ auto read_daemon_config(const std::function<std::string(std::string_view)>& look
     }
     missing += name;
   };
-  config.worker_path = lookup("CMSLEARN_GENERATOR_WORKER");
+  config.worker_path = pick(lookup, "CMS_GENERATOR_WORKER", "CMSLEARN_GENERATOR_WORKER");
   if (config.worker_path.empty()) {
-    add_missing("CMSLEARN_GENERATOR_WORKER");
+    add_missing("CMS_GENERATOR_WORKER");
   }
-  const auto max_concurrent = lookup("CMSLEARN_GENERATOR_MAX_CONCURRENT_JOBS");
-  const auto max_org = lookup("CMSLEARN_GENERATOR_MAX_CONCURRENT_PER_ORG");
+  const auto max_concurrent =
+      pick(lookup, "CMS_GENERATOR_MAX_CONCURRENT_JOBS", "CMSLEARN_GENERATOR_MAX_CONCURRENT_JOBS");
+  const auto max_org =
+      pick(lookup, "CMS_GENERATOR_MAX_CONCURRENT_PER_ORG", "CMSLEARN_GENERATOR_MAX_CONCURRENT_PER_ORG");
   if (max_concurrent.empty()) {
-    add_missing("CMSLEARN_GENERATOR_MAX_CONCURRENT_JOBS");
+    add_missing("CMS_GENERATOR_MAX_CONCURRENT_JOBS");
   }
   if (max_org.empty()) {
-    add_missing("CMSLEARN_GENERATOR_MAX_CONCURRENT_PER_ORG");
+    add_missing("CMS_GENERATOR_MAX_CONCURRENT_PER_ORG");
   }
   if (!missing.empty()) {
     return std::unexpected(Error::make(ErrorCode::invalid_argument,
                                        "the generator daemon is missing its configuration: " + missing));
   }
-  if (!parse_size("CMSLEARN_GENERATOR_MAX_CONCURRENT_JOBS", max_concurrent, config.max_concurrent) ||
-      !parse_size("CMSLEARN_GENERATOR_MAX_CONCURRENT_PER_ORG", max_org, config.max_concurrent_per_org)) {
+  if (!parse_size("CMS_GENERATOR_MAX_CONCURRENT_JOBS", max_concurrent, config.max_concurrent) ||
+      !parse_size("CMS_GENERATOR_MAX_CONCURRENT_PER_ORG", max_org, config.max_concurrent_per_org)) {
     return std::unexpected(Error::make(ErrorCode::invalid_argument,
                                        "the generator daemon's quota limits must be whole numbers"));
   }
   if (config.max_concurrent == 0 || config.max_concurrent_per_org == 0) {
     return std::unexpected(Error::make(
         ErrorCode::invalid_argument,
-        "CMSLEARN_GENERATOR_MAX_CONCURRENT_JOBS and CMSLEARN_GENERATOR_MAX_CONCURRENT_PER_ORG must be positive "
+        "CMS_GENERATOR_MAX_CONCURRENT_JOBS and CMS_GENERATOR_MAX_CONCURRENT_PER_ORG must be positive "
         "whole numbers; zero is never unlimited"));
   }
   const auto max_budget = read_llm_budget_cap(lookup);
@@ -99,12 +113,12 @@ auto read_daemon_config(const std::function<std::string(std::string_view)>& look
     return std::unexpected(db_max.error());
   }
   config.db_max_connections = *db_max;
-  const auto grace = lookup("CMSLEARN_GENERATOR_CANCEL_GRACE_MS");
+  const auto grace = pick(lookup, "CMS_GENERATOR_CANCEL_GRACE_MS", "CMSLEARN_GENERATOR_CANCEL_GRACE_MS");
   if (!grace.empty()) {
     auto value = std::size_t{0};
-    if (!parse_size("CMSLEARN_GENERATOR_CANCEL_GRACE_MS", grace, value)) {
+    if (!parse_size("CMS_GENERATOR_CANCEL_GRACE_MS", grace, value)) {
       return std::unexpected(Error::make(ErrorCode::invalid_argument,
-                                         "CMSLEARN_GENERATOR_CANCEL_GRACE_MS must be a whole number"));
+                                         "CMS_GENERATOR_CANCEL_GRACE_MS must be a whole number"));
     }
     config.cancel_grace = std::chrono::milliseconds{value};
   }
