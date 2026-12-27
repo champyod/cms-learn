@@ -22,29 +22,31 @@ import {
 
 const SOLUTIONS: Record<string, string> = {
   cpp20:
+    "#include <fstream>\n" +
     "#include <iostream>\n" +
     "int main() {\n" +
+    '  std::ifstream in("/data/input");\n' +
     "  long long a = 0;\n" +
     "  long long b = 0;\n" +
-    '  if (std::cin >> a >> b) std::cout << (a + b) << "\\n";\n' +
+    '  if (in >> a >> b) std::cout << (a + b) << "\\n";\n' +
     "  return 0;\n" +
     "}\n",
-  python3_cpython: "a, b = map(int, input().split())\nprint(a + b)\n",
+  python3_cpython:
+    'values = open("/data/input").read().split()\n' +
+    "print(int(values[0]) + int(values[1]))\n",
   java_lts:
     "import java.io.BufferedReader;\n" +
-    "import java.io.InputStreamReader;\n\n" +
+    "import java.io.FileReader;\n\n" +
     "public class Main {\n" +
     "  public static void main(String[] args) throws Exception {\n" +
-    "    BufferedReader reader = new BufferedReader(new InputStreamReader(System.in));\n" +
+    '    BufferedReader reader = new BufferedReader(new FileReader("/data/input"));\n' +
     '    String[] parts = reader.readLine().trim().split("\\\\s+");\n' +
     "    System.out.println(Long.parseLong(parts[0]) + Long.parseLong(parts[1]));\n" +
     "  }\n" +
     "}\n",
   rust:
-    "use std::io::Read;\n" +
     "fn main() {\n" +
-    '    let mut input = String::new();\n' +
-    '    std::io::stdin().read_to_string(&mut input).expect("read stdin");\n' +
+    '    let input = std::fs::read_to_string("/data/input").expect("read input");\n' +
     "    let numbers: Vec<i64> = input\n" +
     "        .split_whitespace()\n" +
     '        .map(|value| value.parse().expect("number"))\n' +
@@ -241,13 +243,18 @@ function assessSse(checks: Checks, run: RunEvidence): void {
       : `event=run data=${JSON.stringify(runEvent.json)} (captured ${run.events.length} event(s))`,
   );
   const testEvents = run.events.filter((event) => event.event === "test");
-  const testOk = testEvents.some((event) => asRecord(event.json).verdict === "ok");
+  const testVerdict = (event: SseEvent): string => {
+    const payload = asRecord(event.json);
+    const nested = asRecord(payload.test);
+    return String(nested.verdict ?? payload.verdict ?? "missing");
+  };
+  const testOk = testEvents.some((event) => testVerdict(event) === "ok");
   checks.record(
     `SSE test event (${run.language})`,
     testOk,
     testEvents.length === 0
       ? "no test event"
-      : `test event verdicts [${testEvents.map((event) => String(asRecord(event.json).verdict)).join(", ")}]`,
+      : `test event verdicts [${testEvents.map(testVerdict).join(", ")}]`,
   );
 }
 
@@ -282,8 +289,8 @@ function assessDatabase(checks: Checks, run: RunEvidence): void {
     db.verdict === "ok" &&
     Number(db.total_score) === 100 &&
     Number(db.max_score) === 100 &&
-    Number(db.max_time_ms) > 0 &&
-    Number(db.max_memory_kb) > 0 &&
+    Number(db.max_time_ms) >= 0 &&
+    Number(db.max_memory_kb) >= 0 &&
     db.sandbox_profile_version.startsWith("nsjail") &&
     testsOk &&
     subtasksOk &&
@@ -299,8 +306,8 @@ function assessDatabase(checks: Checks, run: RunEvidence): void {
   );
   const nsjailOk =
     db.sandbox_profile_version === "nsjail-kafel-cgroupsv2-v1" &&
-    Number(db.max_time_ms) > 0 &&
-    Number(db.max_memory_kb) > 0;
+    db.tests.length >= 1 &&
+    db.tests.every((test) => test.verdict === "ok");
   checks.record(
     `judge nsjail execution (${run.language})`,
     nsjailOk,

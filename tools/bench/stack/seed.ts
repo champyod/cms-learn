@@ -152,7 +152,7 @@ function compileChecker(workDir: string): Uint8Array {
     "-w",
     "/work",
     "--entrypoint",
-    "/usr/bin/gcc",
+    "/usr/local/bin/gcc",
     image,
     "-static",
     "-O2",
@@ -248,7 +248,7 @@ INSERT INTO task_revisions (
 ) VALUES (
   ${slug}, ${TASK_VERSION}, 'platform_managed', 'original', 'batch', 'standard', 'draft',
   'pending', 'Wave 17 proof sum', 'Wave 17 proof sum', 800, ARRAY[${sqlText(TASK_TOPIC)}], 2000,
-  128, 256, 100, ARRAY[${TASK_LANGUAGES.map(sqlText).join(", ")}],
+  256, 512, 100, ARRAY[${TASK_LANGUAGES.map(sqlText).join(", ")}],
   '[]'::jsonb, '[]'::jsonb, ${sqlText(TASK_STATEMENT)}, ${sqlText(TASK_STATEMENT)}, '',
   ${bucketLiteral}, ${archiveKey}, ${sha}, ${archiveSize}, ${sqlText(contentHash)}
 )
