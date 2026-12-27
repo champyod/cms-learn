@@ -181,10 +181,11 @@ int main() {
       .key_path = g_cert_dir + "/srv.key",
       .ca_bundle_path = g_cert_dir + "/ca.crt",
       .refresh_interval_seconds = 30,
-      .allowed_peer_sans = {"cms-gateway"},
+      .allowed_peer_sans = {},
       .identity = "cms-classroom",
   };
   config.key_source = keys;
+  config.allowed_peer_sans = {"cms-gateway"};
   cms::rpc::RpcServer server{config};
   server.register_service(&service);
   auto started = server.start();
