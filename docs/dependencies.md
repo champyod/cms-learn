@@ -7,25 +7,29 @@ carries. A dependency that is not in this table is not allowed in the build.
 
 | Package | Version | Licence | Used for |
 |---|---|---|---|
-| drogon | **1.9.14** (overlay port) | MIT | HTTP server, routing, `orm::DbClient` Postgres pool, sessions |
+| drogon | **1.9.14** (overlay port; the service image builds it from the SHA-512-pinned tarball with `BUILD_ORM=ON`, `BUILD_POSTGRESQL=ON`, and the in-tree `vcpkg-ports/drogon/000{1,2,4}` patches) | MIT | HTTP server, routing, `orm::DbClient` Postgres pool, sessions |
 | trantor | **1.5.28** (source-pinned tarball, SHA-512 in `deploy/services/Dockerfile` and `tools/bench/supply-chain/install-source-deps.sh`) | BSD-2-Clause | event loop under Drogon for the gateway HTTP stack |
 | inja | baseline `ab9a05e7` | MIT | retired runtime template engine (ADR 0076); typed C++26 components render HTML |
-| simdjson | **5.1.0** (overlay port, `default-features: false`, `utf8-validation`) | Apache-2.0 | JSON parsing in the api's settings and manifest readers, and in the generator's candidate reader (`generator/src/candidate.cpp`) |
+| simdjson | **5.1.0** (overlay port, `default-features: false`, `utf8-validation`; the generator image also builds it from the SHA-512-pinned tarball in `deploy/services/Dockerfile`) | Apache-2.0 | JSON parsing in the api's settings and manifest readers, and in the generator's candidate reader (`generator/src/candidate.cpp`) |
 | libsodium | baseline `ab9a05e7` | ISC | envelope encryption for sealed secrets, SHA-256 source digests, signature checks in services |
 | spdlog | baseline `ab9a05e7` | MIT | structured logging — declared, not yet included by any source file |
 | tree-sitter | **0.26.9** (source-pinned tarball, SHA-512 in `deploy/services/Dockerfile`) | MIT | incremental AST parsing for the classroom similarity engine |
 | tree-sitter-c | **0.24.1** (source-pinned tarball, SHA-512 in `deploy/services/Dockerfile`) | MIT | C grammar linked by the classroom similarity engine |
-| nsjail | **3.4** (host prerequisite; not installed in the build runner) | Apache-2.0 | judge compile, run, checker, and interactor sandbox |
-| Kafel | bundled with nsjail **3.4** | Apache-2.0 | seccomp-BPF allowlists for judge sandbox profiles |
-| sqlpp23 | **0.70**, the version the pinned baseline resolves | BSD-2-Clause | compile-time-checked SQL; executed through the connector in `db/` |
+| nsjail | **3.4** (commit `079d70dda4aa1edd9512cfd25ff1e47e316dc355`, built from the SHA-512-pinned tarball in `deploy/services/Dockerfile` into `/usr/sbin/nsjail` in the judge and generator images) | Apache-2.0 | judge compile, run, checker, and interactor sandbox |
+| Kafel | bundled with nsjail **3.4** (commit `1af0975af45ca4404f357b9a4e1636f53a01bfd3`, linked into nsjail from a SHA-512-pinned tarball) | Apache-2.0 | seccomp-BPF allowlists for judge sandbox profiles |
+| sqlpp23 | **0.70** (vcpkg baseline version; the generator image also builds it from the SHA-512-pinned tarball in `deploy/services/Dockerfile`) | BSD-2-Clause | compile-time-checked SQL; executed through the connector in `db/` |
 | catch2 | baseline `ab9a05e7`, `tests` feature only | BSL-1.0 | core, db and judge tests |
-| aws-sdk-cpp | baseline `ab9a05e7`, `default-features: false`, `s3` feature only | Apache-2.0 | the one object-store client in `core/src/object_store.cpp`: `GetObject` to read, `PutObject` to write; nothing else in the tree speaks S3 |
+| aws-sdk-cpp | baseline `ab9a05e7`, `default-features: false`, `s3` feature only; the generator image builds **1.11.900** (tag `1.11.900`, commit `51167b10e1e8818efb5fd57be6f8ce09e4bcd79d`, `BUILD_DEPS=ON`, s3 only, static) | Apache-2.0 | the one object-store client in `core/src/object_store.cpp`: `GetObject` to read, `PutObject` to write; nothing else in the tree speaks S3 |
 | openssl | **3.6.5#2**, transitive — never named in any manifest | Apache-2.0 | TLS under `curl`, `libpq`, `trantor` (Drogon), `aws-c-cal`, `s2n` and `aws-sdk-cpp`. Its version is decided by the dependency graph, not by us |
 
 `aws-sdk-cpp` declares `dynamodb`, `kinesis` and `s3` as default features, so naming the port without
 `default-features: false` compiles three service SDKs to use one. The manifest turns the defaults off
 and enables `s3` alone; the dependency list and the version of each service are visible in
 `~/.local/share/vcpkg/ports/aws-sdk-cpp/vcpkg.json`.
+
+The generator image builds its own copies of the three generator libraries instead of resolving them
+through vcpkg: simdjson 5.1.0, sqlpp23 0.70, and AWS SDK for C++ 1.11.900 (s3 component only,
+static), each verified by SHA-512 or release-tag/commit in `deploy/services/Dockerfile`.
 
 Exact baseline versions are resolved at configure time by vcpkg and recorded in `vcpkg-lock` output;
 the two overlay ports are the ones that differ from the registry. The drogon overlay also carries one
@@ -54,12 +58,20 @@ are the trixie package versions recorded here and in `tools/bench/supply-chain/p
 | zlib1g-dev | 1:1.3.dfsg+really1.3.1-1+deb13u1 | Zlib | gzip and HTTP compression in Drogon and libcurl |
 | libsodium-dev | 1.0.18-1+deb13u1 | ISC | envelope encryption in auth and control, HMAC/SHA-256 and Ed25519 in submission |
 | libpq-dev | 17.12-0+deb13u1 | PostgreSQL | libpq client used by `db/` and the database-backed services |
+| python3 | 3.13.5-1 | PSF-2.0 | `python3_cpython` judge language runtime (and generator sandbox) |
+| pypy3 | 7.3.19+dfsg-2 (PyPy 7.3.19, Python 3.11.11) | MIT | `python3_pypy` judge language runtime |
+| openjdk-21-jdk-headless | 21.0.13.1+2-1~deb13u1 | GPL-2.0-only WITH Classpath-exception-2.0 | `java_lts` judge `javac`/`java` runtime (21.0.13.1) |
+| rustc | 1.85.1+dfsg1-1+deb13u1 | MIT OR Apache-2.0 | `rust` judge compiler |
 
 Trantor 1.5.28 and Drogon 1.9.14 are built from SHA-512-pinned tarballs in the image (the
-distribution Drogon 1.9.0 predates the SSE stream API the gateway uses). The LICENSE files of the four
-source-built dependencies (trantor, drogon, tree-sitter, tree-sitter-c) are installed under
-`/usr/local/share/doc/<name>/LICENSE` in the service image. CI builds the same four artifacts from the
-pinned tarballs through `tools/bench/supply-chain/install-source-deps.sh`.
+distribution Drogon 1.9.0 predates the SSE stream API the gateway uses); Drogon is built with
+`BUILD_ORM=ON` and `BUILD_POSTGRESQL=ON` and the in-tree `vcpkg-ports/drogon/000{1,2,4}` patches so
+the generator image can use its PostgreSQL pool. The judge/generator image also installs `bison`,
+`flex`, and `libnl-route-3-dev` as build inputs for nsjail 3.4. The LICENSE files of the source-built
+dependencies (trantor, drogon, tree-sitter, tree-sitter-c, nsjail, kafel, and in the generator image
+simdjson, sqlpp23, aws-sdk-cpp) are installed under `/usr/local/share/doc/<name>/LICENSE` in the
+service image. CI builds trantor, drogon, tree-sitter, and tree-sitter-c from the pinned tarballs
+through `tools/bench/supply-chain/install-source-deps.sh`.
 
 ### OpenSSL 4.x is deliberately not taken
 
@@ -214,7 +226,7 @@ part of the deployment. Grafana moved under the mutually exclusive `obs-lean` pr
 
 | Tool | Version | Licence | Used for |
 |---|---|---|---|
-| gcc / g++ | **16.2.0**, from `gcc:16.2.0-trixie`, digest `gcc@sha256:07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb` | GPL-3.0-or-later WITH GCC-exception-3.1 | every C++ translation unit: the workspace build, the gate and the service images |
+| gcc / g++ | **16.2.0**, from `gcc:16.2.0-trixie`, digest `gcc@sha256:07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb` | GPL-3.0-or-later WITH GCC-exception-3.1 | every C++ translation unit: the workspace build, the gate, the service images, and the judge/generator sandbox compilers |
 | pgschema | 1.13.4 | Apache-2.0 | schema plan and apply |
 | ccache | 4.11.3 | GPL-3.0 | compiler cache for the falsification harness |
 | isolate | v2.7 | GPL-2.0 | sandbox |

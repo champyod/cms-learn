@@ -44,12 +44,15 @@ classroom similarity engine uses; the C grammar is installed as
 source-built dependencies are installed under `/usr/local/share/doc/<name>/LICENSE`.
 `tools/check-deploy.sh` asserts the Dockerfile maps every service to its real target.
 
-The judge image builds pinned nsjail 3.4 (`079d70dda4aa1edd9512cfd25ff1e47e316dc355`) with Kafel
-(`1af0975af45ca4404f357b9a4e1636f53a01bfd3`) at `/usr/sbin/nsjail`, with C/C++ (gcc/g++), Python 3,
-PyPy 3, OpenJDK 21 (`javac`/`java`), and Rust toolchains on PATH for the language manifest. The
-generator image builds both `cms_generate_daemon` (installed as `/usr/local/bin/cms_generator`) and
-`cms_generate` (installed as `/usr/local/bin/cms_generate`) and installs the content tree at
-`/usr/local/share/cms-learn/content`.
+The judge image builds pinned nsjail 3.4 (`079d70dda4aa1edd9512cfd25ff1e47e316dc355`) with Kafel 3.4
+(`1af0975af45ca4404f357b9a4e1636f53a01bfd3`) at `/usr/sbin/nsjail`, and ships the judge/generator
+runtimes on PATH: gcc/g++ 16.2.0 (base image), `python3` 3.13.5-1, `pypy3` 7.3.19+dfsg-2 (PyPy
+7.3.19, Python 3.11.11), `openjdk-21-jdk-headless` 21.0.13.1+2-1~deb13u1 (`javac`/`java`
+21.0.13.1), and `rustc` 1.85.1+dfsg1-1+deb13u1. The generator image builds both `cms_generate_daemon`
+(installed as `/usr/local/bin/cms_generator`) and `cms_generate` (installed as
+`/usr/local/bin/cms_generate`), installs the content tree at `/usr/local/share/cms-learn/content`,
+and adds simdjson 5.1.0, sqlpp23 0.70, AWS SDK for C++ 1.11.900 (s3 only, static), and Drogon 1.9.14
+with `BUILD_ORM=ON`/`BUILD_POSTGRESQL=ON` and the in-tree `000{1,2,4}` patches.
 
 The five gRPC services, the gateway, the judge, and the generator share the mTLS certificate
 variables in the compose `x-otel-env` anchor and the identity `cms-<service>` from
@@ -100,7 +103,8 @@ comes from the mounted secret). Compose sets `CMSLEARN_S3_ENDPOINT=http://garage
 `CMSLEARN_S3_REGION=us-east-1`, `CMSLEARN_S3_BUCKET=${GARAGE_BUCKET:-cms-learn}`,
 `CMSLEARN_S3_ACCESS_KEY_ID`/`CMSLEARN_S3_SECRET_ACCESS_KEY`,
 `CMSLEARN_CONTENT_ROOT=/usr/local/share/cms-learn/content`, `CMSLEARN_COMMIT` from
-`GENERATOR_COMMIT`, `CMSLEARN_SEAL_KEY` from `GENERATOR_SEAL_KEY` (exactly 32 bytes),
+`GENERATOR_COMMIT`, `CMSLEARN_SEAL_KEY` from `GENERATOR_SEAL_KEY` (exactly 32 raw bytes; 64 hexadecimal
+characters are rejected),
 `CMSLEARN_GENERATOR_WORKER=/usr/local/bin/cms_generate`,
 `CMSLEARN_GENERATOR_MAX_CONCURRENT_JOBS` (default 2),
 `CMSLEARN_GENERATOR_MAX_CONCURRENT_PER_ORG` (default 1),
@@ -115,8 +119,11 @@ opens and both durable subscriptions are ready; compose healthchecks it with
 `garage`, `auth`, `bank`, `control`, and `step-ca-issuer` healthy and mounts a 64 MiB writable `/tmp`
 tmpfs for the worker sandbox.
 
+`cms_generate --check` validates the worker configuration: it exits 0 with a valid 32-byte seal key
+and exits 2 naming every missing key.
+
 Generator operator `.env` keys are in `deploy/.env.example` (`GENERATOR_COMMIT=local`,
-`GENERATOR_SEAL_KEY=` with exactly 32 bytes, `GENERATOR_MAX_CONCURRENT_JOBS=2`,
+`GENERATOR_SEAL_KEY=` with exactly 32 raw bytes and not 64 hex characters, `GENERATOR_MAX_CONCURRENT_JOBS=2`,
 `GENERATOR_MAX_CONCURRENT_PER_ORG=1`, `GENERATOR_MAX_LLM_CALLS_PER_ORG=100`,
 `GENERATOR_DB_MAX_CONNECTIONS=8`). The generator operator keys are `GENERATOR_COMMIT` and `GENERATOR_SEAL_KEY` in `deploy/.env`; never commit them.
 
