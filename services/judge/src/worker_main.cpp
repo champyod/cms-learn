@@ -1,10 +1,15 @@
 #include <cms/judge/archive.hpp>
+#include <cms/judge/nats_runtime.hpp>
+#include <cms/judge/runtime_config.hpp>
+#include <cms/judge/s3_bundle.hpp>
 #include <cms/judge/worker.hpp>
 
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -12,6 +17,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -28,6 +34,9 @@ using cms::judge::nsjail::NsjailExecutorConfig;
 using cms::judge::nsjail::PublishedEvent;
 using cms::judge::nsjail::StreamMessage;
 using cms::judge::nsjail::WorkerRunSummary;
+using cms::judge::runtime::JetStreamJobStream;
+using cms::judge::runtime::JudgeJobConsumerOptions;
+using cms::judge::runtime::NatsEventPublisher;
 
 constexpr std::string_view HEX_DIGITS = "0123456789abcdef";
 
@@ -191,6 +200,7 @@ class FileEventPublisher : public EventPublisher {
 };
 
 struct Arguments {
+  std::string mode{"file"};
   std::string nsjail_path;
   std::string cgroup_root;
   std::string scratch_root;
@@ -209,7 +219,9 @@ auto parse_arguments(int argc, char** argv) -> cms::Result<Arguments> {
   };
   for (int index = 1; index < argc; ++index) {
     const auto flag = std::string_view{argv[index]};
-    if (flag == "--nsjail") {
+    if (flag == "--mode") {
+      args.mode = std::string{value_of(index++)};
+    } else if (flag == "--nsjail") {
       args.nsjail_path = std::string{value_of(index++)};
     } else if (flag == "--cgroup-root") {
       args.cgroup_root = std::string{value_of(index++)};
@@ -234,24 +246,29 @@ auto parse_arguments(int argc, char** argv) -> cms::Result<Arguments> {
       problems.emplace_back("unknown flag " + std::string{flag});
     }
   }
-  for (const auto& [name, value] : std::array<std::pair<const char*, const std::string*>, 7>{{
-           {"--nsjail", &args.nsjail_path},
-           {"--cgroup-root", &args.cgroup_root},
-           {"--scratch-root", &args.scratch_root},
-           {"--deploy-dir", &args.deploy_dir},
-           {"--jobs-file", &args.jobs_file},
-           {"--bundles-dir", &args.bundles_dir},
-           {"--events-file", &args.events_file},
-       }}) {
-    if (value->empty()) {
-      problems.emplace_back(std::string{name} + " is required");
+  if (args.mode != "file" && args.mode != "nats") {
+    problems.emplace_back("--mode must be file or nats");
+  }
+  if (args.mode == "file") {
+    for (const auto& [name, value] : std::array<std::pair<const char*, const std::string*>, 7>{{
+             {"--nsjail", &args.nsjail_path},
+             {"--cgroup-root", &args.cgroup_root},
+             {"--scratch-root", &args.scratch_root},
+             {"--deploy-dir", &args.deploy_dir},
+             {"--jobs-file", &args.jobs_file},
+             {"--bundles-dir", &args.bundles_dir},
+             {"--events-file", &args.events_file},
+         }}) {
+      if (value->empty()) {
+        problems.emplace_back(std::string{name} + " is required");
+      }
+    }
+    if (args.ack_wait_ms == 0) {
+      problems.emplace_back("--ack-wait-ms is required");
     }
   }
-  if (args.ack_wait_ms == 0) {
-    problems.emplace_back("--ack-wait-ms is required");
-  }
   if (!problems.empty()) {
-    auto message = std::string{"cms_judge_worker: "};
+    auto message = std::string{};
     for (std::size_t index = 0; index < problems.size(); ++index) {
       if (index > 0) {
         message += "; ";
@@ -263,28 +280,24 @@ auto parse_arguments(int argc, char** argv) -> cms::Result<Arguments> {
   return args;
 }
 
-auto run_worker(int argc, char** argv) -> cms::Result<std::size_t> {
-  auto args = parse_arguments(argc, argv);
-  if (!args.has_value()) {
-    return std::unexpected(args.error());
-  }
+auto run_file_worker(const Arguments& args) -> cms::Result<std::size_t> {
   auto config = cms::judge::nsjail::load_worker_config(
-      args->scratch_root, args->deploy_dir, args->ack_wait_ms * 1'000'000LL);
+      args.scratch_root, args.deploy_dir, args.ack_wait_ms * 1'000'000LL);
   if (!config.has_value()) {
     return std::unexpected(config.error());
   }
   auto executor = NsjailExecutor::create(NsjailExecutorConfig{
-      .nsjail_path = args->nsjail_path,
-      .cgroup_root = args->cgroup_root,
-      .config_directory = std::filesystem::path{args->scratch_root} / "config",
+      .nsjail_path = args.nsjail_path,
+      .cgroup_root = args.cgroup_root,
+      .config_directory = std::filesystem::path{args.scratch_root} / "config",
       .cgroup_cpu_percent = 100,
   });
   if (!executor.has_value()) {
     return std::unexpected(executor.error());
   }
-  auto stream = FileMessageStream{args->jobs_file};
-  auto bundles = DirectoryBundleReader{args->bundles_dir};
-  auto events = FileEventPublisher{args->events_file};
+  auto stream = FileMessageStream{args.jobs_file};
+  auto bundles = DirectoryBundleReader{args.bundles_dir};
+  auto events = FileEventPublisher{args.events_file};
   auto worker = JudgeWorker{std::move(*config), stream, bundles, *executor, events};
   auto handled = std::size_t{0};
   while (true) {
@@ -300,6 +313,74 @@ auto run_worker(int argc, char** argv) -> cms::Result<std::size_t> {
   return handled;
 }
 
+void run_nats_job_loop(JudgeWorker& worker, JetStreamJobStream& stream) {
+  while (true) {
+    auto message = stream.next_message();
+    if (!message.has_value()) {
+      std::fprintf(stderr, "cms_judge_worker: nats pull failed: %s\n",
+                   message.error().message.c_str());
+      std::this_thread::sleep_for(std::chrono::milliseconds(250));
+      continue;
+    }
+    if (!message->has_value()) {
+      continue;
+    }
+    auto summary = worker.process_message(**message);
+    if (!summary.has_value()) {
+      std::fprintf(stderr, "cms_judge_worker: job processing failed: %s\n",
+                   summary.error().message.c_str());
+      if (auto nacked = stream.negative_acknowledge((*message)->ack_token); !nacked.has_value()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+      }
+      continue;
+    }
+    std::cout << "cms_judge_worker: job " << summary->job_id << " published "
+              << summary->events_published << " event(s)\n"
+              << std::flush;
+  }
+}
+
+auto run_nats_worker() -> cms::Result<void> {
+  auto ready_override = cms::judge::runtime::process_environment("CMS_JUDGE_READY_FILE");
+  cms::judge::runtime::remove_ready_file(
+      ready_override.empty() ? std::string{cms::judge::runtime::DEFAULT_READY_FILE}
+                             : ready_override);
+  auto config = cms::judge::runtime::load_runtime_config(
+      cms::judge::runtime::process_environment);
+  if (!config.has_value()) {
+    return std::unexpected(config.error());
+  }
+  auto& mode = config->nats_mode;
+  auto executor = NsjailExecutor::create(NsjailExecutorConfig{
+      .nsjail_path = mode.nsjail_path,
+      .cgroup_root = mode.cgroup_root,
+      .config_directory = (std::filesystem::path{mode.scratch_root} / "config").string(),
+      .cgroup_cpu_percent = 100,
+  });
+  if (!executor.has_value()) {
+    return std::unexpected(executor.error());
+  }
+  auto stream = JetStreamJobStream{
+      mode.nats, JudgeJobConsumerOptions{.ack_wait_ms = mode.ack_wait_ms}};
+  auto publisher = NatsEventPublisher{mode.nats};
+  if (auto connected = stream.connect(); !connected.has_value()) {
+    return std::unexpected(cms::Error::make(
+        connected.error().code, "NATS consumer is not ready: " + connected.error().message));
+  }
+  if (auto connected = publisher.connect(); !connected.has_value()) {
+    return std::unexpected(cms::Error::make(
+        connected.error().code, "NATS event publisher is not ready: " + connected.error().message));
+  }
+  if (auto ready = cms::judge::runtime::write_ready_file(mode.ready_file); !ready.has_value()) {
+    return std::unexpected(ready.error());
+  }
+  std::cout << "cms_judge_worker: ready (mode=nats)\n" << std::flush;
+  auto bundles = cms::judge::runtime::S3BundleReader{mode.s3};
+  auto worker = JudgeWorker{std::move(config->worker), stream, bundles, *executor, publisher};
+  run_nats_job_loop(worker, stream);
+  return {};
+}
+
 }  // namespace
 
 auto main(int argc, char** argv) -> int {
@@ -307,7 +388,20 @@ auto main(int argc, char** argv) -> int {
     std::cerr << "cms_judge_worker: libsodium failed to initialize\n";
     return 1;
   }
-  auto handled = run_worker(argc, argv);
+  auto args = parse_arguments(argc, argv);
+  if (!args.has_value()) {
+    std::cerr << "cms_judge_worker: " << args.error().message << '\n';
+    return 1;
+  }
+  if (args->mode == "nats") {
+    auto ran = run_nats_worker();
+    if (!ran.has_value()) {
+      std::cerr << "cms_judge_worker: " << ran.error().message << '\n';
+      return 1;
+    }
+    return 0;
+  }
+  auto handled = run_file_worker(*args);
   if (!handled.has_value()) {
     std::cerr << "cms_judge_worker: " << handled.error().message << '\n';
     return 1;

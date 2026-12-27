@@ -220,7 +220,7 @@ auto make_event_header(const wire::JudgeJob& job, const wire::JudgeEvent& event)
     request_id = "cms-judge-worker";
   }
   if (traceparent.empty()) {
-    traceparent = "00-00000000000000000000000000000000-0000000000000000-01";
+    traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
   }
   const auto headers = cms::bus::build_wire_headers(cms::bus::MessageHeaders{
       .msg_id = job.job_id + ":" + std::to_string(event.event_seq),
