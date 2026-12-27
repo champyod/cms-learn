@@ -53,7 +53,7 @@ tool and is not counted.
 | `tools/check-db.sh` | shell | 111 | assertion | gate — `db/include/cms/db/tables.hpp` is byte-identical to a fresh render |
 | `tools/check-deploy.sh` | shell | 1783 | assertion | gate — compose exposure, isolation, pinning, endpoint/env/health contract, Caddyfile, Prometheus |
 | `tools/check-first-run.sh` | shell | 319 | assertion | gate — the first run's order, refusals and idempotence, with stubbed docker and curl |
-| `tools/check-identity.sh` | shell | 201 | assertion | gate — a tracked file names no machine and carries no real address; the documentation ranges pass and the plant runs inside the gate |
+| `tools/check-identity.sh` | shell | 230 | assertion | gate — a tracked file names no machine and carries no real address; the documentation ranges and version tokens pass and the plant runs inside the gate |
 | `tools/check-generator.sh` | shell | 72 | assertion | gate — a generated draft is the shape the loader reads, and two runs are identical |
 | `tools/check-island-fallback.sh` | shell | 44 | assertion | gate — the submission form posts without the editor island |
 | `tools/check-isolation.sh` | shell | 65 | assertion | gate — a fork bomb is contained by the sandbox and the box is torn down |
@@ -189,7 +189,7 @@ nothing, and `check-unseen-task.sh` drops `progress_account_task_idx` and requir
 
 Two gates have no falsification at all, in a script or in the file:
 
-`check-identity.sh` plants a real address, a masking placeholder and an identity term and requires the detector to refuse each one.
+`check-identity.sh` plants a real address, a masking placeholder and an identity term, requires the detector to refuse each one, and proves version strings pass while private hosts and an address beside a version still fail.
 | Gate | Script |
 |---|---|
 | `check:catalogue` | `tools/render-catalogue.ts --check` |
