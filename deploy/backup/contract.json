@@ -1,9 +1,11 @@
 {
-  "schema_version": 1,
-  "description": "Backup and PITR contract (ADR 0085, backend-spec section 8).",
+  "schema_version": 2,
+  "description": "Backup and PITR contract (ADR 0085, ADR 0090, backend-spec section 8).",
   "postgres": {
     "archive_mode": "on",
     "archive_timeout_seconds": 300,
+    "local_wal_spool": true,
+    "wal_mirror_interval_seconds": 180,
     "rpo_seconds": 300,
     "rto_seconds": 1800,
     "pitr_retention_days": 30,
@@ -13,6 +15,7 @@
   },
   "garage": {
     "snapshot_before_postgres_basebackup": true,
+    "restic_interval_seconds": 1200,
     "tool": "restic",
     "repository_password_location": "backup-host-secret-file",
     "offsite_credentials": "append-only",
@@ -22,6 +25,7 @@
   "restore_drill": {
     "isolated_verifier_host": true,
     "operator_unlocked_offline_key": true,
+    "offsite_first": true,
     "logical_databases": [
       "cms_auth",
       "cms_control",

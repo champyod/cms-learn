@@ -1,22 +1,20 @@
 #!/bin/sh
-# Per-service mTLS leaf certificate issuance and renewal loop.
+# Rootless per-service mTLS leaf certificate issuance and renewal loop (ADR 0087).
 #
-# Each of the eight services gets its own certificate volume at /certs/<service>, with its own
-# identity (cms-<service>) issued by the cms-services JWK provisioner at 24h. Certificates are
-# renewed every 12h (half the 24h TTL) and replaced atomically; services reload them through
-# grpc++ FileWatcherCertificateProvider from their read-only mount.
+# Runs as uid/gid 10001:10001 with zero capabilities and mounts ONLY the public root_ca.crt
+# (never step-ca-data). Each leaf pair is written to a fresh version directory and activated with
+# a single atomic symlink swap (mv -Tf), eliminating torn cert/key reads during renewal.
 set -eu
 
 CA_URL="${STEP_CA_URL:-https://step-ca:9000}"
-CA_ROOT="${STEP_CA_ROOT:-/home/step/certs/root_ca.crt}"
+CA_ROOT="${STEP_CA_ROOT:-/certs-root/root_ca.crt}"
 PROVISIONER="${STEP_CA_PROVISIONER:-cms-services}"
 PROVISIONER_PASSWORD_FILE="${PROVISIONER_PASSWORD_FILE:-/run/secrets/step_ca_provisioner_password}"
 RENEW_INTERVAL_SECONDS="${ISSUE_RENEW_INTERVAL_SECONDS:-43200}"
-SERVICE_UID="${SERVICE_UID:-10001}"
-SERVICE_GID="${SERVICE_GID:-10001}"
 CERT_ROOT="${CERT_ROOT:-/certs}"
 
 SERVICES="gateway auth control bank classroom submission judge generator"
+INFRA_SERVICES="database nats valkey garage-tls backup stack-init"
 
 wait_for_ca() {
   printf 'step-ca-issuer: waiting for %s\n' "$CA_URL"
@@ -26,34 +24,66 @@ wait_for_ca() {
 }
 
 issue_one() {
-  local service="$1" dir="${CERT_ROOT}/$1" identity="cms-$1" tmp
-  mkdir -p "$dir"
-  tmp="${dir}/new"
-  rm -f "$tmp"
-  mkdir -p "$tmp"
-  step ca certificate "$identity" "${tmp}/tls.crt" "${tmp}/tls.key" \
-    --ca-url "$CA_URL" \
-    --root "$CA_ROOT" \
-    --provisioner "$PROVISIONER" \
-    --provisioner-password-file "$PROVISIONER_PASSWORD_FILE" \
-    --not-after 24h \
-    --force
-  cp "$CA_ROOT" "${tmp}/ca.crt"
-  chmod 0644 "${tmp}/tls.crt" "${tmp}/ca.crt"
-  chmod 0600 "${tmp}/tls.key"
-  chown -R "${SERVICE_UID}:${SERVICE_GID}" "$dir"
-  mv "${tmp}/tls.crt" "${dir}/tls.crt"
-  mv "${tmp}/tls.key" "${dir}/tls.key"
-  mv "${tmp}/ca.crt" "${dir}/ca.crt"
-  rmdir "$tmp"
-  printf 'step-ca-issuer: issued %s for %s (24h TTL)\n' "$identity" "$service"
+  local service="$1" identity="$2" extra_san="${3:-}" dir versions_dir stamp ver_dir prev_target
+  dir="${CERT_ROOT}/${service}"
+  versions_dir="${dir}/versions"
+  stamp="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+  ver_dir="${versions_dir}/${stamp}"
+  mkdir -p "$ver_dir"
+
+  if [ -n "$extra_san" ]; then
+    step ca certificate "$identity" "${ver_dir}/tls.crt" "${ver_dir}/tls.key" \
+      --san "$identity" \
+      --san "$extra_san" \
+      --ca-url "$CA_URL" \
+      --root "$CA_ROOT" \
+      --provisioner "$PROVISIONER" \
+      --provisioner-password-file "$PROVISIONER_PASSWORD_FILE" \
+      --not-after 24h \
+      --force
+  else
+    step ca certificate "$identity" "${ver_dir}/tls.crt" "${ver_dir}/tls.key" \
+      --ca-url "$CA_URL" \
+      --root "$CA_ROOT" \
+      --provisioner "$PROVISIONER" \
+      --provisioner-password-file "$PROVISIONER_PASSWORD_FILE" \
+      --not-after 24h \
+      --force
+  fi
+
+  cp "$CA_ROOT" "${ver_dir}/ca.crt"
+  chmod 0644 "${ver_dir}/tls.crt" "${ver_dir}/ca.crt"
+  chmod 0640 "${ver_dir}/tls.key"
+  chmod 0755 "$dir" "$versions_dir" "$ver_dir"
+
+  prev_target=""
+  if [ -L "${dir}/current" ]; then
+    prev_target="$(readlink "${dir}/current" || true)"
+  fi
+
+  ln -sfn "versions/${stamp}" "${dir}/current.next"
+  mv -Tf "${dir}/current.next" "${dir}/current"
+
+  # Prune old versions, retaining only the active generation and its immediate predecessor.
+  for old in "${versions_dir}"/*; do
+    [ -d "$old" ] || continue
+    rel="versions/$(basename "$old")"
+    if [ "$rel" != "versions/${stamp}" ] && [ "$rel" != "$prev_target" ]; then
+      rm -rf "$old"
+    fi
+  done
+
+  printf 'step-ca-issuer: issued %s for %s (24h TTL, atomic symlink swap)\n' "$identity" "$service"
 }
 
 wait_for_ca
 while true; do
   for service in $SERVICES; do
-    # A failed issuance aborts the pass loudly; no cycle silently hides a missing or root-owned key.
-    issue_one "$service"
+    # A failed issuance aborts the pass loudly; no cycle silently hides a missing or bad key.
+    issue_one "$service" "cms-${service}"
+  done
+  for service in $INFRA_SERVICES; do
+    issue_one "$service" "$service" "127.0.0.1"
   done
   if [ "${ISSUE_ONCE:-0}" = "1" ]; then
     printf 'step-ca-issuer: single pass complete\n'
