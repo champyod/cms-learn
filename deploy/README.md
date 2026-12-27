@@ -14,7 +14,7 @@ manifest hash check); the falsification cases in `tools/falsify/cases/deploy.ts`
 | `proxy` | built from `deploy/proxy` (Caddy 2.11.7 + CrowdSec bouncer + appsec + rate limit) | TLS 1.3, CSP/HSTS, CrowdSec bouncer + AppSec |
 | `crowdsec` | `crowdsecurity/crowdsec:v1.8.2` | LAPI, inline `crowdsecurity/appsec-virtual-patching` on 7422 |
 | `step-ca` | `smallstep/step-ca:0.29.0` (runs as USER step in /home/step) | runtime-initialized CA, 24h leaf claims |
-| `step-ca-issuer` | `smallstep/step-ca:0.29.0` (adds CHOWN) | per-service leaf issuance every 12h |
+| `step-ca-issuer` | `smallstep/step-ca:0.29.0` (adds CHOWN, DAC_OVERRIDE, FOWNER) | per-service leaf issuance every 12h |
 | `garage` | `dxflrs/garage:v2.1.0` | S3 object store on 3900, v2 replication/consistency config |
 | `valkey` | `valkey/valkey:9.0.3` | shared read cache, `allkeys-lfu`, ACL file |
 | `nats` | `nats:2.12.2-alpine` | JetStream over the 7 streams in `nats/streams.json` |
@@ -26,6 +26,10 @@ manifest hash check); the falsification cases in `tools/falsify/cases/deploy.ts`
 | `auth`, `control`, `bank`, `classroom`, `submission` | built from `deploy/services` with `SERVICE=<name>` | real CMake executable targets (gRPC over mTLS) |
 | obs-lean | `victoriametrics:v1.130.0`, `victoria-logs:v1.35.0`, `victoria-traces:v0.9.0`, `grafana:13.3.0`, `otel-collector-lean` | <= 2.5 GiB RAM, 14d logs/traces, 30d metrics |
 | obs-apm | `signoz:v0.144.0`, `clickhouse-server:25.8`, `signoz-otel-collector:v0.144.0`, `signoz-schema-migrator:v0.144.0`, `signoz-retention`, `otel-collector-apm` | <= 8 GiB RAM, 14d logs/traces, 30d metrics |
+
+Valkey's image entrypoint starts as root to chown its data directory and drops to the `valkey` user
+with `setpriv`; with `read_only: true` and `cap_drop: ALL`, compose returns only `SETUID`, `SETGID`,
+and `CHOWN` so that drop works.
 
 ### Service buildability (honest state)
 
@@ -93,7 +97,9 @@ Compose sets `CMS_NATS_URL=nats://nats:4222`, `CMS_S3_ENDPOINT=http://garage:390
 `cgroup: host`, drops the retired isolate tmpfs (`/tmp` is a 64 MiB writable tmpfs for nsjail), and
 runs as `user: "0:0"` inside the container because nsjail creates cgroups under the host-owned cgroup
 root. Its healthcheck is `test -f /run/cmslearn/judge-ready`, written after config, manifest, nsjail,
-cgroup root, S3, NATS, and consumer readiness; the marker is removed at startup.
+cgroup root, S3, NATS, and consumer readiness; the marker is removed at startup. Judge returns the
+sandbox capabilities `SYS_ADMIN`, `SYS_CHROOT`, `SETUID`, `SETGID`, `CHOWN`, `DAC_OVERRIDE`, `FOWNER`,
+`NET_ADMIN`, and `SETFCAP` (the last for nsjail's uid_map write under `unshare -Ur`).
 
 ## Generator runtime
 
@@ -198,8 +204,9 @@ with DNS names `step-ca` and `127.0.0.1` (so the local healthcheck verifies), up
 `cms-services` provisioner claims directly in the local config with
 `step ca provisioner update ... --ca-config /home/step/config/ca.json --x509-min-dur 5m
 --x509-default-dur 24h --x509-max-dur 24h` (no admin API call, no nonexistent flags), then starts
-`step-ca`. `step-ca-issuer` waits for health, adds only `cap_add: [CHOWN]` so it can chown leaves to
-uid 10001, issues each service's leaf with `step ca certificate ... --not-after 24h`, writes it to
+`step-ca`. `step-ca-issuer` waits for health and adds only `cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]`:
+root under `cap_drop: ALL` needs `DAC_OVERRIDE` to read step's 0600 CA files, and `CHOWN`/`FOWNER`
+own the issued leaves. It issues each service's leaf with `step ca certificate ... --not-after 24h`, writes it to
 that service's own volume (`step-ca-cert-<service>`), and repeats every 12h. A failed issuance
 aborts the pass loudly (no masked `|| printf`); the gate smoke runs the script as root in a
 container with `SERVICE_UID=10001` and proves `tls.key` is owned `10001:10001` and readable by that
@@ -213,8 +220,17 @@ uid. Each service mounts only its own volume read-only at `/var/lib/cms-learn/tl
 (Garage v2.1.0 rejects the legacy `replication_mode`), declares `root_domain` in both `[s3_api]` and
 `[s3_web]`, and points `rpc_secret_file` / `admin_token_file` at `/run/garage-secrets/`. The Garage
 image has no shell, so compose bind-mounts the host secret files (`./secrets/garage.rpc`,
-`./secrets/garage.admin`, chmod 600) directly to those paths; compose secret mounts are 0444 and
-Garage refuses world-readable secret files. Keep every file under `deploy/secrets/` at mode 600.
+`./secrets/garage.admin`) directly to those paths; the image has no `USER`, so compose runs it as
+`user: "1001:1001"` and sets `GARAGE_ALLOW_WORLD_READABLE_SECRETS=true`. Keep those two at mode 0600
+owned by `1001:1001` (the recommended recipe; 0644 also boots with the switch). The three Garage
+named volumes must be writable by uid 1001; on a fresh install chown the volume directories to
+`1001:1001` before starting Garage (an existing cluster already has them owned by 1001). Every other file
+under `deploy/secrets/` is a compose file secret bind-mounted with its host mode, so it must be mode
+0644 or owned by the uid that reads it inside the container (see "Secret file permissions"). For the
+same reason the Garage healthcheck is an exec probe, not `CMD-SHELL`:
+`["CMD", "/garage", "-c", "/etc/garage/garage.toml", "status"]` (a `CMD-SHELL` probe fails with
+`/bin/sh: no such file or directory`). `garage status` exits 0 while the node reports healthy and
+non-zero when no Garage server answers.
 
 `metadata_snapshots_dir = "/var/lib/garage/snapshots"` places `garage meta snapshot` output on its
 own writable `garage-snapshots` volume (mounted read-write in `garage`, read-only in `backup`), so
@@ -235,7 +251,7 @@ image snapshots `data`, `meta`, and `snapshots`, and the restore drill verifies 
   hold `secrets/walg_pg_public_key.asc`; the private key never appears in compose, a mounted secret,
   or the production scripts.
 - **Restic custody (honest boundary)**: restic encrypts client-side, so the backup container holds
-  the repository password in `secrets/restic.password` (0600, gitignored), and uses a separate
+  the repository password in `secrets/restic.password` (0644, gitignored), and uses a separate
   append-only offsite S3 credential (`secrets/offsite.s3.access_key_id` and
   `secrets/offsite.s3.secret_access_key`), never the Garage keys. The offsite credential must have
   no delete/list-admin rights. `restic-garage.sh` only runs `restic backup` of Garage `data` and
@@ -277,22 +293,48 @@ image snapshots `data`, `meta`, and `snapshots`, and the restore drill verifies 
 | `deploy/secrets/<service>.pgpass` | one libpq password file per database-backed service (`control.pgpass` carries both `cms_control_app` and `cms_control_audit_writer` lines) |
 | `deploy/secrets/roles/<role>.password` | one file per role for `db-bootstrap` (`roles.sql`): `auth_migrator`, `auth_app`, `control_migrator`, `control_app`, `control_audit_writer`, `bank_migrator`, `bank_app`, `classroom_migrator`, `classroom_app`, `submission_migrator`, `submission_app`, `generator_migrator`, `generator_app` (13 files) |
 | `deploy/secrets/owner.pgpass` | PostgreSQL owner password for backup/bootstrap/restore |
-| `deploy/secrets/seal_master_key` | master key material for the auth/control envelope sealer (mode 600) |
-| `deploy/secrets/audit_checkpoint_signing_key` | Ed25519 key material for control audit checkpoint signatures (mode 600) |
+| `deploy/secrets/seal_master_key` | master key material for the auth/control envelope sealer |
+| `deploy/secrets/audit_checkpoint_signing_key` | Ed25519 key material for control audit checkpoint signatures |
 | `deploy/secrets/walg_pg_public_key.asc` | PGP **public** key for WAL-G |
 | `deploy/secrets/restic.password` | restic repository password (backup-host secret) |
 | `deploy/secrets/offsite.s3.access_key_id`, `offsite.s3.secret_access_key` | append-only offsite restic credentials |
 | `deploy/secrets/step_ca.password`, `step_ca_provisioner.password` | step-ca CA + provisioner passwords |
-| `deploy/secrets/garage.rpc`, `garage.admin` | Garage RPC and admin tokens (bind-mounted at mode 600 into garage; copied to 0600 in the backup container for the meta snapshot) |
+| `deploy/secrets/garage.rpc`, `garage.admin` | Garage RPC and admin tokens (host files mode 0600 owned by `1001:1001`, bind-mounted into garage; copied to 0600 in the backup container for the meta snapshot) |
 | `deploy/secrets/valkey.password`, `valkey.acl` | Valkey password + ACL file (`aclfile`) |
 | `deploy/secrets/nats.auth.conf` | NATS authorization include (mounted secret, no argv secret) |
 | `deploy/secrets/clickhouse.password` | ClickHouse/SigNoz password |
+
+### Secret file permissions
+
+Compose mounts file secrets by binding the host file at its host mode, and the services run as
+unprivileged users (the eight app services as uid 10001, `nats`, `step-ca`/`step-ca-issuer`,
+`valkey`, `garage` as uid 1001, and PostgreSQL/backup as their image users). Set the modes once
+after generating the files:
+
+```bash
+chown 1001:1001 deploy/secrets/garage.rpc deploy/secrets/garage.admin
+chmod 600 deploy/secrets/garage.rpc deploy/secrets/garage.admin
+chmod 644 deploy/secrets/*.pgpass \
+  deploy/secrets/seal_master_key deploy/secrets/audit_checkpoint_signing_key \
+  deploy/secrets/walg_pg_public_key.asc deploy/secrets/restic.password \
+  deploy/secrets/offsite.s3.access_key_id deploy/secrets/offsite.s3.secret_access_key \
+  deploy/secrets/step_ca.password deploy/secrets/step_ca_provisioner.password \
+  deploy/secrets/valkey.password deploy/secrets/valkey.acl deploy/secrets/nats.auth.conf \
+  deploy/secrets/clickhouse.password deploy/secrets/roles/*.password
+```
+
+`garage.rpc` and `garage.admin` are the only bind-mounted secret files where the Garage binary
+itself reads the path (0600, owned by the Garage uid 1001:1001; Garage refuses world-readable
+files). Every other file is a compose secret read by a non-root container user, so 0644 (or an
+owner/group matching that uid) is required; 0600 owned by the operator fails with permission denied
+for uid 10001, `nats`, `step-ca`, and `valkey`; run the `chown` as root when the operator uid is not
+1001. The `.env` file stays mode 0600 because only the operator and compose read it.
 
 ## First install and checks
 
 ```bash
 cp deploy/.env.example deploy/.env && chmod 600 deploy/.env   # then fill it
-# create the deploy/secrets files listed above (mode 600, gitignored)
+# create the deploy/secrets files listed above (permissions per "Secret file permissions", gitignored)
 docker compose --env-file deploy/.env --profile bootstrap run --rm db-bootstrap
 docker compose --env-file deploy/.env --profile obs-lean up -d --wait   # or obs-apm
 bash tools/check-deploy.sh

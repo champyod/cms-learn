@@ -269,8 +269,9 @@ note("every image is digest-pinned or built from a digest-pinned base; zero dock
 
 # ── hardening, limits, tmpfs writability, healthchecks, depends_on ──────────────────────────────
 ALLOWED_CAPS = {
-    "judge": {"SYS_ADMIN", "SYS_CHROOT", "SETUID", "SETGID", "CHOWN", "DAC_OVERRIDE", "FOWNER", "NET_ADMIN"},
-    "step-ca-issuer": {"CHOWN"},
+    "judge": {"SYS_ADMIN", "SYS_CHROOT", "SETUID", "SETGID", "CHOWN", "DAC_OVERRIDE", "FOWNER", "NET_ADMIN", "SETFCAP"},
+    "step-ca-issuer": {"CHOWN", "DAC_OVERRIDE", "FOWNER"},
+    "valkey": {"SETUID", "SETGID", "CHOWN"},
 }
 
 
@@ -450,7 +451,7 @@ if "chown -R" not in issue_script:
     fail("issue-certs.sh does not chown leaf certificates to the service uid")
 if "/var/lib/step" in issue_script:
     fail("issue-certs.sh uses the wrong step-ca home path")
-if (services["step-ca-issuer"].get("cap_add") or []) != ["CHOWN"]:
+if (services["step-ca-issuer"].get("cap_add") or []) != ["CHOWN", "DAC_OVERRIDE", "FOWNER"]:
     fail("step-ca-issuer adds back the capability its job needs: CHOWN")
 for svc in app_services:
     if svc not in issue_script:
@@ -613,6 +614,11 @@ if any(s.get("source") in ("garage_rpc_secret", "garage_admin_token") for s in (
     fail("garage secrets are mounted world-readable through compose secrets")
 if str(services["garage"].get("command") or "") == "" or "/garage" not in " ".join(str(p) for p in (services["garage"].get("command") or [])):
     fail("garage command does not invoke /garage with the config")
+if str(services["garage"].get("user", "")) != "1001:1001":
+    fail("garage does not run as uid 1001:1001; its 0600 secret files are owned by that uid")
+garage_health = [str(part) for part in ((services["garage"].get("healthcheck") or {}).get("test") or [])]
+if garage_health != ["CMD", "/garage", "-c", "/etc/garage/garage.toml", "status"]:
+    fail("garage healthcheck does not exec /garage status without a shell (the Garage image has no /bin/sh)")
 for name in ("bank", "classroom", "submission", "judge"):
     env = services[name].get("environment") or {}
     if env.get("CMS_S3_ENDPOINT") != "http://garage:3900":

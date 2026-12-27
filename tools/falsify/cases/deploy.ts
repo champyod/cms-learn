@@ -218,6 +218,35 @@ export const DEPLOY_GATE: Gate = {
       expect: red("garage secrets are not bind-mounted from 0600 host files (rpc)"),
     },
     {
+      name: "garage-healthcheck-uses-shell",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: '      test: ["CMD", "/garage", "-c", "/etc/garage/garage.toml", "status"]\n',
+          replace: '      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:3903/health >/dev/null 2>&1 || exit 1"]\n',
+        },
+      ],
+      expect: red("garage healthcheck does not exec /garage status without a shell (the Garage image has no /bin/sh)"),
+    },
+    {
+      name: "garage-user-not-1001",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '    # The image has no USER; run as its own uid so 0600 secret files owned by 1001 are readable.\n    user: "1001:1001"\n', replace: "    # The image has no USER; run as its own uid so 0600 secret files owned by 1001 are readable.\n" }],
+      expect: red("garage does not run as uid 1001:1001; its 0600 secret files are owned by that uid"),
+    },
+    {
+      name: "valkey-entrypoint-caps-missing",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "    # The image entrypoint runs as root, chowns data and drops with setpriv; cap_drop ALL needs these back.\n    cap_add:\n      - SETUID\n      - SETGID\n      - CHOWN\n    volumes:\n",
+          replace: "    # The image entrypoint runs as root, chowns data and drops with setpriv; cap_drop ALL needs these back.\n    volumes:\n",
+        },
+      ],
+      expect: red("valkey does not add back the capability its job needs: CHOWN"),
+    },
+    {
       name: "valkey-policy-not-allkeys-lfu",
       plant: [{ kind: "patch", path: "deploy/valkey/valkey.conf", find: "maxmemory-policy allkeys-lfu", replace: "maxmemory-policy noeviction" }],
       expect: red("valkey does not enforce maxmemory-policy allkeys-lfu"),
@@ -598,13 +627,18 @@ export const DEPLOY_GATE: Gate = {
     },
     {
       name: "step-ca-issuer-missing-chown-capability",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "    cap_add:\n      - CHOWN\n    environment:\n      STEP_CA_URL: https://step-ca:9000\n", replace: "    environment:\n      STEP_CA_URL: https://step-ca:9000\n" }],
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "    cap_add:\n      - CHOWN\n      - DAC_OVERRIDE\n      - FOWNER\n    environment:\n      STEP_CA_URL: https://step-ca:9000\n", replace: "    environment:\n      STEP_CA_URL: https://step-ca:9000\n" }],
       expect: red("step-ca-issuer does not add back the capability its job needs: CHOWN"),
     },
     {
       name: "step-ca-issuer-extra-capability",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "    cap_add:\n      - CHOWN\n    environment:\n      STEP_CA_URL: https://step-ca:9000\n", replace: "    cap_add:\n      - CHOWN\n      - SYS_ADMIN\n    environment:\n      STEP_CA_URL: https://step-ca:9000\n" }],
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "    cap_add:\n      - CHOWN\n      - DAC_OVERRIDE\n      - FOWNER\n    environment:\n      STEP_CA_URL: https://step-ca:9000\n", replace: "    cap_add:\n      - CHOWN\n      - DAC_OVERRIDE\n      - FOWNER\n      - SYS_ADMIN\n    environment:\n      STEP_CA_URL: https://step-ca:9000\n" }],
       expect: red("step-ca-issuer adds back unexpected capability: SYS_ADMIN"),
+    },
+    {
+      name: "step-ca-issuer-missing-dac-override-capability",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "    cap_add:\n      - CHOWN\n      - DAC_OVERRIDE\n      - FOWNER\n", replace: "    cap_add:\n      - CHOWN\n      - FOWNER\n" }],
+      expect: red("step-ca-issuer does not add back the capability its job needs: DAC_OVERRIDE"),
     },
     {
       name: "obs-apm-traces-not-exported-to-clickhouse",
@@ -730,6 +764,18 @@ export const DEPLOY_GATE: Gate = {
         },
       ],
       expect: red("judge has no healthcheck"),
+    },
+    {
+      name: "judge-missing-setfcap-capability",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      - NET_ADMIN\n      # nsjail writes uid_map via unshare -Ur; root under cap_drop ALL needs SETFCAP.\n      - SETFCAP\n",
+          replace: "      - NET_ADMIN\n      # nsjail writes uid_map via unshare -Ur; root under cap_drop ALL needs SETFCAP.\n",
+        },
+      ],
+      expect: red("judge does not add back the capability its job needs: SETFCAP"),
     },
     // ── t17 repairs: fail-closed Caddy and writable Garage metadata snapshot path ───────────────
     {

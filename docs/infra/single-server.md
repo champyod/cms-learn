@@ -44,7 +44,7 @@ gateway) or a loopback-bound operator port; the judge has **no egress at all**.
 | `crowdsec` | `crowdsecurity/crowdsec:v1.8.2` | no | 0.3 / 256m | LAPI status | LAPI + inline `crowdsecurity/appsec-virtual-patching` |
 | `step-ca` | `smallstep/step-ca:0.29.0` | no | 0.25 / 256m | `step ca health` | runtime-initialized CA, 24h leaf claims |
 | `step-ca-issuer` | `smallstep/step-ca:0.29.0` | no | 0.25 / 256m | loop service | issues/renews per-service leaf certs every 12h |
-| `garage` | `dxflrs/garage:v2.1.0` | no | 0.5 / 512m | admin `/health` | S3 object store on 3900 (data + meta) |
+| `garage` | `dxflrs/garage:v2.1.0` | no | 0.5 / 512m | `garage status` (exec, no shell) | S3 object store on 3900 (data + meta) |
 | `valkey` | `valkey/valkey:9.0.3` | no | 0.25 / 512m | `valkey-cli ping` | shared cache, `allkeys-lfu`, ACL file |
 | `nats` | `nats:2.12.2-alpine` | no | 0.5 / 768m | `/healthz` | JetStream, 7 streams (`deploy/nats/streams.json`) |
 | `database` | built `deploy/postgres` (PostgreSQL 18.6 + WAL-G 3.0.10) | loopback 5432 | 1.0 / 1536m | `pg_isready` | 6 logical databases, continuous WAL archiving |
@@ -122,6 +122,10 @@ Operator-provisioned inputs carried by Wave 7 (documented in `deploy/README.md` 
   `control` audit checkpoint signatures; key id `AUDIT_CHECKPOINT_SIGNING_KEY_ID` (`audit-cp-k1`).
 - `deploy/secrets/control.pgpass`: two libpq lines, one for `cms_control_app` and one for
   `cms_control_audit_writer`, because `control` opens both the app pool and the audit-writer pool.
+- Secret file modes: compose file secrets are bind-mounted at their host mode, so `garage.rpc` and
+  `garage.admin` are 0600 owned by `1001:1001` (Garage refuses world-readable files) and every other
+  file under `deploy/secrets/` is 0644 or owned by the uid that reads it inside the container (see
+  `deploy/README.md` "Secret file permissions" for the exact list).
 - `deploy/.env`: generator keys `GENERATOR_COMMIT=local`, `GENERATOR_SEAL_KEY=` (exactly 32 raw bytes; 64-hex is rejected),
   `GENERATOR_MAX_CONCURRENT_JOBS=2`, `GENERATOR_MAX_CONCURRENT_PER_ORG=1`,
   `GENERATOR_MAX_LLM_CALLS_PER_ORG=100`, `GENERATOR_DB_MAX_CONNECTIONS=8`; optional
@@ -296,8 +300,10 @@ WAL-G/step-ca are Apache-2.0.
 6. Time sync (chrony): session expiry, mTLS certificate validity, and rate-limit windows depend on it.
 7. Generate the gitignored operator files listed in `deploy/README.md` (`.env`, `secrets/`, role
    password files, step-ca passwords, Garage tokens, Valkey ACL, NATS auth include, offsite
-   append-only credentials, restic password, WAL-G public key). Keep the PGP private key off the
-   production host and the offline prune/restore admin credentials off the production host.
+   append-only credentials, restic password, WAL-G public key). Set the modes from `deploy/README.md`
+   "Secret file permissions": `garage.rpc` and `garage.admin` 0600 owned by `1001:1001`, every other
+   compose secret 0644 or owned by its reading uid. Keep the PGP private key off the production host
+   and the offline prune/restore admin credentials off the production host.
 8. DNS A/AAAA for `DOMAIN` must point at the host before Caddy can issue a certificate.
 9. On the isolated verifier host: install `wal-g`, `restic`, `psql`/`pg_ctl`, `aws` CLI, `garage`,
    `curl`, create the unprivileged `cms-drill` user, prepare `/etc/cms-learn/restore-drill.env`

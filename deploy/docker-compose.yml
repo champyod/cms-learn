@@ -173,8 +173,11 @@ services:
     image: smallstep/step-ca:0.29.0@sha256:de5d0c3fa983b27a7ec09f1fa403b4fb90932f011840a191b1283b90d24edf11
     user: "0:0"
     entrypoint: ["/bin/sh", "/cms/step-ca/issue-certs.sh"]
+    # Root under cap_drop ALL needs DAC_OVERRIDE to read step's 0600 CA files; CHOWN/FOWNER own the leaves.
     cap_add:
       - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
     environment:
       STEP_CA_URL: https://step-ca:9000
       STEP_CA_ROOT: /home/step/certs/root_ca.crt
@@ -218,6 +221,11 @@ services:
   garage:
     <<: *hardening
     image: dxflrs/garage:v2.1.0@sha256:4c9b34c113e61358466e83fd6e7d66e6d18657ede14b776eb78a93ee8da7cf6a
+    # The image has no USER; run as its own uid so 0600 secret files owned by 1001 are readable.
+    user: "1001:1001"
+    environment:
+      # Operator files may be 0644; Garage refuses world-readable secrets without this switch.
+      GARAGE_ALLOW_WORLD_READABLE_SECRETS: "true"
     command: ["/garage", "-c", "/etc/garage/garage.toml", "server"]
     volumes:
       - ./garage/garage.toml:/etc/garage/garage.toml:ro
@@ -229,7 +237,8 @@ services:
     expose: ["3900", "3901", "3903"]
     networks: [internal]
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:3903/health >/dev/null 2>&1 || exit 1"]
+      # The Garage image has no /bin/sh; exec /garage so the probe needs no shell.
+      test: ["CMD", "/garage", "-c", "/etc/garage/garage.toml", "status"]
       interval: 15s
       timeout: 5s
       retries: 6
@@ -247,6 +256,11 @@ services:
     <<: *hardening
     image: valkey/valkey:9.0.3@sha256:3b55fbaa0cd93cf0d9d961f405e4dfcc70efe325e2d84da207a0a8e6d8fde4f9
     command: ["valkey-server", "/etc/valkey/valkey.conf"]
+    # The image entrypoint runs as root, chowns data and drops with setpriv; cap_drop ALL needs these back.
+    cap_add:
+      - SETUID
+      - SETGID
+      - CHOWN
     volumes:
       - ./valkey/valkey.conf:/etc/valkey/valkey.conf:ro
       - valkey-data:/var/lib/valkey
@@ -1059,6 +1073,8 @@ services:
       - DAC_OVERRIDE
       - FOWNER
       - NET_ADMIN
+      # nsjail writes uid_map via unshare -Ur; root under cap_drop ALL needs SETFCAP.
+      - SETFCAP
     volumes:
       - step-ca-cert-judge:/var/lib/cms-learn/tls:ro
       - /sys/fs/cgroup:/sys/fs/cgroup:rw

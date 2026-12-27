@@ -51,7 +51,7 @@ tool and is not counted.
 | `tools/check-cli.sh` | shell | 44 | assertion | gate — `cmsctl`'s dependency list cannot reach the database |
 | `tools/check-content-db.sh` | shell | 160 | assertion | gate — seeds the bank twice into a scratch cluster and requires the second seed to write nothing |
 | `tools/check-db.sh` | shell | 111 | assertion | gate — `db/include/cms/db/tables.hpp` is byte-identical to a fresh render |
-| `tools/check-deploy.sh` | shell | 1644 | assertion | gate — compose exposure, isolation, pinning, endpoint/env/health contract, Caddyfile, Prometheus |
+| `tools/check-deploy.sh` | shell | 1650 | assertion | gate — compose exposure, isolation, pinning, endpoint/env/health contract, Caddyfile, Prometheus |
 | `tools/check-first-run.sh` | shell | 319 | assertion | gate — the first run's order, refusals and idempotence, with stubbed docker and curl |
 | `tools/check-identity.sh` | shell | 201 | assertion | gate — a tracked file names no machine and carries no real address; the documentation ranges pass and the plant runs inside the gate |
 | `tools/check-generator.sh` | shell | 72 | assertion | gate — a generated draft is the shape the loader reads, and two runs are identical |
@@ -79,7 +79,7 @@ tool and is not counted.
 | `tools/cpp/gate.ts` | typescript | 370 | orchestration | drives cmake, ctest and clang-tidy, then reports what they said |
 | `tools/falsify/cases.ts` | typescript | 46 | orchestration | registry — every migrated gate and its cases as data |
 | `tools/falsify/cases/content.ts` | typescript | 149 | orchestration | the content gate's 14 defects plus the honest baseline bank |
-| `tools/falsify/cases/deploy.ts` | typescript | 1233 | orchestration | the deployment contract's defects plus the control case |
+| `tools/falsify/cases/deploy.ts` | typescript | 1279 | orchestration | the deployment contract's defects plus the control case |
 | `tools/falsify/cases/judge.ts` | typescript | 29 | orchestration | the judge gate's 1 defect: a wrong-answer submission that is accepted |
 | `tools/falsify/cases/live.ts` | typescript | 24 | orchestration | the live gate's 1 defect: the `[live]` tag selects nothing |
 | `tools/falsify/cases/pm.ts` | typescript | 23 | orchestration | the package-manager gate's 2 defects plus the untouched control |
