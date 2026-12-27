@@ -664,6 +664,30 @@ auto load_worker_config(const std::string& scratch_root, const std::string& depl
   };
 }
 
+auto ensure_scratch_root_access(const std::string& scratch_root) -> Result<void> {
+  if (!is_safe_absolute_path(scratch_root)) {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "scratch_root must be an absolute path"));
+  }
+  auto error = std::error_code{};
+  if (!std::filesystem::is_directory(scratch_root, error) || error) {
+    return std::unexpected(Error::make(ErrorCode::unavailable,
+                                       "scratch_root is not a directory: " + scratch_root));
+  }
+  constexpr auto DIR_PERMS = std::filesystem::perms::owner_all |
+                             std::filesystem::perms::group_read |
+                             std::filesystem::perms::group_exec |
+                             std::filesystem::perms::others_read |
+                             std::filesystem::perms::others_exec;
+  std::filesystem::permissions(scratch_root, DIR_PERMS, std::filesystem::perm_options::replace,
+                               error);
+  if (error) {
+    return std::unexpected(Error::make(ErrorCode::unavailable,
+                                       "cannot make scratch_root traversable: " + error.message()));
+  }
+  return {};
+}
+
 JudgeWorker::JudgeWorker(WorkerConfig config, MessageStream& stream, BundleReader& bundles,
                          SandboxExecutor& executor, EventPublisher& publisher)
     : config_(std::move(config)),

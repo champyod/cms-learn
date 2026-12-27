@@ -1635,6 +1635,37 @@ void test_worker_interpreted_and_binary_check() {
   }
 }
 
+void test_scratch_root_access() {
+  using namespace cms::judge::nsjail;
+  TempDirectory root("scratch-root");
+  const auto scratch = root.path / "scratch";
+  std::filesystem::create_directories(scratch);
+  std::filesystem::permissions(scratch,
+                               std::filesystem::perms::owner_all |
+                                   std::filesystem::perms::group_read |
+                                   std::filesystem::perms::group_exec,
+                               std::filesystem::perm_options::replace);
+  const auto prepared = ensure_scratch_root_access(scratch.string());
+  auto error = std::error_code{};
+  const auto perms = std::filesystem::status(scratch, error).permissions();
+  expect(prepared.has_value() && !error &&
+             (perms & std::filesystem::perms::others_read) ==
+                 std::filesystem::perms::others_read &&
+             (perms & std::filesystem::perms::others_exec) ==
+                 std::filesystem::perms::others_exec &&
+             (perms & std::filesystem::perms::owner_all) == std::filesystem::perms::owner_all &&
+             (perms & std::filesystem::perms::others_write) == std::filesystem::perms::none,
+         "scratch root becomes traversable by the mapped sandbox uid without world write");
+  expect(!ensure_scratch_root_access("relative/scratch").has_value(),
+         "relative scratch root is rejected when preparing access");
+  const auto file = root.path / "not-dir";
+  {
+    std::ofstream{file} << "x";
+  }
+  expect(!ensure_scratch_root_access(file.string()).has_value(),
+         "non-directory scratch root is rejected when preparing access");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -1647,6 +1678,7 @@ auto main() -> int {
     test_olympiad_and_heartbeat();
     test_job_plan();
     test_worker_lifecycle();
+    test_scratch_root_access();
     test_worker_interpreted_and_binary_check();
     test_worker_job_id_validation();
   } catch (const std::exception& error) {

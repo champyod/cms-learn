@@ -490,6 +490,12 @@ auto run_nats_worker(const Arguments& args) -> cms::Result<void> {
   auto ready_guard = ReadyGuard{.path = mode.ready_file};
   auto log_mutex = std::mutex{};
   const auto role_name = cms::judge::runtime::judge_role_token(mode.role);
+  if (mode.role != JudgeRole::broker) {
+    if (auto prepared = cms::judge::nsjail::ensure_scratch_root_access(mode.scratch_root);
+        !prepared.has_value()) {
+      return std::unexpected(prepared.error());
+    }
+  }
 
   if (mode.role == JudgeRole::runner) {
     auto layout = cms::judge::runtime::ensure_handoff_directories(mode.handoff_dir);
@@ -608,6 +614,7 @@ auto main(int argc, char** argv) -> int {
     std::cerr << "cms_judge_worker: libsodium failed to initialize\n";
     return 1;
   }
+  std::signal(SIGPIPE, SIG_IGN);
   auto args = parse_arguments(argc, argv);
   if (!args.has_value()) {
     std::cerr << "cms_judge_worker: " << args.error().message << '\n';

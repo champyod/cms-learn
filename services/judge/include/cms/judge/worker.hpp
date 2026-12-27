@@ -182,6 +182,11 @@ class JudgeWorker {
 [[nodiscard]] auto load_worker_config(const std::string& scratch_root, const std::string& deploy_dir,
                                       std::int64_t ack_wait_ns) -> Result<WorkerConfig>;
 
+/// @brief Makes the scratch root traversable by the mapped sandbox uid (0755; job dirs stay 0750).
+/// @param scratch_root Absolute scratch root directory.
+/// @return Success or `invalid_argument`/`unavailable` error.
+[[nodiscard]] auto ensure_scratch_root_access(const std::string& scratch_root) -> Result<void>;
+
 /// @brief Builds the `CMS_JUDGE_EVENTS` headers and publishes one capped JudgeEvent.
 /// @param publisher Event sink.
 /// @param job Subject job.

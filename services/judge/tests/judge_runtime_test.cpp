@@ -11,6 +11,7 @@
 #include <atomic>
 #include <charconv>
 #include <chrono>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -1724,6 +1725,7 @@ void test_nats_tls_stream() {
 }  // namespace
 
 int main() {
+  std::signal(SIGPIPE, SIG_IGN);
   if (sodium_init() < 0) {
     std::cerr << "libsodium failed to initialize\n";
     return 1;
