@@ -1275,5 +1275,72 @@ export const DEPLOY_GATE: Gate = {
       ],
       expect: red("README.md does not document the judge ready marker"),
     },
+    // ── Wave 17b runtime fixes: AppArmor, tmpfs ownership, CrowdSec hub, secret readers ─────────
+    {
+      name: "judge-apparmor-not-unconfined",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - apparmor=unconfined\n", replace: "" }],
+      expect: red("judge does not set apparmor=unconfined for nsjail MS_PRIVATE mounts"),
+    },
+    {
+      name: "control-tmpfs-not-owned-by-10001",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,uid=10001,gid=10001,mode=0750\n", replace: "      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777\n" }],
+      expect: red("control tmpfs /run/cmslearn is not owned by 10001:10001 with mode 0750"),
+    },
+    {
+      name: "db-bootstrap-tmpfs-missing",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777\n      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777\n    networks: [internal]\n",
+          replace: "      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777\n    networks: [internal]\n",
+        },
+      ],
+      expect: red("db-bootstrap has no /tmp tmpfs for mktemp under read_only"),
+    },
+    {
+      name: "proxy-tmpfs-missing",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      - /run:rw,noexec,nosuid,nodev,size=64m\n      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777\n    networks: [edge]\n",
+          replace: "      - /run:rw,noexec,nosuid,nodev,size=64m\n    networks: [edge]\n",
+        },
+      ],
+      expect: red("proxy has no /tmp tmpfs for the internal CA truststore install"),
+    },
+    {
+      name: "crowdsec-tmpfs-missing",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/docker-compose.yml",
+          find: "      - /run:rw,noexec,nosuid,nodev,size=64m\n      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777\n    networks: [edge]\n",
+          replace: "      - /run:rw,noexec,nosuid,nodev,size=64m\n    networks: [edge]\n",
+        },
+      ],
+      expect: red("crowdsec has no /tmp tmpfs"),
+    },
+    {
+      name: "crowdsec-missing-appsec-collection",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      COLLECTIONS: crowdsecurity/caddy crowdsecurity/appsec-virtual-patching\n", replace: "      COLLECTIONS: crowdsecurity/caddy\n" }],
+      expect: red("crowdsec collections do not install crowdsecurity/appsec-virtual-patching"),
+    },
+    {
+      name: "crowdsec-appsec-rules-not-empty",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '      APPSEC_RULES: ""\n', replace: "      APPSEC_RULES: crowdsecurity/appsec-virtual-patching\n" }],
+      expect: red("crowdsec APPSEC_RULES must be empty; appsec-virtual-patching is installed as a collection"),
+    },
+    {
+      name: "crowdsec-hub-upgrade-not-skipped",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '      NO_HUB_UPGRADE: "true"\n', replace: '      NO_HUB_UPGRADE: "false"\n' }],
+      expect: red("crowdsec does not skip hub upgrade over read-only /staging symlinks (NO_HUB_UPGRADE=true)"),
+    },
+    {
+      name: "crowdsec-appsec-config-missing-base-rules",
+      plant: [{ kind: "patch", path: "deploy/crowdsec/appsec-config.yaml", find: "  - crowdsecurity/base-config\n", replace: "  - crowdsecurity/other-config\n" }],
+      expect: red("crowdsec/appsec-config.yaml does not load crowdsecurity/base-config and crowdsecurity/vpatch-* in-band"),
+    },
   ],
 };

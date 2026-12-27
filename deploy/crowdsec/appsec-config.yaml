@@ -1,10 +1,12 @@
 # In-band AppSec config for the scoped virtual-patching rule set (ADR 0084).
 # Source upload, roster CSV import, and statement/announcement authoring are exempt at the Caddy
-# edge; every other route is inspected in-band by crowdsecurity/appsec-virtual-patching.
+# edge; every other route is inspected in-band. The crowdsecurity/appsec-virtual-patching
+# collection installs the crowdsecurity/base-config and crowdsecurity/vpatch-* rules loaded here.
 name: cms-learn/inband
 
 inband_rules:
-  - crowdsecurity/appsec-virtual-patching
+  - crowdsecurity/base-config
+  - crowdsecurity/vpatch-*
 
 default_remediation: ban
 default_pass_action: allow

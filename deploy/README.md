@@ -31,6 +31,11 @@ Valkey's image entrypoint starts as root to chown its data directory and drops t
 with `setpriv`; with `read_only: true` and `cap_drop: ALL`, compose returns only `SETUID`, `SETGID`,
 and `CHOWN` so that drop works.
 
+Control's `/run/cmslearn` tmpfs is owned by `10001:10001` with mode `0750` so its UDS server can
+chmod the socket parent directory; every other service keeps `1777`. `db-bootstrap` and `crowdsec`
+receive a writable `/tmp` tmpfs (`mktemp` and Hub upgrade), and `proxy` receives a 16 MiB `/tmp`
+for the internal CA truststore install.
+
 ### Service buildability (honest state)
 
 `deploy/services/targets.json` is the source of truth for the eight executable CMake targets:
@@ -97,7 +102,9 @@ Compose sets `CMS_NATS_URL=nats://nats:4222`, `CMS_S3_ENDPOINT=http://garage:390
 `cgroup: host`, drops the retired isolate tmpfs (`/tmp` is a 64 MiB writable tmpfs for nsjail), and
 runs as `user: "0:0"` inside the container because nsjail creates cgroups under the host-owned cgroup
 root. Its healthcheck is `test -f /run/cmslearn/judge-ready`, written after config, manifest, nsjail,
-cgroup root, S3, NATS, and consumer readiness; the marker is removed at startup. Judge returns the
+cgroup root, S3, NATS, and consumer readiness; the marker is removed at startup. `security_opt` adds
+`apparmor=unconfined` (Ubuntu AppArmor blocks nsjail's `mount(MS_REC|MS_PRIVATE)`) alongside
+`seccomp:unconfined` and `no-new-privileges:true`. Judge returns the
 sandbox capabilities `SYS_ADMIN`, `SYS_CHROOT`, `SETUID`, `SETGID`, `CHOWN`, `DAC_OVERRIDE`, `FOWNER`,
 `NET_ADMIN`, and `SETFCAP` (the last for nsjail's uid_map write under `unshare -Ur`).
 
@@ -175,7 +182,10 @@ Each profile has its own OTel collector, reached through the `otel-collector` ne
 
 Accepted residual: CrowdSec Hub rules are fetched from the Hub at container start (the `cscli`
 version does not support per-item version pins); the engine image is pinned by digest and the rule
-set is restricted to `crowdsecurity/appsec-virtual-patching` + the Caddy collection.
+set is restricted to the Caddy collection plus `crowdsecurity/appsec-virtual-patching` installed as a
+collection (`COLLECTIONS`, with `APPSEC_RULES` empty). CrowdSec has a `/tmp` tmpfs and sets
+`NO_HUB_UPGRADE=true`: the data volume holds symlinks into read-only `/staging`, so `cscli hub upgrade`
+cannot chtimes them; `cscli hub update` still runs.
 
 ## Edge and WAF exemptions
 
@@ -187,6 +197,9 @@ and the bare flag would turn AppSec failures into fail-open. Non-exempt routes r
 `order appsec after crowdsec`). Hidden paths (`/.*`, `/wp-login.php`, `/xmlrpc.php`) answer 404 in
 their own `handle @hidden` block placed before the catch-all so they cannot be shadowed. The AppSec
 rule set is scoped to `crowdsecurity/appsec-virtual-patching` (never blanket `crowdsecurity/crs`).
+`COLLECTIONS` installs `crowdsecurity/caddy` and `crowdsecurity/appsec-virtual-patching` with
+`APPSEC_RULES` empty, and `deploy/crowdsec/appsec-config.yaml` loads `crowdsecurity/base-config` and
+`crowdsecurity/vpatch-*` in-band.
 
 `deploy/edge-exemptions.json` and the `@exempt_*` matchers in `Caddyfile` define the only routes
 that skip AppSec body inspection: source upload (`POST /submissions`, `POST /api/v1/submissions*`),
@@ -221,13 +234,11 @@ uid. Each service mounts only its own volume read-only at `/var/lib/cms-learn/tl
 `[s3_web]`, and points `rpc_secret_file` / `admin_token_file` at `/run/garage-secrets/`. The Garage
 image has no shell, so compose bind-mounts the host secret files (`./secrets/garage.rpc`,
 `./secrets/garage.admin`) directly to those paths; the image has no `USER`, so compose runs it as
-`user: "1001:1001"` and sets `GARAGE_ALLOW_WORLD_READABLE_SECRETS=true`. Keep those two at mode 0600
-owned by `1001:1001` (the recommended recipe; 0644 also boots with the switch). The three Garage
-named volumes must be writable by uid 1001; on a fresh install chown the volume directories to
-`1001:1001` before starting Garage (an existing cluster already has them owned by 1001). Every other file
-under `deploy/secrets/` is a compose file secret bind-mounted with its host mode, so it must be mode
-0644 or owned by the uid that reads it inside the container (see "Secret file permissions"). For the
-same reason the Garage healthcheck is an exec probe, not `CMD-SHELL`:
+`user: "1001:1001"` and sets `GARAGE_ALLOW_WORLD_READABLE_SECRETS=true`, so the files are mode 0644
+like every other secret file; the backup image (uid 999) reads the same files and copies them to 0600
+inside the backup container. The three Garage named volumes must be writable by uid 1001; on a fresh
+install chown the volume directories to `1001:1001` before starting Garage (an existing cluster
+already has them owned by 1001). For the same reason the Garage healthcheck is an exec probe, not `CMD-SHELL`:
 `["CMD", "/garage", "-c", "/etc/garage/garage.toml", "status"]` (a `CMD-SHELL` probe fails with
 `/bin/sh: no such file or directory`). `garage status` exits 0 while the node reports healthy and
 non-zero when no Garage server answers.
@@ -299,7 +310,7 @@ image snapshots `data`, `meta`, and `snapshots`, and the restore drill verifies 
 | `deploy/secrets/restic.password` | restic repository password (backup-host secret) |
 | `deploy/secrets/offsite.s3.access_key_id`, `offsite.s3.secret_access_key` | append-only offsite restic credentials |
 | `deploy/secrets/step_ca.password`, `step_ca_provisioner.password` | step-ca CA + provisioner passwords |
-| `deploy/secrets/garage.rpc`, `garage.admin` | Garage RPC and admin tokens (host files mode 0600 owned by `1001:1001`, bind-mounted into garage; copied to 0600 in the backup container for the meta snapshot) |
+| `deploy/secrets/garage.rpc`, `garage.admin` | Garage RPC and admin tokens (host files mode 0644, bind-mounted into garage; copied to 0600 in the backup container for the meta snapshot) |
 | `deploy/secrets/valkey.password`, `valkey.acl` | Valkey password + ACL file (`aclfile`) |
 | `deploy/secrets/nats.auth.conf` | NATS authorization include (mounted secret, no argv secret) |
 | `deploy/secrets/clickhouse.password` | ClickHouse/SigNoz password |
@@ -308,27 +319,29 @@ image snapshots `data`, `meta`, and `snapshots`, and the restore drill verifies 
 
 Compose mounts file secrets by binding the host file at its host mode, and the services run as
 unprivileged users (the eight app services as uid 10001, `nats`, `step-ca`/`step-ca-issuer`,
-`valkey`, `garage` as uid 1001, and PostgreSQL/backup as their image users). Set the modes once
-after generating the files:
+`valkey`, `garage` as uid 1001, and `backup` as uid 999). Make every file under `deploy/secrets/`
+world-readable (0644) with traversable directories (0755). Set the modes once after generating the
+files:
 
 ```bash
-chown 1001:1001 deploy/secrets/garage.rpc deploy/secrets/garage.admin
-chmod 600 deploy/secrets/garage.rpc deploy/secrets/garage.admin
+chmod 755 deploy/secrets deploy/secrets/roles
 chmod 644 deploy/secrets/*.pgpass \
   deploy/secrets/seal_master_key deploy/secrets/audit_checkpoint_signing_key \
   deploy/secrets/walg_pg_public_key.asc deploy/secrets/restic.password \
   deploy/secrets/offsite.s3.access_key_id deploy/secrets/offsite.s3.secret_access_key \
   deploy/secrets/step_ca.password deploy/secrets/step_ca_provisioner.password \
+  deploy/secrets/garage.rpc deploy/secrets/garage.admin \
   deploy/secrets/valkey.password deploy/secrets/valkey.acl deploy/secrets/nats.auth.conf \
   deploy/secrets/clickhouse.password deploy/secrets/roles/*.password
 ```
 
-`garage.rpc` and `garage.admin` are the only bind-mounted secret files where the Garage binary
-itself reads the path (0600, owned by the Garage uid 1001:1001; Garage refuses world-readable
-files). Every other file is a compose secret read by a non-root container user, so 0644 (or an
-owner/group matching that uid) is required; 0600 owned by the operator fails with permission denied
-for uid 10001, `nats`, `step-ca`, and `valkey`; run the `chown` as root when the operator uid is not
-1001. The `.env` file stays mode 0600 because only the operator and compose read it.
+`garage.rpc` and `garage.admin` are bind-mounted directly into Garage (uid 1001), and the backup
+container (uid 999) also reads them; Garage accepts world-readable files because compose sets
+`GARAGE_ALLOW_WORLD_READABLE_SECRETS=true`. Every other file is a compose secret read by a non-root
+container user, so 0644 is required; 0600 owned by the operator fails with permission denied for
+any reader whose uid is not the owner (uid 10001, `nats`, `step-ca`, `valkey`, `garage`, and
+`backup`). The `.env` file stays mode 0600
+because only the operator and compose read it.
 
 ## First install and checks
 

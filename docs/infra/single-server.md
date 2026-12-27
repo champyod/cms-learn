@@ -41,7 +41,7 @@ gateway) or a loopback-bound operator port; the judge has **no egress at all**.
 | Service | Image / build | Public | Limits (cpu / mem) | Healthcheck | Role |
 |---|---|---|---|---|---|
 | `proxy` | built `deploy/proxy` (Caddy 2.11.7) | 80/443 | 0.3 / 256m | admin config probe | TLS 1.3, CSP/HSTS, CrowdSec bouncer + AppSec |
-| `crowdsec` | `crowdsecurity/crowdsec:v1.8.2` | no | 0.3 / 256m | LAPI status | LAPI + inline `crowdsecurity/appsec-virtual-patching` |
+| `crowdsec` | `crowdsecurity/crowdsec:v1.8.2` | no | 0.3 / 256m | LAPI status | LAPI + inline `crowdsecurity/appsec-virtual-patching` (collection) |
 | `step-ca` | `smallstep/step-ca:0.29.0` | no | 0.25 / 256m | `step ca health` | runtime-initialized CA, 24h leaf claims |
 | `step-ca-issuer` | `smallstep/step-ca:0.29.0` | no | 0.25 / 256m | loop service | issues/renews per-service leaf certs every 12h |
 | `garage` | `dxflrs/garage:v2.1.0` | no | 0.5 / 512m | `garage status` (exec, no shell) | S3 object store on 3900 (data + meta) |
@@ -80,6 +80,9 @@ collectors (the contrib image has no shell, so its healthcheck runs the collecto
 `validate --config`; both collectors also expose the OTel health_check extension on 13133).
 One-shot services (obs-guard, db-bootstrap, signoz-schema-migrator, signoz-retention) have no
 healthcheck, and dependency conditions use `service_healthy` where the target has a healthcheck.
+Control's `/run/cmslearn` tmpfs is owned by `10001:10001` with mode `0750` for its UDS socket parent;
+the other services keep `1777`. `db-bootstrap` and `crowdsec` have a `/tmp` tmpfs for `mktemp` and the
+Hub upgrade, and `proxy` has a 16 MiB `/tmp` tmpfs for its internal CA truststore install.
 
 ## Service runtime contract
 
@@ -122,10 +125,10 @@ Operator-provisioned inputs carried by Wave 7 (documented in `deploy/README.md` 
   `control` audit checkpoint signatures; key id `AUDIT_CHECKPOINT_SIGNING_KEY_ID` (`audit-cp-k1`).
 - `deploy/secrets/control.pgpass`: two libpq lines, one for `cms_control_app` and one for
   `cms_control_audit_writer`, because `control` opens both the app pool and the audit-writer pool.
-- Secret file modes: compose file secrets are bind-mounted at their host mode, so `garage.rpc` and
-  `garage.admin` are 0600 owned by `1001:1001` (Garage refuses world-readable files) and every other
-  file under `deploy/secrets/` is 0644 or owned by the uid that reads it inside the container (see
-  `deploy/README.md` "Secret file permissions" for the exact list).
+- Secret file modes: compose file secrets are bind-mounted at their host mode, so every file under
+  `deploy/secrets/` (including `garage.rpc` and `garage.admin`, which Garage and backup uid 999 read)
+  is 0644 with directories 0755; `.env` stays 0600. See `deploy/README.md` "Secret file permissions"
+  for the exact list.
 - `deploy/.env`: generator keys `GENERATOR_COMMIT=local`, `GENERATOR_SEAL_KEY=` (exactly 32 raw bytes; 64-hex is rejected),
   `GENERATOR_MAX_CONCURRENT_JOBS=2`, `GENERATOR_MAX_CONCURRENT_PER_ORG=1`,
   `GENERATOR_MAX_LLM_CALLS_PER_ORG=100`, `GENERATOR_DB_MAX_CONNECTIONS=8`; optional
@@ -184,7 +187,10 @@ logs, and traces to separate Victoria backends, and `otel-collector-apm` routes 
 
 Accepted residual: CrowdSec Hub rules are fetched from the Hub at container start (the `cscli`
 version does not support per-item version pins); the engine image is digest-pinned and the rule set
-is restricted to `crowdsecurity/appsec-virtual-patching` + the Caddy collection.
+is restricted to the Caddy collection plus `crowdsecurity/appsec-virtual-patching` installed as a
+collection (`COLLECTIONS`, with `APPSEC_RULES` empty and `appsec-config.yaml` loading
+`crowdsecurity/base-config` and `crowdsecurity/vpatch-*` in-band); `NO_HUB_UPGRADE=true` avoids
+`chtimes` on the read-only `/staging` symlinks in the data volume (`cscli hub update` still runs).
 
 ## Edge security
 
@@ -202,7 +208,7 @@ is restricted to `crowdsecurity/appsec-virtual-patching` + the Caddy collection.
 
 The judge shares a kernel with everything else; that is the accepted cost of `nsjail` over a
 microVM. It is mitigated by per-language Kafel seccomp-BPF allowlists, `clone_newnet`, read-only
-rootfs, rlimits, cgroup v2 accounting (`cgroup: host`, `seccomp:unconfined`), a separate
+rootfs, rlimits, cgroup v2 accounting (`cgroup: host`, `seccomp:unconfined`, `apparmor=unconfined`), a separate
 checker/interactor sandbox, and zero DB credentials.
 
 Licensing: Garage S3 and Grafana OSS are AGPL-3.0 standalone unmodified containers isolated by
@@ -227,7 +233,7 @@ WAL-G/step-ca are Apache-2.0.
   snapshot never writes into the read-only `garage-meta` mount; the snapshot is included in the
   restic backup.
 - **Custody boundary (no two-sided claim)**: restic encrypts client-side, so the backup host holds
-  the repository password in `deploy/secrets/restic.password` (0600, gitignored) and a separate
+  the repository password in `deploy/secrets/restic.password` (0644, gitignored) and a separate
   append-only offsite S3 credential (`deploy/secrets/offsite.s3.access_key_id`,
   `offsite.s3.secret_access_key`) that is not the Garage key. The offsite credential must have no
   delete/prune rights. `restic-garage.sh` runs only `restic backup`; `restic-prune.sh` runs
@@ -301,9 +307,9 @@ WAL-G/step-ca are Apache-2.0.
 7. Generate the gitignored operator files listed in `deploy/README.md` (`.env`, `secrets/`, role
    password files, step-ca passwords, Garage tokens, Valkey ACL, NATS auth include, offsite
    append-only credentials, restic password, WAL-G public key). Set the modes from `deploy/README.md`
-   "Secret file permissions": `garage.rpc` and `garage.admin` 0600 owned by `1001:1001`, every other
-   compose secret 0644 or owned by its reading uid. Keep the PGP private key off the production host
-   and the offline prune/restore admin credentials off the production host.
+   "Secret file permissions": every secret file 0644 (including `garage.rpc` and `garage.admin`) with
+   directories 0755; `.env` stays 0600. Keep the PGP private key off the production host and the
+   offline prune/restore admin credentials off the production host.
 8. DNS A/AAAA for `DOMAIN` must point at the host before Caddy can issue a certificate.
 9. On the isolated verifier host: install `wal-g`, `restic`, `psql`/`pg_ctl`, `aws` CLI, `garage`,
    `curl`, create the unprivileged `cms-drill` user, prepare `/etc/cms-learn/restore-drill.env`

@@ -305,6 +305,22 @@ def tmpfs_entries(svc):
     return out
 
 
+def tmpfs_options(svc):
+    entries = svc.get("tmpfs") or []
+    if isinstance(entries, str):
+        entries = [entries]
+    out = {}
+    for entry in entries:
+        if isinstance(entry, dict):
+            target = str(entry.get("target", ""))
+            out[target] = ["mode=" + str(entry["mode"])] if entry.get("mode") else []
+            continue
+        text = str(entry)
+        target, _, rest = text.partition(":")
+        out[target] = [part for part in rest.split(",") if part]
+    return out
+
+
 for name, svc in services.items():
     if svc.get("read_only") is not True:
         fail(f"{name} does not set read_only: true")
@@ -328,15 +344,31 @@ for name, svc in services.items():
         fail(f"{name} sets no CPU limit")
     if "pids" not in limits:
         fail(f"{name} sets no process limit")
-    for target, mode in tmpfs_entries(svc):
-        if target == "/run/cmslearn" and mode not in ("1777", "0o1777"):
-            fail(f"{name} tmpfs /run/cmslearn is not writable by the non-root service user")
+    run_options = tmpfs_options(svc).get("/run/cmslearn")
+    if run_options is not None:
+        if name == "control":
+            if not {"uid=10001", "gid=10001", "mode=0750"}.issubset(set(run_options)):
+                fail("control tmpfs /run/cmslearn is not owned by 10001:10001 with mode 0750")
+        else:
+            mode = next((part.split("=", 1)[1] for part in run_options if part.startswith("mode=")), "")
+            if mode not in ("1777", "0o1777"):
+                fail(f"{name} tmpfs /run/cmslearn is not writable by the non-root service user")
+
+for name, message in [
+    ("proxy", "proxy has no /tmp tmpfs for the internal CA truststore install"),
+    ("db-bootstrap", "db-bootstrap has no /tmp tmpfs for mktemp under read_only"),
+    ("crowdsec", "crowdsec has no /tmp tmpfs"),
+]:
+    if "/tmp" not in tmpfs_options(services[name]):
+        fail(message)
 
 judge = services["judge"]
 if judge.get("cgroup") != "host":
     fail("judge does not set cgroup: host for nsjail accounting")
 if not any("seccomp:unconfined" in str(item) for item in (judge.get("security_opt") or [])):
     fail("judge does not set seccomp:unconfined for nsjail clone flags")
+if not any("apparmor=unconfined" in str(item) for item in (judge.get("security_opt") or [])):
+    fail("judge does not set apparmor=unconfined for nsjail MS_PRIVATE mounts")
 
 required_health = [
     "proxy", "crowdsec", "step-ca", "step-ca-issuer", "garage", "valkey", "nats", "database", "backup",
@@ -486,14 +518,21 @@ note("step-ca has real init + 24h claims, per-service identities/cert volumes, a
 
 # ── edge: Caddy + CrowdSec LAPI + bouncer + appsec-virtual-patching + exemptions ───────────────
 crowdsec_env = services["crowdsec"].get("environment") or {}
-rules = str(crowdsec_env.get("APPSEC_RULES", ""))
-if "crowdsecurity/crs" in rules:
+collections = str(crowdsec_env.get("COLLECTIONS") or "")
+rules = str(crowdsec_env.get("APPSEC_RULES") or "")
+if "crowdsecurity/crs" in rules or "crowdsecurity/crs" in collections:
     fail("crowdsec uses the unscoped crowdsecurity/crs rule set")
-if "crowdsecurity/appsec-virtual-patching" not in rules:
-    fail("crowdsec is not configured with crowdsecurity/appsec-virtual-patching")
+for collection in ("crowdsecurity/caddy", "crowdsecurity/appsec-virtual-patching"):
+    if collection not in collections.split():
+        fail(f"crowdsec collections do not install {collection}")
+if rules.strip():
+    fail("crowdsec APPSEC_RULES must be empty; appsec-virtual-patching is installed as a collection")
+if str(crowdsec_env.get("NO_HUB_UPGRADE") or "") != "true":
+    fail("crowdsec does not skip hub upgrade over read-only /staging symlinks (NO_HUB_UPGRADE=true)")
 appsec_config = read("crowdsec/appsec-config.yaml")
-if "crowdsecurity/appsec-virtual-patching" not in appsec_config or "inband_rules" not in appsec_config:
-    fail("crowdsec/appsec-config.yaml does not load crowdsecurity/appsec-virtual-patching in-band")
+appsec_lines = {line.strip() for line in appsec_config.splitlines()}
+if "inband_rules:" not in appsec_lines or "- crowdsecurity/base-config" not in appsec_lines or "- crowdsecurity/vpatch-*" not in appsec_lines:
+    fail("crowdsec/appsec-config.yaml does not load crowdsecurity/base-config and crowdsecurity/vpatch-* in-band")
 if "crowdsecurity/crs" in appsec_config:
     fail("crowdsec/appsec-config.yaml still references crowdsecurity/crs")
 appsec_yaml = read("crowdsec/appsec.yaml")
