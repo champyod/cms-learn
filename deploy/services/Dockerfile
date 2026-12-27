@@ -204,6 +204,7 @@ COPY services/ ./services/
 COPY generator/ ./generator/
 COPY cmsctl/ ./cmsctl/
 COPY content/ ./content/
+COPY references/ ./references/
 
 RUN target=cms_generate_daemon; artifact=cms_generate_daemon; bin=cms_generator \
  && cmake -S . -B /src/build-service -DCMAKE_BUILD_TYPE=Release \
