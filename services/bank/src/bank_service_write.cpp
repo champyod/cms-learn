@@ -190,6 +190,13 @@ grpc::Status BankGrpcService::UpsertDraftRevision(
   input.archive_sha256 = request->archive_ref().sha256_hex();
   input.archive_size_bytes = request->archive_ref().size_bytes();
   input.content_hash_sha256 = request->content_hash_sha256();
+  for (const auto& translation : request->translations()) {
+    input.translations.push_back(TaskTranslationInput{
+        .locale_tag = translation.locale_tag(),
+        .title = translation.title(),
+        .statement_markdown = translation.statement_markdown(),
+    });
+  }
   auto revision = bank_->upsert_draft_revision(*actor, input);
   if (!revision.has_value()) {
     return std_error(revision.error());

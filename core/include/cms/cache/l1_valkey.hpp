@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <list>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -14,13 +15,29 @@
 
 namespace cms::cache {
 
-/// @brief Fail-loud Valkey connection and cache policy configuration.
+/// @brief Fail-loud Valkey connection, TLS, ACL auth, and cache policy configuration.
 struct ValkeyConfig {
-  std::string host;
+  std::string host{};
   std::uint16_t port{0};
-  std::string password_env_name;
+  std::string password_env_name{};
   std::uint32_t default_ttl_seconds{0};
   std::size_t max_entries{0};
+  std::string username{};
+  bool tls_enabled{true};
+  std::string tls_ca_file{};
+  std::string tls_cert_file{};
+  std::string tls_key_file{};
+  std::string tls_server_name{};
+  std::int32_t connect_timeout_ms{2000};
+  std::int32_t io_timeout_ms{2000};
+};
+
+/// @brief Outcome of one atomic sliding-window rate-limit check in Valkey.
+struct RateLimitResult {
+  bool allowed{false};
+  std::int64_t current_count{0};
+  std::int64_t limit{0};
+  std::int64_t retry_after_ms{0};
 };
 
 /// @brief Validates ValkeyConfig naming every missing or invalid field in one error.
@@ -107,6 +124,50 @@ class L1Cache {
   mutable std::mutex mutex_;
   EntryList entries_;
   std::unordered_map<EntryKey, EntryList::iterator, EntryKeyHash> index_;
+};
+
+/// @brief Thread-safe Valkey RESP2 client supporting TLS hostname verification, ACL AUTH, and atomic sliding-window rate limiting.
+class ValkeyClient {
+ public:
+  /// @brief Constructs a Valkey client using @p config; connects lazily on first command.
+  explicit ValkeyClient(ValkeyConfig config);
+  ~ValkeyClient();
+
+  ValkeyClient(const ValkeyClient&) = delete;
+  auto operator=(const ValkeyClient&) -> ValkeyClient& = delete;
+  ValkeyClient(ValkeyClient&&) = delete;
+  auto operator=(ValkeyClient&&) -> ValkeyClient& = delete;
+
+  /// @brief Authenticates if needed and sends PING.
+  [[nodiscard]] auto ping() -> Result<void>;
+
+  /// @brief Reads a key, returning std::nullopt when missing.
+  [[nodiscard]] auto get(std::string_view key) -> Result<std::optional<std::string>>;
+
+  /// @brief Writes a key with a positive TTL in seconds.
+  [[nodiscard]] auto set(std::string_view key, std::string_view value, std::chrono::seconds ttl)
+      -> Result<void>;
+
+  /// @brief Deletes a key, returning true when one entry was removed.
+  [[nodiscard]] auto del(std::string_view key) -> Result<bool>;
+
+  /// @brief Atomically evaluates a sliding-window sorted-set rate limit via Valkey Lua EVAL.
+  /// @param bucket_key Unique rate-limit bucket key.
+  /// @param max_requests Maximum allowed requests inside @p window (>= 1).
+  /// @param window Sliding window duration (>= 1ms).
+  /// @param now_epoch_ms Explicit current time in Unix epoch ms (0 uses system clock).
+  /// @return RateLimitResult indicating allow/deny, current count, and retry_after_ms.
+  [[nodiscard]] auto check_rate_limit(std::string_view bucket_key,
+                                      std::int64_t max_requests,
+                                      std::chrono::milliseconds window,
+                                      std::int64_t now_epoch_ms = 0) -> Result<RateLimitResult>;
+
+  /// @brief Closes the underlying TCP/TLS socket.
+  void close() noexcept;
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
 };
 
 }  // namespace cms::cache

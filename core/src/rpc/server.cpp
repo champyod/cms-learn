@@ -9,6 +9,7 @@
 
 #include <grpcpp/ext/proto_server_reflection_plugin.h>
 #include <grpcpp/health_check_service_interface.h>
+#include <grpcpp/security/server_credentials.h>
 #include <grpcpp/server_builder.h>
 
 #include <cms/rpc/assertion.hpp>
@@ -63,6 +64,8 @@ auto RpcServer::start() -> Result<std::unique_ptr<grpc::Server>> {
   if (!credentials) {
     return std::unexpected(credentials.error());
   }
+  (*credentials)->SetAuthMetadataProcessor(
+      std::make_shared<AssertionAuthMetadataProcessor>(authenticator_));
   auto sync = resolve_sync_server_options(config_.sync_options);
   if (!sync) {
     return std::unexpected(sync.error());

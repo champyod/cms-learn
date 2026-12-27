@@ -225,10 +225,10 @@ auto extract_unverified_kid(std::string_view token) -> Result<std::string> {
   return std::string{kid};
 }
 
-auto metadata_value(const grpc::ServerContextBase& context, std::string_view key)
-    -> Result<std::string> {
+auto metadata_value(const std::multimap<grpc::string_ref, grpc::string_ref>& metadata,
+                    std::string_view key) -> Result<std::string> {
   std::optional<std::string> found;
-  for (const auto& [raw_key, raw_value] : context.client_metadata()) {
+  for (const auto& [raw_key, raw_value] : metadata) {
     const std::string_view name{raw_key.data(), raw_key.size()};
     if (name != key) {
       continue;
@@ -242,9 +242,8 @@ auto metadata_value(const grpc::ServerContextBase& context, std::string_view key
   return found.value_or(std::string{});
 }
 
-auto peer_san_from_context(const grpc::ServerContextBase& context) -> Result<std::string> {
-  const auto auth = context.auth_context();
-  if (!auth) {
+auto peer_san_from_auth_context(const grpc::AuthContext* auth) -> Result<std::string> {
+  if (auth == nullptr) {
     return std::unexpected(
         Error::make(ErrorCode::permission_denied, "missing mTLS auth context"));
   }
@@ -359,25 +358,34 @@ class AssertionServerInterceptor final : public grpc::experimental::Interceptor 
                              grpc::experimental::ServerRpcInfo* info)
       : authenticator_(std::move(authenticator)),
         method_(info->method() == nullptr ? std::string{} : std::string{info->method()}),
-        context_(static_cast<const grpc::ServerContextBase*>(info->server_context())) {}
+        context_(info->server_context()) {}
 
   void Intercept(grpc::experimental::InterceptorBatchMethods* methods) override {
     const bool finalizing = methods->QueryInterceptionHookPoint(
         grpc::experimental::InterceptionHookPoints::PRE_SEND_STATUS);
+    const bool cancelling = methods->QueryInterceptionHookPoint(
+        grpc::experimental::InterceptionHookPoints::PRE_SEND_CANCEL);
     if (!checked_) {
       checked_ = true;
-      result_ = authenticator_->verify(*context_, method_);
+      result_ = context_ == nullptr
+                    ? Result<VerifiedCall>{std::unexpected(
+                          Error::make(ErrorCode::permission_denied, "missing gRPC server context"))}
+                    : authenticator_->verify(*context_, method_);
       thread_call().call = result_.has_value() ? &*result_ : nullptr;
     }
-    if (finalizing) {
-      if (!result_.has_value()) {
+    if (!result_.has_value()) {
+      thread_call().call = nullptr;
+      if (finalizing) {
         methods->ModifySendStatus(
             grpc::Status(grpc::StatusCode::PERMISSION_DENIED, result_.error().message));
       }
-      thread_call().call = nullptr;
+      // Never call Proceed() on failed auth so the RPC handler cannot execute.
+      if (context_ != nullptr && !cancelling) {
+        context_->TryCancel();
+      }
+      return;
     }
-    if (methods->QueryInterceptionHookPoint(
-            grpc::experimental::InterceptionHookPoints::PRE_SEND_CANCEL)) {
+    if (finalizing || cancelling) {
       thread_call().call = nullptr;
     }
     methods->Proceed();
@@ -386,7 +394,7 @@ class AssertionServerInterceptor final : public grpc::experimental::Interceptor 
  private:
   std::shared_ptr<CallAuthenticator> authenticator_;
   std::string method_;
-  const grpc::ServerContextBase* context_;
+  grpc::ServerContextBase* context_;
   bool checked_{false};
   Result<VerifiedCall> result_{std::unexpected(
       Error::make(ErrorCode::permission_denied, "assertion verification did not run"))};
@@ -641,13 +649,17 @@ auto is_exempt_grpc_method(std::string_view method, const IncomingAssertionPolic
   return false;
 }
 
-auto CallAuthenticator::verify(const grpc::ServerContextBase& context, std::string_view method,
-                               std::int64_t now_epoch_seconds) const -> Result<VerifiedCall> {
-  if (policy_.expected_audience.empty()) {
+auto verify_common(const std::shared_ptr<AssertionKeySource>& keys,
+                   const IncomingAssertionPolicy& policy,
+                   const std::multimap<grpc::string_ref, grpc::string_ref>& metadata,
+                   const grpc::AuthContext* auth_context,
+                   std::string_view method,
+                   std::int64_t now_epoch_seconds) -> Result<VerifiedCall> {
+  if (policy.expected_audience.empty()) {
     return std::unexpected(
         Error::make(ErrorCode::invalid_argument, "expected audience is not configured"));
   }
-  auto raw_peer_san = peer_san_from_context(context);
+  auto raw_peer_san = peer_san_from_auth_context(auth_context);
   if (!raw_peer_san) {
     return std::unexpected(raw_peer_san.error());
   }
@@ -658,26 +670,26 @@ auto CallAuthenticator::verify(const grpc::ServerContextBase& context, std::stri
   VerifiedCall call;
   call.peer_san = *raw_peer_san;
   call.caller_service = *caller_service;
-  auto request_id = metadata_value(context, METADATA_REQUEST_ID);
+  auto request_id = metadata_value(metadata, METADATA_REQUEST_ID);
   if (!request_id) {
     return std::unexpected(request_id.error());
   }
-  auto traceparent = metadata_value(context, METADATA_TRACEPARENT);
+  auto traceparent = metadata_value(metadata, METADATA_TRACEPARENT);
   if (!traceparent) {
     return std::unexpected(traceparent.error());
   }
   // Exempt methods skip the assertion, never the mTLS caller allowlist.
-  if (!is_peer_san_allowed(call.peer_san, policy_.allowed_peer_sans)) {
+  if (!is_peer_san_allowed(call.peer_san, policy.allowed_peer_sans)) {
     return std::unexpected(
         Error::make(ErrorCode::permission_denied, "mTLS peer SAN is not an allowed caller"));
   }
-  if (is_exempt_grpc_method(method, policy_)) {
+  if (is_exempt_grpc_method(method, policy)) {
     call.request_id = *request_id;
     call.traceparent = *traceparent;
     call.assertion_verified = false;
     return call;
   }
-  const auto assertion = metadata_value(context, METADATA_ASSERTION);
+  const auto assertion = metadata_value(metadata, METADATA_ASSERTION);
   if (!assertion) {
     return std::unexpected(assertion.error());
   }
@@ -691,7 +703,7 @@ auto CallAuthenticator::verify(const grpc::ServerContextBase& context, std::stri
   if (traceparent->empty()) {
     return std::unexpected(Error::make(ErrorCode::permission_denied, "traceparent is missing"));
   }
-  if (!keys_) {
+  if (!keys) {
     return std::unexpected(
         Error::make(ErrorCode::unavailable, "assertion key source is not configured"));
   }
@@ -699,18 +711,18 @@ auto CallAuthenticator::verify(const grpc::ServerContextBase& context, std::stri
   if (!kid) {
     return std::unexpected(kid.error());
   }
-  auto public_key = keys_->public_key_for(*kid);
+  auto public_key = keys->public_key_for(*kid);
   if (!public_key) {
     return std::unexpected(public_key.error());
   }
   crypto::VerifyAssertionOptions options;
-  options.expected_audience = policy_.expected_audience;
+  options.expected_audience = policy.expected_audience;
   options.expected_peer_san = call.peer_san;
-  options.expected_issuer = policy_.expected_issuer;
+  options.expected_issuer = policy.expected_issuer;
   options.now_epoch_seconds =
       now_epoch_seconds == 0 ? static_cast<std::int64_t>(std::time(nullptr)) : now_epoch_seconds;
-  options.max_clock_skew_seconds = policy_.max_clock_skew_seconds;
-  options.max_ttl_seconds = policy_.max_ttl_seconds;
+  options.max_clock_skew_seconds = policy.max_clock_skew_seconds;
+  options.max_ttl_seconds = policy.max_ttl_seconds;
   auto claims = crypto::verify_assertion(std::span<const std::uint8_t>{public_key->data(),
                                                                        public_key->size()},
                                          *assertion, options);
@@ -726,6 +738,47 @@ auto CallAuthenticator::verify(const grpc::ServerContextBase& context, std::stri
   call.traceparent = *traceparent;
   call.assertion_verified = true;
   return call;
+}
+
+auto CallAuthenticator::verify(const grpc::ServerContextBase& context, std::string_view method,
+                               std::int64_t now_epoch_seconds) const -> Result<VerifiedCall> {
+  const auto auth = context.auth_context();
+  return verify_common(keys_, policy_, context.client_metadata(), auth.get(), method,
+                       now_epoch_seconds);
+}
+
+auto CallAuthenticator::verify_auth_metadata(
+    const grpc::AuthMetadataProcessor::InputMetadata& metadata,
+    const grpc::AuthContext& auth_context,
+    std::string_view method,
+    std::int64_t now_epoch_seconds) const -> Result<VerifiedCall> {
+  return verify_common(keys_, policy_, metadata, &auth_context, method, now_epoch_seconds);
+}
+
+AssertionAuthMetadataProcessor::AssertionAuthMetadataProcessor(
+    std::shared_ptr<CallAuthenticator> authenticator)
+    : authenticator_(std::move(authenticator)) {}
+
+auto AssertionAuthMetadataProcessor::Process(const InputMetadata& auth_metadata,
+                                             grpc::AuthContext* context,
+                                             OutputMetadata* /*consumed_auth_metadata*/,
+                                             OutputMetadata* /*response_metadata*/)
+    -> grpc::Status {
+  if (authenticator_ == nullptr) {
+    return grpc::Status(grpc::StatusCode::UNAVAILABLE, "call authenticator is not configured");
+  }
+  if (context == nullptr) {
+    return grpc::Status(grpc::StatusCode::PERMISSION_DENIED, "missing mTLS auth context");
+  }
+  auto method = metadata_value(auth_metadata, ":path");
+  if (!method || method->empty()) {
+    return grpc::Status(grpc::StatusCode::PERMISSION_DENIED, "missing gRPC :path metadata");
+  }
+  auto verified = authenticator_->verify_auth_metadata(auth_metadata, *context, *method);
+  if (!verified) {
+    return grpc::Status(grpc::StatusCode::PERMISSION_DENIED, verified.error().message);
+  }
+  return grpc::Status::OK;
 }
 
 auto current_call() noexcept -> const VerifiedCall* { return thread_call().call; }

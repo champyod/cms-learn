@@ -1,14 +1,18 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -117,9 +121,19 @@ class SpanQueue {
   /// @return True when enqueued, false when dropped.
   [[nodiscard]] auto try_push(SpanRecord span) -> bool;
 
+  /// @brief Enqueues a span without blocking, evicting the oldest entry if full and incrementing dropped_count().
+  /// @param span Span record to buffer.
+  /// @return True when enqueued without eviction, false when the oldest span was dropped.
+  auto push_drop_oldest(SpanRecord span) -> bool;
+
   /// @brief Removes and returns the oldest queued span if available.
   /// @return Span record or std::nullopt when empty.
   [[nodiscard]] auto try_pop() -> std::optional<SpanRecord>;
+
+  /// @brief Atomically drains up to @p max_items oldest queued spans.
+  /// @param max_items Maximum number of spans to pop.
+  /// @return Vector of drained spans in FIFO order.
+  [[nodiscard]] auto drain(std::size_t max_items) -> std::vector<SpanRecord>;
 
   /// @brief Current number of queued spans.
   /// @return Queue occupancy.
@@ -138,6 +152,126 @@ class SpanQueue {
   mutable std::mutex mutex_;
   std::deque<SpanRecord> queue_;
   std::atomic<std::uint64_t> dropped_{0};
+};
+
+/// @brief Bounded thread-safe RED metrics registry (requests, errors, duration) per operation.
+class RedMetrics {
+ public:
+  struct SnapshotEntry {
+    std::string operation;
+    std::uint64_t requests{0};
+    std::uint64_t errors{0};
+    double duration_sum_ms{0.0};
+    std::uint64_t duration_count{0};
+  };
+
+  /// @brief Constructs a registry capping distinct operation labels at @p max_series.
+  explicit RedMetrics(std::size_t max_series = 256);
+
+  /// @brief Records one completed request sample.
+  void record(std::string_view operation, double duration_ms, bool is_error);
+
+  /// @brief Returns a cumulative snapshot of all tracked series.
+  [[nodiscard]] auto snapshot() const -> std::vector<SnapshotEntry>;
+
+  /// @brief Number of new series rejected because max_series was reached.
+  [[nodiscard]] auto dropped_series_count() const noexcept -> std::uint64_t;
+
+ private:
+  std::size_t max_series_;
+  mutable std::mutex mutex_;
+  std::vector<SnapshotEntry> entries_;
+  std::atomic<std::uint64_t> dropped_series_{0};
+};
+
+/// @brief Configuration for the thin libcurl-backed OTLP/HTTP protobuf exporter.
+struct OtlpExporterConfig {
+  std::string endpoint{};
+  std::string service_name{};
+  std::size_t max_batch_size{256};
+  std::size_t queue_capacity{DEFAULT_SPAN_QUEUE_CAPACITY};
+  std::size_t max_metric_series{256};
+  std::chrono::milliseconds flush_interval{1000};
+  std::chrono::milliseconds request_timeout{2000};
+
+  /// @brief Loads endpoint from OTEL_EXPORTER_OTLP_ENDPOINT; returns std::nullopt when unset or empty.
+  [[nodiscard]] static auto from_env(std::string_view service_name)
+      -> Result<std::optional<OtlpExporterConfig>>;
+};
+
+/// @brief Validates OtlpExporterConfig failing loudly on malformed URL or invalid bounds.
+[[nodiscard]] auto validate_otlp_config(const OtlpExporterConfig& config) -> Result<void>;
+
+/// @brief Encodes spans as an OTLP ExportTraceServiceRequest protobuf payload.
+[[nodiscard]] auto encode_otlp_traces_protobuf(std::string_view service_name,
+                                               std::span<const SpanRecord> spans) -> std::string;
+
+/// @brief Encodes RED metrics and dropped-span counter as an OTLP ExportMetricsServiceRequest protobuf payload.
+[[nodiscard]] auto encode_otlp_metrics_protobuf(
+    std::string_view service_name,
+    std::span<const RedMetrics::SnapshotEntry> metrics,
+    std::uint64_t dropped_spans,
+    std::int64_t now_unix_ns) -> std::string;
+
+/// @brief Snapshot of OTLP exporter delivery and drop counters.
+struct OtlpExporterStats {
+  std::uint64_t exported_spans{0};
+  std::uint64_t exported_batches{0};
+  std::uint64_t export_failures{0};
+  std::uint64_t dropped_spans{0};
+};
+
+/// @brief Non-blocking OTLP/HTTP protobuf exporter draining a bounded drop-oldest SpanQueue and RedMetrics.
+class OtlpHttpExporter {
+ public:
+  /// @brief Initializes an exporter with validated config.
+  explicit OtlpHttpExporter(OtlpExporterConfig config);
+  ~OtlpHttpExporter();
+
+  OtlpHttpExporter(const OtlpHttpExporter&) = delete;
+  auto operator=(const OtlpHttpExporter&) -> OtlpHttpExporter& = delete;
+  OtlpHttpExporter(OtlpHttpExporter&&) = delete;
+  auto operator=(OtlpHttpExporter&&) -> OtlpHttpExporter& = delete;
+
+  /// @brief Enqueues a span using bounded drop-oldest semantics (never blocks).
+  auto record_span(SpanRecord span) -> bool;
+
+  /// @brief Records one RED metric sample for @p operation.
+  void record_request(std::string_view operation, double duration_ms, bool is_error);
+
+  /// @brief Starts the background flush thread.
+  void start();
+
+  /// @brief Stops the background flush thread and attempts one final flush.
+  void stop();
+
+  /// @brief Drains up to max_batch_size spans and exports traces and RED metrics via HTTP POST.
+  [[nodiscard]] auto flush_once() -> Result<void>;
+
+  /// @brief Current exporter counters.
+  [[nodiscard]] auto stats() const noexcept -> OtlpExporterStats;
+
+  /// @brief Direct access to the underlying span queue.
+  [[nodiscard]] auto span_queue() noexcept -> SpanQueue& { return queue_; }
+
+  /// @brief Direct access to the underlying RED metrics registry.
+  [[nodiscard]] auto metrics() noexcept -> RedMetrics& { return metrics_; }
+
+ private:
+  [[nodiscard]] auto post_protobuf(const std::string& url, const std::string& body) -> Result<void>;
+
+  OtlpExporterConfig config_;
+  std::string traces_url_;
+  std::string metrics_url_;
+  SpanQueue queue_;
+  RedMetrics metrics_;
+  std::mutex wake_mutex_;
+  std::condition_variable wake_cv_;
+  std::atomic<bool> running_{false};
+  std::thread worker_;
+  std::atomic<std::uint64_t> exported_spans_{0};
+  std::atomic<std::uint64_t> exported_batches_{0};
+  std::atomic<std::uint64_t> export_failures_{0};
 };
 
 }  // namespace cms::obs

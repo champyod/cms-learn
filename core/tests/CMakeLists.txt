@@ -1,5 +1,5 @@
 add_executable(cms_wave1_core_tests wave1_core_test.cpp)
-target_link_libraries(cms_wave1_core_tests PRIVATE cms::wave1_core)
+target_link_libraries(cms_wave1_core_tests PRIVATE cms::wave1_core ${CMS_OPENSSL_SSL_TARGET})
 cms_apply_warnings(cms_wave1_core_tests PRIVATE)
 cms_apply_hardening(cms_wave1_core_tests)
 cms_apply_sanitizers(cms_wave1_core_tests)

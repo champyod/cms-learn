@@ -22,6 +22,7 @@ struct HttpResponse {
                                 std::string_view method, std::string_view path,
                                 const std::vector<std::pair<std::string, std::string>>& headers,
                                 std::string_view body, std::size_t max_body_bytes,
-                                std::int32_t deadline_seconds) -> Result<HttpResponse>;
+                                std::int32_t deadline_seconds,
+                                const std::string& ca_file = {}) -> Result<HttpResponse>;
 
 }  // namespace cms::judge::runtime::detail

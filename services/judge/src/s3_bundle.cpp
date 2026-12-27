@@ -167,6 +167,11 @@ auto validate_s3_config(const S3Config& config) -> Result<void> {
   if (config.deadline_seconds <= 0 || config.deadline_seconds > MAX_DEADLINE_SECONDS) {
     add("CMS_S3_DEADLINE_SECONDS must be in [1, 3600]");
   }
+  if (!config.ca_file.empty() &&
+      (config.ca_file.front() != '/' || config.ca_file.find('\0') != std::string::npos ||
+       config.ca_file.find("..") != std::string::npos)) {
+    add("CMS_S3_CA_FILE must be an absolute path without '..'");
+  }
   if (!errors.empty()) {
     return std::unexpected(
         Error::make(ErrorCode::invalid_argument, "invalid judge S3 config: " + errors));
@@ -298,7 +303,7 @@ auto S3BundleReader::read_bundle(const wire::ObjectRef& ref) -> Result<std::stri
   };
   auto response = detail::http_request(target->tls, target->host, target->port, "GET", path, headers,
                                        {}, static_cast<std::size_t>(nsjail::MAX_ARCHIVE_BUNDLE_BYTES),
-                                       config_.deadline_seconds);
+                                       config_.deadline_seconds, config_.ca_file);
   if (!response.has_value()) {
     return std::unexpected(response.error());
   }

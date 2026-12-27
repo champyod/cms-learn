@@ -77,6 +77,11 @@ class CgroupV2 {
   /// @return Directory path.
   [[nodiscard]] auto path() const noexcept -> const std::filesystem::path&;
 
+  /// @brief Moves a forked process ID into this cgroup by writing `cgroup.procs`.
+  /// @param pid Positive process identifier.
+  /// @return Success or an error if `pid` is invalid or `cgroup.procs` cannot be written.
+  [[nodiscard]] auto attach_process(std::int32_t pid) const -> Result<void>;
+
   /// @brief Reads `cpu.stat`, `memory.peak`, and `memory.events` from the cgroup directory.
   /// @return Accounting or `not_found`/`invalid_argument` on a missing or malformed file.
   [[nodiscard]] auto read_accounting() const -> Result<CgroupAccounting>;

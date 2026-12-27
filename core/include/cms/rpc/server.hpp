@@ -21,11 +21,7 @@ struct RpcServerConfig {
   std::string service_name;
   MtlsConfig mtls;
   std::string assertion_issuer{ASSERTION_ISSUER_DEFAULT};
-  std::vector<std::string> allowed_peer_sans{std::string(CALLER_GATEWAY_SAN),
-                                             std::string(CALLER_CONTROL_SAN),
-                                             std::string(CALLER_GENERATOR_SAN),
-                                             std::string(CALLER_SUBMISSION_SAN),
-                                             std::string(CALLER_CLASSROOM_SAN)};
+  std::vector<std::string> allowed_peer_sans{};
   std::shared_ptr<AssertionKeySource> key_source;
   bool enable_health{true};
   // Off unless requested here or through CMS_RPC_ENABLE_REFLECTION (1/0/true/false).

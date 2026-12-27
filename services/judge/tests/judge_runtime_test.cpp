@@ -1,9 +1,11 @@
+#include <cms/judge/handoff.hpp>
 #include <cms/judge/nats_runtime.hpp>
 #include <cms/judge/runtime_config.hpp>
 #include <cms/judge/s3_bundle.hpp>
 #include <cms/judge/worker.hpp>
 #include <cms/obs/observability.hpp>
 
+#include <algorithm>
 #include <arpa/inet.h>
 #include <array>
 #include <atomic>
@@ -11,6 +13,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -19,6 +22,13 @@
 #include <map>
 #include <mutex>
 #include <netinet/in.h>
+#include <openssl/bn.h>
+#include <openssl/evp.h>
+#include <openssl/pem.h>
+#include <openssl/rsa.h>
+#include <openssl/ssl.h>
+#include <openssl/x509.h>
+#include <openssl/x509v3.h>
 #include <optional>
 #include <poll.h>
 #include <sodium.h>
@@ -513,7 +523,10 @@ class FakeNatsServer {
     }
     auto header_block = std::string{"NATS/1.0\r\n"};
     for (const auto& [name, value] : delivery->headers) {
-      header_block += name + ": " + value + "\r\n";
+      header_block += name;
+      header_block += ": ";
+      header_block += value;
+      header_block += "\r\n";
     }
     header_block += "\r\n";
     const auto total = header_block.size() + delivery->payload.size();
@@ -750,6 +763,7 @@ void test_s3_reader() {
       .access_key_id = "test-access",
       .secret_access_key = "test-secret",
       .deadline_seconds = 5,
+      .ca_file = {},
   };
   expect(cms::judge::runtime::validate_s3_config(config).has_value(), "valid S3 config is accepted");
   auto reader = cms::judge::runtime::S3BundleReader{config};
@@ -799,6 +813,528 @@ void test_s3_reader() {
          "S3 signature carries 64 hex characters");
 }
 
+struct GeneratedCert {
+  EVP_PKEY* key{nullptr};
+  X509* cert{nullptr};
+
+  GeneratedCert() = default;
+  GeneratedCert(const GeneratedCert&) = delete;
+  auto operator=(const GeneratedCert&) -> GeneratedCert& = delete;
+  GeneratedCert(GeneratedCert&& other) noexcept : key(other.key), cert(other.cert) {
+    other.key = nullptr;
+    other.cert = nullptr;
+  }
+  auto operator=(GeneratedCert&& other) noexcept -> GeneratedCert& {
+    if (this != &other) {
+      if (cert != nullptr) {
+        X509_free(cert);
+      }
+      if (key != nullptr) {
+        EVP_PKEY_free(key);
+      }
+      key = other.key;
+      cert = other.cert;
+      other.key = nullptr;
+      other.cert = nullptr;
+    }
+    return *this;
+  }
+
+  ~GeneratedCert() {
+    if (cert != nullptr) {
+      X509_free(cert);
+    }
+    if (key != nullptr) {
+      EVP_PKEY_free(key);
+    }
+  }
+};
+
+auto generate_key() -> EVP_PKEY* {
+  auto* ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, nullptr);
+  if (ctx == nullptr || EVP_PKEY_keygen_init(ctx) <= 0 ||
+      EVP_PKEY_CTX_set_rsa_keygen_bits(ctx, 2048) <= 0) {
+    if (ctx != nullptr) {
+      EVP_PKEY_CTX_free(ctx);
+    }
+    return nullptr;
+  }
+  EVP_PKEY* key = nullptr;
+  EVP_PKEY_keygen(ctx, &key);
+  EVP_PKEY_CTX_free(ctx);
+  return key;
+}
+
+auto add_extension(X509* cert, X509* issuer, int nid, const char* value) -> bool {
+  X509V3_CTX ctx{};
+  X509V3_set_ctx_nodb(&ctx);
+  X509V3_set_ctx(&ctx, issuer, cert, nullptr, nullptr, 0);
+  auto* ext = X509V3_EXT_conf_nid(nullptr, &ctx, nid, const_cast<char*>(value));
+  if (ext == nullptr) {
+    return false;
+  }
+  const auto ok = X509_add_ext(cert, ext, -1) == 1;
+  X509_EXTENSION_free(ext);
+  return ok;
+}
+
+auto make_cert(std::string_view common_name, const GeneratedCert* issuer, std::int64_t serial,
+               const char* san_value) -> GeneratedCert {
+  auto out = GeneratedCert{};
+  out.key = generate_key();
+  out.cert = X509_new();
+  X509_set_version(out.cert, 2);
+  ASN1_INTEGER_set(X509_get_serialNumber(out.cert), serial);
+  X509_gmtime_adj(X509_get_notBefore(out.cert), -60);
+  X509_gmtime_adj(X509_get_notAfter(out.cert), 3600);
+  X509_set_pubkey(out.cert, out.key);
+  auto* name = X509_NAME_new();
+  X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC,
+                             reinterpret_cast<const unsigned char*>(common_name.data()),
+                             static_cast<int>(common_name.size()), -1, 0);
+  X509_set_subject_name(out.cert, name);
+  X509_NAME_free(name);
+  auto* issuer_cert = issuer != nullptr ? issuer->cert : out.cert;
+  auto* issuer_key = issuer != nullptr ? issuer->key : out.key;
+  X509_set_issuer_name(out.cert, X509_get_subject_name(issuer_cert));
+  add_extension(out.cert, issuer_cert, NID_basic_constraints,
+                issuer == nullptr ? "critical,CA:TRUE" : "critical,CA:FALSE");
+  if (san_value != nullptr) {
+    add_extension(out.cert, issuer_cert, NID_subject_alt_name, san_value);
+  }
+  X509_sign(out.cert, issuer_key, EVP_sha256());
+  return out;
+}
+
+class FakeTlsS3Server {
+ public:
+  explicit FakeTlsS3Server(const GeneratedCert& leaf) {
+    ctx_ = SSL_CTX_new(TLS_server_method());
+    SSL_CTX_use_certificate(ctx_, leaf.cert);
+    SSL_CTX_use_PrivateKey(ctx_, leaf.key);
+    listen_fd_ = listen_loopback(port_);
+    thread_ = std::thread([this]() { serve(); });
+  }
+
+  FakeTlsS3Server(const FakeTlsS3Server&) = delete;
+  auto operator=(const FakeTlsS3Server&) -> FakeTlsS3Server& = delete;
+
+  ~FakeTlsS3Server() {
+    stop_.store(true);
+    if (listen_fd_ >= 0) {
+      ::shutdown(listen_fd_, SHUT_RDWR);
+      ::close(listen_fd_);
+    }
+    if (thread_.joinable()) {
+      thread_.join();
+    }
+    if (ctx_ != nullptr) {
+      SSL_CTX_free(ctx_);
+    }
+  }
+
+  [[nodiscard]] auto port() const -> std::uint16_t { return port_; }
+
+ private:
+  void serve() {
+    while (!stop_.load()) {
+      pollfd pfd{.fd = listen_fd_, .events = POLLIN, .revents = 0};
+      const auto ready = ::poll(&pfd, 1, 50);
+      if (ready <= 0) {
+        continue;
+      }
+      const auto fd = ::accept(listen_fd_, nullptr, nullptr);
+      if (fd < 0) {
+        continue;
+      }
+      auto* ssl = SSL_new(ctx_);
+      SSL_set_fd(ssl, fd);
+      if (SSL_accept(ssl) == 1) {
+        std::array<char, 2048> buffer{};
+        (void)SSL_read(ssl, buffer.data(), static_cast<int>(buffer.size()));
+        constexpr std::string_view response =
+            "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ntls!";
+        (void)SSL_write(ssl, response.data(), static_cast<int>(response.size()));
+      }
+      SSL_shutdown(ssl);
+      SSL_free(ssl);
+      ::close(fd);
+    }
+  }
+
+  std::atomic<bool> stop_{false};
+  std::uint16_t port_{0};
+  int listen_fd_{-1};
+  SSL_CTX* ctx_{nullptr};
+  std::thread thread_;
+};
+
+void test_s3_tls_hostname_verification() {
+  const auto root = TempDirectory{"s3-tls"};
+  const auto ca = make_cert("cms-test-ca", nullptr, 1, nullptr);
+  const auto matching = make_cert("localhost", &ca, 2, "DNS:localhost,IP:127.0.0.1");
+  const auto mismatched = make_cert("wrong.example.com", &ca, 3, "DNS:wrong.example.com");
+  const auto ca_path = root.path / "ca.pem";
+  {
+    auto* file = ::fopen(ca_path.c_str(), "wb");
+    if (file != nullptr) {
+      PEM_write_X509(file, ca.cert);
+      ::fclose(file);
+    }
+  }
+  const auto ref = cms::judge::wire::ObjectRef{
+      .bucket = "submissions",
+      .key = "run-1/solution.cpp",
+      .sha256_hex = std::string(64, 'a'),
+      .size_bytes = 4,
+  };
+  {
+    auto good_server = FakeTlsS3Server{matching};
+    auto reader = cms::judge::runtime::S3BundleReader{cms::judge::runtime::S3Config{
+        .endpoint = "https://127.0.0.1:" + std::to_string(good_server.port()),
+        .region = "us-east-1",
+        .access_key_id = "test-access",
+        .secret_access_key = "test-secret",
+        .deadline_seconds = 5,
+        .ca_file = ca_path.string(),
+    }};
+    const auto ok = reader.read_bundle(ref);
+    expect(ok.has_value() && *ok == "tls!", "S3 TLS accepts matching IP SAN with pinned CA");
+  }
+  {
+    auto bad_server = FakeTlsS3Server{mismatched};
+    auto ip_reader = cms::judge::runtime::S3BundleReader{cms::judge::runtime::S3Config{
+        .endpoint = "https://127.0.0.1:" + std::to_string(bad_server.port()),
+        .region = "us-east-1",
+        .access_key_id = "test-access",
+        .secret_access_key = "test-secret",
+        .deadline_seconds = 5,
+        .ca_file = ca_path.string(),
+    }};
+    const auto ip_rejected = ip_reader.read_bundle(ref);
+    expect(!ip_rejected.has_value() && ip_rejected.error().code == cms::ErrorCode::unavailable,
+           "S3 TLS rejects mismatched cert SAN for IP literal");
+
+    auto dns_reader = cms::judge::runtime::S3BundleReader{cms::judge::runtime::S3Config{
+        .endpoint = "https://localhost:" + std::to_string(bad_server.port()),
+        .region = "us-east-1",
+        .access_key_id = "test-access",
+        .secret_access_key = "test-secret",
+        .deadline_seconds = 5,
+        .ca_file = ca_path.string(),
+    }};
+    const auto dns_rejected = dns_reader.read_bundle(ref);
+    expect(!dns_rejected.has_value() && dns_rejected.error().code == cms::ErrorCode::unavailable,
+           "S3 TLS rejects mismatched cert SAN for DNS hostname via SSL_set1_host");
+  }
+}
+
+auto sha256_hex_rt(std::string_view text) -> std::string {
+  std::array<unsigned char, crypto_hash_sha256_BYTES> digest{};
+  crypto_hash_sha256(digest.data(),
+                     text.empty() ? nullptr : reinterpret_cast<const unsigned char*>(text.data()),
+                     text.size());
+  constexpr std::string_view HEX = "0123456789abcdef";
+  auto out = std::string{};
+  for (const auto byte : digest) {
+    out.push_back(HEX[(static_cast<unsigned>(byte) >> 4U) & 0x0FU]);
+    out.push_back(HEX[byte & 0x0FU]);
+  }
+  return out;
+}
+
+auto tar_entry_rt(std::string_view name, std::string_view data) -> std::string {
+  auto header = std::string(512, '\0');
+  std::copy(name.begin(), name.end(), header.begin());
+  std::copy_n("0000644\0", 8, header.begin() + 100);
+  std::copy_n("0000000\0", 8, header.begin() + 108);
+  std::copy_n("0000000\0", 8, header.begin() + 116);
+  std::array<char, 16> size_buf{};
+  std::snprintf(size_buf.data(), size_buf.size(), "%011zo", data.size());
+  std::copy_n(size_buf.data(), 11, header.begin() + 124);
+  std::copy_n("00000000000", 11, header.begin() + 136);
+  std::fill_n(header.begin() + 148, 8, ' ');
+  header[156] = '0';
+  std::copy_n("ustar\0", 6, header.begin() + 257);
+  std::copy_n("00", 2, header.begin() + 263);
+  unsigned sum = 0;
+  for (const unsigned char ch : header) {
+    sum += ch;
+  }
+  std::array<char, 16> sum_buf{};
+  std::snprintf(sum_buf.data(), sum_buf.size(), "%06o", sum);
+  std::copy_n(sum_buf.data(), 6, header.begin() + 148);
+  header[154] = '\0';
+  header[155] = ' ';
+  auto out = header;
+  out.append(data);
+  const auto rem = data.size() % 512U;
+  if (rem != 0U) {
+    out.append(512U - rem, '\0');
+  }
+  return out;
+}
+
+class MemoryStream final : public cms::judge::nsjail::MessageStream {
+ public:
+  auto next_message() -> cms::Result<std::optional<cms::judge::nsjail::StreamMessage>> override {
+    return std::optional<cms::judge::nsjail::StreamMessage>{};
+  }
+  auto acknowledge(std::string_view) -> cms::Result<void> override {
+    ++acked;
+    return {};
+  }
+  auto extend_progress(std::string_view) -> cms::Result<void> override {
+    ++heartbeats;
+    return {};
+  }
+  auto negative_acknowledge(std::string_view, std::int64_t delay_ms) -> cms::Result<void> override {
+    ++nacked;
+    last_delay_ms = delay_ms;
+    return {};
+  }
+  int acked{0};
+  int nacked{0};
+  int heartbeats{0};
+  std::int64_t last_delay_ms{-1};
+};
+
+class MemoryBundles final : public cms::judge::nsjail::BundleReader {
+ public:
+  std::map<std::string, std::string> blobs;
+  std::optional<cms::Error> fail;
+  auto read_bundle(const cms::judge::wire::ObjectRef& ref) -> cms::Result<std::string> override {
+    if (fail.has_value()) {
+      return std::unexpected(*fail);
+    }
+    const auto found = blobs.find(ref.bucket + "/" + ref.key);
+    if (found == blobs.end()) {
+      return std::unexpected(cms::Error::make(cms::ErrorCode::not_found, "missing"));
+    }
+    return found->second;
+  }
+};
+
+class MemoryPublisher final : public cms::judge::nsjail::EventPublisher {
+ public:
+  std::vector<cms::judge::nsjail::PublishedEvent> events;
+  auto publish(const cms::judge::nsjail::PublishedEvent& event) -> cms::Result<void> override {
+    events.push_back(event);
+    return {};
+  }
+};
+
+class PassingExecutor final : public cms::judge::nsjail::SandboxExecutor {
+ public:
+  auto execute(const cms::judge::nsjail::SandboxSpec& spec, const Tick& tick)
+      -> cms::Result<cms::judge::nsjail::ProcessOutcome> override {
+    (void)tick;
+    auto outcome = cms::judge::nsjail::ProcessOutcome{};
+    outcome.exit_code = 0;
+    outcome.time_ms = 5;
+    outcome.memory_kb = 512;
+    outcome.cgroup_events_summary = "max=0 oom=0 oom_kill=0";
+    if (spec.role == cms::judge::nsjail::SandboxRole::compile) {
+      std::filesystem::create_directories(spec.scratch_dir);
+      std::ofstream{std::filesystem::path{spec.scratch_dir} / "solution"} << "bin";
+    } else if (spec.role == cms::judge::nsjail::SandboxRole::run) {
+      outcome.stdout_text = "42\n";
+    } else {
+      outcome.stderr_text = "ok";
+    }
+    return outcome;
+  }
+};
+
+void test_roles_and_handoff() {
+  const auto root = TempDirectory{"roles-handoff"};
+  write_script(root.path / "nsjail", "#!/bin/sh\nexit 0\n");
+  std::filesystem::create_directories(root.path / "cgroup");
+  std::filesystem::create_directories(root.path / "scratch");
+
+  const auto broker_cfg = cms::judge::runtime::load_runtime_config(env_lookup({
+      {"CMS_JUDGE_ROLE", "broker"},
+      {"CMS_JUDGE_CONCURRENCY", "4"},
+      {"CMS_NATS_URL", "nats://u:p@nats:4222"},
+      {"CMS_JUDGE_SCRATCH_ROOT", (root.path / "scratch").string()},
+      {"CMS_JUDGE_ACK_WAIT_MS", "180000"},
+      {"CMS_S3_ENDPOINT", "https://garage:3900"},
+      {"AWS_ACCESS_KEY_ID", "access"},
+      {"AWS_SECRET_ACCESS_KEY", "secret"},
+  }));
+  expect(broker_cfg.has_value() && broker_cfg->nats_mode.role == cms::judge::runtime::JudgeRole::broker &&
+             broker_cfg->nats_mode.concurrency == 4,
+         "broker role loads without nsjail, cgroup, or deploy dir");
+
+  const auto runner_cfg = cms::judge::runtime::load_runtime_config(env_lookup({
+      {"CMS_JUDGE_ROLE", "runner"},
+      {"CMS_JUDGE_CONCURRENCY", "3"},
+      {"CMS_JUDGE_NSJAIL_CONFIG", deploy_dir().string()},
+      {"CMS_JUDGE_NSJAIL_PATH", (root.path / "nsjail").string()},
+      {"CMS_JUDGE_CGROUP_ROOT", (root.path / "cgroup").string()},
+      {"CMS_JUDGE_SCRATCH_ROOT", (root.path / "scratch").string()},
+      {"CMS_JUDGE_ACK_WAIT_MS", "180000"},
+  }));
+  expect(runner_cfg.has_value() && runner_cfg->nats_mode.role == cms::judge::runtime::JudgeRole::runner &&
+             runner_cfg->nats_mode.concurrency == 3,
+         "runner role loads without NATS or S3 credentials");
+
+  const auto bad_cfg = cms::judge::runtime::load_runtime_config(env_lookup({
+      {"CMS_JUDGE_ROLE", "invalid"},
+      {"CMS_JUDGE_CONCURRENCY", "99"},
+      {"CMS_JUDGE_SANDBOX_UID", "0"},
+      {"CMS_S3_CA_FILE", "../bad.pem"},
+  }));
+  expect(!bad_cfg.has_value() &&
+             bad_cfg.error().message.find("CMS_JUDGE_ROLE") != std::string::npos &&
+             bad_cfg.error().message.find("CMS_JUDGE_CONCURRENCY") != std::string::npos &&
+             bad_cfg.error().message.find("CMS_JUDGE_SANDBOX_UID") != std::string::npos,
+         "invalid role, concurrency, and sandbox uid fail loudly");
+
+  const auto layout =
+      cms::judge::runtime::ensure_handoff_directories(root.path / "scratch" / "handoff");
+  expect(layout.has_value(), "handoff directories created");
+  if (!layout.has_value() || !runner_cfg.has_value()) {
+    return;
+  }
+
+  const auto source = std::string{"int main() { return 0; }\n"};
+  auto archive = tar_entry_rt("input.txt", "1\n");
+  archive += tar_entry_rt("answer.txt", "42\n");
+  archive.append(1024, '\0');
+
+  auto job = cms::judge::wire::JudgeJob{};
+  job.job_id = "job-handoff-1";
+  job.job_kind = cms::judge::wire::JudgeJobKind::submission;
+  job.submission_id = "01950000-0000-7000-8000-000000000002";
+  job.run_id = "01950000-0000-7000-8000-000000000003";
+  job.task_ref = {.task_id = "sum-array", .task_version = 1};
+  job.task_kind = cms::judge::wire::TaskKind::batch;
+  job.checker_kind = cms::judge::wire::CheckerKind::testlib;
+  job.language = cms::judge::wire::LanguageId::cpp17;
+  job.source_ref = {.bucket = "submissions",
+                    .key = "source",
+                    .sha256_hex = sha256_hex_rt(source),
+                    .size_bytes = static_cast<std::int64_t>(source.size())};
+  job.task_archive_ref = {.bucket = "tasks",
+                          .key = "bundle.tar",
+                          .sha256_hex = sha256_hex_rt(archive),
+                          .size_bytes = static_cast<std::int64_t>(archive.size())};
+  job.time_limit_ms = 1000;
+  job.memory_used_limit_mb = 256;
+  job.memory_reserved_limit_mb = 512;
+  job.compile_time_limit_ms = 5000;
+  job.compile_memory_limit_mb = 512;
+  job.output_limit_bytes = 65536;
+  job.max_binary_bytes = 1024 * 1024;
+  job.request_id = "req-handoff-1";
+  job.traceparent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+
+  const auto message = cms::judge::nsjail::StreamMessage{
+      .subject = "cms.judge.jobs.submission",
+      .payload = cms::judge::wire::encode_judge_job(job),
+      .ack_token = "ack-h1",
+      .delivery_count = 1,
+  };
+  auto stream = MemoryStream{};
+  auto bundles = MemoryBundles{};
+  bundles.blobs["submissions/source"] = source;
+  bundles.blobs["tasks/bundle.tar"] = archive;
+  auto publisher = MemoryPublisher{};
+  auto executor = PassingExecutor{};
+  std::atomic<bool> runner_done{false};
+  auto runner_result = cms::Result<cms::judge::nsjail::WorkerRunSummary>{};
+
+  auto runner_thread = std::thread([&]() {
+    for (int attempt = 0; attempt < 200; ++attempt) {
+      auto claimed = cms::judge::runtime::claim_next_handoff_job(*layout);
+      if (claimed.has_value() && claimed->has_value()) {
+        runner_result = cms::judge::runtime::process_claimed_handoff_job(
+            *layout, **claimed, runner_cfg->worker, executor);
+        runner_done.store(true);
+        return;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    runner_done.store(true);
+  });
+
+  const auto broker_summary = cms::judge::runtime::run_broker_job(
+      *layout, message, stream, bundles, publisher, 180'000'000'000LL, 3, 2000, 5);
+  runner_thread.join();
+
+  expect(runner_done.load() && runner_result.has_value(), "runner completed claimed handoff job");
+  expect(broker_summary.has_value() && broker_summary->acknowledged &&
+             !broker_summary->system_failed && broker_summary->events_published == 5 &&
+             stream.acked == 1 && publisher.events.size() == 5,
+         "broker published all 5 runner events and acknowledged the job");
+  if (!publisher.events.empty()) {
+    const auto& headers = publisher.events.back().headers;
+    auto has_request_id = false;
+    for (const auto& [k, v] : headers) {
+      if (k == "x-request-id" && v == "req-handoff-1") {
+        has_request_id = true;
+      }
+    }
+    expect(has_request_id, "handoff preserved event headers across broker/runner boundary");
+  }
+  expect(!std::filesystem::exists(layout->inbox / job.job_id) &&
+             !std::filesystem::exists(layout->processing / job.job_id) &&
+             !std::filesystem::exists(layout->outbox / (job.job_id + ".done")),
+         "broker cleaned up handoff artifacts after ack");
+
+  auto retry_bundles = MemoryBundles{};
+  retry_bundles.fail = cms::Error::make(cms::ErrorCode::unavailable, "s3 blip");
+  auto retry_stream = MemoryStream{};
+  auto retry_pub = MemoryPublisher{};
+  const auto retried = cms::judge::runtime::run_broker_job(
+      *layout, message, retry_stream, retry_bundles, retry_pub, 180'000'000'000LL, 3, 2000, 5);
+  expect(retried.has_value() && retried->retried && retry_stream.nacked == 1 &&
+             retry_stream.last_delay_ms == 2000 && retry_pub.events.empty(),
+         "broker sends delayed -NAK for retryable S3 unavailable error");
+
+  // Graceful-drain reclaim: unclaimed inbox job is reclaimed and -NAK(0)d; claimed job finishes.
+  {
+    auto drain_stream = MemoryStream{};
+    auto drain_pub = MemoryPublisher{};
+    const auto unclaimed = cms::judge::runtime::run_broker_job(
+        *layout, message, drain_stream, bundles, drain_pub, 180'000'000'000LL, 3, 2000, 5,
+        []() { return true; });
+    expect(unclaimed.has_value() && unclaimed->retried && drain_stream.nacked == 1 &&
+               drain_stream.last_delay_ms == 0 && !std::filesystem::exists(layout->inbox / job.job_id) &&
+               !std::filesystem::exists(layout->staging / job.job_id),
+           "graceful drain atomically reclaims unclaimed inbox job and sends -NAK(0)");
+
+    auto claimed_stream = MemoryStream{};
+    auto claimed_pub = MemoryPublisher{};
+    std::atomic<bool> stop_now{false};
+    std::atomic<bool> runner_finished{false};
+    auto runner_drain = std::thread([&]() {
+      for (int attempt = 0; attempt < 200; ++attempt) {
+        auto claimed = cms::judge::runtime::claim_next_handoff_job(*layout);
+        if (claimed.has_value() && claimed->has_value()) {
+          stop_now.store(true);
+          std::this_thread::sleep_for(std::chrono::milliseconds(30));
+          (void)cms::judge::runtime::process_claimed_handoff_job(
+              *layout, **claimed, runner_cfg->worker, executor);
+          runner_finished.store(true);
+          return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      }
+      runner_finished.store(true);
+    });
+    const auto drained = cms::judge::runtime::run_broker_job(
+        *layout, message, claimed_stream, bundles, claimed_pub, 180'000'000'000LL, 3, 2000, 5,
+        [&stop_now]() { return stop_now.load(); });
+    runner_drain.join();
+    expect(runner_finished.load() && drained.has_value() && drained->acknowledged &&
+               !drained->retried && claimed_stream.acked == 1 && claimed_stream.nacked == 0 &&
+               claimed_pub.events.size() == 5,
+           "graceful drain lets already-claimed processing job finish and +ACKs");
+  }
+}
+
 void test_nats_stream() {
   auto server = FakeNatsServer{};
   auto options = cms::judge::runtime::JudgeJobConsumerOptions{};
@@ -829,6 +1365,8 @@ void test_nats_stream() {
   const auto second = stream.next_message();
   expect(second.has_value() && second->has_value() && (*second)->delivery_count == 2,
          "redelivery count is parsed from the reply");
+  expect(stream.negative_acknowledge(ack2, 2500).has_value(),
+         "delayed -NAK is written");
   server.enqueue_delivery({.subject = "cms.judge.jobs.submission",
                            .reply = ack3,
                            .payload = "job-three",
@@ -840,12 +1378,13 @@ void test_nats_stream() {
   const auto third = stream.next_message();
   expect(third.has_value() && !third->has_value(),
          "a job with missing mandatory headers is negative-acknowledged and skipped");
-  expect(wait_until([&server] { return server.published_count() >= 7; }),
+  expect(wait_until([&server] { return server.published_count() >= 8; }),
          "all stream protocol writes reached the fake NATS server");
   auto create_seen = false;
   auto ack_seen = false;
   auto wpi_seen = false;
   auto nak_seen = false;
+  auto delayed_nak_seen = false;
   for (std::size_t index = 0; index < server.published_count(); ++index) {
     const auto entry = server.published(index);
     if (entry.subject == "$JS.API.CONSUMER.DURABLE.CREATE.CMS_JUDGE_JOBS.judge-workers" &&
@@ -861,11 +1400,15 @@ void test_nats_stream() {
     if (entry.subject == ack3 && entry.payload == "-NAK") {
       nak_seen = true;
     }
+    if (entry.subject == ack2 && entry.payload == "-NAK {\"delay\":2500000000}") {
+      delayed_nak_seen = true;
+    }
   }
   expect(create_seen, "durable consumer create request carries ack_wait 180000");
   expect(ack_seen, "stream sends explicit +ACK to the reply subject");
   expect(wpi_seen, "stream sends +WPI heartbeats to the reply subject");
   expect(nak_seen, "stream sends -NAK for a malformed job message");
+  expect(delayed_nak_seen, "stream sends delayed -NAK payload with nanosecond delay");
 }
 
 void test_nats_publisher() {
@@ -915,6 +1458,8 @@ int main() {
     test_invalid_runtime_paths();
     test_ready_file();
     test_s3_reader();
+    test_s3_tls_hostname_verification();
+    test_roles_and_handoff();
     test_nats_stream();
     test_nats_publisher();
   } catch (const std::exception& error) {

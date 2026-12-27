@@ -477,14 +477,38 @@ void test_nsjail_sandbox() {
                config->find("envar: \"HOME=/work\"") != std::string::npos,
            "toolchains get PATH, TMPDIR and HOME while no other environment is inherited");
     expect(config->find("clone_newuser: true") != std::string::npos &&
-               config->find("uidmap { inside_id: \"99999\" outside_id: \"\" count: 1 }") !=
+               config->find("uidmap { inside_id: \"99999\" outside_id: \"65534\" count: 1 }") !=
                    std::string::npos &&
-               config->find("gidmap { inside_id: \"99999\" outside_id: \"\" count: 1 }") !=
-                   std::string::npos,
-           "user namespace maps an explicit inside uid/gid to the invoking judge identity");
+               config->find("gidmap { inside_id: \"99999\" outside_id: \"65534\" count: 1 }") !=
+                   std::string::npos &&
+               config->find("outside_id: \"\"") == std::string::npos,
+           "user namespace maps an explicit non-zero outside uid/gid");
     expect(config->find("cgroup_mount") == std::string::npos,
            "no unverified cgroup_mount field is rendered");
   }
+  auto cgroup_spec = spec;
+  cgroup_spec.cgroupv2_mount = "/sys/fs/cgroup/cms-judge";
+  cgroup_spec.cgroup_mem_parent = "job-42-run";
+  const auto cgroup_cfg = render_nsjail_config(cgroup_spec);
+  expect(cgroup_cfg.has_value() &&
+             cgroup_cfg->find("cgroupv2_mount: \"/sys/fs/cgroup/cms-judge\"") != std::string::npos &&
+             cgroup_cfg->find("cgroup_mem_parent: \"job-42-run\"") != std::string::npos,
+         "delegated cgroupv2_mount and cgroup_mem_parent are rendered when set");
+  auto no_nsjail_cg = spec;
+  no_nsjail_cg.use_cgroupv2 = false;
+  const auto no_cg_cfg = render_nsjail_config(no_nsjail_cg);
+  expect(no_cg_cfg.has_value() && no_cg_cfg->find("use_cgroupv2: true") == std::string::npos,
+         "use_cgroupv2 omitted when parent manages the delegated cgroup directly");
+  auto bad_uid = spec;
+  bad_uid.outside_uid = 0;
+  expect(!render_nsjail_config(bad_uid).has_value(), "outside_uid=0 is rejected");
+  auto bad_gid = spec;
+  bad_gid.outside_gid = 0;
+  expect(!render_nsjail_config(bad_gid).has_value(), "outside_gid=0 is rejected");
+  auto bad_cg_parent = spec;
+  bad_cg_parent.cgroup_mem_parent = "../escape";
+  expect(!render_nsjail_config(bad_cg_parent).has_value(),
+         "cgroup_mem_parent traversal is rejected");
   const auto argv = build_nsjail_argv("/run/config.pb", spec);
   expect(argv.has_value() && argv->size() == 6 && (*argv)[0] == "nsjail" &&
              (*argv)[1] == "--config" && (*argv)[2] == "/run/config.pb" && (*argv)[3] == "--" &&
@@ -637,6 +661,15 @@ void test_cgroup() {
              std::filesystem::exists(root.path / "job-7" / "cpu.max") &&
              std::filesystem::exists(root.path / "job-7" / "pids.max"),
          "memory, cpu, and pids limits written");
+  expect(cgroup->attach_process(12345).has_value(), "attach_process writes cgroup.procs");
+  {
+    auto procs = std::ifstream{cgroup->path() / "cgroup.procs"};
+    auto pid_text = std::string{};
+    std::getline(procs, pid_text);
+    expect(pid_text == "12345", "cgroup.procs records the attached process id");
+  }
+  expect(!cgroup->attach_process(0).has_value() && !cgroup->attach_process(-7).has_value(),
+         "attach_process rejects non-positive pids");
   {
     std::ofstream{cgroup->path() / "cpu.stat"}
         << "usage_usec 500\nuser_usec 400\nsystem_usec 100\nthrottled_usec 0\n"
@@ -890,6 +923,8 @@ class FakeStream : public cms::judge::nsjail::MessageStream {
   std::vector<cms::judge::nsjail::StreamMessage> messages;
   std::size_t cursor{0};
   std::size_t acknowledged{0};
+  std::size_t nacked{0};
+  std::int64_t last_nak_delay_ms{-1};
   std::uint64_t extended{0};
 
   auto next_message() -> cms::Result<std::optional<cms::judge::nsjail::StreamMessage>> override {
@@ -906,13 +941,22 @@ class FakeStream : public cms::judge::nsjail::MessageStream {
     ++extended;
     return {};
   }
+  auto negative_acknowledge(std::string_view, std::int64_t delay_ms) -> cms::Result<void> override {
+    ++nacked;
+    last_nak_delay_ms = delay_ms;
+    return {};
+  }
 };
 
 class FakeBundles : public cms::judge::nsjail::BundleReader {
  public:
   std::map<std::string, std::string> blobs;
+  std::optional<cms::Error> fail_error;
 
   auto read_bundle(const cms::judge::wire::ObjectRef& ref) -> cms::Result<std::string> override {
+    if (fail_error.has_value()) {
+      return std::unexpected(*fail_error);
+    }
     const auto found = blobs.find(ref.bucket + "/" + ref.key);
     if (found == blobs.end()) {
       return std::unexpected(cms::Error::make(cms::ErrorCode::not_found, "missing fake bundle"));
@@ -1266,6 +1310,68 @@ void test_worker_lifecycle() {
              poison_poll->value().system_failed && poison_stream.acknowledged == 1,
          "missing source bundle fails closed with system_failed");
 
+  // ADR 0088: retryable ErrorCode::unavailable sends delayed -NAK up to max_deliver, then fails.
+  {
+    auto retry_bundles = FakeBundles{};
+    retry_bundles.fail_error = cms::Error::make(cms::ErrorCode::unavailable, "garage timeout");
+    auto retry_stream = FakeStream{};
+    retry_stream.messages.push_back(StreamMessage{
+        .subject = "cms.judge.jobs.submission",
+        .payload = encode_judge_job(make_worker_job("job-retry-1", source, archive_text)),
+        .ack_token = "ack-r1",
+        .delivery_count = 1});
+    retry_stream.messages.push_back(StreamMessage{
+        .subject = "cms.judge.jobs.submission",
+        .payload = encode_judge_job(make_worker_job("job-retry-2", source, archive_text)),
+        .ack_token = "ack-r2",
+        .delivery_count = 2});
+    retry_stream.messages.push_back(StreamMessage{
+        .subject = "cms.judge.jobs.submission",
+        .payload = encode_judge_job(make_worker_job("job-retry-3", source, archive_text)),
+        .ack_token = "ack-r3",
+        .delivery_count = 3});
+    auto retry_publisher = FakePublisher{};
+    auto retry_config = config;
+    retry_config.max_deliver = 3;
+    retry_config.retry_delay_ms = 2000;
+    auto retry_worker =
+        JudgeWorker{retry_config, retry_stream, retry_bundles, executor, retry_publisher};
+    const auto attempt1 = retry_worker.poll_once();
+    expect(attempt1.has_value() && attempt1->has_value() && attempt1->value().retried &&
+               !attempt1->value().system_failed && retry_stream.nacked == 1 &&
+               retry_stream.last_nak_delay_ms == 2000 && retry_stream.acknowledged == 0 &&
+               retry_publisher.events.empty(),
+           "transient unavailable on attempt 1 sends delayed -NAK without system_failed");
+    const auto attempt2 = retry_worker.poll_once();
+    expect(attempt2.has_value() && attempt2->has_value() && attempt2->value().retried &&
+               retry_stream.nacked == 2 && retry_stream.last_nak_delay_ms == 4000 &&
+               retry_stream.acknowledged == 0,
+           "transient unavailable on attempt 2 backs off exponentially");
+    const auto attempt3 = retry_worker.poll_once();
+    expect(attempt3.has_value() && attempt3->has_value() && !attempt3->value().retried &&
+               attempt3->value().system_failed && retry_stream.acknowledged == 1 &&
+               retry_publisher.events.size() == 1,
+           "transient unavailable at max_deliver publishes system_failed and acknowledges");
+
+    auto corrupt_bundles = FakeBundles{};
+    corrupt_bundles.blobs["submissions/source"] = "corrupted-bytes";
+    corrupt_bundles.blobs["tasks/bundle.tar"] = archive_text;
+    auto corrupt_stream = FakeStream{};
+    corrupt_stream.messages.push_back(StreamMessage{
+        .subject = "cms.judge.jobs.submission",
+        .payload = encode_judge_job(make_worker_job("job-corrupt", source, archive_text)),
+        .ack_token = "ack-corrupt",
+        .delivery_count = 1});
+    auto corrupt_publisher = FakePublisher{};
+    auto corrupt_worker =
+        JudgeWorker{retry_config, corrupt_stream, corrupt_bundles, executor, corrupt_publisher};
+    const auto corrupt = corrupt_worker.poll_once();
+    expect(corrupt.has_value() && corrupt->has_value() && !corrupt->value().retried &&
+               corrupt->value().system_failed && corrupt_stream.acknowledged == 1 &&
+               corrupt_stream.nacked == 0,
+           "terminal SHA-256 conflict fails immediately with system_failed and +ACK");
+  }
+
   auto bad_payload_stream = FakeStream{};
   bad_payload_stream.messages.push_back(StreamMessage{
       .subject = "cms.judge.jobs.submission",
@@ -1301,23 +1407,41 @@ void test_worker_lifecycle() {
   expect(!missing_binary.has_value() && missing_binary.error().code == cms::ErrorCode::unavailable,
          "missing configured nsjail binary fails closed");
 
+  auto zero_uid = NsjailExecutor::create(NsjailExecutorConfig{
+      .nsjail_path = "/bin/sh",
+      .cgroup_root = root.path.string(),
+      .config_directory = (root.path / "config").string(),
+      .cgroup_cpu_percent = 100,
+      .outside_uid = 0,
+      .outside_gid = 10001});
+  expect(!zero_uid.has_value() && zero_uid.error().code == cms::ErrorCode::invalid_argument,
+         "NsjailExecutor rejects outside_uid=0");
+
+  const auto cgroup_root = root.path / "cgroup";
+  std::filesystem::create_directories(cgroup_root);
   const auto fake_nsjail = root.path / "fake-nsjail.sh";
   {
     std::ofstream script{fake_nsjail};
-    script << "#!/bin/sh\necho hello-from-sandbox\nexit 0\n";
+    script << "#!/bin/sh\n"
+           << "PROCS=\"" << (cgroup_root / "job-exec-run" / "cgroup.procs").string() << "\"\n"
+           << "if [ -f \"$PROCS\" ]; then cat \"$PROCS\"; else echo missing-procs; fi\n"
+           << "if grep -q 'outside_id: \"10001\"' \"$2\" && ! grep -q 'use_cgroupv2: true' \"$2\"; then\n"
+           << "  echo config-ok\n"
+           << "fi\n"
+           << "exit 0\n";
   }
   std::filesystem::permissions(fake_nsjail,
                                std::filesystem::perms::owner_all |
                                    std::filesystem::perms::group_read |
                                    std::filesystem::perms::group_exec,
                                std::filesystem::perm_options::replace);
-  const auto cgroup_root = root.path / "cgroup";
-  std::filesystem::create_directories(cgroup_root);
   auto real_executor = NsjailExecutor::create(NsjailExecutorConfig{
       .nsjail_path = fake_nsjail.string(),
       .cgroup_root = cgroup_root.string(),
       .config_directory = (root.path / "nsjail-config").string(),
-      .cgroup_cpu_percent = 100});
+      .cgroup_cpu_percent = 100,
+      .outside_uid = 10001,
+      .outside_gid = 10001});
   expect(real_executor.has_value(), "NsjailExecutor accepts an absolute executable path");
   if (real_executor.has_value()) {
     auto policy = load_kafel_policy(deploy_dir() / "kafel", "cpp.run.kafel");
@@ -1345,8 +1469,9 @@ void test_worker_lifecycle() {
         return {};
       });
       expect(outcome.has_value() && outcome->exit_code == 0 &&
-                 outcome->stdout_text == "hello-from-sandbox\n" && ticks >= 1,
-             "NsjailExecutor forks the configured absolute binary and captures output");
+                 outcome->stdout_text.find("missing-procs") == std::string::npos &&
+                 outcome->stdout_text.find("config-ok") != std::string::npos && ticks >= 1,
+             "NsjailExecutor attaches child PID to cgroup.procs and disables implicit UID 0/nested cgroup");
       expect(!std::filesystem::exists(cgroup_root / "job-exec-run"),
              "NsjailExecutor removes its cgroup child directory after the phase");
       expect(!std::filesystem::exists(root.path / "nsjail-config" / "cms-run-job-exec.cfg"),

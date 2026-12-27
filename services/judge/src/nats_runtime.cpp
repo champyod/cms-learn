@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -313,6 +314,7 @@ struct JetStreamJobStream::Impl {
   detail::NatsFrameReader reader;
   std::string inbox;
   bool connected{false};
+  std::mutex mutex;
 };
 
 JetStreamJobStream::JetStreamJobStream(NatsConfig config, JudgeJobConsumerOptions options)
@@ -320,21 +322,38 @@ JetStreamJobStream::JetStreamJobStream(NatsConfig config, JudgeJobConsumerOption
 
 JetStreamJobStream::~JetStreamJobStream() = default;
 
-auto JetStreamJobStream::connect() -> Result<void> { return impl_->connect(); }
+auto JetStreamJobStream::connect() -> Result<void> {
+  const auto lock = std::lock_guard{impl_->mutex};
+  return impl_->connect();
+}
 
 auto JetStreamJobStream::next_message() -> Result<std::optional<nsjail::StreamMessage>> {
+  const auto lock = std::lock_guard{impl_->mutex};
   return impl_->next_message();
 }
 
 auto JetStreamJobStream::acknowledge(std::string_view ack_token) -> Result<void> {
+  const auto lock = std::lock_guard{impl_->mutex};
   return impl_->write_token(ack_token, "+ACK");
 }
 
 auto JetStreamJobStream::extend_progress(std::string_view ack_token) -> Result<void> {
+  const auto lock = std::lock_guard{impl_->mutex};
   return impl_->write_token(ack_token, "+WPI");
 }
 
 auto JetStreamJobStream::negative_acknowledge(std::string_view ack_token) -> Result<void> {
+  return negative_acknowledge(ack_token, 0);
+}
+
+auto JetStreamJobStream::negative_acknowledge(std::string_view ack_token,
+                                              std::int64_t delay_ms) -> Result<void> {
+  const auto lock = std::lock_guard{impl_->mutex};
+  if (delay_ms > 0) {
+    const auto payload =
+        "-NAK {\"delay\":" + std::to_string(delay_ms * 1'000'000LL) + "}";
+    return impl_->write_token(ack_token, payload);
+  }
   return impl_->write_token(ack_token, "-NAK");
 }
 
@@ -415,6 +434,7 @@ struct NatsEventPublisher::Impl {
   detail::NatsConnection connection;
   detail::NatsFrameReader reader;
   bool connected{false};
+  std::mutex mutex;
 };
 
 NatsEventPublisher::NatsEventPublisher(NatsConfig config)
@@ -422,9 +442,13 @@ NatsEventPublisher::NatsEventPublisher(NatsConfig config)
 
 NatsEventPublisher::~NatsEventPublisher() = default;
 
-auto NatsEventPublisher::connect() -> Result<void> { return impl_->ensure_connected(); }
+auto NatsEventPublisher::connect() -> Result<void> {
+  const auto lock = std::lock_guard{impl_->mutex};
+  return impl_->ensure_connected();
+}
 
 auto NatsEventPublisher::publish(const nsjail::PublishedEvent& event) -> Result<void> {
+  const auto lock = std::lock_guard{impl_->mutex};
   return impl_->publish(event);
 }
 

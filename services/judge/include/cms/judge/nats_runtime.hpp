@@ -68,6 +68,12 @@ class JetStreamJobStream final : public nsjail::MessageStream {
   /// @brief Negative-acknowledges a job whose processing failed so JetStream redelivers it.
   [[nodiscard]] auto negative_acknowledge(std::string_view ack_token) -> Result<void>;
 
+  /// @brief Negative-acknowledges a job with an optional JetStream redelivery delay.
+  /// @param ack_token Delivery reply token.
+  /// @param delay_ms Delay in milliseconds before redelivery (0 sends immediate `-NAK`).
+  [[nodiscard]] auto negative_acknowledge(std::string_view ack_token,
+                                          std::int64_t delay_ms) -> Result<void> override;
+
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;

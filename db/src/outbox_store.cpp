@@ -169,6 +169,37 @@ auto OutboxStore::claim_due(PgTransaction& tx, std::int32_t batch_size)
   return records;
 }
 
+auto OutboxStore::claim_due_leased(PgTransaction& tx,
+                                   std::int32_t batch_size,
+                                   std::int64_t lease_seconds)
+    -> cms::Result<std::vector<OutboxRecord>> {
+  constexpr std::int64_t MAX_LEASE_SECONDS = 3600;
+  if (lease_seconds < 1 || lease_seconds > MAX_LEASE_SECONDS) {
+    return std::unexpected(cms::Error::make(
+        cms::ErrorCode::invalid_argument, "lease_seconds must be within [1, 3600]"));
+  }
+  auto claimed = claim_due(tx, batch_size);
+  if (!claimed.has_value()) {
+    return std::unexpected(claimed.error());
+  }
+  constexpr std::string_view lease_sql =
+      "UPDATE outbox_events"
+      "   SET next_attempt_at = now() + make_interval(secs => $2::double precision)"
+      " WHERE id = $1::uuid"
+      "   AND published_at IS NULL";
+  for (const auto& record : *claimed) {
+    const PgParam params[2] = {
+        PgParam::text(record.id),
+        PgParam::int64(lease_seconds),
+    };
+    auto leased = tx.exec_params(lease_sql, params);
+    if (!leased.has_value()) {
+      return std::unexpected(leased.error());
+    }
+  }
+  return claimed;
+}
+
 auto OutboxStore::mark_published(PgTransaction& tx, std::string_view id) -> cms::Result<void> {
   if (id.empty() || is_blank(id)) {
     return std::unexpected(

@@ -52,6 +52,9 @@ class BankGrpcService final : public cms::v1::BankService::Service {
   grpc::Status RecordOutcomeForMastery(grpc::ServerContext* context,
                                        const cms::v1::RecordOutcomeForMasteryRequest* request,
                                        cms::v1::RecordOutcomeForMasteryResponse* response) override;
+  grpc::Status PreviewStatement(grpc::ServerContext* context,
+                                const cms::v1::PreviewStatementRequest* request,
+                                cms::v1::PreviewStatementResponse* response) override;
 
  private:
   std::shared_ptr<TaskBankService> bank_;

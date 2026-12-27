@@ -1,68 +1,32 @@
-import { Compartment, EditorState, Facet, type Extension, type Range } from "@codemirror/state";
-import {
-  Decoration,
-  type DecorationSet,
-  EditorView,
-  lineNumbers,
-  ViewPlugin,
-  type ViewUpdate,
-} from "@codemirror/view";
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { bracketMatching, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { Compartment, EditorState, type Extension } from "@codemirror/state";
+import { EditorView, keymap, lineNumbers } from "@codemirror/view";
+import { tags } from "@lezer/highlight";
 
-import { tokenizeLine, type ScanState } from "./languages.ts";
+import { languageExtension } from "./languages.ts";
 
 // Writes every change back into the textarea the form posts: the island is presentation, and a page
 // where this script never loads keeps submitting the field it rendered.
 const ISLAND_SELECTOR = '[data-island="editor"]';
 const MIN_EDITOR_HEIGHT = "21rem";
 
-const LANGUAGE_FACET = Facet.define<string, string>({
-  combine: (values) => (values.length === 0 ? "cpp" : values[values.length - 1]),
-});
-
-function tokenDecorations(view: EditorView): DecorationSet {
-  const language = view.state.facet(LANGUAGE_FACET);
-  const ranges: Range<Decoration>[] = [];
-  const state: ScanState = { inBlockComment: false };
-  for (const { from, to } of view.visibleRanges) {
-    let position = from;
-    while (position <= to) {
-      const line = view.state.doc.lineAt(position);
-      for (const span of tokenizeLine(line.text, language, state)) {
-        ranges.push(
-          Decoration.mark({ class: "cm-tok-" + span.kind }).range(
-            line.from + span.from,
-            line.from + span.to,
-          ),
-        );
-      }
-      position = line.to + 1;
-    }
-  }
-  return Decoration.set(ranges, true);
-}
-
-const HIGHLIGHT_PLUGIN = ViewPlugin.fromClass(
-  class {
-    decorations: DecorationSet;
-    constructor(view: EditorView) {
-      this.decorations = tokenDecorations(view);
-    }
-    update(update: ViewUpdate) {
-      if (update.docChanged || update.viewportChanged || update.transactions.length > 0) {
-        this.decorations = tokenDecorations(update.view);
-      }
-    }
-  },
-  { decorations: (plugin) => plugin.decorations },
-);
-
-function languageExtension(language: string): Extension {
-  return LANGUAGE_FACET.of(language);
-}
+const TOKEN_HIGHLIGHT_STYLE = HighlightStyle.define([
+  { tag: [tags.keyword, tags.controlKeyword, tags.definitionKeyword, tags.moduleKeyword, tags.operatorKeyword], color: "var(--accent)" },
+  { tag: [tags.typeName, tags.className, tags.namespace, tags.standard(tags.typeName)], color: "var(--info)" },
+  { tag: [tags.string, tags.special(tags.string), tags.character, tags.regexp], color: "var(--ok)" },
+  { tag: [tags.comment, tags.lineComment, tags.blockComment, tags.docComment], color: "var(--muted)" },
+  { tag: [tags.number, tags.integer, tags.float, tags.bool, tags.null, tags.atom], color: "var(--warn)" },
+  { tag: [tags.meta, tags.processingInstruction, tags.annotation, tags.macroName], color: "var(--warn)" },
+  { tag: [tags.labelName], color: "var(--info)" },
+]);
 
 const BASE_EXTENSIONS: Extension[] = [
   lineNumbers(),
-  HIGHLIGHT_PLUGIN,
+  history(),
+  bracketMatching(),
+  keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
+  syntaxHighlighting(TOKEN_HIGHLIGHT_STYLE),
   EditorView.lineWrapping,
   EditorView.theme({
     "&": {
@@ -83,12 +47,10 @@ const BASE_EXTENSIONS: Extension[] = [
       background: "var(--accent-soft)",
     },
     ".cm-gutters": { background: "var(--surface)", color: "var(--muted)", border: "none" },
-    ".cm-tok-keyword": { color: "var(--accent)" },
-    ".cm-tok-typeName": { color: "var(--info)" },
-    ".cm-tok-string": { color: "var(--ok)" },
-    ".cm-tok-comment": { color: "var(--muted)" },
-    ".cm-tok-number": { color: "var(--warn)" },
-    ".cm-tok-meta": { color: "var(--warn)" },
+    ".cm-matchingBracket": {
+      background: "var(--accent-soft)",
+      outline: "1px solid var(--accent)",
+    },
   }),
 ];
 
@@ -128,7 +90,7 @@ function initialLanguage(container: HTMLElement): string {
   if (select instanceof HTMLSelectElement && select.value !== "") {
     return select.value;
   }
-  return container.dataset.language ?? "cpp";
+  return container.dataset.language ?? "cpp17";
 }
 
 function bindLanguageSelect(language: Compartment, view: EditorView): void {

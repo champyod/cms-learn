@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -45,6 +46,20 @@ struct TrackRecord {
   std::vector<TrackStageRecord> stages;
 };
 
+/// @brief Localized title and sanitized statement HTML stored in `task_revision_translations`.
+struct TaskTranslationRecord {
+  std::string locale_tag;
+  std::string title;
+  std::string statement_html;
+};
+
+/// @brief Localized title and raw Markdown input for a draft revision translation.
+struct TaskTranslationInput {
+  std::string locale_tag;
+  std::string title;
+  std::string statement_markdown;
+};
+
 /// @brief Full revision snapshot stored in `task_revisions`.
 struct TaskRevision {
   std::string task_id;
@@ -79,6 +94,7 @@ struct TaskRevision {
   std::optional<std::string> approved_at;
   std::optional<std::string> published_at;
   std::string created_at;
+  std::vector<TaskTranslationRecord> translations;
 };
 
 /// @brief Summary row returned by `list_visible_tasks`.
@@ -95,6 +111,7 @@ struct TaskSummary {
   std::string certification_outcome;
   std::int32_t points{0};
   bool is_solved{false};
+  std::map<std::string, std::string> titles;
 };
 
 /// @brief Input for importing a `git_managed` task revision.
@@ -160,6 +177,7 @@ struct DraftRevisionInput {
   std::string archive_sha256;
   std::int64_t archive_size_bytes{0};
   std::string content_hash_sha256;
+  std::vector<TaskTranslationInput> translations;
 };
 
 /// @brief Input for recording judge or generator certification evidence.
@@ -221,7 +239,13 @@ struct ListVisibleTasksFilter {
   std::string principal_id;
   std::int32_t page_size{50};
   std::int32_t offset{0};
+  std::string locale_tag{};
 };
+
+/// @brief Validates a BCP-47 content locale tag (`^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$`, length <= 64).
+/// @param locale_tag Candidate locale tag.
+/// @return True when well-formed.
+[[nodiscard]] auto is_valid_locale_tag(std::string_view locale_tag) noexcept -> bool;
 
 /// @brief One page of visible task summaries with the total matched count.
 struct TaskListPage {

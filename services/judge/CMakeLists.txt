@@ -26,6 +26,7 @@ find_package(Threads REQUIRED)
 add_library(cms_judge_runner_lib STATIC
   src/archive.cpp
   src/cgroup.cpp
+  src/handoff.cpp
   src/heartbeat.cpp
   src/job_plan.cpp
   src/kafel.cpp
@@ -75,7 +76,7 @@ if(CMS_BUILD_TESTS)
   endif()
 
   add_executable(cms_judge_runtime_tests tests/judge_runtime_test.cpp)
-  target_link_libraries(cms_judge_runtime_tests PRIVATE cms::judge_runner_lib Threads::Threads)
+  target_link_libraries(cms_judge_runtime_tests PRIVATE cms::judge_runner_lib ${CMS_JUDGE_TLS_TARGETS} Threads::Threads)
   target_compile_features(cms_judge_runtime_tests PRIVATE cxx_std_26)
   target_compile_definitions(cms_judge_runtime_tests PRIVATE
     CMS_NSJAIL_DEPLOY_DIR="${CMAKE_SOURCE_DIR}/deploy/nsjail")

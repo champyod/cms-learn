@@ -1,11 +1,14 @@
 #include "bank_service.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include <cms/bank/mathml_sanitizer.hpp>
 #include <cms/rpc/assertion.hpp>
 #include <cms/rpc/status.hpp>
 
@@ -19,6 +22,40 @@ constexpr std::int32_t DEFAULT_PAGE_SIZE = 50;
 constexpr std::int32_t MAX_PAGE_SIZE = 200;
 
 auto std_error(const Error& error) -> grpc::Status { return rpc::to_grpc_status(error); }
+
+auto to_lower_ascii(std::string_view input) -> std::string {
+  std::string out;
+  out.reserve(input.size());
+  for (const char ch : input) {
+    out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+  }
+  return out;
+}
+
+auto collect_sanitizer_warnings(std::string_view markdown) -> std::vector<std::string> {
+  std::vector<std::string> warnings;
+  const std::string lower = to_lower_ascii(markdown);
+  if (lower.find("<script") != std::string::npos || lower.find("<style") != std::string::npos ||
+      lower.find("<iframe") != std::string::npos || lower.find("<svg") != std::string::npos ||
+      lower.find("<form") != std::string::npos || lower.find("<object") != std::string::npos ||
+      lower.find("<embed") != std::string::npos) {
+    warnings.emplace_back("unsafe HTML elements were removed by the sanitizer");
+  }
+  if (lower.find("style=") != std::string::npos) {
+    warnings.emplace_back("inline style attributes were removed by the sanitizer");
+  }
+  if (lower.find("javascript:") != std::string::npos ||
+      lower.find("vbscript:") != std::string::npos ||
+      lower.find("data:text/html") != std::string::npos) {
+    warnings.emplace_back("unsafe URL schemes were removed by the sanitizer");
+  }
+  if (lower.find("onclick=") != std::string::npos || lower.find("onload=") != std::string::npos ||
+      lower.find("onerror=") != std::string::npos ||
+      lower.find("onmouseover=") != std::string::npos) {
+    warnings.emplace_back("inline event handler attributes were removed by the sanitizer");
+  }
+  return warnings;
+}
 
 auto parse_status_filter(cms::v1::TaskStatus status) -> std::string {
   switch (status) {
@@ -61,11 +98,14 @@ grpc::Status BankGrpcService::GetTask(grpc::ServerContext* context,
   if (task_id.empty()) {
     return std_error(Error::make(ErrorCode::invalid_argument, "task_id or task_slug is required"));
   }
+  if (!request->locale_tag().empty() && !is_valid_locale_tag(request->locale_tag())) {
+    return std_error(Error::make(ErrorCode::invalid_argument, "invalid BCP-47 locale_tag"));
+  }
   auto revision = bank_->get_task(*actor, task_id, request->ref().task_version());
   if (!revision.has_value()) {
     return std_error(revision.error());
   }
-  fill_task_detail(*revision, request->locale(), response->mutable_task());
+  fill_task_detail(*revision, request->locale(), request->locale_tag(), response->mutable_task());
   return grpc::Status::OK;
 }
 
@@ -97,6 +137,9 @@ grpc::Status BankGrpcService::ListTasks(grpc::ServerContext* context,
     return std_error(
         Error::make(ErrorCode::invalid_argument, "page_size exceeds maximum"));
   }
+  if (!request->locale_tag().empty() && !is_valid_locale_tag(request->locale_tag())) {
+    return std_error(Error::make(ErrorCode::invalid_argument, "invalid BCP-47 locale_tag"));
+  }
   ListVisibleTasksFilter filter;
   filter.track_id = request->track_id();
   filter.stage_id = request->stage_id();
@@ -108,6 +151,7 @@ grpc::Status BankGrpcService::ListTasks(grpc::ServerContext* context,
   filter.principal_id = request->principal_id();
   filter.page_size = requested_size;
   filter.offset = static_cast<std::int32_t>(std::min<std::int64_t>(*offset, 1'000'000));
+  filter.locale_tag = request->locale_tag();
   auto page = bank_->list_visible_tasks_page(*actor, filter);
   if (!page.has_value()) {
     return std_error(page.error());
@@ -259,10 +303,43 @@ grpc::Status BankGrpcService::RecommendNextTasks(
                         .ownership_mode = rec.task.ownership_mode,
                         .status = rec.task.status,
                         .certification_outcome = rec.task.certification_outcome,
-                        .points = rec.task.points};
+                        .points = rec.task.points,
+                        .is_solved = false,
+                        .titles = {}};
     fill_task_summary(summary, item->mutable_task());
     item->set_focus_topic_id(rec.focus_topic_id);
     item->set_predicted_solve_probability(rec.predicted_solve_probability);
+  }
+  return grpc::Status::OK;
+}
+
+grpc::Status BankGrpcService::PreviewStatement(
+    grpc::ServerContext* context, const cms::v1::PreviewStatementRequest* request,
+    cms::v1::PreviewStatementResponse* response) {
+  (void)context;
+  auto call = rpc::require_current_call();
+  if (!call.has_value()) {
+    return std_error(call.error());
+  }
+  auto actor = grpc_util::actor_from_call(*call);
+  if (!actor.has_value()) {
+    return std_error(actor.error());
+  }
+  if (actor->kind == cms::authz::ActorKind::unspecified || actor->principal_id.empty() ||
+      !actor->effective_caps.has(cms::authz::Capability::content_write)) {
+    return std_error(Error::make(ErrorCode::permission_denied,
+                                 "content:write is required to preview task statements"));
+  }
+  if (!request->locale_tag().empty() && !is_valid_locale_tag(request->locale_tag())) {
+    return std_error(Error::make(ErrorCode::invalid_argument, "invalid BCP-47 locale_tag"));
+  }
+  auto rendered = render_statement_html(request->markdown_source());
+  if (!rendered.has_value()) {
+    return std_error(rendered.error());
+  }
+  response->set_sanitized_html(*rendered);
+  for (const auto& warning : collect_sanitizer_warnings(request->markdown_source())) {
+    response->add_warnings(warning);
   }
   return grpc::Status::OK;
 }

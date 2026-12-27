@@ -27,6 +27,9 @@ inline constexpr std::int64_t DEFAULT_SUBTASK_MAX_SCORE = 100;
 inline constexpr std::size_t MAX_SOURCE_BUNDLE_BYTES = 1024U * 1024U;
 inline constexpr std::size_t MAX_CHECKER_CAPTURE_BYTES = 256U * 1024U;
 inline constexpr std::int64_t WALL_CLOCK_GRACE_MS = 1000;
+inline constexpr std::int32_t DEFAULT_MAX_DELIVER = 3;
+inline constexpr std::int64_t DEFAULT_RETRY_DELAY_MS = 2'000;
+inline constexpr std::int64_t MAX_RETRY_DELAY_MS = 30'000;
 
 /// @brief One raw job message pulled from `CMS_JUDGE_JOBS`.
 struct StreamMessage {
@@ -49,6 +52,12 @@ class MessageStream {
 
   /// @brief Extends the JetStream ack lease with an InProgress heartbeat.
   [[nodiscard]] virtual auto extend_progress(std::string_view ack_token) -> Result<void> = 0;
+
+  /// @brief Negative-acknowledges a message for delayed JetStream redelivery.
+  /// @param ack_token Delivery reply token.
+  /// @param delay_ms Backoff delay in milliseconds (0 sends immediate `-NAK`).
+  [[nodiscard]] virtual auto negative_acknowledge(std::string_view ack_token,
+                                                  std::int64_t delay_ms) -> Result<void> = 0;
 };
 
 /// @brief One event ready to publish on `CMS_JUDGE_EVENTS`.
@@ -102,6 +111,8 @@ struct NsjailExecutorConfig {
   std::string cgroup_root;
   std::string config_directory;
   std::uint32_t cgroup_cpu_percent{100};
+  std::uint32_t outside_uid{DEFAULT_SANDBOX_OUTSIDE_UID};
+  std::uint32_t outside_gid{DEFAULT_SANDBOX_OUTSIDE_GID};
 };
 
 class NsjailExecutor : public SandboxExecutor {
@@ -123,6 +134,8 @@ struct WorkerConfig {
   std::string scratch_root;
   std::string deploy_dir;
   PolyglotManifest manifest;
+  std::int32_t max_deliver{DEFAULT_MAX_DELIVER};
+  std::int64_t retry_delay_ms{DEFAULT_RETRY_DELAY_MS};
 };
 
 /// @brief Summary of one processed job.
@@ -131,6 +144,8 @@ struct WorkerRunSummary {
   bool system_failed{false};
   std::size_t events_published{0};
   bool acknowledged{false};
+  bool retried{false};
+  std::int64_t retry_delay_ms{0};
 };
 
 /// @brief Stateless judge worker lifecycle over injected stream, bundle, sandbox, and event seams.

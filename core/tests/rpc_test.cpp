@@ -151,6 +151,7 @@ class TestAuthService final : public cms::v1::AuthService::Service {
   grpc::Status VerifyBrowserSession(grpc::ServerContext* /*context*/,
                                     const cms::v1::VerifyBrowserSessionRequest* /*request*/,
                                     cms::v1::VerifyBrowserSessionResponse* response) override {
+    handler_entries.fetch_add(1);
     auto call = cms::rpc::require_current_call();
     if (!call) {
       return cms::rpc::to_grpc_status(call.error());
@@ -261,6 +262,7 @@ class TestAuthService final : public cms::v1::AuthService::Service {
   std::atomic<bool> fail_mint{false};
   std::atomic<int> jwks_calls{0};
   std::atomic<int> mint_calls{0};
+  std::atomic<int> handler_entries{0};
 
  private:
   std::unique_ptr<cms::crypto::Ed25519Keypair> keypair_;
@@ -499,13 +501,8 @@ void test_config() {
   CHECK(!cms::rpc::resolve_reflection_enabled(false, lookup).has_value());
   CHECK(!cms::rpc::RpcServerConfig{}.enable_reflection);
   const cms::rpc::IncomingAssertionPolicy default_policy;
-  bool has_classroom_caller = false;
-  for (const auto& san : default_policy.allowed_peer_sans) {
-    if (san == "cms-classroom") {
-      has_classroom_caller = true;
-    }
-  }
-  CHECK(has_classroom_caller);
+  CHECK(default_policy.allowed_peer_sans.empty());
+  CHECK(cms::rpc::RpcServerConfig{}.allowed_peer_sans.empty());
   CHECK(cms::rpc::peer_san_for_service("bank") == "cms-bank");
   CHECK(cms::rpc::service_from_peer_san("cms-bank").has_value());
   CHECK(!cms::rpc::service_from_peer_san("bank").has_value());
@@ -660,6 +657,7 @@ void test_transport(const CertFixtures& certs) {
     CHECK(call_verify(*channel, unknown_kid).error_code() == grpc::StatusCode::PERMISSION_DENIED);
     CHECK(call_verify(*channel, valid_token, "", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
               .error_code() == grpc::StatusCode::PERMISSION_DENIED);
+    CHECK(service.handler_entries.load() == 1);
 
     auto stub = cms::v1::AuthService::NewStub(*channel);
     grpc::ClientContext jwks_context;

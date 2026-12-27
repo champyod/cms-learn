@@ -12,6 +12,10 @@ namespace cms::judge::nsjail {
 inline constexpr std::string_view NSJAIL_BINARY = "nsjail";
 inline constexpr std::int64_t BYTES_PER_MIB = 1024LL * 1024;
 inline constexpr std::int64_t MIN_WALL_CLOCK_MS = 1;
+inline constexpr std::uint32_t DEFAULT_SANDBOX_INSIDE_UID = 99999;
+inline constexpr std::uint32_t DEFAULT_SANDBOX_INSIDE_GID = 99999;
+inline constexpr std::uint32_t DEFAULT_SANDBOX_OUTSIDE_UID = 65534;
+inline constexpr std::uint32_t DEFAULT_SANDBOX_OUTSIDE_GID = 65534;
 
 enum class SandboxRole : std::uint8_t { compile, run, checker, interactor };
 
@@ -64,6 +68,13 @@ struct SandboxSpec {
   std::string kafel_policy;
   bool network_isolated{true};
   std::uint32_t max_cpus{1};
+  std::uint32_t inside_uid{DEFAULT_SANDBOX_INSIDE_UID};
+  std::uint32_t inside_gid{DEFAULT_SANDBOX_INSIDE_GID};
+  std::uint32_t outside_uid{DEFAULT_SANDBOX_OUTSIDE_UID};
+  std::uint32_t outside_gid{DEFAULT_SANDBOX_OUTSIDE_GID};
+  bool use_cgroupv2{true};
+  std::string cgroupv2_mount;
+  std::string cgroup_mem_parent;
 };
 
 /// @brief Returns the lowercase token for a sandbox role.

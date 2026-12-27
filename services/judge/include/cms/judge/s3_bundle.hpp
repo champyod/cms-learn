@@ -17,6 +17,8 @@ struct S3Config {
   std::string secret_access_key;
   /// @brief Total wall-clock budget for one object request (connect, send, TLS, receive).
   std::int32_t deadline_seconds{30};
+  /// @brief Optional absolute path to a PEM CA bundle for TLS verification.
+  std::string ca_file;
 };
 
 /// @brief Validates the S3 env-derived configuration, naming every invalid key, without echoing secrets.

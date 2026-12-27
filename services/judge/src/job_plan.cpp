@@ -70,6 +70,13 @@ auto base_spec(SandboxRole role, wire::JudgeJob const& job, const PolyglotManife
       .kafel_policy = {},
       .network_isolated = manifest.limits.clone_newnet,
       .max_cpus = 1,
+      .inside_uid = DEFAULT_SANDBOX_INSIDE_UID,
+      .inside_gid = DEFAULT_SANDBOX_INSIDE_GID,
+      .outside_uid = DEFAULT_SANDBOX_OUTSIDE_UID,
+      .outside_gid = DEFAULT_SANDBOX_OUTSIDE_GID,
+      .use_cgroupv2 = true,
+      .cgroupv2_mount = {},
+      .cgroup_mem_parent = {},
   };
 }
 

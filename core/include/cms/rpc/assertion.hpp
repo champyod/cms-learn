@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <grpcpp/grpcpp.h>
+#include <grpcpp/security/auth_metadata_processor.h>
 #include <grpcpp/support/client_interceptor.h>
 #include <grpcpp/support/server_interceptor.h>
 
@@ -44,11 +45,7 @@ struct VerifiedCall {
 struct IncomingAssertionPolicy {
   std::string expected_audience;
   std::string expected_issuer{ASSERTION_ISSUER_DEFAULT};
-  std::vector<std::string> allowed_peer_sans{std::string(CALLER_GATEWAY_SAN),
-                                             std::string(CALLER_CONTROL_SAN),
-                                             std::string(CALLER_GENERATOR_SAN),
-                                             std::string(CALLER_SUBMISSION_SAN),
-                                             std::string(CALLER_CLASSROOM_SAN)};
+  std::vector<std::string> allowed_peer_sans{};
   std::vector<std::string> extra_exempt_methods;
   std::int64_t max_clock_skew_seconds{5};
   std::int64_t max_ttl_seconds{300};
@@ -133,6 +130,13 @@ class CallAuthenticator {
                             std::int64_t now_epoch_seconds = 0) const
       -> Result<VerifiedCall>;
 
+  /// @brief Verifies transport metadata and peer auth context before handler dispatch.
+  [[nodiscard]] auto verify_auth_metadata(
+      const grpc::AuthMetadataProcessor::InputMetadata& metadata,
+      const grpc::AuthContext& auth_context,
+      std::string_view method,
+      std::int64_t now_epoch_seconds = 0) const -> Result<VerifiedCall>;
+
   [[nodiscard]] auto policy() const noexcept -> const IncomingAssertionPolicy& { return policy_; }
 
  private:
@@ -149,6 +153,22 @@ class CallAuthenticator {
 
 /// @brief Returns the current thread's verified call or permission_denied.
 [[nodiscard]] auto require_current_call() -> Result<VerifiedCall>;
+
+/// @brief Transport-level gRPC processor rejecting unauthenticated RPCs before handler execution.
+class AssertionAuthMetadataProcessor final : public grpc::AuthMetadataProcessor {
+ public:
+  explicit AssertionAuthMetadataProcessor(std::shared_ptr<CallAuthenticator> authenticator);
+
+  [[nodiscard]] auto IsBlocking() const -> bool override { return true; }
+
+  auto Process(const InputMetadata& auth_metadata,
+               grpc::AuthContext* context,
+               OutputMetadata* consumed_auth_metadata,
+               OutputMetadata* response_metadata) -> grpc::Status override;
+
+ private:
+  std::shared_ptr<CallAuthenticator> authenticator_;
+};
 
 /// @brief Server interceptor that verifies every non-exempt RPC before its handler runs.
 class AssertionServerInterceptorFactory final

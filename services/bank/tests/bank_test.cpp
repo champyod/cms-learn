@@ -154,6 +154,16 @@ void test_manifest_parser_and_helpers() {
              cms::bank::canonical_language_token("java") == "java_lts" &&
              cms::bank::canonical_language_token("cobol").empty(),
          "canonical language tokens map each alias to one exact token");
+  expect(cms::bank::is_valid_locale_tag("en") && cms::bank::is_valid_locale_tag("th") &&
+             cms::bank::is_valid_locale_tag("fr") && cms::bank::is_valid_locale_tag("th-TH") &&
+             cms::bank::is_valid_locale_tag("es-419") &&
+             cms::bank::is_valid_locale_tag("pt-BR") &&
+             !cms::bank::is_valid_locale_tag("") &&
+             !cms::bank::is_valid_locale_tag("a") &&
+             !cms::bank::is_valid_locale_tag("EN") &&
+             !cms::bank::is_valid_locale_tag("en_US") &&
+             !cms::bank::is_valid_locale_tag("en-"),
+         "is_valid_locale_tag accepts BCP-47 tags and rejects malformed inputs");
 }
 
 void test_glicko2_reference_vector() {
@@ -405,6 +415,7 @@ void run_live_tests(const char* dsn) {
       .archive_sha256 = hash_b,
       .archive_size_bytes = 2048,
       .content_hash_sha256 = hash_b,
+      .translations = {},
   };
   const auto draft = bank.upsert_draft_revision(author, draft_in);
   expect(draft.has_value() && draft->ownership_mode == "platform_managed" &&
@@ -480,7 +491,68 @@ void run_live_tests(const char* dsn) {
         "UPDATE task_revisions SET title_en = 'Tampered'"
         " WHERE task_id = 'plat-task' AND task_version = 1");
     expect(!mutate.has_value(), "post-publish snapshot mutation blocked by DB trigger");
+    const auto tr_insert = conn->exec(
+        "INSERT INTO task_revision_translations (task_id, task_version, locale_tag, title, statement_html)"
+        " VALUES ('plat-task', 1, 'fr', 'Tache', '<p>hi</p>')");
+    expect(!tr_insert.has_value(),
+           "post-publish translation INSERT blocked by DB trigger");
+    const auto tr_update = conn->exec(
+        "UPDATE task_revision_translations SET title = 'Tampered'"
+        " WHERE task_id = 'plat-task' AND task_version = 1 AND locale_tag = 'en'");
+    expect(!tr_update.has_value(),
+           "post-publish translation UPDATE blocked by DB trigger");
+    const auto tr_delete = conn->exec(
+        "DELETE FROM task_revision_translations"
+        " WHERE task_id = 'plat-task' AND task_version = 1 AND locale_tag = 'en'");
+    expect(!tr_delete.has_value(),
+           "translation DELETE blocked for cms_bank_app and published snapshots");
   }
+
+  cms::bank::DraftRevisionInput multi_locale_draft = draft_in;
+  multi_locale_draft.task_id = "multi-locale-task";
+  multi_locale_draft.idempotency_key = "draft-multi-locale-1";
+  multi_locale_draft.title_en.clear();
+  multi_locale_draft.title_th.clear();
+  multi_locale_draft.statement_en_markdown.clear();
+  multi_locale_draft.statement_th_markdown.clear();
+  multi_locale_draft.translations = {
+      {.locale_tag = "en", .title = "Multi Task", .statement_markdown = "Given $n$."},
+      {.locale_tag = "th", .title = "โจทย์หลายภาษา", .statement_markdown = "กำหนด $n$"},
+      {.locale_tag = "fr", .title = "Tache multiple", .statement_markdown = "Soit $n$."},
+  };
+  const auto multi_rev = bank.upsert_draft_revision(author, multi_locale_draft);
+  expect(multi_rev.has_value() && multi_rev->translations.size() == 3 &&
+             multi_rev->title_en == "Multi Task",
+         "upsert_draft_revision stores normalized EN/TH/FR translations and backfills title_en");
+  expect(bank.set_visibility_grant(author, {"multi-locale-task", "public", "", true}).has_value(),
+         "public grant for multi-locale task");
+  const auto multi_loaded = bank.get_task(author, "multi-locale-task", 1);
+  expect(multi_loaded.has_value() && multi_loaded->translations.size() == 3,
+         "get_task loads all 3 normalized translations");
+  cms::bank::ListVisibleTasksFilter fr_search;
+  fr_search.search = "Tache multiple";
+  const auto fr_page = bank.list_visible_tasks_page(author, fr_search);
+  expect(fr_page.has_value() && fr_page->tasks.size() == 1 &&
+             fr_page->tasks[0].titles.contains("fr") &&
+             fr_page->tasks[0].titles.at("fr") == "Tache multiple",
+         "list_visible_tasks_page searches normalized titles and returns TaskSummary.titles map");
+  cms::bank::DraftRevisionInput bad_locale_draft = multi_locale_draft;
+  bad_locale_draft.idempotency_key = "draft-bad-locale";
+  bad_locale_draft.translations = {
+      {.locale_tag = "BAD_LOCALE", .title = "Bad", .statement_markdown = "x"},
+  };
+  const auto bad_locale = bank.upsert_draft_revision(author, bad_locale_draft);
+  expect(!bad_locale.has_value() && bad_locale.error().code == cms::ErrorCode::invalid_argument,
+         "upsert_draft_revision rejects malformed BCP-47 locale_tag");
+  cms::bank::DraftRevisionInput dup_locale_draft = multi_locale_draft;
+  dup_locale_draft.idempotency_key = "draft-dup-locale";
+  dup_locale_draft.translations = {
+      {.locale_tag = "fr", .title = "One", .statement_markdown = "a"},
+      {.locale_tag = "fr", .title = "Two", .statement_markdown = "b"},
+  };
+  const auto dup_locale = bank.upsert_draft_revision(author, dup_locale_draft);
+  expect(!dup_locale.has_value() && dup_locale.error().code == cms::ErrorCode::invalid_argument,
+         "upsert_draft_revision rejects duplicate locale_tag");
 
   expect(!bank.get_task(learner, "plat-task", 1).has_value(),
          "ungranted task denied for learner");

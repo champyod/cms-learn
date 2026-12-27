@@ -13,8 +13,11 @@
 #include <utility>
 #include <vector>
 
+#include <arpa/inet.h>
 #include <netdb.h>
+#include <openssl/opensslv.h>
 #include <openssl/ssl.h>
+#include <openssl/x509v3.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -156,7 +159,8 @@ class Transport {
   auto operator=(const Transport&) -> Transport& = delete;
   ~Transport() { close(); }
 
-  auto connect_to(const std::string& host, const std::string& port, bool tls) -> Result<void> {
+  auto connect_to(const std::string& host, const std::string& port, bool tls,
+                  const std::string& ca_file) -> Result<void> {
     addrinfo hints{};
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
@@ -212,7 +216,7 @@ class Transport {
       return std::unexpected(Error::make(ErrorCode::unavailable, "cannot connect to S3 endpoint"));
     }
     fd_ = fd;
-    return tls ? start_tls(host) : Result<void>{};
+    return tls ? start_tls(host, ca_file) : Result<void>{};
   }
 
   auto write_all(std::string_view data) -> Result<void> {
@@ -334,12 +338,15 @@ class Transport {
       if (ssl_error == SSL_ERROR_WANT_READ || ssl_error == SSL_ERROR_WANT_WRITE) {
         return deadline_exceeded() ? IoOutcome::deadline : IoOutcome::retry;
       }
+      return deadline_exceeded() ? IoOutcome::deadline : IoOutcome::error;
     }
-    if (errno == EINTR) {
-      return deadline_exceeded() ? IoOutcome::deadline : IoOutcome::retry;
-    }
-    if (errno == EAGAIN || errno == EWOULDBLOCK) {
-      return deadline_exceeded() ? IoOutcome::deadline : IoOutcome::retry;
+    if (result < 0) {
+      if (errno == EINTR) {
+        return deadline_exceeded() ? IoOutcome::deadline : IoOutcome::retry;
+      }
+      if (errno == EAGAIN || errno == EWOULDBLOCK) {
+        return deadline_exceeded() ? IoOutcome::deadline : IoOutcome::retry;
+      }
     }
     if (deadline_exceeded()) {
       return IoOutcome::deadline;
@@ -374,26 +381,81 @@ class Transport {
     }
   }
 
-  auto start_tls(const std::string& host) -> Result<void> {
+  static auto is_ip_literal(const std::string& host) -> bool {
+    std::array<unsigned char, 16> address{};
+    return ::inet_pton(AF_INET, host.c_str(), address.data()) == 1 ||
+           ::inet_pton(AF_INET6, host.c_str(), address.data()) == 1;
+  }
+
+  auto start_tls(const std::string& host, const std::string& ca_file) -> Result<void> {
+    if (host.empty() || host.find('\0') != std::string::npos) {
+      return std::unexpected(
+          Error::make(ErrorCode::invalid_argument, "S3 TLS hostname is empty or malformed"));
+    }
     ctx_ = SSL_CTX_new(TLS_client_method());
     if (ctx_ == nullptr) {
       return std::unexpected(Error::make(ErrorCode::unavailable, "TLS context creation failed"));
     }
-    SSL_CTX_set_default_verify_paths(ctx_);
+    if (SSL_CTX_set_min_proto_version(ctx_, TLS1_2_VERSION) != 1) {
+      return std::unexpected(
+          Error::make(ErrorCode::unavailable, "TLS minimum protocol configuration failed"));
+    }
+    if (!ca_file.empty()) {
+      if (SSL_CTX_load_verify_locations(ctx_, ca_file.c_str(), nullptr) != 1) {
+        return std::unexpected(
+            Error::make(ErrorCode::unavailable, "S3 TLS CA file cannot be loaded"));
+      }
+    } else if (SSL_CTX_set_default_verify_paths(ctx_) != 1) {
+      return std::unexpected(
+          Error::make(ErrorCode::unavailable, "TLS default CA verify paths failed"));
+    }
     SSL_CTX_set_verify(ctx_, SSL_VERIFY_PEER, nullptr);
     ssl_ = SSL_new(ctx_);
     if (ssl_ == nullptr) {
       return std::unexpected(Error::make(ErrorCode::unavailable, "TLS session creation failed"));
     }
     SSL_set_fd(ssl_, fd_);
-    SSL_ctrl(ssl_, SSL_CTRL_SET_TLSEXT_HOSTNAME, TLSEXT_NAMETYPE_host_name,
-             const_cast<char*>(host.c_str()));
+    SSL_set_hostflags(ssl_, X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
+    if (is_ip_literal(host)) {
+#if OPENSSL_VERSION_NUMBER >= 0x40000000L
+      if (SSL_set1_ipaddr(ssl_, host.c_str()) != 1) {
+        return std::unexpected(
+            Error::make(ErrorCode::unavailable, "TLS IP SAN verification setup failed"));
+      }
+#else
+      auto* param = SSL_get0_param(ssl_);
+      if (param == nullptr || X509_VERIFY_PARAM_set1_ip_asc(param, host.c_str()) != 1) {
+        return std::unexpected(
+            Error::make(ErrorCode::unavailable, "TLS IP SAN verification setup failed"));
+      }
+#endif
+    } else {
+#if OPENSSL_VERSION_NUMBER >= 0x40000000L
+      if (SSL_set1_dnsname(ssl_, host.c_str()) != 1) {
+        return std::unexpected(
+            Error::make(ErrorCode::unavailable, "TLS hostname verification setup failed"));
+      }
+#else
+      if (SSL_set1_host(ssl_, host.c_str()) != 1) {
+        return std::unexpected(
+            Error::make(ErrorCode::unavailable, "TLS hostname verification setup failed"));
+      }
+#endif
+      if (SSL_ctrl(ssl_, SSL_CTRL_SET_TLSEXT_HOSTNAME, TLSEXT_NAMETYPE_host_name,
+                   const_cast<char*>(host.c_str())) != 1) {
+        return std::unexpected(Error::make(ErrorCode::unavailable, "TLS SNI setup failed"));
+      }
+    }
     while (true) {
       if (!set_socket_timeout()) {
         return std::unexpected(deadline_error());
       }
       const auto rc = SSL_connect(ssl_);
       if (rc == 1) {
+        if (SSL_get_verify_result(ssl_) != X509_V_OK) {
+          return std::unexpected(
+              Error::make(ErrorCode::unavailable, "S3 TLS certificate verification failed"));
+        }
         return {};
       }
       const auto ssl_error = SSL_get_error(ssl_, rc);
@@ -419,10 +481,11 @@ auto http_request(bool tls, const std::string& host, const std::string& port,
                   std::string_view method, std::string_view path,
                   const std::vector<std::pair<std::string, std::string>>& headers,
                   std::string_view body, std::size_t max_body_bytes,
-                  std::int32_t deadline_seconds) -> Result<HttpResponse> {
+                  std::int32_t deadline_seconds,
+                  const std::string& ca_file) -> Result<HttpResponse> {
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(deadline_seconds);
   auto transport = Transport{deadline};
-  if (auto connected = transport.connect_to(host, port, tls); !connected.has_value()) {
+  if (auto connected = transport.connect_to(host, port, tls, ca_file); !connected.has_value()) {
     return std::unexpected(connected.error());
   }
   auto request = std::string{};

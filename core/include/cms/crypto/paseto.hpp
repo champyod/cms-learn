@@ -69,7 +69,7 @@ struct PasetoVerifiedPayload {
   std::string footer;
 };
 
-/// @brief Frozen Wave 0 East-West caller assertion claims.
+/// @brief Frozen East-West caller assertion claims (including ADR 0087 step-up binding).
 struct AssertionClaims {
   std::string iss;
   std::string aud;
@@ -81,7 +81,11 @@ struct AssertionClaims {
   std::string jti;
   std::string peer_san;
   std::string kid;
+  std::int64_t step_up_exp{0};
+  std::string auth_method{};
 };
+
+using PasetoClaims = AssertionClaims;
 
 /// @brief Verification policy applied when accepting an East-West PASETO assertion.
 struct VerifyAssertionOptions {
@@ -92,7 +96,15 @@ struct VerifyAssertionOptions {
   std::int64_t max_clock_skew_seconds{MAX_CLOCK_SKEW_SECONDS};
   std::int64_t max_ttl_seconds{MAX_ASSERTION_TTL_SECONDS};
   std::string implicit_assertion;
+  bool require_step_up{false};
 };
+
+/// @brief Checks whether verified claims carry a live MFA step-up window at @p now_epoch_seconds.
+/// @param claims Verified assertion claims.
+/// @param now_epoch_seconds Current Unix epoch timestamp in seconds.
+/// @return True when step_up_exp is strictly greater than now_epoch_seconds and exp has not passed.
+[[nodiscard]] auto has_valid_step_up(const AssertionClaims& claims,
+                                     std::int64_t now_epoch_seconds) noexcept -> bool;
 
 /// @brief Computes PASETO Pre-Authentication Encoding (LE64 count followed by LE64 len + bytes).
 /// @param pieces Ordered byte slices to authenticate.

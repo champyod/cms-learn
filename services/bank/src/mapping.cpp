@@ -63,6 +63,35 @@ auto to_certification(std::string_view outcome) -> cms::v1::CertificationOutcome
   return cms::v1::CERTIFICATION_OUTCOME_PENDING;
 }
 
+auto resolve_statement_html(const TaskRevision& source, cms::v1::Locale locale,
+                            std::string_view locale_tag) -> const std::string& {
+  const std::string_view requested =
+      !locale_tag.empty() ? locale_tag : (locale == cms::v1::LOCALE_TH ? "th" : "en");
+  for (const auto& tr : source.translations) {
+    if (tr.locale_tag == requested) {
+      return tr.statement_html;
+    }
+  }
+  if (const auto dash = requested.find('-'); dash != std::string_view::npos) {
+    const std::string_view base = requested.substr(0, dash);
+    for (const auto& tr : source.translations) {
+      if (tr.locale_tag == base) {
+        return tr.statement_html;
+      }
+    }
+  }
+  if (locale == cms::v1::LOCALE_TH) {
+    return source.statement_th_html;
+  }
+  if (locale == cms::v1::LOCALE_EN) {
+    return source.statement_en_html;
+  }
+  if (requested == "th" || requested.starts_with("th-")) {
+    return source.statement_th_html;
+  }
+  return source.statement_en_html;
+}
+
 }  // namespace
 
 void fill_task_summary(const TaskSummary& source, cms::v1::TaskSummary* target) {
@@ -83,10 +112,22 @@ void fill_task_summary(const TaskSummary& source, cms::v1::TaskSummary* target) 
   target->set_rating(static_cast<double>(source.difficulty));
   target->set_is_solved(source.is_solved);
   target->set_difficulty_label(std::string{task_difficulty_label(source.difficulty)});
+  auto* titles = target->mutable_titles();
+  for (const auto& [tag, title] : source.titles) {
+    if (!tag.empty() && !title.empty()) {
+      (*titles)[tag] = title;
+    }
+  }
+  if (!source.title_en.empty() && titles->find("en") == titles->end()) {
+    (*titles)["en"] = source.title_en;
+  }
+  if (!source.title_th.empty() && titles->find("th") == titles->end()) {
+    (*titles)["th"] = source.title_th;
+  }
 }
 
 void fill_task_detail(const TaskRevision& source, cms::v1::Locale locale,
-                      cms::v1::TaskDetail* target) {
+                      std::string_view locale_tag, cms::v1::TaskDetail* target) {
   TaskSummary summary;
   summary.task_id = source.task_id;
   summary.task_version = source.task_version;
@@ -99,6 +140,9 @@ void fill_task_detail(const TaskRevision& source, cms::v1::Locale locale,
   summary.status = source.status;
   summary.certification_outcome = source.certification_outcome;
   summary.points = source.points;
+  for (const auto& tr : source.translations) {
+    summary.titles[tr.locale_tag] = tr.title;
+  }
   fill_task_summary(summary, target->mutable_summary());
 
   target->set_time_limit_ms(source.time_limit_ms);
@@ -123,8 +167,7 @@ void fill_task_detail(const TaskRevision& source, cms::v1::Locale locale,
       }
     }
   }
-  target->set_statement_html(locale == cms::v1::LOCALE_TH ? source.statement_th_html
-                                                          : source.statement_en_html);
+  target->set_statement_html(resolve_statement_html(source, locale, locale_tag));
   auto* archive = target->mutable_archive_ref();
   archive->set_bucket(source.archive_bucket);
   archive->set_key(source.archive_key);

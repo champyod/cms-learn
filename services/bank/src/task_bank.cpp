@@ -9,6 +9,7 @@
 #include <ctime>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -271,6 +272,147 @@ constexpr std::array<char, 16> HEX_DIGITS{'0', '1', '2', '3', '4', '5', '6', '7'
   return end >= start + 2U && json[start] == '[' && json[end - 1U] == ']';
 }
 
+[[nodiscard]] auto encode_int32_array(std::span<const std::int32_t> values) -> std::string {
+  std::string out = "{";
+  for (std::size_t i = 0; i < values.size(); ++i) {
+    if (i > 0U) {
+      out.push_back(',');
+    }
+    out.append(std::to_string(values[i]));
+  }
+  out.push_back('}');
+  return out;
+}
+
+[[nodiscard]] auto insert_revision_translations(cms::db::PgTransaction& tx,
+                                                std::string_view task_id,
+                                                std::int32_t task_version,
+                                                std::span<const TaskTranslationRecord> rows)
+    -> Result<void> {
+  for (const auto& row : rows) {
+    if (is_blank(row.title)) {
+      continue;
+    }
+    const std::array<cms::db::PgParam, 5> params{
+        cms::db::PgParam::text(task_id),
+        cms::db::PgParam::int32(task_version),
+        cms::db::PgParam::text(row.locale_tag),
+        cms::db::PgParam::text(row.title),
+        cms::db::PgParam::text(row.statement_html),
+    };
+    auto res = tx.exec_params(
+        "INSERT INTO task_revision_translations ("
+        "  task_id, task_version, locale_tag, title, statement_html"
+        ") VALUES ($1, $2, $3, $4, $5)"
+        " ON CONFLICT (task_id, task_version, locale_tag) DO UPDATE SET"
+        "   title = EXCLUDED.title, statement_html = EXCLUDED.statement_html",
+        params);
+    if (!res.has_value()) {
+      return std::unexpected(res.error());
+    }
+  }
+  return {};
+}
+
+[[nodiscard]] auto load_revision_translations(cms::db::PgConnection& conn,
+                                              std::string_view task_id,
+                                              std::int32_t task_version)
+    -> Result<std::vector<TaskTranslationRecord>> {
+  const std::array<cms::db::PgParam, 2> params{
+      cms::db::PgParam::text(task_id),
+      cms::db::PgParam::int32(task_version),
+  };
+  auto res = conn.exec_params(
+      "SELECT locale_tag, title, statement_html FROM task_revision_translations"
+      " WHERE task_id = $1 AND task_version = $2 ORDER BY locale_tag ASC",
+      params);
+  if (!res.has_value()) {
+    return std::unexpected(res.error());
+  }
+  std::vector<TaskTranslationRecord> out;
+  out.reserve(static_cast<std::size_t>(res->row_count()));
+  for (int row = 0; row < res->row_count(); ++row) {
+    out.push_back(TaskTranslationRecord{
+        .locale_tag = std::string{res->text(row, 0)},
+        .title = std::string{res->text(row, 1)},
+        .statement_html = std::string{res->text(row, 2)},
+    });
+  }
+  return out;
+}
+
+[[nodiscard]] auto load_revision_translations_tx(cms::db::PgTransaction& tx,
+                                                 std::string_view task_id,
+                                                 std::int32_t task_version)
+    -> Result<std::vector<TaskTranslationRecord>> {
+  const std::array<cms::db::PgParam, 2> params{
+      cms::db::PgParam::text(task_id),
+      cms::db::PgParam::int32(task_version),
+  };
+  auto res = tx.exec_params(
+      "SELECT locale_tag, title, statement_html FROM task_revision_translations"
+      " WHERE task_id = $1 AND task_version = $2 ORDER BY locale_tag ASC",
+      params);
+  if (!res.has_value()) {
+    return std::unexpected(res.error());
+  }
+  std::vector<TaskTranslationRecord> out;
+  out.reserve(static_cast<std::size_t>(res->row_count()));
+  for (int row = 0; row < res->row_count(); ++row) {
+    out.push_back(TaskTranslationRecord{
+        .locale_tag = std::string{res->text(row, 0)},
+        .title = std::string{res->text(row, 1)},
+        .statement_html = std::string{res->text(row, 2)},
+    });
+  }
+  return out;
+}
+
+[[nodiscard]] auto load_summary_titles(cms::db::PgConnection& conn,
+                                       std::span<TaskSummary> summaries) -> Result<void> {
+  if (summaries.empty()) {
+    return {};
+  }
+  std::vector<std::string> task_ids;
+  std::vector<std::int32_t> versions;
+  std::map<std::pair<std::string_view, std::int32_t>, std::size_t> index;
+  task_ids.reserve(summaries.size());
+  versions.reserve(summaries.size());
+  for (std::size_t i = 0; i < summaries.size(); ++i) {
+    task_ids.push_back(summaries[i].task_id);
+    versions.push_back(summaries[i].task_version);
+    index.emplace(std::pair<std::string_view, std::int32_t>{summaries[i].task_id,
+                                                            summaries[i].task_version},
+                  i);
+  }
+  const std::array<cms::db::PgParam, 2> params{
+      cms::db::PgParam::text(encode_text_array(task_ids)),
+      cms::db::PgParam::text(encode_int32_array(versions)),
+  };
+  auto res = conn.exec_params(
+      "SELECT t.task_id, t.task_version, t.locale_tag, t.title"
+      " FROM task_revision_translations t"
+      " JOIN unnest($1::text[], $2::int[]) AS k(task_id, task_version)"
+      "   ON t.task_id = k.task_id AND t.task_version = k.task_version"
+      " ORDER BY t.locale_tag ASC",
+      params);
+  if (!res.has_value()) {
+    return std::unexpected(res.error());
+  }
+  for (int row = 0; row < res->row_count(); ++row) {
+    auto ver = parse_int32(res->text(row, 1));
+    if (!ver.has_value()) {
+      return std::unexpected(ver.error());
+    }
+    const auto it = index.find({res->text(row, 0), *ver});
+    if (it != index.end()) {
+      summaries[it->second].titles.emplace(std::string{res->text(row, 2)},
+                                           std::string{res->text(row, 3)});
+    }
+  }
+  return {};
+}
+
 struct CommonTaskFields {
   std::string_view task_id;
   std::string_view origin;
@@ -291,6 +433,7 @@ struct CommonTaskFields {
   std::string_view archive_sha256;
   std::int64_t archive_size_bytes{0};
   std::string_view content_hash_sha256;
+  bool allow_empty_legacy_titles{false};
 };
 
 [[nodiscard]] auto validate_common_fields(const CommonTaskFields& fields) -> Result<void> {
@@ -308,7 +451,8 @@ struct CommonTaskFields {
       fields.checker_kind != "testlib" && fields.checker_kind != "interactive") {
     return std::unexpected(Error::make(ErrorCode::invalid_argument, "invalid checker_kind"));
   }
-  if (is_blank(fields.title_en) || is_blank(fields.title_th)) {
+  if (!fields.allow_empty_legacy_titles &&
+      (is_blank(fields.title_en) || is_blank(fields.title_th))) {
     return std::unexpected(
         Error::make(ErrorCode::invalid_argument, "title_en and title_th must be non-empty"));
   }
@@ -583,6 +727,46 @@ void append_varint_field(std::vector<std::byte>& out, std::uint32_t field_number
 }
 
 }  // namespace
+
+auto is_valid_locale_tag(std::string_view locale_tag) noexcept -> bool {
+  if (locale_tag.size() < 2U || locale_tag.size() > 64U) {
+    return false;
+  }
+  const auto is_lower = [](char ch) noexcept { return ch >= 'a' && ch <= 'z'; };
+  const auto is_alnum = [](char ch) noexcept {
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9');
+  };
+  std::size_t pos = 0;
+  std::size_t primary_len = 0;
+  while (pos < locale_tag.size() && locale_tag[pos] != '-') {
+    if (!is_lower(locale_tag[pos])) {
+      return false;
+    }
+    ++pos;
+    ++primary_len;
+  }
+  if (primary_len < 2U || primary_len > 3U) {
+    return false;
+  }
+  while (pos < locale_tag.size()) {
+    if (locale_tag[pos] != '-') {
+      return false;
+    }
+    ++pos;
+    std::size_t sub_len = 0;
+    while (pos < locale_tag.size() && locale_tag[pos] != '-') {
+      if (!is_alnum(locale_tag[pos])) {
+        return false;
+      }
+      ++pos;
+      ++sub_len;
+    }
+    if (sub_len < 2U || sub_len > 8U) {
+      return false;
+    }
+  }
+  return true;
+}
 
 auto encode_task_published_event(std::string_view task_id, std::int32_t task_version,
                                  std::string_view ownership_mode,
@@ -965,6 +1149,15 @@ auto TaskBankService::import_git_task(const cms::authz::ActorContext& actor,
   if (!inserted.has_value()) {
     return std::unexpected(inserted.error());
   }
+  const std::array<TaskTranslationRecord, 2> legacy_translations{{
+      {.locale_tag = "en", .title = input.title_en, .statement_html = *en_html},
+      {.locale_tag = "th", .title = input.title_th, .statement_html = *th_html},
+  }};
+  if (auto tr_ok = insert_revision_translations(*tx, input.task_id, next_version,
+                                                legacy_translations);
+      !tr_ok.has_value()) {
+    return std::unexpected(tr_ok.error());
+  }
   if (auto finished = detail::finish_idempotency(
           *tx, *claim, version_resource(input.task_id, next_version, false));
       !finished.has_value()) {
@@ -988,13 +1181,54 @@ auto TaskBankService::upsert_draft_revision(const cms::authz::ActorContext& acto
       !auth.has_value()) {
     return std::unexpected(auth.error());
   }
+  std::set<std::string> seen_locales;
+  std::map<std::string, TaskTranslationRecord> merged_translations;
+  std::string title_en = input.title_en;
+  std::string title_th = input.title_th;
+  std::string en_html;
+  std::string th_html;
+  std::string translation_digest;
+
+  for (const auto& tr : input.translations) {
+    if (!is_valid_locale_tag(tr.locale_tag)) {
+      return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                         "invalid BCP-47 locale_tag: " + tr.locale_tag));
+    }
+    if (is_blank(tr.title)) {
+      return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                         "translation title must be non-empty for " +
+                                             tr.locale_tag));
+    }
+    if (!seen_locales.insert(tr.locale_tag).second) {
+      return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                         "duplicate translation locale_tag: " + tr.locale_tag));
+    }
+    auto rendered = render_statement_html(tr.statement_markdown);
+    if (!rendered.has_value()) {
+      return std::unexpected(rendered.error());
+    }
+    if (tr.locale_tag == "en" && is_blank(title_en)) {
+      title_en = tr.title;
+      en_html = *rendered;
+    } else if (tr.locale_tag == "th" && is_blank(title_th)) {
+      title_th = tr.title;
+      th_html = *rendered;
+    }
+    merged_translations.emplace(
+        tr.locale_tag, TaskTranslationRecord{
+                           .locale_tag = tr.locale_tag,
+                           .title = tr.title,
+                           .statement_html = std::move(*rendered),
+                       });
+  }
+
   if (auto valid = validate_common_fields(CommonTaskFields{
           .task_id = input.task_id,
           .origin = input.origin,
           .task_kind = input.task_kind,
           .checker_kind = input.checker_kind,
-          .title_en = input.title_en,
-          .title_th = input.title_th,
+          .title_en = title_en,
+          .title_th = title_th,
           .difficulty = input.difficulty,
           .topic_ids = input.topic_ids,
           .time_limit_ms = input.time_limit_ms,
@@ -1008,18 +1242,44 @@ auto TaskBankService::upsert_draft_revision(const cms::authz::ActorContext& acto
           .archive_sha256 = input.archive_sha256,
           .archive_size_bytes = input.archive_size_bytes,
           .content_hash_sha256 = input.content_hash_sha256,
+          .allow_empty_legacy_titles = !merged_translations.empty(),
       });
       !valid.has_value()) {
     return std::unexpected(valid.error());
   }
 
-  auto en_html = render_statement_html(input.statement_en_markdown);
-  if (!en_html.has_value()) {
-    return std::unexpected(en_html.error());
+  if (en_html.empty() && !input.statement_en_markdown.empty()) {
+    auto rendered = render_statement_html(input.statement_en_markdown);
+    if (!rendered.has_value()) {
+      return std::unexpected(rendered.error());
+    }
+    en_html = std::move(*rendered);
   }
-  auto th_html = render_statement_html(input.statement_th_markdown);
-  if (!th_html.has_value()) {
-    return std::unexpected(th_html.error());
+  if (th_html.empty() && !input.statement_th_markdown.empty()) {
+    auto rendered = render_statement_html(input.statement_th_markdown);
+    if (!rendered.has_value()) {
+      return std::unexpected(rendered.error());
+    }
+    th_html = std::move(*rendered);
+  }
+  if (!is_blank(title_en) && !merged_translations.contains("en")) {
+    merged_translations.emplace(
+        "en", TaskTranslationRecord{.locale_tag = "en", .title = title_en, .statement_html = en_html});
+  }
+  if (!is_blank(title_th) && !merged_translations.contains("th")) {
+    merged_translations.emplace(
+        "th", TaskTranslationRecord{.locale_tag = "th", .title = title_th, .statement_html = th_html});
+  }
+  std::vector<TaskTranslationRecord> translation_rows;
+  translation_rows.reserve(merged_translations.size());
+  for (const auto& [tag, rec] : merged_translations) {
+    translation_digest.push_back('\n');
+    translation_digest.append(tag);
+    translation_digest.push_back('=');
+    translation_digest.append(rec.title);
+    translation_digest.push_back(':');
+    translation_digest.append(std::to_string(rec.statement_html.size()));
+    translation_rows.push_back(rec);
   }
   if (!pool_) {
     return std::unexpected(Error::make(ErrorCode::unavailable, "bank pool is null"));
@@ -1034,9 +1294,9 @@ auto TaskBankService::upsert_draft_revision(const cms::authz::ActorContext& acto
     return std::unexpected(tx.error());
   }
 
-  const std::string digest = "UpsertDraftRevision\n" + input.task_id + "\n" + input.title_en +
-                             "\n" + input.title_th + "\n" + std::to_string(input.difficulty) +
-                             "\n" + input.content_hash_sha256;
+  const std::string digest = "UpsertDraftRevision\n" + input.task_id + "\n" + title_en + "\n" +
+                             title_th + "\n" + std::to_string(input.difficulty) + "\n" +
+                             input.content_hash_sha256 + translation_digest;
   auto claim = detail::claim_idempotency(*tx, actor, "UpsertDraftRevision", input.idempotency_key,
                                          digest);
   if (!claim.has_value()) {
@@ -1065,6 +1325,11 @@ auto TaskBankService::upsert_draft_revision(const cms::authz::ActorContext& acto
     if (!rev.has_value()) {
       return std::unexpected(rev.error());
     }
+    auto translations = load_revision_translations_tx(*tx, rev->task_id, rev->task_version);
+    if (!translations.has_value()) {
+      return std::unexpected(translations.error());
+    }
+    rev->translations = std::move(*translations);
     if (auto committed = tx->commit(); !committed.has_value()) {
       return std::unexpected(committed.error());
     }
@@ -1094,8 +1359,8 @@ auto TaskBankService::upsert_draft_revision(const cms::authz::ActorContext& acto
       cms::db::PgParam::text(input.origin),
       cms::db::PgParam::text(input.task_kind),
       cms::db::PgParam::text(input.checker_kind),
-      cms::db::PgParam::text(input.title_en),
-      cms::db::PgParam::text(input.title_th),
+      cms::db::PgParam::text(title_en),
+      cms::db::PgParam::text(title_th),
       cms::db::PgParam::int32(input.difficulty),
       cms::db::PgParam::text(encode_text_array(input.topic_ids)),
       cms::db::PgParam::int32(input.time_limit_ms),
@@ -1104,8 +1369,8 @@ auto TaskBankService::upsert_draft_revision(const cms::authz::ActorContext& acto
       cms::db::PgParam::int32(input.points),
       cms::db::PgParam::text(encode_text_array(input.allowed_languages)),
       cms::db::PgParam::text(input.subtasks_json),
-      cms::db::PgParam::text(*en_html),
-      cms::db::PgParam::text(*th_html),
+      cms::db::PgParam::text(en_html),
+      cms::db::PgParam::text(th_html),
       cms::db::PgParam::text(input.examples_json),
       cms::db::PgParam::text(input.starter_source),
       cms::db::PgParam::text(input.archive_bucket),
@@ -1136,6 +1401,12 @@ auto TaskBankService::upsert_draft_revision(const cms::authz::ActorContext& acto
   if (!rev.has_value()) {
     return std::unexpected(rev.error());
   }
+  if (auto tr_ok = insert_revision_translations(*tx, rev->task_id, rev->task_version,
+                                                translation_rows);
+      !tr_ok.has_value()) {
+    return std::unexpected(tr_ok.error());
+  }
+  rev->translations = std::move(translation_rows);
   if (auto finished = detail::finish_idempotency(
           *tx, *claim, version_resource(input.task_id, next_version, false));
       !finished.has_value()) {
@@ -1572,7 +1843,16 @@ auto TaskBankService::get_task(const cms::authz::ActorContext& actor, std::strin
   if (res->row_count() == 0) {
     return std::unexpected(Error::make(ErrorCode::not_found, "task not found"));
   }
-  return read_task_revision(*res, 0);
+  auto rev = read_task_revision(*res, 0);
+  if (!rev.has_value()) {
+    return std::unexpected(rev.error());
+  }
+  auto translations = load_revision_translations(*conn, rev->task_id, rev->task_version);
+  if (!translations.has_value()) {
+    return std::unexpected(translations.error());
+  }
+  rev->translations = std::move(*translations);
+  return rev;
 }
 
 namespace {
@@ -1652,6 +1932,7 @@ auto read_task_summary(const cms::db::PgResult& res, int row) -> Result<TaskSumm
       .certification_outcome = std::string{res.text(row, 9)},
       .points = *pts,
       .is_solved = solved == "t" || solved == "true",
+      .titles = {},
   };
 }
 
@@ -1678,7 +1959,11 @@ constexpr std::string_view TASK_LIST_SQL =
     "   AND (cardinality($4::text[]) = 0 OR l.topic_ids && $4::text[])"
     "   AND ($12 = '' OR position(lower($12) in lower(l.title_en)) > 0"
     "        OR position(lower($12) in lower(l.title_th)) > 0"
-    "        OR position(lower($12) in lower(l.task_id)) > 0)"
+    "        OR position(lower($12) in lower(l.task_id)) > 0"
+    "        OR EXISTS ("
+    "          SELECT 1 FROM task_revision_translations tr"
+    "          WHERE tr.task_id = l.task_id AND tr.task_version = l.task_version"
+    "            AND position(lower($12) in lower(tr.title)) > 0))"
     "   AND ($13 = '' OR EXISTS ("
     "        SELECT 1 FROM track_stages s WHERE s.track_id = $13"
     "          AND l.topic_ids && s.topic_ids"
@@ -1716,6 +2001,9 @@ auto TaskBankService::list_visible_tasks_page(const cms::authz::ActorContext& ac
   if (!filter.principal_id.empty() && !is_uuid(filter.principal_id)) {
     return std::unexpected(
         Error::make(ErrorCode::invalid_argument, "principal_id filter must be a UUID"));
+  }
+  if (!filter.locale_tag.empty() && !is_valid_locale_tag(filter.locale_tag)) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument, "invalid BCP-47 locale_tag"));
   }
   if (!pool_) {
     return std::unexpected(Error::make(ErrorCode::unavailable, "bank pool is null"));
@@ -1762,6 +2050,9 @@ auto TaskBankService::list_visible_tasks_page(const cms::authz::ActorContext& ac
       return std::unexpected(summary.error());
     }
     page.tasks.push_back(std::move(*summary));
+  }
+  if (auto titles_ok = load_summary_titles(*conn, page.tasks); !titles_ok.has_value()) {
+    return std::unexpected(titles_ok.error());
   }
   if (res->row_count() > 0) {
     auto total = parse_int64(res->text(0, 11));

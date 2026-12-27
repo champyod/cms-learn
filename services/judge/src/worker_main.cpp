@@ -1,4 +1,5 @@
 #include <cms/judge/archive.hpp>
+#include <cms/judge/handoff.hpp>
 #include <cms/judge/nats_runtime.hpp>
 #include <cms/judge/runtime_config.hpp>
 #include <cms/judge/s3_bundle.hpp>
@@ -7,12 +8,15 @@
 #include <array>
 #include <charconv>
 #include <chrono>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -36,7 +40,23 @@ using cms::judge::nsjail::StreamMessage;
 using cms::judge::nsjail::WorkerRunSummary;
 using cms::judge::runtime::JetStreamJobStream;
 using cms::judge::runtime::JudgeJobConsumerOptions;
+using cms::judge::runtime::JudgeRole;
 using cms::judge::runtime::NatsEventPublisher;
+
+volatile std::sig_atomic_t g_stop_requested = 0;
+
+void handle_shutdown_signal(int /*signal_number*/) {
+  g_stop_requested = 1;
+}
+
+auto stop_requested() -> bool {
+  return g_stop_requested != 0;
+}
+
+void install_signal_handlers() {
+  std::signal(SIGINT, handle_shutdown_signal);
+  std::signal(SIGTERM, handle_shutdown_signal);
+}
 
 constexpr std::string_view HEX_DIGITS = "0123456789abcdef";
 
@@ -126,6 +146,13 @@ class FileMessageStream : public MessageStream {
     return {};
   }
 
+  auto negative_acknowledge(std::string_view ack_token, std::int64_t delay_ms)
+      -> cms::Result<void> override {
+    (void)delay_ms;
+    negative_acknowledged_.push_back(std::string{ack_token});
+    return {};
+  }
+
   [[nodiscard]] auto heartbeat_count() const noexcept -> std::uint64_t { return heartbeats_; }
   [[nodiscard]] auto acknowledged_count() const noexcept -> std::size_t {
     return acknowledged_.size();
@@ -136,6 +163,7 @@ class FileMessageStream : public MessageStream {
   std::size_t cursor_{0};
   std::size_t next_token_{0};
   std::vector<std::string> acknowledged_;
+  std::vector<std::string> negative_acknowledged_;
   std::uint64_t heartbeats_{0};
 };
 
@@ -201,6 +229,8 @@ class FileEventPublisher : public EventPublisher {
 
 struct Arguments {
   std::string mode{"file"};
+  std::optional<JudgeRole> role_override;
+  std::uint32_t concurrency_override{0};
   std::string nsjail_path;
   std::string cgroup_root;
   std::string scratch_root;
@@ -221,6 +251,24 @@ auto parse_arguments(int argc, char** argv) -> cms::Result<Arguments> {
     const auto flag = std::string_view{argv[index]};
     if (flag == "--mode") {
       args.mode = std::string{value_of(index++)};
+    } else if (flag == "--role") {
+      auto parsed = cms::judge::runtime::parse_judge_role(value_of(index++));
+      if (!parsed.has_value()) {
+        problems.emplace_back("--role must be combined, broker, or runner");
+      } else {
+        args.role_override = *parsed;
+      }
+    } else if (flag == "--concurrency") {
+      const auto text = value_of(index++);
+      auto value = std::int64_t{0};
+      const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
+      if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() || value < 1 ||
+          value > static_cast<std::int64_t>(cms::judge::runtime::MAX_CONCURRENCY)) {
+        problems.emplace_back("--concurrency must be an integer in [1, " +
+                              std::to_string(cms::judge::runtime::MAX_CONCURRENCY) + "]");
+      } else {
+        args.concurrency_override = static_cast<std::uint32_t>(value);
+      }
     } else if (flag == "--nsjail") {
       args.nsjail_path = std::string{value_of(index++)};
     } else if (flag == "--cgroup-root") {
@@ -313,11 +361,16 @@ auto run_file_worker(const Arguments& args) -> cms::Result<std::size_t> {
   return handled;
 }
 
-void run_nats_job_loop(JudgeWorker& worker, JetStreamJobStream& stream) {
-  while (true) {
+void run_combined_slot(std::uint32_t slot, const cms::judge::runtime::RuntimeConfig& config,
+                       NsjailExecutor& executor, std::mutex& log_mutex,
+                       JetStreamJobStream& stream, NatsEventPublisher& publisher) {
+  auto bundles = cms::judge::runtime::S3BundleReader{config.nats_mode.s3};
+  auto worker = JudgeWorker{config.worker, stream, bundles, executor, publisher};
+  while (!stop_requested()) {
     auto message = stream.next_message();
     if (!message.has_value()) {
-      std::fprintf(stderr, "cms_judge_worker: nats pull failed: %s\n",
+      const auto lock = std::lock_guard{log_mutex};
+      std::fprintf(stderr, "cms_judge_worker[slot=%u]: nats pull failed: %s\n", slot,
                    message.error().message.c_str());
       std::this_thread::sleep_for(std::chrono::milliseconds(250));
       continue;
@@ -327,57 +380,224 @@ void run_nats_job_loop(JudgeWorker& worker, JetStreamJobStream& stream) {
     }
     auto summary = worker.process_message(**message);
     if (!summary.has_value()) {
-      std::fprintf(stderr, "cms_judge_worker: job processing failed: %s\n",
+      const auto lock = std::lock_guard{log_mutex};
+      std::fprintf(stderr, "cms_judge_worker[slot=%u]: job processing failed: %s\n", slot,
                    summary.error().message.c_str());
-      if (auto nacked = stream.negative_acknowledge((*message)->ack_token); !nacked.has_value()) {
+      if (auto nacked = stream.negative_acknowledge((*message)->ack_token,
+                                                    config.nats_mode.retry_delay_ms);
+          !nacked.has_value()) {
         std::this_thread::sleep_for(std::chrono::milliseconds(250));
       }
       continue;
     }
-    std::cout << "cms_judge_worker: job " << summary->job_id << " published "
-              << summary->events_published << " event(s)\n"
+    const auto lock = std::lock_guard{log_mutex};
+    std::cout << "cms_judge_worker[slot=" << slot << "]: job " << summary->job_id
+              << (summary->retried ? " retried after " : " published ")
+              << (summary->retried ? summary->retry_delay_ms : static_cast<std::int64_t>(summary->events_published))
+              << (summary->retried ? "ms\n" : " event(s)\n")
               << std::flush;
   }
 }
 
-auto run_nats_worker() -> cms::Result<void> {
+void run_broker_slot(std::uint32_t slot, const cms::judge::runtime::HandoffLayout& layout,
+                     const cms::judge::runtime::RuntimeConfig& config, std::mutex& log_mutex,
+                     JetStreamJobStream& stream, NatsEventPublisher& publisher) {
+  auto bundles = cms::judge::runtime::S3BundleReader{config.nats_mode.s3};
+  const auto ack_wait_ns = config.nats_mode.ack_wait_ms * 1'000'000LL;
+  while (!stop_requested()) {
+    auto message = stream.next_message();
+    if (!message.has_value()) {
+      const auto lock = std::lock_guard{log_mutex};
+      std::fprintf(stderr, "cms_judge_broker[slot=%u]: nats pull failed: %s\n", slot,
+                   message.error().message.c_str());
+      std::this_thread::sleep_for(std::chrono::milliseconds(250));
+      continue;
+    }
+    if (!message->has_value()) {
+      continue;
+    }
+    auto summary = cms::judge::runtime::run_broker_job(
+        layout, **message, stream, bundles, publisher, ack_wait_ns,
+        config.nats_mode.max_deliver, config.nats_mode.retry_delay_ms, 25, stop_requested);
+    if (!summary.has_value()) {
+      const auto lock = std::lock_guard{log_mutex};
+      std::fprintf(stderr, "cms_judge_broker[slot=%u]: job failed: %s\n", slot,
+                   summary.error().message.c_str());
+      if (auto nacked = stream.negative_acknowledge((*message)->ack_token,
+                                                    config.nats_mode.retry_delay_ms);
+          !nacked.has_value()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+      }
+      continue;
+    }
+    const auto lock = std::lock_guard{log_mutex};
+    std::cout << "cms_judge_broker[slot=" << slot << "]: job " << summary->job_id
+              << (summary->retried ? " retried" : " completed")
+              << " (" << summary->events_published << " event(s))\n"
+              << std::flush;
+  }
+}
+
+void run_runner_slot(std::uint32_t slot, const cms::judge::runtime::HandoffLayout& layout,
+                     const cms::judge::runtime::RuntimeConfig& config, NsjailExecutor& executor,
+                     std::mutex& log_mutex) {
+  while (!stop_requested()) {
+    auto claimed = cms::judge::runtime::claim_next_handoff_job(layout);
+    if (!claimed.has_value()) {
+      const auto lock = std::lock_guard{log_mutex};
+      std::fprintf(stderr, "cms_judge_runner[slot=%u]: inbox scan failed: %s\n", slot,
+                   claimed.error().message.c_str());
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      continue;
+    }
+    if (!claimed->has_value()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(25));
+      continue;
+    }
+    const auto& job_id = **claimed;
+    auto summary = cms::judge::runtime::process_claimed_handoff_job(layout, job_id, config.worker,
+                                                                    executor);
+    const auto lock = std::lock_guard{log_mutex};
+    if (!summary.has_value()) {
+      std::fprintf(stderr, "cms_judge_runner[slot=%u]: job %s failed: %s\n", slot,
+                   job_id.c_str(), summary.error().message.c_str());
+    } else {
+      std::cout << "cms_judge_runner[slot=" << slot << "]: job " << job_id
+                << " finished (" << summary->events_published << " event(s))\n"
+                << std::flush;
+    }
+  }
+}
+
+struct ReadyGuard {
+  std::string path;
+  ~ReadyGuard() { cms::judge::runtime::remove_ready_file(path); }
+};
+
+auto run_nats_worker(const Arguments& args) -> cms::Result<void> {
+  install_signal_handlers();
   auto ready_override = cms::judge::runtime::process_environment("CMS_JUDGE_READY_FILE");
-  cms::judge::runtime::remove_ready_file(
-      ready_override.empty() ? std::string{cms::judge::runtime::DEFAULT_READY_FILE}
-                             : ready_override);
+  const auto initial_ready = ready_override.empty()
+                                 ? std::string{cms::judge::runtime::DEFAULT_READY_FILE}
+                                 : ready_override;
+  cms::judge::runtime::remove_ready_file(initial_ready);
   auto config = cms::judge::runtime::load_runtime_config(
-      cms::judge::runtime::process_environment);
+      cms::judge::runtime::process_environment, args.role_override, args.concurrency_override);
   if (!config.has_value()) {
     return std::unexpected(config.error());
   }
-  auto& mode = config->nats_mode;
-  auto executor = NsjailExecutor::create(NsjailExecutorConfig{
-      .nsjail_path = mode.nsjail_path,
-      .cgroup_root = mode.cgroup_root,
-      .config_directory = (std::filesystem::path{mode.scratch_root} / "config").string(),
-      .cgroup_cpu_percent = 100,
-  });
-  if (!executor.has_value()) {
-    return std::unexpected(executor.error());
+  const auto& mode = config->nats_mode;
+  auto ready_guard = ReadyGuard{.path = mode.ready_file};
+  auto log_mutex = std::mutex{};
+  const auto role_name = cms::judge::runtime::judge_role_token(mode.role);
+
+  if (mode.role == JudgeRole::runner) {
+    auto layout = cms::judge::runtime::ensure_handoff_directories(mode.handoff_dir);
+    if (!layout.has_value()) {
+      return std::unexpected(layout.error());
+    }
+    auto executor = NsjailExecutor::create(NsjailExecutorConfig{
+        .nsjail_path = mode.nsjail_path,
+        .cgroup_root = mode.cgroup_root,
+        .config_directory = (std::filesystem::path{mode.scratch_root} / "config").string(),
+        .cgroup_cpu_percent = 100,
+        .outside_uid = mode.outside_uid,
+        .outside_gid = mode.outside_gid,
+    });
+    if (!executor.has_value()) {
+      return std::unexpected(executor.error());
+    }
+    if (auto ready = cms::judge::runtime::write_ready_file(mode.ready_file); !ready.has_value()) {
+      return std::unexpected(ready.error());
+    }
+    std::cout << "cms_judge_worker: ready (mode=nats role=" << role_name
+              << " concurrency=" << mode.concurrency << ")\n"
+              << std::flush;
+    auto threads = std::vector<std::thread>{};
+    threads.reserve(mode.concurrency);
+    for (std::uint32_t slot = 0; slot < mode.concurrency; ++slot) {
+      threads.emplace_back([&, slot]() { run_runner_slot(slot, *layout, *config, *executor, log_mutex); });
+    }
+    for (auto& worker_thread : threads) {
+      worker_thread.join();
+    }
+    return {};
   }
-  auto stream = JetStreamJobStream{
-      mode.nats, JudgeJobConsumerOptions{.ack_wait_ms = mode.ack_wait_ms}};
-  auto publisher = NatsEventPublisher{mode.nats};
-  if (auto connected = stream.connect(); !connected.has_value()) {
-    return std::unexpected(cms::Error::make(
-        connected.error().code, "NATS consumer is not ready: " + connected.error().message));
+
+  std::optional<cms::judge::runtime::HandoffLayout> layout;
+  if (mode.role == JudgeRole::broker) {
+    auto ensured = cms::judge::runtime::ensure_handoff_directories(mode.handoff_dir);
+    if (!ensured.has_value()) {
+      return std::unexpected(ensured.error());
+    }
+    layout = std::move(*ensured);
   }
-  if (auto connected = publisher.connect(); !connected.has_value()) {
-    return std::unexpected(cms::Error::make(
-        connected.error().code, "NATS event publisher is not ready: " + connected.error().message));
+
+  std::optional<NsjailExecutor> executor;
+  if (mode.role == JudgeRole::combined) {
+    auto created = NsjailExecutor::create(NsjailExecutorConfig{
+        .nsjail_path = mode.nsjail_path,
+        .cgroup_root = mode.cgroup_root,
+        .config_directory = (std::filesystem::path{mode.scratch_root} / "config").string(),
+        .cgroup_cpu_percent = 100,
+        .outside_uid = mode.outside_uid,
+        .outside_gid = mode.outside_gid,
+    });
+    if (!created.has_value()) {
+      return std::unexpected(created.error());
+    }
+    executor = std::move(*created);
   }
+
+  struct SlotClient {
+    std::unique_ptr<JetStreamJobStream> stream;
+    std::unique_ptr<NatsEventPublisher> publisher;
+  };
+  auto clients = std::vector<SlotClient>{};
+  clients.reserve(mode.concurrency);
+  const auto consumer_options = JudgeJobConsumerOptions{
+      .ack_wait_ms = mode.ack_wait_ms,
+      .max_deliver = mode.max_deliver,
+  };
+  for (std::uint32_t slot = 0; slot < mode.concurrency; ++slot) {
+    auto slot_nats = mode.nats;
+    auto stream = std::make_unique<JetStreamJobStream>(slot_nats, consumer_options);
+    auto publisher = std::make_unique<NatsEventPublisher>(std::move(slot_nats));
+    if (auto connected = stream->connect(); !connected.has_value()) {
+      return std::unexpected(cms::Error::make(
+          connected.error().code, "NATS consumer is not ready: " + connected.error().message));
+    }
+    if (auto connected = publisher->connect(); !connected.has_value()) {
+      return std::unexpected(cms::Error::make(
+          connected.error().code, "NATS event publisher is not ready: " + connected.error().message));
+    }
+    clients.push_back(SlotClient{.stream = std::move(stream), .publisher = std::move(publisher)});
+  }
+
   if (auto ready = cms::judge::runtime::write_ready_file(mode.ready_file); !ready.has_value()) {
     return std::unexpected(ready.error());
   }
-  std::cout << "cms_judge_worker: ready (mode=nats)\n" << std::flush;
-  auto bundles = cms::judge::runtime::S3BundleReader{mode.s3};
-  auto worker = JudgeWorker{std::move(config->worker), stream, bundles, *executor, publisher};
-  run_nats_job_loop(worker, stream);
+  std::cout << "cms_judge_worker: ready (mode=nats role=" << role_name
+            << " concurrency=" << mode.concurrency << ")\n"
+            << std::flush;
+  auto threads = std::vector<std::thread>{};
+  threads.reserve(mode.concurrency);
+  for (std::uint32_t slot = 0; slot < mode.concurrency; ++slot) {
+    auto& client = clients[slot];
+    if (mode.role == JudgeRole::broker) {
+      threads.emplace_back([&, slot]() {
+        run_broker_slot(slot, *layout, *config, log_mutex, *client.stream, *client.publisher);
+      });
+    } else {
+      threads.emplace_back([&, slot]() {
+        run_combined_slot(slot, *config, *executor, log_mutex, *client.stream, *client.publisher);
+      });
+    }
+  }
+  for (auto& worker_thread : threads) {
+    worker_thread.join();
+  }
+  std::cout << "cms_judge_worker: drained cleanly\n" << std::flush;
   return {};
 }
 
@@ -394,7 +614,7 @@ auto main(int argc, char** argv) -> int {
     return 1;
   }
   if (args->mode == "nats") {
-    auto ran = run_nats_worker();
+    auto ran = run_nats_worker(*args);
     if (!ran.has_value()) {
       std::cerr << "cms_judge_worker: " << ran.error().message << '\n';
       return 1;

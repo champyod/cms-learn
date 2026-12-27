@@ -155,6 +155,7 @@ int main() {
       .identity = "cms-bank",
   };
   config.key_source = keys;
+  config.allowed_peer_sans = {std::string(cms::rpc::CALLER_GATEWAY_SAN)};
   cms::rpc::RpcServer server{config};
   server.register_service(&service);
   auto started = server.start();
@@ -457,6 +458,142 @@ int main() {
   const auto unauth_status = stub->ListTracks(&unauth_context, unauth_request, &unauth_response);
   expect(unauth_status.error_code() == grpc::StatusCode::PERMISSION_DENIED,
          "missing assertion rejected by interceptor");
+
+  cms::v1::UpsertDraftRevisionRequest draft_req;
+  draft_req.set_idempotency_key("rpc-draft-fr-1");
+  draft_req.set_task_id("rpc-i18n-task");
+  draft_req.set_difficulty(1200);
+  draft_req.add_topic_ids("arrays");
+  draft_req.set_task_kind(cms::v1::TASK_KIND_BATCH);
+  draft_req.set_checker_kind(cms::v1::CHECKER_KIND_TOKEN);
+  draft_req.set_origin(cms::v1::TASK_ORIGIN_ORIGINAL);
+  draft_req.set_time_limit_ms(1000);
+  draft_req.set_memory_used_limit_mb(128);
+  draft_req.set_memory_reserved_limit_mb(256);
+  draft_req.set_points(100);
+  draft_req.add_allowed_languages(cms::v1::LANGUAGE_ID_CPP20);
+  draft_req.mutable_archive_ref()->set_bucket("cms-learn");
+  draft_req.mutable_archive_ref()->set_key("tasks/rpc-i18n-task/1.tar.gz");
+  draft_req.mutable_archive_ref()->set_sha256_hex(sha);
+  draft_req.mutable_archive_ref()->set_size_bytes(32);
+  draft_req.set_content_hash_sha256(hash);
+  auto* tr_en = draft_req.add_translations();
+  tr_en->set_locale_tag("en");
+  tr_en->set_title("I18n Task");
+  tr_en->set_statement_markdown("English $a+b$");
+  auto* tr_th = draft_req.add_translations();
+  tr_th->set_locale_tag("th");
+  tr_th->set_title("Thai Task");
+  tr_th->set_statement_markdown("Thai $a+b$");
+  auto* tr_fr = draft_req.add_translations();
+  tr_fr->set_locale_tag("fr");
+  tr_fr->set_title("Tache FR");
+  tr_fr->set_statement_markdown("Francais $a+b$");
+  {
+    cms::v1::UpsertDraftRevisionResponse draft_resp;
+    grpc::ClientContext context;
+    context.AddMetadata("x-cms-assertion", writer_token);
+    context.AddMetadata("x-request-id", "req-bank-i18n-1");
+    context.AddMetadata("traceparent",
+                        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
+    context.set_deadline(std::chrono::system_clock::now() + std::chrono::seconds(5));
+    expect(stub->UpsertDraftRevision(&context, draft_req, &draft_resp).ok(),
+           "UpsertDraftRevision stores EN/TH/FR normalized translations");
+  }
+  {
+    cms::v1::SetVisibilityGrantRequest grant_req;
+    grant_req.set_idempotency_key("rpc-grant-i18n-public");
+    grant_req.set_task_id("rpc-i18n-task");
+    grant_req.set_scope_kind(cms::v1::VISIBILITY_SCOPE_KIND_PUBLIC);
+    grant_req.set_allow(true);
+    cms::v1::SetVisibilityGrantResponse grant_resp;
+    grpc::ClientContext context;
+    context.AddMetadata("x-cms-assertion", writer_token);
+    context.AddMetadata("x-request-id", "req-bank-i18n-grant");
+    context.AddMetadata("traceparent",
+                        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
+    context.set_deadline(std::chrono::system_clock::now() + std::chrono::seconds(5));
+    expect(stub->SetVisibilityGrant(&context, grant_req, &grant_resp).ok(),
+           "public grant allows author preview of rpc-i18n-task");
+  }
+  cms::v1::GetTaskRequest fr_get;
+  fr_get.mutable_ref()->set_task_id("rpc-i18n-task");
+  fr_get.mutable_ref()->set_task_version(1);
+  fr_get.set_locale_tag("fr");
+  const auto [fr_status, fr_resp] = call_get_task(*stub, writer_token, fr_get);
+  expect(fr_status.ok() && fr_resp.task().statement_html().find("Francais") != std::string::npos &&
+             fr_resp.task().summary().titles().find("fr") !=
+                 fr_resp.task().summary().titles().end() &&
+             fr_resp.task().summary().titles().at("fr") == "Tache FR",
+         "GetTask honors BCP-47 locale_tag=fr and populates summary.titles");
+  cms::v1::GetTaskRequest th_region_get = fr_get;
+  th_region_get.set_locale_tag("th-TH");
+  const auto [th_reg_status, th_reg_resp] = call_get_task(*stub, writer_token, th_region_get);
+  expect(th_reg_status.ok() &&
+             th_reg_resp.task().statement_html().find("Thai") != std::string::npos,
+         "GetTask resolves regional tag th-TH via base tag th");
+  cms::v1::GetTaskRequest bad_tag_get = fr_get;
+  bad_tag_get.set_locale_tag("BAD!");
+  expect(call_get_task(*stub, writer_token, bad_tag_get).first.error_code() ==
+             grpc::StatusCode::INVALID_ARGUMENT,
+         "GetTask rejects malformed locale_tag");
+
+  cms::v1::ListTasksRequest fr_list;
+  fr_list.set_locale_tag("fr");
+  fr_list.set_search("Tache FR");
+  const auto [fr_list_status, fr_list_resp] = call_list_tasks(*stub, writer_token, fr_list);
+  expect(fr_list_status.ok() && fr_list_resp.tasks_size() == 1 &&
+             fr_list_resp.tasks(0).titles().find("fr") != fr_list_resp.tasks(0).titles().end() &&
+             fr_list_resp.tasks(0).titles().at("fr") == "Tache FR",
+         "ListTasks accepts locale_tag and populates TaskSummary.titles");
+
+  cms::v1::PreviewStatementRequest preview_req;
+  preview_req.set_markdown_source(
+      "Compute $x^2 + \\frac{1}{2}$ <script>alert(1)</script><p style=\"color:red\">ok</p>");
+  preview_req.set_locale_tag("en");
+  {
+    cms::v1::PreviewStatementResponse preview_resp;
+    grpc::ClientContext context;
+    context.AddMetadata("x-cms-assertion", writer_token);
+    context.AddMetadata("x-request-id", "req-bank-preview-1");
+    context.AddMetadata("traceparent",
+                        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
+    context.set_deadline(std::chrono::system_clock::now() + std::chrono::seconds(5));
+    const auto status = stub->PreviewStatement(&context, preview_req, &preview_resp);
+    expect(status.ok() &&
+               preview_resp.sanitized_html().find("<math display=\"inline\">") !=
+                   std::string::npos &&
+               preview_resp.sanitized_html().find("<script") == std::string::npos &&
+               preview_resp.sanitized_html().find("style=") == std::string::npos &&
+               preview_resp.warnings_size() >= 2,
+           "PreviewStatement returns sanitized Native MathML with zero inline style and warnings");
+  }
+  {
+    cms::v1::PreviewStatementResponse preview_resp;
+    grpc::ClientContext context;
+    context.AddMetadata("x-cms-assertion", learner_token);
+    context.AddMetadata("x-request-id", "req-bank-preview-denied");
+    context.AddMetadata("traceparent",
+                        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
+    context.set_deadline(std::chrono::system_clock::now() + std::chrono::seconds(5));
+    const auto status = stub->PreviewStatement(&context, preview_req, &preview_resp);
+    expect(status.error_code() == grpc::StatusCode::PERMISSION_DENIED,
+           "PreviewStatement denies caller without content:write");
+  }
+  {
+    cms::v1::PreviewStatementRequest bad_preview = preview_req;
+    bad_preview.set_locale_tag("INVALID_TAG");
+    cms::v1::PreviewStatementResponse preview_resp;
+    grpc::ClientContext context;
+    context.AddMetadata("x-cms-assertion", writer_token);
+    context.AddMetadata("x-request-id", "req-bank-preview-bad-tag");
+    context.AddMetadata("traceparent",
+                        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
+    context.set_deadline(std::chrono::system_clock::now() + std::chrono::seconds(5));
+    const auto status = stub->PreviewStatement(&context, bad_preview, &preview_resp);
+    expect(status.error_code() == grpc::StatusCode::INVALID_ARGUMENT,
+           "PreviewStatement rejects malformed locale_tag");
+  }
 
   (*started)->Shutdown();
   std::filesystem::remove_all(g_cert_dir);
