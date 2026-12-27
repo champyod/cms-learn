@@ -1,9 +1,15 @@
 import { readFileSync } from "node:fs";
-import { connect, type Socket } from "node:net";
 import { join } from "node:path";
+import { connect as connectTls, type TLSSocket } from "node:tls";
 
 interface Manifest {
   valkey: { maxmemory_policy: string; namespaces: Record<string, number> };
+}
+
+interface TlsMaterial {
+  ca: Buffer;
+  cert: Buffer;
+  key: Buffer;
 }
 
 const RESP_TYPES = new Set(["+", "-", ":", "$", "*"]);
@@ -48,10 +54,10 @@ function parseAt(buffer: Buffer, offset: number): { value: unknown; next: number
 class RespClient {
   private buffer = Buffer.alloc(0);
   private pending: ((value: unknown) => void)[] = [];
-  private stream: Socket;
+  private stream: TLSSocket;
 
-  constructor(port: number, host: string) {
-    this.stream = connect({ port, host });
+  constructor(port: number, host: string, tls: TlsMaterial) {
+    this.stream = connectTls({ host, port, ca: tls.ca, cert: tls.cert, key: tls.key, servername: "localhost" });
     this.stream.on("data", (chunk) => this.onData(chunk));
     this.stream.on("error", () => undefined);
   }
@@ -59,7 +65,7 @@ class RespClient {
   ready(): Promise<void> {
     return new Promise((resolve, reject) => {
       this.stream.once("error", reject);
-      this.stream.once("connect", () => resolve());
+      this.stream.once("secureConnect", () => resolve());
     });
   }
 
@@ -93,10 +99,10 @@ class RespClient {
   }
 }
 
-async function connectWithRetry(port: number): Promise<RespClient> {
+async function connectWithRetry(port: number, tls: TlsMaterial): Promise<RespClient> {
   let lastError: unknown = null;
   for (let attempt = 0; attempt < 40; attempt += 1) {
-    const client = new RespClient(port, "127.0.0.1");
+    const client = new RespClient(port, "127.0.0.1", tls);
     try {
       await client.ready();
       return client;
@@ -118,11 +124,20 @@ function option(argv: readonly string[], flag: string): string {
 async function main(argv: readonly string[]): Promise<number> {
   const root = option(argv, "--root");
   const port = Number.parseInt(option(argv, "--port"), 10);
+  const password = option(argv, "--password");
+  const tls: TlsMaterial = {
+    ca: readFileSync(option(argv, "--tls-ca")),
+    cert: readFileSync(option(argv, "--tls-cert")),
+    key: readFileSync(option(argv, "--tls-key")),
+  };
   const manifest = JSON.parse(readFileSync(join(root, "tools/bench/e2e/manifest.json"), "utf8")) as Manifest;
   const failures: string[] = [];
   const checks: string[] = [];
-  const client = await connectWithRetry(port);
+  const client = await connectWithRetry(port, tls);
   try {
+    const auth = await client.command(["AUTH", password]);
+    if (auth !== "OK") failures.push(`AUTH returned ${String(auth)}, expected OK`);
+    else checks.push("ACL AUTH over TLS with client certificate -> OK");
     const pong = await client.command(["PING"]);
     if (pong !== "PONG") failures.push(`PING returned ${String(pong)}, expected PONG`);
     else checks.push("PING -> PONG");

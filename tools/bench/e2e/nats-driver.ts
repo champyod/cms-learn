@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
-import { connect, type Socket } from "node:net";
+import { connect as connectNet, type Socket } from "node:net";
 import { join } from "node:path";
+import { connect as connectTls, type TLSSocket } from "node:tls";
 
 interface StreamSpec {
   name: string;
@@ -29,30 +30,88 @@ interface Header {
   payload: Buffer;
 }
 
+interface TlsMaterial {
+  ca: Buffer;
+  cert: Buffer;
+  key: Buffer;
+}
+
+interface ServerInfo {
+  tls_required?: boolean;
+}
+
 type Waiter = (message: Header) => void;
 
 class NatsClient {
   private buffer = Buffer.alloc(0);
   private sid = 0;
   private waiters: { sid: string; resolve: Waiter }[] = [];
-  private stream: Socket;
+  private stream!: TLSSocket;
   private credentials: { user: string; password: string };
+  private port: number;
+  private tls: TlsMaterial;
+  private info: ServerInfo | null = null;
 
-  constructor(port: number, credentials: { user: string; password: string }) {
+  constructor(port: number, credentials: { user: string; password: string }, tls: TlsMaterial) {
+    this.port = port;
     this.credentials = credentials;
-    this.stream = connect({ port, host: "127.0.0.1" });
-    this.stream.on("data", (chunk: Buffer) => this.onData(chunk));
-    this.stream.on("error", () => undefined);
+    this.tls = tls;
   }
 
   async open(): Promise<void> {
+    const plain = await this.readPlainInfo();
+    const info = this.info;
+    if (info === null) throw new Error("NATS server sent no INFO line");
+    if (info.tls_required !== true) throw new Error(`NATS server INFO reports tls_required=${String(info.tls_required)}, expected true for TLS on 4222`);
+    this.stream = connectTls({ socket: plain, ca: this.tls.ca, cert: this.tls.cert, key: this.tls.key, servername: "localhost" });
     await new Promise<void>((resolve, reject) => {
       this.stream.once("error", reject);
-      this.stream.once("connect", () => resolve());
+      this.stream.once("secureConnect", () => resolve());
     });
-    const connect = { verbose: false, pedantic: false, protocol: 1, version: "1.0.0", lang: "cms-e2e", headers: true, user: this.credentials.user, pass: this.credentials.password };
-    this.stream.write(`CONNECT ${JSON.stringify(connect)}\r\n`);
+    this.stream.on("data", (chunk: Buffer) => this.onData(chunk));
+    this.stream.on("error", () => undefined);
+    const connectOptions = { verbose: false, pedantic: false, tls_required: true, protocol: 1, version: "1.0.0", lang: "cms-e2e", headers: true, user: this.credentials.user, pass: this.credentials.password };
+    this.stream.write(`CONNECT ${JSON.stringify(connectOptions)}\r\n`);
     await this.request(new Uint8Array(Buffer.from('PING\r\n')));
+  }
+
+  private readPlainInfo(): Promise<Socket> {
+    return new Promise<Socket>((resolve, reject) => {
+      const socket = connectNet({ host: "127.0.0.1", port: this.port });
+      let buffer = Buffer.alloc(0);
+      const timer = setTimeout(() => {
+        socket.destroy();
+        reject(new Error("NATS server sent no INFO line before TLS"));
+      }, 5000);
+      const onError = (error: Error): void => {
+        clearTimeout(timer);
+        reject(error);
+      };
+      const onData = (chunk: Buffer): void => {
+        buffer = Buffer.concat([buffer, chunk]);
+        const lineEnd = buffer.indexOf("\r\n");
+        if (lineEnd < 0) return;
+        clearTimeout(timer);
+        socket.off("data", onData);
+        socket.off("error", onError);
+        const line = buffer.subarray(0, lineEnd).toString("utf8");
+        if (!line.startsWith("INFO ")) {
+          socket.destroy();
+          reject(new Error(`expected NATS INFO before TLS, got ${line}`));
+          return;
+        }
+        const parsed = parseInfo(line.slice(5));
+        if (parsed === null) {
+          socket.destroy();
+          reject(new Error("NATS INFO line is not valid JSON"));
+          return;
+        }
+        this.info = parsed;
+        resolve(socket);
+      };
+      socket.on("data", onData);
+      socket.once("error", onError);
+    });
   }
 
   private request(data: Uint8Array): Promise<void> {
@@ -84,6 +143,11 @@ class NatsClient {
       if (line.startsWith("PING")) {
         this.buffer = this.buffer.subarray(lineEnd + 2);
         this.stream.write("PONG\r\n");
+        continue;
+      }
+      if (line.startsWith("INFO ")) {
+        this.buffer = this.buffer.subarray(lineEnd + 2);
+        this.info = parseInfo(line.slice(5));
         continue;
       }
       if (line.startsWith("+OK") || line.startsWith("PONG") || line.startsWith("INFO")) {
@@ -160,7 +224,7 @@ class NatsClient {
   }
 
   close(): void {
-    this.stream.destroy();
+    this.stream?.destroy();
   }
 }
 
@@ -198,16 +262,24 @@ function hasError(response: unknown): string | null {
   return `error ${error.err_code ?? "?"}: ${error.description ?? "unknown"}`;
 }
 
+function parseInfo(json: string): ServerInfo | null {
+  try {
+    return JSON.parse(json) as ServerInfo;
+  } catch {
+    return null;
+  }
+}
+
 function option(argv: readonly string[], flag: string): string {
   const index = argv.indexOf(flag);
   if (index < 0 || argv[index + 1] === undefined) throw new Error(`missing ${flag}`);
   return argv[index + 1] ?? "";
 }
 
-async function connectWithRetry(port: number, credentials: { user: string; password: string }): Promise<NatsClient> {
+async function connectWithRetry(port: number, credentials: { user: string; password: string }, tls: TlsMaterial): Promise<NatsClient> {
   let lastError = "";
   for (let attempt = 0; attempt < 40; attempt += 1) {
-    const client = new NatsClient(port, credentials);
+    const client = new NatsClient(port, credentials, tls);
     try {
       await client.open();
       return client;
@@ -264,10 +336,17 @@ async function main(argv: readonly string[]): Promise<number> {
   const root = option(argv, "--root");
   const port = Number.parseInt(option(argv, "--port"), 10);
   const credentials = { user: option(argv, "--user"), password: option(argv, "--pass") };
+  const tls: TlsMaterial = {
+    ca: readFileSync(option(argv, "--tls-ca")),
+    cert: readFileSync(option(argv, "--tls-cert")),
+    key: readFileSync(option(argv, "--tls-key")),
+  };
   const document = JSON.parse(readFileSync(join(root, "deploy/nats/streams.json"), "utf8")) as StreamsDocument;
-  const client = await connectWithRetry(port, credentials);
+  const client = await connectWithRetry(port, credentials, tls);
   try {
-    const { failures, checks } = await verifyStreams(client, document);
+    const verified = await verifyStreams(client, document);
+    const checks = ["TLS handshake with client certificate (server INFO tls_required=true)", ...verified.checks];
+    const failures = verified.failures;
     for (const check of checks) console.log(`  [ok]   nats ${check}`);
     for (const failure of failures) console.log(`  [!!]   nats ${failure}`);
     return failures.length === 0 ? 0 : 1;
