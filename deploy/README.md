@@ -11,7 +11,7 @@ manifest hash check); the falsification cases in `tools/falsify/cases/deploy.ts`
 
 | Service | Image / build | Role |
 |---|---|---|
-| `proxy` | built from `deploy/proxy` (Caddy 2.11.7 + CrowdSec bouncer + appsec + rate limit) | TLS 1.3, CSP/HSTS, direct-edge XFF lock (`172.28.0.10`), CrowdSec bouncer + AppSec |
+| `proxy` | built from `deploy/proxy` (Caddy 2.11.7 + CrowdSec bouncer + appsec + rate limit) | TLS 1.3, CSP/HSTS, direct-edge XFF lock (`192.0.2.10`), CrowdSec bouncer + AppSec |
 | `crowdsec` | `crowdsecurity/crowdsec:v1.8.2` | LAPI, inline `crowdsecurity/appsec-virtual-patching` on 7422 |
 | `crowdsec-init` | `crowdsecurity/crowdsec:v1.8.2` (one-shot, crowdsec-etc/db + profiles.yaml) | idempotently registers the `caddy-bouncer` key `CROWDSEC_API_KEY` with `cscli bouncers add`; `proxy` waits for it |
 | `step-ca` | `smallstep/step-ca:0.29.0` (USER step in `/home/step`, `cap_add: [NET_BIND_SERVICE]`) | runtime-initialized CA, 24h leaf claims, exports public `root_ca.crt` |
@@ -51,11 +51,11 @@ The judge runtime ships Debian trixie gcc/g++ 14.2.0-19, `python3` 3.13.5-1, `py
 
 ## Segmented networks, native TLS, and rootless PKI (ADR 0087)
 
-The flat `internal` network is replaced by `edge` (`172.28.0.0/24`, `proxy` pinned at `172.28.0.10`),
+The flat `internal` network is replaced by `edge` (`192.0.2.0/28`, `proxy` pinned at `192.0.2.10`),
 `app-net`, `data-net`, `garage-net`, `judge-net`, `llm-link`, `obs-net`, and `egress`.
 
 - `gateway` sits only on `edge` and `app-net` (cannot route to PostgreSQL or Garage) and pins
-  `CMS_GATEWAY_TRUSTED_PROXIES=172.28.0.10/32`.
+  `CMS_GATEWAY_TRUSTED_PROXIES=192.0.2.10/32`.
 - `database` sits strictly on `data-net` (zero egress) with `ssl = on`, `TLSv1.3`, and `hostssl`
   rules in `deploy/postgres/pg_hba.conf`.
 - `garage` sits strictly on `garage-net`; all clients connect to `https://garage-tls:3900` with
@@ -63,9 +63,10 @@ The flat `internal` network is replaced by `edge` (`172.28.0.0/24`, `proxy` pinn
   from secret files.
 - `nats` serves TLS 1.3 on `:4222`; `valkey` disables cleartext (`port 0`) and serves TLS 1.3 on
   `:6379`.
-- Every compose network pins a unique `/24` ipam subnet: edge `172.28.0.0/24`, app-net `172.29.0.0/24`,
-  data-net `172.30.0.0/24`, garage-net `172.31.0.0/24`, judge-net `172.32.0.0/24`, llm-link
-  `172.33.0.0/24`, obs-net `172.34.0.0/24`, egress `172.35.0.0/24`; no Docker auto-allocation can
+- Every compose network pins a unique `/28` slice of the documentation range `192.0.2.0/24`: edge
+  `192.0.2.0/28`, app-net `192.0.2.16/28`, data-net `192.0.2.32/28`, garage-net `192.0.2.48/28`,
+  judge-net `192.0.2.64/28`, llm-link `192.0.2.80/28`, obs-net `192.0.2.96/28`, egress
+  `192.0.2.112/28`; no Docker auto-allocation can
   overlap them.
 - `pki-init` (root one-shot) chowns the fresh named volumes before the rootless PKI starts:
   `step-ca-data`/`step-ca-root` to `1000:1000`, all 14 `step-ca-cert-*` volumes to `10001:10001`, and

@@ -326,7 +326,7 @@ export const DEPLOY_GATE: Gate = {
     },
     {
       name: "gateway-trusted-proxies-widened",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_GATEWAY_TRUSTED_PROXIES: 172.28.0.10/32\n", replace: "      CMS_GATEWAY_TRUSTED_PROXIES: 172.28.0.0/24\n" }],
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_GATEWAY_TRUSTED_PROXIES: 192.0.2.10/32\n", replace: "      CMS_GATEWAY_TRUSTED_PROXIES: 192.0.2.0/28\n" }],
       expect: red("gateway CMS_GATEWAY_TRUSTED_PROXIES"),
     },
     {
@@ -577,7 +577,7 @@ export const DEPLOY_GATE: Gate = {
     },
     {
       name: "backup-does-not-mount-garage-meta",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - garage-meta:/var/lib/garage/meta:ro\n", replace: "" }],
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - garage-data:/var/lib/garage/data:ro\n      - garage-meta:/var/lib/garage/meta:ro\n      - garage-snapshots:/var/lib/garage/snapshots:ro\n", replace: "      - garage-data:/var/lib/garage/data:ro\n      - garage-snapshots:/var/lib/garage/snapshots:ro\n" }],
       expect: red("backup does not mount garage-meta read-only for restic"),
     },
     {
@@ -1282,12 +1282,12 @@ export const DEPLOY_GATE: Gate = {
     },
     {
       name: "network-subnet-overlap",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "        - subnet: 172.31.0.0/24\n", replace: "        - subnet: 172.29.0.0/24\n" }],
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "        - subnet: 192.0.2.48/28\n", replace: "        - subnet: 192.0.2.16/28\n" }],
       expect: red("network app-net subnet overlaps garage-net"),
     },
     {
       name: "network-subnet-missing",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "  egress:\n    ipam:\n      config:\n        - subnet: 172.35.0.0/24\n", replace: "  egress:\n" }],
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "  egress:\n    ipam:\n      config:\n        - subnet: 192.0.2.112/28\n", replace: "  egress:\n" }],
       expect: red("network egress does not pin an explicit ipam subnet"),
     },
     {
@@ -1339,6 +1339,16 @@ export const DEPLOY_GATE: Gate = {
       name: "crowdsec-init-missing-profiles",
       plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - crowdsec-db:/var/lib/crowdsec/data\n      - ./crowdsec/profiles.yaml:/etc/crowdsec/profiles.yaml:ro\n", replace: "      - crowdsec-db:/var/lib/crowdsec/data\n" }],
       expect: red("crowdsec-init does not mount profiles.yaml for cscli"),
+    },
+    {
+      name: "pki-init-missing-wal-g-dir",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "mkdir -p /pki/wal-spool/wal-g && ", replace: "" }],
+      expect: red("pki-init does not create /pki/wal-spool/wal-g before chown"),
+    },
+    {
+      name: "database-healthcheck-grace-too-short",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U ${POSTGRES_USER:-cmslearn} -d postgres\"]\n      interval: 10s\n      timeout: 5s\n      retries: 12\n      start_period: 60s\n", replace: "    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U ${POSTGRES_USER:-cmslearn} -d postgres\"]\n      interval: 10s\n      timeout: 5s\n      retries: 6\n      start_period: 30s\n" }],
+      expect: red("database healthcheck retries is below 12 for fresh initdb"),
     },
   ],
 };

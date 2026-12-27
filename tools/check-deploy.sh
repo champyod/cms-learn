@@ -597,8 +597,8 @@ for net_name in ("edge", "app-net", "data-net", "garage-net", "judge-net", "llm-
     if not subnet:
         fail(f"network {net_name} does not pin an explicit ipam subnet")
     subnets[net_name] = subnet
-if subnets["edge"] != "172.28.0.0/24":
-    fail("edge network subnet must be 172.28.0.0/24 for the pinned proxy address")
+if subnets["edge"] != "192.0.2.0/28":
+    fail("edge network subnet must be 192.0.2.0/28 for the pinned proxy address")
 segments = list(subnets.items())
 for index, (net_name, subnet) in enumerate(segments):
     for other_name, other_subnet in segments[index + 1:]:
@@ -720,6 +720,7 @@ for needle, message in [
     ("chown -R 1000:1000 /pki/step-ca-data /pki/step-ca-root", "pki-init does not give step-ca its volumes (1000:1000)"),
     ("chown -R 10001:10001 /pki/certs/*", "pki-init does not chown the step-ca-cert volumes to 10001:10001"),
     ("chown -R 1001:1001 /pki/garage-data /pki/garage-meta /pki/garage-snapshots", "pki-init does not chown the Garage volumes to 1001:1001"),
+    ("mkdir -p /pki/wal-spool/wal-g", "pki-init does not create /pki/wal-spool/wal-g before chown"),
     ("chown -R 999:999 /pki/wal-spool", "pki-init does not chown the wal-spool volume to postgres 999:999"),
 ]:
     if needle not in pki_cmd:
@@ -755,6 +756,11 @@ if "exec /usr/local/bin/docker-entrypoint.sh" not in db_entry:
     fail("database entrypoint does not exec the official postgres entrypoint")
 if "kill -HUP 1" not in db_entry:
     fail("database TLS copy has no reload loop to survive 12h certificate renewal")
+db_health = services["database"].get("healthcheck") or {}
+if int(db_health.get("retries", 0)) < 12:
+    fail("database healthcheck retries is below 12 for fresh initdb")
+if str(db_health.get("start_period", "")) not in ("60s", "1m", "1m0s"):
+    fail("database healthcheck start_period is below 60s for fresh initdb")
 for image_file, message in [
     ("garage-tls/Dockerfile", "garage-tls image does not run as uid 10001 for the 0640 TLS key"),
     ("stack-init/Dockerfile", "stack-init image does not run as uid 10001 for the 0640 TLS key"),

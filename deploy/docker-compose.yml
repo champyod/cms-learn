@@ -100,7 +100,7 @@ services:
       - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
     networks:
       edge:
-        ipv4_address: 172.28.0.10
+        ipv4_address: 192.0.2.10
     healthcheck:
       test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:2019/config/ || exit 1"]
       interval: 30s
@@ -540,8 +540,8 @@ services:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cmslearn} -d postgres"]
       interval: 10s
       timeout: 5s
-      retries: 6
-      start_period: 30s
+      retries: 12
+      start_period: 60s
     deploy:
       resources:
         limits:
@@ -621,7 +621,7 @@ services:
     command:
       - /bin/sh
       - -c
-      - "chown -R 1000:1000 /pki/step-ca-data /pki/step-ca-root && chown -R 10001:10001 /pki/certs/* && chown -R 1001:1001 /pki/garage-data /pki/garage-meta /pki/garage-snapshots && chown -R 999:999 /pki/wal-spool"
+      - "chown -R 1000:1000 /pki/step-ca-data /pki/step-ca-root && chown -R 10001:10001 /pki/certs/* && chown -R 1001:1001 /pki/garage-data /pki/garage-meta /pki/garage-snapshots && mkdir -p /pki/wal-spool/wal-g && chown -R 999:999 /pki/wal-spool"
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
     volumes:
       - step-ca-data:/pki/step-ca-data
@@ -921,7 +921,7 @@ services:
       CMS_GATEWAY_LISTEN_PORT: "8080"
       CMS_GATEWAY_STATIC_ROOT: /usr/local/share/cms-learn/web/public
       CMS_GATEWAY_PUBLIC_ORIGIN: https://${DOMAIN:?set DOMAIN in .env}
-      CMS_GATEWAY_TRUSTED_PROXIES: 172.28.0.10/32
+      CMS_GATEWAY_TRUSTED_PROXIES: 192.0.2.10/32
       CMS_GATEWAY_AUTH_ENDPOINT: https://auth:8443
       CMS_GATEWAY_BANK_ENDPOINT: https://bank:8443
       CMS_GATEWAY_CLASSROOM_ENDPOINT: https://classroom:8443
@@ -1401,38 +1401,38 @@ networks:
   edge:
     ipam:
       config:
-        - subnet: 172.28.0.0/24
+        - subnet: 192.0.2.0/28
   app-net:
     internal: true
     ipam:
       config:
-        - subnet: 172.29.0.0/24
+        - subnet: 192.0.2.16/28
   data-net:
     internal: true
     ipam:
       config:
-        - subnet: 172.30.0.0/24
+        - subnet: 192.0.2.32/28
   garage-net:
     internal: true
     ipam:
       config:
-        - subnet: 172.31.0.0/24
+        - subnet: 192.0.2.48/28
   judge-net:
     internal: true
     ipam:
       config:
-        - subnet: 172.32.0.0/24
+        - subnet: 192.0.2.64/28
   llm-link:
     internal: true
     ipam:
       config:
-        - subnet: 172.33.0.0/24
+        - subnet: 192.0.2.80/28
   obs-net:
     internal: true
     ipam:
       config:
-        - subnet: 172.34.0.0/24
+        - subnet: 192.0.2.96/28
   egress:
     ipam:
       config:
-        - subnet: 172.35.0.0/24
+        - subnet: 192.0.2.112/28
