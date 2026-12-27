@@ -463,5 +463,659 @@ export const DEPLOY_GATE: Gate = {
       plant: [{ kind: "patch", path: "deploy/postgres/bootstrap.sh", find: "    /^-- migrate:down/ { in_up = 0; exit }\n", replace: "" }],
       expect: red("bootstrap applies the migrate:down section"),
     },
+
+    // ── Restored pre-existing cases (updated for ADRs 0086-0092 where superseded) ───────────────
+    {
+      name: "signoz-retention-does-not-apply-sql",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.apm.yml", find: '    entrypoint: ["/bin/bash", "/etc/cms-learn/apply-retention.sh"]\n', replace: '    entrypoint: ["/bin/bash", "/etc/cms-learn/noop.sh"]\n' }],
+      expect: red("signoz-retention does not apply the mounted retention.sql"),
+    },
+    {
+      name: "certificate-issuance-loop-removed",
+      plant: [{ kind: "replaceAll", path: "deploy/step-ca/issue-certs.sh", find: "sleep ", replace: "wait ", matches: 2 }],
+      expect: red("no certificate issuance/renewal loop for per-service identities"),
+    },
+    {
+      name: "caddy-appsec-not-ordered",
+      plant: [{ kind: "patch", path: "deploy/Caddyfile", find: "\torder appsec after crowdsec\n", replace: "" }],
+      expect: red("Caddyfile does not order the appsec directive"),
+    },
+    {
+      name: "caddy-hard-fails-disabled",
+      plant: [{ kind: "patch", path: "deploy/Caddyfile", find: "\t\tenable_hard_fails\n", replace: "" }],
+      expect: red("Caddyfile does not enable CrowdSec hard fails"),
+    },
+    {
+      name: "exempt-route-drops-bouncer",
+      plant: [{ kind: "patch", path: "deploy/Caddyfile", find: "\thandle @exempt_roster {\n\t\tcrowdsec\n\t\trequest_body {\n\t\t\tmax_size 2MiB\n", replace: "\thandle @exempt_roster {\n\t\trequest_body {\n\t\t\tmax_size 2MiB\n" }],
+      expect: red("exempt route group @exempt_roster omits the CrowdSec bouncer"),
+    },
+    {
+      name: "exempt-route-runs-appsec",
+      plant: [{ kind: "patch", path: "deploy/Caddyfile", find: "\thandle @exempt_source {\n\t\tcrowdsec\n\t\trequest_body {\n\t\t\tmax_size 1MiB\n", replace: "\thandle @exempt_source {\n\t\tcrowdsec\n\t\tappsec\n\t\trequest_body {\n\t\t\tmax_size 1MiB\n" }],
+      expect: red("exempt route group @exempt_source still runs CrowdSec AppSec"),
+    },
+    {
+      name: "exempt-route-loses-body-size-cap",
+      plant: [{ kind: "patch", path: "deploy/Caddyfile", find: "\t\t\tmax_size 2MiB\n", replace: "" }],
+      expect: red("exempt route group @exempt_roster lacks a compensating body-size cap (2MiB)"),
+    },
+    {
+      name: "hidden-404-handle-removed",
+      plant: [{ kind: "patch", path: "deploy/Caddyfile", find: "\t# Hidden paths answer 404 before any reverse proxy handle can shadow them.\n\thandle @hidden {\n\t\tcrowdsec\n\t\trespond 404\n\t}\n\n", replace: "" }],
+      expect: red("the hidden-path 404 handle is missing or shadowed by the catch-all"),
+    },
+    {
+      name: "garage-legacy-replication-mode",
+      plant: [{ kind: "patch", path: "deploy/garage/garage.toml", find: "replication_factor = 1", replace: 'replication_mode = "1"' }],
+      expect: red("garage.toml uses legacy replication_mode instead of replication_factor/consistency_mode"),
+    },
+    {
+      name: "garage-web-root-domain-missing",
+      plant: [{ kind: "patch", path: "deploy/garage/garage.toml", find: '[s3_web]\nbind_addr = "[::]:3902"\nroot_domain = ".web.cms-learn.internal"\n', replace: '[s3_web]\nbind_addr = "[::]:3902"\n' }],
+      expect: red("garage.toml [s3_web] is missing root_domain"),
+    },
+    {
+      name: "garage-secret-not-bind-mounted",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - ./secrets/garage.rpc:/run/garage-secrets/rpc_secret:ro\n", replace: "      - ./secrets/garage.rpc:/tmp/garage.rpc:ro\n" }],
+      expect: red("garage secrets are not bind-mounted from 0600 host files (rpc)"),
+    },
+    {
+      name: "garage-healthcheck-uses-shell",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '      test: ["CMD", "/garage", "-c", "/etc/garage/garage.toml", "status"]\n', replace: '      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:3903/health >/dev/null 2>&1 || exit 1"]\n' }],
+      expect: red("garage healthcheck does not exec /garage status without a shell (the Garage image has no /bin/sh)"),
+    },
+    {
+      name: "garage-user-not-1001",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '    # The image has no USER; run as its own uid so 0600 secret files owned by 1001 are readable.\n    user: "1001:1001"\n', replace: "    # The image has no USER; run as its own uid so 0600 secret files owned by 1001 are readable.\n" }],
+      expect: red("garage does not run as uid 1001:1001; its 0600 secret files are owned by that uid"),
+    },
+    {
+      name: "valkey-entrypoint-caps-missing",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "    cap_add:\n      - SETUID\n      - SETGID\n      - CHOWN\n    volumes:\n      - ./valkey/valkey.conf:/etc/valkey/valkey.conf:ro\n", replace: "    volumes:\n      - ./valkey/valkey.conf:/etc/valkey/valkey.conf:ro\n" }],
+      expect: red("valkey does not add back the capability its job needs: CHOWN"),
+    },
+    {
+      name: "nats-stream-renamed",
+      plant: [{ kind: "patch", path: "deploy/nats/streams.json", find: '"name": "CMS_DLQ"', replace: '"name": "CMS_DLQ_REMOVED"' }],
+      expect: red("nats/streams.json does not declare the 7 JetStream streams"),
+    },
+    {
+      name: "walg-private-key-in-environment",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      WALG_PGP_KEY_PATH: /run/secrets/walg_pg_public_key\n      RESTIC_REPOSITORY:", replace: "      WALG_PGP_PRIVATE_KEY: /run/secrets/walg_private_key\n      WALG_PGP_KEY_PATH: /run/secrets/walg_pg_public_key\n      RESTIC_REPOSITORY:" }],
+      expect: red("production host carries a WAL-G private key (env WALG_PGP_PRIVATE_KEY)"),
+    },
+    {
+      name: "archive-command-not-wal-g",
+      plant: [{ kind: "patch", path: "deploy/postgres/postgresql.conf", find: "archive_command = 'wal-g wal-push %p'", replace: "archive_command = 'true'" }],
+      expect: red("PostgreSQL archive_command does not ship WAL through WAL-G"),
+    },
+    {
+      name: "backup-pgdata-mismatch",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"\n      PGDATA: /var/lib/postgresql/data/pgdata\n', replace: '      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"\n      PGDATA: /var/lib/postgresql/data\n' }],
+      expect: red("backup PGDATA does not match the database PGDATA"),
+    },
+    {
+      name: "walg-retention-defaults-wrong",
+      plant: [{ kind: "patch", path: "deploy/backup/wal-g-basebackup.sh", find: 'PITR_RETENTION_DAYS="${PITR_RETENTION_DAYS:-30}"', replace: 'PITR_RETENTION_DAYS="${PITR_RETENTION_DAYS:-7}"' }],
+      expect: red("WAL-G retention is not 30d PITR / 90d monthly"),
+    },
+    {
+      name: "walg-retention-uses-backup-counts",
+      plant: [{ kind: "patch", path: "deploy/backup/wal-g-basebackup.sh", find: 'wal-g delete before FIND_FULL "$PITR_CUTOFF" --confirm', replace: 'wal-g delete retain full "$PITR_RETENTION_DAYS" --confirm' }],
+      expect: red("WAL-G retention uses backup counts instead of time-based delete before"),
+    },
+    {
+      name: "restic-target-is-garage",
+      plant: [{ kind: "patch", path: "deploy/.env.example", find: "RESTIC_REPOSITORY=s3:https://offsite.example.com/cms-learn-garage", replace: "RESTIC_REPOSITORY=s3:https://garage:3900/cms-learn-garage" }],
+      expect: red("restic target is not distinct from the Garage cluster"),
+    },
+    {
+      name: "restic-snapshot-omits-garage-meta",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/restic-garage.sh", find: '"$GARAGE_META_DIR"', replace: '"$GARAGE_DATA_DIR"', matches: 2 }],
+      expect: red("Garage meta is not included in the restic snapshot"),
+    },
+    {
+      name: "backup-does-not-mount-garage-meta",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - garage-meta:/var/lib/garage/meta:ro\n", replace: "" }],
+      expect: red("backup does not mount garage-meta read-only for restic"),
+    },
+    {
+      name: "backup-success-marker-not-written",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/run.sh", find: "last-success", replace: "last-ok", matches: 1 }],
+      expect: red("backup run does not write the health success marker"),
+    },
+    {
+      name: "backup-failure-marker-not-written",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/run.sh", find: "last-failure", replace: "last-failed", matches: 2 }],
+      expect: red("backup run does not write the failure marker"),
+    },
+    {
+      name: "restore-drill-offline-key-gate-defaults-on",
+      plant: [{ kind: "patch", path: "deploy/backup/restore-drill.sh", find: '  [ "${RESTORE_DRILL_UNLOCKED:-0}" = "1" ] \\', replace: '  [ "${RESTORE_DRILL_UNLOCKED:-1}" = "1" ] \\' }],
+      expect: red("restore drill refusal does not name the operator-unlocked offline key"),
+    },
+    {
+      name: "restore-drill-misses-a-logical-database",
+      plant: [{ kind: "patch", path: "deploy/backup/restore-drill.sh", find: "LOGICAL_DATABASES=(cms_auth cms_control cms_bank cms_classroom cms_submission cms_generator)", replace: "LOGICAL_DATABASES=(cms_auth cms_control cms_bank cms_classroom cms_submission)" }],
+      expect: red("restore drill does not check all six logical databases (missing cms_generator)"),
+    },
+    {
+      name: "restore-drill-drops-audit-chain",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/restore-drill.sh", find: "audit.audit_log", replace: "audit.audit_history", matches: 4 }],
+      expect: red("restore-drill.sh is missing audit.audit_log"),
+    },
+    {
+      name: "restore-drill-drops-source-hash-comparison",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/restore-drill.sh", find: "source_sha256", replace: "source_digest", matches: 3 }],
+      expect: red("restore-drill.sh is missing source_sha256"),
+    },
+    {
+      name: "restore-drill-drops-garage-meta",
+      plant: [{ kind: "patch", path: "deploy/backup/restore-drill.sh", find: '  [ -d "$restored_meta" ] || { echo "restore drill FAILED: garage-meta tree missing from restore" >&2; return 1; }\n', replace: "  true\n" }],
+      expect: red("restore drill does not verify garage-meta"),
+    },
+    {
+      name: "restore-drill-not-real-pitr",
+      plant: [{ kind: "patch", path: "deploy/backup/restore-drill.sh", find: '  timeout "$RTO_DEADLINE_SECONDS" wal-g backup-fetch "$PGDATA" LATEST\n', replace: "" }],
+      expect: red("restore-drill.sh is missing wal-g backup-fetch"),
+    },
+    {
+      name: "restore-drill-does-not-measure-rto",
+      plant: [{ kind: "patch", path: "deploy/backup/restore-drill.sh", find: "replayed; RTO measured ${elapsed}s", replace: "replayed; elapsed ${elapsed}s" }],
+      expect: red("restore drill does not measure RTO against the deadline"),
+    },
+    {
+      name: "restore-drill-timer-not-weekly",
+      plant: [{ kind: "patch", path: "deploy/backup/cms-restore-drill.timer", find: "OnCalendar=weekly", replace: "OnCalendar=daily" }],
+      expect: red("restore drill has no weekly timer schedule"),
+    },
+    {
+      name: "restore-drill-service-runs-root",
+      plant: [{ kind: "patch", path: "deploy/backup/cms-restore-drill.service", find: "User=cms-drill", replace: "User=root" }],
+      expect: red("restore drill service does not run as an unprivileged user with EnvironmentFile"),
+    },
+    {
+      name: "db-bootstrap-unmounts-roles-sql",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - ./postgres/roles.sql:/bootstrap/roles.sql:ro\n", replace: "" }],
+      expect: red("db-bootstrap does not mount roles.sql and the service migrations"),
+    },
+    {
+      name: "bootstrap-drops-ledger",
+      plant: [{ kind: "replaceAll", path: "deploy/postgres/bootstrap.sh", find: "schema_migrations", replace: "applied_versions", matches: 4 }],
+      expect: red("bootstrap script has no migration ledger/idempotency"),
+    },
+    {
+      name: "bootstrap-role-password-in-argv",
+      plant: [{ kind: "patch", path: "deploy/postgres/bootstrap.sh", find: '  printf "\\\\set %s_password \'%s\'\\n" "$role" "$(sql_escape "$password")" >> "$roles_stdin"\n', replace: '  args+=(-v "${role}_password=${password}")\n' }],
+      expect: red("bootstrap script does not pass roles.sql variables via stdin"),
+    },
+    {
+      name: "walg-install-duplicated-in-dockerfiles",
+      plant: [{ kind: "append", path: "deploy/backup/Dockerfile", content: "\nRUN curl -fsSL https://github.com/wal-g/wal-g/releases/download/v3.0.10/wal-g.tar.gz | tar -xz\n" }],
+      expect: red("postgres and backup Dockerfiles duplicate the WAL-G download block"),
+    },
+    {
+      name: "walg-install-skips-checksum",
+      plant: [{ kind: "patch", path: "deploy/walg/install-walg.sh", find: 'echo "${WALG_SHA256}  ${SRC}" | sha256sum -c -\n', replace: 'echo "${WALG_SHA256}  ${SRC}"\n' }],
+      expect: red("the shared WAL-G install routine does not verify the pinned checksum"),
+    },
+    {
+      name: "built-dockerfile-from-unpinned",
+      plant: [{ kind: "patch", path: "deploy/backup/Dockerfile", find: "FROM restic/restic:0.18.0@sha256:4cf4a61ef9786f4de53e9de8c8f5c040f33830eb0a10bf3d614410ee2fcb6120 AS restic", replace: "FROM restic/restic:0.18.0 AS restic" }],
+      expect: red("has an unpinned FROM line"),
+    },
+    {
+      name: "tmpfs-not-writable-by-service-user",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777\n      - /run/garage-secrets:rw,noexec,nosuid,nodev,size=4m,mode=1777\n    networks: [data-net, garage-net, egress]\n", replace: "      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=0700\n      - /run/garage-secrets:rw,noexec,nosuid,nodev,size=4m,mode=1777\n    networks: [data-net, garage-net, egress]\n" }],
+      expect: red("backup tmpfs /run/cmslearn is not writable by the non-root service user"),
+    },
+    // ADR 0086 updated: judge-runner must NOT use cgroup: host or seccomp:unconfined.
+    {
+      name: "judge-cgroup-not-host",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '    command: ["--mode", "nats", "--role", "runner"]\n', replace: '    cgroup: host\n    command: ["--mode", "nats", "--role", "runner"]\n' }],
+      expect: red("judge-runner must not set cgroup: host"),
+    },
+    {
+      name: "judge-seccomp-not-unconfined",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - seccomp=./nsjail/judge-runner-seccomp.json\n", replace: "      - seccomp:unconfined\n" }],
+      expect: red("judge-runner must not set seccomp:unconfined"),
+    },
+    {
+      name: "service-missing-healthcheck",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '    healthcheck:\n      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:2019/config/ || exit 1"]\n      interval: 30s\n      timeout: 5s\n      retries: 3\n      start_period: 10s\n', replace: "" }],
+      expect: red("proxy has no healthcheck"),
+    },
+    {
+      name: "dependency-waits-service-started",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      gateway: { condition: service_healthy }\n", replace: "      gateway: { condition: service_started }\n" }],
+      expect: red("proxy depends on gateway with service_started even though gateway has a healthcheck"),
+    },
+    {
+      name: "judge-can-reach-the-internet",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "    networks: [judge-net, data-net, obs-net]\n", replace: "    networks: [judge-net, data-net, obs-net, egress]\n" }],
+      expect: red("judge-broker must stay on judge-net, data-net, and obs-net only (no egress)"),
+    },
+    {
+      name: "proxy-port-not-published",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '      - "80:8080"\n', replace: '      - "8080:8080"\n' }],
+      expect: red("proxy does not publish port 80"),
+    },
+    {
+      name: "caddy-invalid-crowdsec-token",
+      plant: [{ kind: "patch", path: "deploy/Caddyfile", find: "\t\tappsec_timeout 2s\n", replace: "\t\tappsec_max_timeout 2s\n" }],
+      expect: red("Caddyfile uses an invalid crowdsec token: appsec_max_timeout"),
+    },
+    {
+      name: "caddy-appsec-timeout-missing",
+      plant: [{ kind: "patch", path: "deploy/Caddyfile", find: "\t\tappsec_timeout 2s\n", replace: "" }],
+      expect: red("Caddyfile does not set the AppSec timeout (appsec_timeout)"),
+    },
+    {
+      name: "step-ca-provisioner-update-bad-flag",
+      plant: [{ kind: "patch", path: "deploy/step-ca/init.sh", find: 'step ca provisioner update "$PROVISIONER_NAME" \\\n  --ca-config "$CA_CONFIG" \\\n', replace: 'step ca provisioner update "$PROVISIONER_NAME" \\\n  --ca-config "$CA_CONFIG" \\\n  --provisioner-password-file "$PROVISIONER_PASSWORD_FILE" \\\n' }],
+      expect: red("step-ca bootstrap uses a nonexistent provisioner update flag"),
+    },
+    {
+      name: "step-ca-provisioner-update-no-ca-config",
+      plant: [{ kind: "patch", path: "deploy/step-ca/init.sh", find: '  --ca-config "$CA_CONFIG" \\\n', replace: "  --ca-config /tmp/ca.json \\\n" }],
+      expect: red("step-ca bootstrap does not pass --ca-config to provisioner update"),
+    },
+    {
+      name: "step-ca-volume-not-at-home-step",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - step-ca-data:/home/step\n      - step-ca-root:/certs-root\n", replace: "      - step-ca-data:/var/lib/step\n      - step-ca-root:/certs-root\n" }],
+      expect: red("step-ca data volume is not mounted at /home/step for USER step"),
+    },
+    {
+      name: "step-ca-steppath-mismatch",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      STEPPATH: /home/step\n", replace: "      STEPPATH: /var/lib/step\n" }],
+      expect: red("step-ca STEPPATH does not match the image's /home/step working directory"),
+    },
+    {
+      name: "step-ca-health-root-path-wrong",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '"--root", "/home/step/certs/root_ca.crt"', replace: '"--root", "/var/lib/step/certs/root_ca.crt"' }],
+      expect: red("step-ca healthcheck does not use the /home/step root certificate path"),
+    },
+    {
+      name: "issue-certs-masks-issuance-failure",
+      plant: [{ kind: "patch", path: "deploy/step-ca/issue-certs.sh", find: '    issue_one "$service" "cms-${service}"\n', replace: '    issue_one "$service" "cms-${service}" || true\n' }],
+      expect: red("issue-certs.sh masks issuance failures instead of aborting"),
+    },
+    // ADR 0087 updated: rootless step-ca-issuer must NOT invoke chown or add CHOWN/DAC_OVERRIDE.
+    {
+      name: "issue-certs-does-not-chown",
+      plant: [{ kind: "patch", path: "deploy/step-ca/issue-certs.sh", find: '  chmod 0640 "${ver_dir}/tls.key"\n', replace: '  chown -R 10001:10001 "$dir"\n  chmod 0640 "${ver_dir}/tls.key"\n' }],
+      expect: red("rootless issue-certs.sh must not invoke chown -R"),
+    },
+    {
+      name: "issue-certs-wrong-ca-home",
+      plant: [{ kind: "append", path: "deploy/step-ca/issue-certs.sh", content: "\n# legacy home /var/lib/step\n" }],
+      expect: red("issue-certs.sh uses the wrong step-ca home path"),
+    },
+    {
+      name: "step-ca-issuer-missing-chown-capability",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '    user: "10001:10001"\n    entrypoint: ["/bin/sh", "/cms/step-ca/issue-certs.sh"]\n', replace: '    user: "10001:10001"\n    cap_add: [CHOWN]\n    entrypoint: ["/bin/sh", "/cms/step-ca/issue-certs.sh"]\n' }],
+      expect: red("step-ca-issuer adds back unexpected capability: CHOWN"),
+    },
+    {
+      name: "step-ca-issuer-extra-capability",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '    user: "10001:10001"\n    entrypoint: ["/bin/sh", "/cms/step-ca/issue-certs.sh"]\n', replace: '    user: "10001:10001"\n    cap_add: [SYS_ADMIN]\n    entrypoint: ["/bin/sh", "/cms/step-ca/issue-certs.sh"]\n' }],
+      expect: red("step-ca-issuer adds back unexpected capability: SYS_ADMIN"),
+    },
+    {
+      name: "step-ca-issuer-missing-dac-override-capability",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '    user: "10001:10001"\n    entrypoint: ["/bin/sh", "/cms/step-ca/issue-certs.sh"]\n', replace: '    user: "10001:10001"\n    cap_add: [DAC_OVERRIDE]\n    entrypoint: ["/bin/sh", "/cms/step-ca/issue-certs.sh"]\n' }],
+      expect: red("step-ca-issuer adds back unexpected capability: DAC_OVERRIDE"),
+    },
+    {
+      name: "obs-apm-signoz-not-wired-to-clickhouse",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.apm.yml", find: "      SIGNOZ_TELEMETRYSTORE_PROVIDER: clickhouse\n", replace: "      SIGNOZ_TELEMETRYSTORE_PROVIDER: postgres\n" }],
+      expect: red("obs-apm SigNoz is not wired to ClickHouse (SIGNOZ_TELEMETRYSTORE_CLICKHOUSE_DSN)"),
+    },
+    {
+      name: "obs-apm-schema-migrator-not-wired",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.apm.yml", find: "exec /signoz-schema-migrator sync --dsn", replace: "exec /signoz-schema-migrator migrate --dsn" }],
+      expect: red("obs-apm schema migrations are not wired (signoz-schema-migrator)"),
+    },
+    {
+      name: "signoz-does-not-wait-for-schema-migrations",
+      plant: [{ kind: "replaceAll", path: "deploy/docker-compose.apm.yml", find: "signoz-schema-migrator: { condition: service_completed_successfully }", replace: "signoz-schema-migrator: { condition: service_started }", matches: 3 }],
+      expect: red("signoz does not wait for schema migrations"),
+    },
+    {
+      name: "garage-meta-copied-live",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/restic-garage.sh", find: "meta snapshot", replace: "meta copy", matches: 2 }],
+      expect: red("Garage metadata is copied live without a consistent meta snapshot"),
+    },
+    {
+      name: "backup-dockerfile-missing-garage-cli",
+      plant: [{ kind: "patch", path: "deploy/backup/Dockerfile", find: "COPY --from=garage /garage /usr/local/bin/garage\n", replace: "COPY --from=garage /bin/true /usr/local/bin/garage\n" }],
+      expect: red("backup does not wire the garage CLI for a consistent meta snapshot"),
+    },
+    {
+      name: "backup-compose-missing-garage-config",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - garage-meta:/var/lib/garage/meta:ro\n      - garage-snapshots:/var/lib/garage/snapshots:ro\n      - ./garage/garage.toml:/etc/garage/garage.toml:ro\n", replace: "      - garage-meta:/var/lib/garage/meta:ro\n      - garage-snapshots:/var/lib/garage/snapshots:ro\n" }],
+      expect: red("backup does not wire the garage CLI for a consistent meta snapshot"),
+    },
+    {
+      name: "backup-compose-missing-garage-secret",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - { source: walg_writer_s3_secret_access_key, target: s3_secret_access_key }\n      - garage_rpc_secret\n      - garage_admin_token\n", replace: "      - { source: walg_writer_s3_secret_access_key, target: s3_secret_access_key }\n      - garage_admin_token\n" }],
+      expect: red("backup does not wire the garage CLI for a consistent meta snapshot"),
+    },
+    {
+      name: "walg-delete-before-without-find-full",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/wal-g-basebackup.sh", find: "delete before FIND_FULL", replace: "delete before", matches: 2 }],
+      expect: red("WAL-G delete before does not use FIND_FULL"),
+    },
+    {
+      name: "walg-monthly-day-one-only",
+      plant: [{ kind: "patch", path: "deploy/backup/wal-g-basebackup.sh", find: '  if [ "${RUN_MONTHLY:-0}" = "1" ]; then\n', replace: '  if [ "$(date -u +%d)" = "01" ]; then\n' }],
+      expect: red("monthly WAL-G archive only runs on day 01 and can skip a month"),
+    },
+    {
+      name: "backup-monthly-marker-missing",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/run.sh", find: "last-monthly", replace: "last-month", matches: 1 }],
+      expect: red("monthly archive detection does not use the last-monthly marker"),
+    },
+    {
+      name: "backup-lock-held-across-sleep",
+      plant: [{ kind: "patch", path: "deploy/backup/run.sh", find: '  ) 9>"$LOCK_FILE"\n}\n\nrun_wal_mirror_loop', replace: "  )\n}\n\nrun_wal_mirror_loop" }],
+      expect: red("backup must use subshell flock -n single-flight locking"),
+    },
+    {
+      name: "backup-oneshot-skips-when-locked",
+      plant: [{ kind: "patch", path: "deploy/backup/run.sh", find: "  if take_backup 1; then\n", replace: "  if take_backup; then\n" }],
+      expect: red("backup one-shot mode silently skips when the lock is held"),
+    },
+    {
+      name: "restore-drill-cleanup-keeps-garage-restore",
+      plant: [{ kind: "patch", path: "deploy/backup/restore-drill.sh", find: '    *) rm -rf "$GARAGE_RESTORE_DIR" ;;\n', replace: "    *) true ;;\n" }],
+      expect: red("restore drill cleanup does not remove GARAGE_RESTORE_DIR"),
+    },
+    {
+      name: "restore-drill-preflight-env-check-removed",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/restore-drill.sh", find: "require_drill_env", replace: "require_env", matches: 3 }],
+      expect: red("restore drill preflight does not check its required environment"),
+    },
+    {
+      name: "restore-drill-preflight-does-not-name-walg-prefix",
+      plant: [{ kind: "patch", path: "deploy/backup/restore-drill.sh", find: '  : "${WALG_S3_PREFIX:?restore drill refused: WALG_S3_PREFIX is required}"\n', replace: '  : "${WALG_S3_PREFIX:-}"\n' }],
+      expect: red("restore drill refusal does not name"),
+    },
+    {
+      name: "restore-drill-service-hardcodes-unlocked",
+      plant: [{ kind: "append", path: "deploy/backup/cms-restore-drill.service", content: "Environment=RESTORE_DRILL_UNLOCKED=1\n" }],
+      expect: red("restore drill service hardcodes RESTORE_DRILL_UNLOCKED=1"),
+    },
+    {
+      name: "bootstrap-skips-role-check",
+      plant: [{ kind: "patch", path: "deploy/postgres/bootstrap.sh", find: "partial role set", replace: "incomplete roles" }],
+      expect: red("bootstrap script does not check all roles before applying roles.sql"),
+    },
+    {
+      name: "judge-missing-healthcheck",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '      - judge-work:/var/lib/cms-learn/work\n    tmpfs:\n      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777\n    networks: [judge-net, data-net, obs-net]\n    healthcheck:\n      test: ["CMD-SHELL", "test -f /run/cmslearn/judge-ready"]\n      interval: 30s\n      timeout: 5s\n      retries: 3\n      start_period: 20s\n', replace: "      - judge-work:/var/lib/cms-learn/work\n    tmpfs:\n      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777\n    networks: [judge-net, data-net, obs-net]\n" }],
+      expect: red("judge-broker has no healthcheck"),
+    },
+    {
+      name: "judge-missing-setfcap-capability",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - FOWNER\n      - SETFCAP\n", replace: "      - FOWNER\n" }],
+      expect: red("judge-runner does not add back the capability its job needs: SETFCAP"),
+    },
+    {
+      name: "garage-snapshots-dir-not-configured",
+      plant: [{ kind: "patch", path: "deploy/garage/garage.toml", find: 'metadata_snapshots_dir = "/var/lib/garage/snapshots"\n', replace: "" }],
+      expect: red("garage.toml does not set metadata_snapshots_dir to a writable path"),
+    },
+    {
+      name: "garage-snapshots-volume-read-only-for-garage",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - garage-snapshots:/var/lib/garage/snapshots\n", replace: "      - garage-snapshots:/var/lib/garage/snapshots:ro\n" }],
+      expect: red("garage snapshot directory is not on a writable volume for garage"),
+    },
+    {
+      name: "backup-mounts-garage-snapshots-writable",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - garage-snapshots:/var/lib/garage/snapshots:ro\n", replace: "      - garage-snapshots:/var/lib/garage/snapshots\n" }],
+      expect: red("backup does not mount the garage snapshot directory read-only"),
+    },
+    {
+      name: "backup-missing-garage-snapshots-env",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      GARAGE_SNAPSHOTS_DIR: /var/lib/garage/snapshots\n", replace: "" }],
+      expect: red("backup does not configure GARAGE_SNAPSHOTS_DIR"),
+    },
+    {
+      name: "restic-omits-garage-snapshots-dir",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/restic-garage.sh", find: '"$GARAGE_SNAPSHOTS_DIR"', replace: '"$GARAGE_DATA_DIR"', matches: 2 }],
+      expect: red("Garage meta snapshot directory is not included in the restic snapshot"),
+    },
+    {
+      name: "restore-drill-does-not-verify-garage-snapshots",
+      plant: [{ kind: "replaceAll", path: "deploy/backup/restore-drill.sh", find: '-d "$restored_snapshots"', replace: '-d "$restored_data"', matches: 1 }],
+      expect: red("restore drill does not verify the garage snapshot directory"),
+    },
+    {
+      name: "wave7-assertion-issuer-changed",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "  CMS_ASSERTION_ISSUER: cms-auth\n", replace: "  CMS_ASSERTION_ISSUER: cms-issuer\n" }],
+      expect: red("auth does not set CMS_ASSERTION_ISSUER=cms-auth"),
+    },
+    {
+      name: "wave7-submission-bank-endpoint-missing",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_BANK_ENDPOINT: https://bank:8443\n      CMS_CLASSROOM_ENDPOINT:", replace: "      CMS_CLASSROOM_ENDPOINT:" }],
+      expect: red("submission does not set CMS_BANK_ENDPOINT to https://bank:8443"),
+    },
+    {
+      name: "wave7-control-audit-dsn-missing",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_CONTROL_AUDIT_DATABASE_URL: postgres://cms_control_audit_writer@database:5432/cms_control?sslmode=verify-full&sslrootcert=/var/lib/cms-learn/tls/current/ca.crt\n", replace: "" }],
+      expect: red("control does not set CMS_CONTROL_AUDIT_DATABASE_URL to the audit writer role"),
+    },
+    {
+      name: "wave7-auth-seal-key-secret-unmounted",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - { source: auth_db_password, target: db_password }\n      - { source: auth_seal_master_key, target: auth_seal_master_key }\n", replace: "      - { source: auth_db_password, target: db_password }\n" }],
+      expect: red("auth must mount auth_seal_master_key only"),
+    },
+    {
+      name: "wave7-control-checkpoint-key-path-changed",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_AUDIT_CHECKPOINT_SIGNING_KEY_FILE: /run/secrets/audit_checkpoint_signing_key\n", replace: "      CMS_AUDIT_CHECKPOINT_SIGNING_KEY_FILE: /run/secrets/other_key\n" }],
+      expect: red("control does not mount the audit checkpoint signing key at /run/secrets/audit_checkpoint_signing_key"),
+    },
+    {
+      name: "wave7-control-checkpoint-key-secret-unmounted",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - { source: audit_checkpoint_signing_key, target: audit_checkpoint_signing_key }\n", replace: "" }],
+      expect: red("control does not mount the audit_checkpoint_signing_key secret"),
+    },
+    {
+      name: "wave7-auth-webauthn-origin-not-https",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_AUTH_WEBAUTHN_ORIGIN: https://${DOMAIN:?set DOMAIN in .env}\n", replace: "      CMS_AUTH_WEBAUTHN_ORIGIN: http://${DOMAIN:?set DOMAIN in .env}\n" }],
+      expect: red("auth does not set CMS_AUTH_WEBAUTHN_ORIGIN to an https origin"),
+    },
+    {
+      name: "wave7-auth-signing-kid-changed",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_AUTH_SIGNING_KID: ${AUTH_SIGNING_KID:-cms-auth-k1}\n", replace: "      CMS_AUTH_SIGNING_KID: other-kid\n" }],
+      expect: red("auth does not set CMS_AUTH_SIGNING_KID to the configured signing kid"),
+    },
+    {
+      name: "wave7-auth-db-max-connections-reduced",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_AUTH_DB_MAX_CONNECTIONS: ${AUTH_DB_MAX_CONNECTIONS:-20}\n", replace: '      CMS_AUTH_DB_MAX_CONNECTIONS: "10"\n' }],
+      expect: red("auth does not set CMS_AUTH_DB_MAX_CONNECTIONS=20"),
+    },
+    {
+      name: "wave7-submission-s3-secret-missing",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - { source: submission_rw_s3_access_key_id, target: s3_access_key_id }\n", replace: "" }],
+      expect: red("submission does not mount its scoped Garage S3 key (submission_rw_s3_access_key_id)"),
+    },
+    {
+      name: "wave7-env-example-max-connections-missing",
+      plant: [{ kind: "patch", path: "deploy/.env.example", find: "AUTH_DB_MAX_CONNECTIONS=20\n", replace: "" }],
+      expect: red("deploy/.env.example does not set AUTH_DB_MAX_CONNECTIONS=20"),
+    },
+    {
+      name: "wave7-readme-control-pgpass-line-undocumented",
+      plant: [{ kind: "patch", path: "deploy/README.md", find: "control.pgpass carries both cms_control_app and cms_control_audit_writer lines", replace: "control.pgpass carries only cms_control_app" }],
+      expect: red("README.md does not document the control.pgpass audit-writer line"),
+    },
+    {
+      name: "wave7-gateway-submission-endpoint-missing",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_GATEWAY_SUBMISSION_ENDPOINT: https://submission:8443\n", replace: "" }],
+      expect: red("gateway does not set CMS_GATEWAY_SUBMISSION_ENDPOINT to https://submission:8443"),
+    },
+    {
+      name: "wave7-gateway-io-threads-changed",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '      CMS_GATEWAY_IO_THREADS: "2"\n', replace: '      CMS_GATEWAY_IO_THREADS: "4"\n' }],
+      expect: red("gateway does not set CMS_GATEWAY_IO_THREADS=2"),
+    },
+    {
+      name: "wave7-gateway-workers-changed",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '      CMS_GATEWAY_WORKERS: "8"\n', replace: '      CMS_GATEWAY_WORKERS: "4"\n' }],
+      expect: red("gateway does not set CMS_GATEWAY_WORKERS=8"),
+    },
+    {
+      name: "wave7-seal-master-key-declaration-changed",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "  auth_seal_master_key: { file: ./secrets/auth_seal_master_key }\n", replace: "  auth_seal_master_key: { file: ./secrets/auth_seal_master_key_other }\n" }],
+      expect: red("docker-compose.yml does not declare auth_seal_master_key from ./secrets/auth_seal_master_key"),
+    },
+    {
+      name: "w17-control-endpoint-not-canonical-https",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_ADMIN_MTLS_LISTEN_ADDR: 0.0.0.0:8444\n      CMS_AUTH_ENDPOINT: https://auth:8443\n", replace: "      CMS_ADMIN_MTLS_LISTEN_ADDR: 0.0.0.0:8444\n      CMS_AUTH_ENDPOINT: auth:8443\n" }],
+      expect: red("control does not set CMS_AUTH_ENDPOINT to https://auth:8443"),
+    },
+    {
+      name: "w17-classroom-submission-endpoint-not-canonical-https",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_SUBMISSION_ENDPOINT: https://submission:8443\n", replace: "      CMS_SUBMISSION_ENDPOINT: submission:8443\n" }],
+      expect: red("classroom does not set CMS_SUBMISSION_ENDPOINT to https://submission:8443"),
+    },
+    {
+      name: "w17-generator-endpoint-not-canonical-https",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_CONTROL_ENDPOINT: https://control:8443\n", replace: "      CMS_CONTROL_ENDPOINT: control:8443\n" }],
+      expect: red("generator does not set CMS_CONTROL_ENDPOINT to https://control:8443"),
+    },
+    {
+      name: "w17-shared-env-valkey-missing",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "  CMS_NATS_URL: tls://nats:4222\n  CMS_VALKEY_URL: rediss://valkey:6379\n", replace: "  CMS_NATS_URL: tls://nats:4222\n" }],
+      expect: red("does not use rediss://valkey:6379"),
+    },
+    {
+      name: "w17-submission-nats-url-not-explicit",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      PGPASSFILE: /run/cmslearn/db.pgpass\n      CMS_NATS_URL: tls://nats:4222\n      CMS_GRPC_LISTEN_ADDR: 0.0.0.0:8443\n", replace: "      PGPASSFILE: /run/cmslearn/db.pgpass\n      CMS_GRPC_LISTEN_ADDR: 0.0.0.0:8443\n" }],
+      expect: red("submission does not set CMS_NATS_URL explicitly in its own environment block"),
+    },
+    {
+      name: "w17-judge-nats-url-not-explicit",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_JUDGE_CONCURRENCY: ${JUDGE_CONCURRENCY:-1}\n      CMS_NATS_URL: tls://nats:4222\n", replace: "      CMS_JUDGE_CONCURRENCY: ${JUDGE_CONCURRENCY:-1}\n" }],
+      expect: red("judge-broker does not set CMS_NATS_URL explicitly in its own environment block"),
+    },
+    {
+      name: "w17-judge-command-not-nats-mode",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '    command: ["--mode", "nats", "--role", "broker"]\n', replace: '    command: ["--mode", "file", "--role", "broker"]\n' }],
+      expect: red("judge-broker does not run in NATS broker mode"),
+    },
+    {
+      name: "w17-judge-nsjail-path-missing",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_JUDGE_NSJAIL_PATH: /usr/sbin/nsjail\n", replace: "" }],
+      expect: red("judge-runner does not set CMS_JUDGE_NSJAIL_PATH=/usr/sbin/nsjail"),
+    },
+    {
+      name: "w17-judge-cgroup-root-missing",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_JUDGE_CGROUP_ROOT: /sys/fs/cgroup/cms-judge\n", replace: "" }],
+      expect: red("judge-runner CMS_JUDGE_CGROUP_ROOT must be /sys/fs/cgroup/cms-judge"),
+    },
+    {
+      name: "w17-judge-ack-wait-not-180s",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '      CMS_JUDGE_HANDOFF_DIR: /var/lib/cms-learn/work/handoff\n      CMS_JUDGE_ACK_WAIT_MS: "180000"\n', replace: '      CMS_JUDGE_HANDOFF_DIR: /var/lib/cms-learn/work/handoff\n      CMS_JUDGE_ACK_WAIT_MS: "60000"\n' }],
+      expect: red("judge-broker does not set CMS_JUDGE_ACK_WAIT_MS=180000"),
+    },
+    {
+      name: "w17-judge-s3-region-missing",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_S3_CA_FILE: /var/lib/cms-learn/tls/current/ca.crt\n      CMS_S3_REGION: us-east-1\n      CMS_S3_BUCKET: ${GARAGE_BUCKET:-cms-learn}\n      CMS_S3_DEADLINE_SECONDS:", replace: "      CMS_S3_CA_FILE: /var/lib/cms-learn/tls/current/ca.crt\n      CMS_S3_BUCKET: ${GARAGE_BUCKET:-cms-learn}\n      CMS_S3_DEADLINE_SECONDS:" }],
+      expect: red("judge-broker does not set CMS_S3_REGION=us-east-1"),
+    },
+    {
+      name: "w17-judge-keeps-isolate-tmpfs",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - /tmp:rw,exec,nosuid,nodev,size=64m,mode=1777\n    healthcheck:\n", replace: "      - /var/lib/isolate:rw,exec,nosuid,nodev,size=512m\n      - /tmp:rw,exec,nosuid,nodev,size=64m,mode=1777\n    healthcheck:\n" }],
+      expect: red("judge-runner still mounts the retired isolate tmpfs paths"),
+    },
+    {
+      name: "w17-judge-tmpfs-missing",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - /tmp:rw,exec,nosuid,nodev,size=64m,mode=1777\n    healthcheck:\n", replace: "    healthcheck:\n" }],
+      expect: red("judge-runner has no writable /tmp tmpfs for nsjail"),
+    },
+    {
+      name: "w17-judge-healthcheck-old-process-probe",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '    networks: [judge-net, data-net, obs-net]\n    healthcheck:\n      test: ["CMD-SHELL", "test -f /run/cmslearn/judge-ready"]\n', replace: '    networks: [judge-net, data-net, obs-net]\n    healthcheck:\n      test: ["CMD-SHELL", "pgrep -f /usr/local/bin/cms_judge >/dev/null"]\n' }],
+      expect: red("judge-broker healthcheck does not probe the ready marker /run/cmslearn/judge-ready"),
+    },
+    {
+      name: "w17-generator-seal-key-missing",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - { source: generator_seal_key, target: generator_seal_key }\n", replace: "" }],
+      expect: red("generator must mount generator_seal_key as a secret file"),
+    },
+    {
+      name: "w17-generator-commit-missing",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_GENERATOR_COMMIT: ${GENERATOR_COMMIT:?set GENERATOR_COMMIT in .env}\n", replace: "" }],
+      expect: red("generator does not set CMS_GENERATOR_COMMIT"),
+    },
+    {
+      name: "w17-generator-database-url-mismatch",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "postgres://cms_generator_app@database:5432/cms_generator?sslmode=verify-full&sslrootcert=/var/lib/cms-learn/tls/current/ca.crt", replace: "postgres://cms_generator_app@database:5432/cms_other?sslmode=verify-full&sslrootcert=/var/lib/cms-learn/tls/current/ca.crt" }],
+      expect: red("generator DATABASE_URL does not name cms_generator"),
+    },
+    {
+      name: "w17-generator-worker-path-changed",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_GENERATOR_WORKER: /usr/local/bin/cms_generate\n", replace: "      CMS_GENERATOR_WORKER: /usr/local/bin/cms_generator\n" }],
+      expect: red("generator does not set CMS_GENERATOR_WORKER=/usr/local/bin/cms_generate"),
+    },
+    {
+      name: "w17-generator-ready-file-changed",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_GENERATOR_READY_FILE: /run/cmslearn/generator-ready\n", replace: "      CMS_GENERATOR_READY_FILE: /run/cmslearn/ready\n" }],
+      expect: red("generator does not set CMS_GENERATOR_READY_FILE=/run/cmslearn/generator-ready"),
+    },
+    {
+      name: "w17-generator-healthcheck-tcp-probe",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '      test: ["CMD-SHELL", "test -f /run/cmslearn/generator-ready"]\n', replace: '      test: ["CMD-SHELL", "bash -c \'exec 3<>/dev/tcp/127.0.0.1/8443\'"]\n' }],
+      expect: red("generator healthcheck does not probe the ready marker /run/cmslearn/generator-ready"),
+    },
+    {
+      name: "w17-generator-tmpfs-missing",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777\n    networks: [app-net, data-net, llm-link, obs-net]\n", replace: "      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=0700\n    networks: [app-net, data-net, llm-link, obs-net]\n" }],
+      expect: red("generator tmpfs /run/cmslearn is not writable by the non-root service user"),
+    },
+    {
+      name: "w17-generator-missing-control-dependency",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      bank: { condition: service_healthy }\n      control: { condition: service_healthy }\n      step-ca-issuer: { condition: service_healthy }\n", replace: "      bank: { condition: service_healthy }\n      step-ca-issuer: { condition: service_healthy }\n" }],
+      expect: red("generator does not depend on control healthy"),
+    },
+    {
+      name: "w17-generator-missing-garage-dependency",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      garage-tls: { condition: service_healthy }\n      llm-egress-proxy: { condition: service_healthy }\n", replace: "      llm-egress-proxy: { condition: service_healthy }\n" }],
+      expect: red("generator does not depend on garage-tls healthy"),
+    },
+    {
+      name: "w17-submission-missing-garage-dependency",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      database: { condition: service_healthy }\n      nats: { condition: service_healthy }\n      garage-tls: { condition: service_healthy }\n      auth: { condition: service_healthy }\n", replace: "      database: { condition: service_healthy }\n      nats: { condition: service_healthy }\n      auth: { condition: service_healthy }\n" }],
+      expect: red("submission does not depend on garage-tls healthy"),
+    },
+    {
+      name: "w17-control-missing-auth-dependency",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      step-ca-issuer: { condition: service_healthy }\n      stack-init: { condition: service_completed_successfully }\n      auth: { condition: service_healthy }\n      <<: *guard-dep\n\n  bank:\n", replace: "      step-ca-issuer: { condition: service_healthy }\n      stack-init: { condition: service_completed_successfully }\n      <<: *guard-dep\n\n  bank:\n" }],
+      expect: red("control does not depend on auth healthy"),
+    },
+    {
+      name: "w17-generator-s3-endpoint-wrong",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_S3_ENDPOINT: https://garage-tls:3900\n      CMS_S3_CA_FILE: /var/lib/cms-learn/tls/current/ca.crt\n      CMS_S3_REGION: us-east-1\n      CMS_S3_BUCKET: ${GARAGE_BUCKET:-cms-learn}\n      CMS_CONTENT_ROOT:", replace: "      CMS_S3_ENDPOINT: http://garage:3900\n      CMS_S3_CA_FILE: /var/lib/cms-learn/tls/current/ca.crt\n      CMS_S3_REGION: us-east-1\n      CMS_S3_BUCKET: ${GARAGE_BUCKET:-cms-learn}\n      CMS_CONTENT_ROOT:" }],
+      expect: red("generator does not point at TLS Garage proxy (https://garage-tls:3900)"),
+    },
+    {
+      name: "w17-env-example-generator-seal-key-missing",
+      plant: [{ kind: "patch", path: "deploy/.env.example", find: "# Generator seal key (ADR 0091): generator_seal_key\n", replace: "GENERATOR_SEAL_KEY=plaintext\n" }],
+      expect: red("deploy/.env.example must document generator_seal_key secret file without plaintext GENERATOR_SEAL_KEY="),
+    },
+    {
+      name: "w17-readme-generator-env-undocumented",
+      plant: [{ kind: "patch", path: "deploy/README.md", find: "CMS_GENERATOR_READY_FILE=/run/cmslearn/generator-ready", replace: "ready marker omitted" }],
+      expect: red("README.md does not document the generator ready marker"),
+    },
+    {
+      name: "w17-readme-judge-ready-undocumented",
+      plant: [{ kind: "patch", path: "deploy/README.md", find: "CMS_JUDGE_READY_FILE=/run/cmslearn/judge-ready", replace: "judge marker omitted" }],
+      expect: red("README.md does not document the judge ready marker"),
+    },
   ],
 };

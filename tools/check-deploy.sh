@@ -1001,11 +1001,14 @@ if restic_line is None or walg_line is None or restic_line > walg_line:
     fail("Garage snapshot must complete before the PostgreSQL base backup")
 if "run_wal_mirror_loop" not in run_sh or "run_garage_restic_loop" not in run_sh:
     fail("backup/run.sh must run continuous WAL mirror and periodic Garage restic loops")
-if "flock -n" not in run_sh or ') 9>"$LOCK_FILE"' not in run_sh:
+take_backup_block = run_sh.split("take_backup()", 1)[1].split("run_wal_mirror_loop()", 1)[0] if "take_backup()" in run_sh and "run_wal_mirror_loop()" in run_sh else ""
+if "flock -n" not in take_backup_block or ') 9>"$LOCK_FILE"' not in take_backup_block:
     fail("backup must use subshell flock -n single-flight locking")
 
 restic_script = read("backup/restic-garage.sh")
-if "meta snapshot" not in restic_script or "env -u AWS_ENDPOINT" not in restic_script:
+if "meta snapshot" not in restic_script:
+    fail("Garage metadata is copied live without a consistent meta snapshot")
+if "env -u AWS_ENDPOINT" not in restic_script:
     fail("restic-garage.sh must take a consistent meta snapshot using offsite-only credentials")
 if re.search(r"restic\s+(forget|prune|delete)", restic_script):
     fail("production restic backup runs forget/prune on the backup host")
@@ -1045,6 +1048,272 @@ if ("127.0.0.1", "8444", "8444") not in control_ports:
 if "secrets/" not in read(".gitignore"):
     fail("deploy/.gitignore does not exclude secrets/")
 note("local WAL spool, continuous mirror, restic cadence, split seal keys, and loopback 8444 mTLS verified")
+
+# ── Restored Wave 6/7/17 invariants (mapped to ADRs 0086-0092) ──────────────────────────────────
+# Garage layout, snapshots, secret bind-mounts, and v2 config
+garage_vols = {v.get("target"): v for v in (services["garage"].get("volumes") or []) if isinstance(v, dict)}
+snap_vol = garage_vols.get("/var/lib/garage/snapshots")
+if not snap_vol or snap_vol.get("source") != "garage-snapshots" or snap_vol.get("read_only"):
+    fail("garage snapshot directory is not on a writable volume for garage")
+if not str(garage_vols.get("/run/garage-secrets/rpc_secret", {}).get("source", "")).endswith("secrets/garage.rpc"):
+    fail("garage secrets are not bind-mounted from 0600 host files (rpc)")
+if not str(garage_vols.get("/run/garage-secrets/admin_token", {}).get("source", "")).endswith("secrets/garage.admin"):
+    fail("garage secrets are not bind-mounted from 0600 host files (admin)")
+web_lines = []
+in_web = False
+for line in garage_toml.splitlines():
+    stripped = line.strip()
+    if stripped.startswith("["):
+        in_web = stripped == "[s3_web]"
+        continue
+    if in_web:
+        web_lines.append(stripped)
+if not any(line.startswith("root_domain") for line in web_lines):
+    fail("garage.toml [s3_web] is missing root_domain")
+
+# NATS stream manifest completeness (7 streams)
+stream_names = sorted(stream.get("name") for stream in streams.get("streams", []))
+expected_streams = sorted([
+    "CMS_JUDGE_JOBS", "CMS_JUDGE_EVENTS", "CMS_CONTROL_EVENTS", "CMS_DOMAIN_EVENTS",
+    "CMS_GENERATOR_JOBS", "CMS_GENERATOR_CANCEL", "CMS_DLQ",
+])
+if stream_names != expected_streams:
+    fail("nats/streams.json does not declare the 7 JetStream streams")
+
+# step-ca volume, STEPPATH, and healthcheck root path
+step_ca_mounts = {v.get("target"): v.get("source", "") for v in (services["step-ca"].get("volumes") or []) if isinstance(v, dict)}
+if step_ca_mounts.get("/home/step") != "step-ca-data":
+    fail("step-ca data volume is not mounted at /home/step for USER step")
+if "step-ca-data:/var/lib/step" in compose_raw or "STEPPATH: /var/lib/step" in compose_raw:
+    fail("step-ca STEPPATH does not match the image's /home/step working directory")
+if "/home/step/certs/root_ca.crt" not in " ".join(str(p) for p in ((services["step-ca"].get("healthcheck") or {}).get("test") or [])):
+    fail("step-ca healthcheck does not use the /home/step root certificate path")
+
+# obs-apm wiring in overlay
+retention_service = services["signoz-retention"]
+retention_mounts = {v.get("target"): v.get("source", "") for v in (retention_service.get("volumes") or []) if isinstance(v, dict)}
+retention_entry = " ".join(str(p) for p in ((retention_service.get("entrypoint") or []) + (retention_service.get("command") or [])))
+if "/etc/cms-learn/retention.sql" not in retention_mounts or "apply-retention.sh" not in retention_entry:
+    fail("signoz-retention does not apply the mounted retention.sql")
+signoz_env = services["signoz"].get("environment") or {}
+if "clickhouse:9000" not in str(signoz_env.get("SIGNOZ_TELEMETRYSTORE_CLICKHOUSE_DSN", "")) or signoz_env.get("SIGNOZ_TELEMETRYSTORE_PROVIDER") != "clickhouse":
+    fail("obs-apm SigNoz is not wired to ClickHouse (SIGNOZ_TELEMETRYSTORE_CLICKHOUSE_DSN)")
+migrator = services["signoz-schema-migrator"]
+migrator_cmd = " ".join(str(p) for p in ((migrator.get("entrypoint") or []) + (migrator.get("command") or [])))
+if "signoz-schema-migrator sync" not in migrator_cmd or "clickhouse:9000" not in migrator_cmd:
+    fail("obs-apm schema migrations are not wired (signoz-schema-migrator)")
+if not any(isinstance(sec, dict) and sec.get("source") == "clickhouse_password" for sec in (migrator.get("secrets") or [])):
+    fail("obs-apm schema migrations are not wired (signoz-schema-migrator)")
+signoz_deps = services["signoz"].get("depends_on") or {}
+if (signoz_deps.get("signoz-schema-migrator") or {}).get("condition") != "service_completed_successfully":
+    fail("signoz does not wait for schema migrations")
+
+# Backup PGDATA, WAL-G retention, restic custody, garage meta snapshot, markers, restore drill
+db_env_all = services["database"].get("environment") or {}
+bkp_env_all = services["backup"].get("environment") or {}
+if db_env_all.get("PGDATA") != bkp_env_all.get("PGDATA") or bkp_env_all.get("PGDATA") != "/var/lib/postgresql/data/pgdata":
+    fail("backup PGDATA does not match the database PGDATA")
+basebackup = read("backup/wal-g-basebackup.sh")
+if "wal-g backup-push" not in basebackup:
+    fail("wal-g-basebackup.sh does not run wal-g backup-push")
+if 'PITR_RETENTION_DAYS="${PITR_RETENTION_DAYS:-30}"' not in basebackup or 'MONTHLY_RETENTION_DAYS="${MONTHLY_RETENTION_DAYS:-90}"' not in basebackup:
+    fail("WAL-G retention is not 30d PITR / 90d monthly")
+if "delete retain" in basebackup or "find-full" in basebackup:
+    fail("WAL-G retention uses backup counts instead of time-based delete before")
+if "wal-g delete before FIND_FULL" not in basebackup:
+    fail("WAL-G delete before does not use FIND_FULL")
+if "date -u +%d" in basebackup or "RUN_MONTHLY" not in basebackup:
+    fail("monthly WAL-G archive only runs on day 01 and can skip a month")
+restic_repo = str(bkp_env_all.get("RESTIC_REPOSITORY", ""))
+repo_url = restic_repo[3:] if restic_repo.startswith("s3:") else restic_repo
+repo_host = (urlparse(repo_url).hostname or "").lower()
+if not repo_host or repo_host in ("garage", "garage-tls", "localhost", "127.0.0.1"):
+    fail("restic target is not distinct from the Garage cluster")
+for needle, msg in [
+    ('"$GARAGE_META_DIR"', "Garage meta is not included in the restic snapshot"),
+    ('"$GARAGE_SNAPSHOTS_DIR"', "Garage meta snapshot directory is not included in the restic snapshot"),
+    ("meta snapshot", "Garage metadata is copied live without a consistent meta snapshot"),
+]:
+    if needle not in restic_script:
+        fail(msg)
+if "GARAGE_SNAPSHOTS_DIR" not in bkp_env_all:
+    fail("backup does not configure GARAGE_SNAPSHOTS_DIR")
+for target in ("/var/lib/garage/data", "/var/lib/garage/meta", "/var/lib/garage/snapshots"):
+    mount = bkp_mounts.get(target)
+    if not mount or not mount.get("read_only"):
+        if target.endswith("snapshots"):
+            fail("backup does not mount the garage snapshot directory read-only")
+        label = "garage-meta" if target.endswith("meta") else "Garage data"
+        fail(f"backup does not mount {label} read-only for restic")
+backup_df_text = read("backup/Dockerfile")
+if "dxflrs/garage:v2.1.0@sha256:" not in backup_df_text or "COPY --from=garage /garage" not in backup_df_text:
+    fail("backup does not wire the garage CLI for a consistent meta snapshot")
+bkp_mount_sources = {v.get("source", ""): v.get("target", "") for v in (services["backup"].get("volumes") or []) if isinstance(v, dict)}
+if not any(str(s).endswith("garage/garage.toml") for s in bkp_mount_sources):
+    fail("backup does not wire the garage CLI for a consistent meta snapshot")
+for needed in ("garage_rpc_secret", "garage_admin_token"):
+    if needed not in secret_sources("backup"):
+        fail("backup does not wire the garage CLI for a consistent meta snapshot")
+if "take_backup 1" not in run_sh or "another backup run holds the single-flight lock" not in run_sh:
+    fail("backup one-shot mode silently skips when the lock is held")
+if "last-monthly" not in run_sh or "RUN_MONTHLY" not in run_sh:
+    fail("monthly archive detection does not use the last-monthly marker")
+if "last-success" not in run_sh:
+    fail("backup run does not write the health success marker")
+if "last-failure" not in run_sh:
+    fail("backup run does not write the failure marker")
+for db_name in contract.get("restore_drill", {}).get("logical_databases", []):
+    if db_name not in drill:
+        fail(f"restore drill does not check all six logical databases (missing {db_name})")
+if "GARAGE_META_DIR" not in drill or '-d "$restored_meta"' not in drill:
+    fail("restore drill does not verify garage-meta")
+if '-d "$restored_snapshots"' not in drill:
+    fail("restore drill does not verify the garage snapshot directory")
+if "recovery.signal" not in drill or "recovery_target_time" not in drill or "restore_command" not in drill:
+    fail("restore drill does not perform a real PITR restore (backup-fetch + recovery target + WAL replay)")
+if "RTO_DEADLINE_SECONDS" not in drill or "RTO measured" not in drill or "1800" not in drill:
+    fail("restore drill does not measure RTO against the deadline")
+if 'rm -rf "$GARAGE_RESTORE_DIR"' not in drill:
+    fail("restore drill cleanup does not remove GARAGE_RESTORE_DIR")
+if "require_drill_env" not in drill:
+    fail("restore drill preflight does not check its required environment")
+if "OnCalendar=weekly" not in read("backup/cms-restore-drill.timer"):
+    fail("restore drill has no weekly timer schedule")
+drill_service = read("backup/cms-restore-drill.service")
+if "User=cms-drill" not in drill_service or "EnvironmentFile=" not in drill_service:
+    fail("restore drill service does not run as an unprivileged user with EnvironmentFile")
+if "RESTORE_DRILL_UNLOCKED=1" in code_only(drill_service):
+    fail("restore drill service hardcodes RESTORE_DRILL_UNLOCKED=1")
+
+# Shared WAL-G install routine
+postgres_df = read("postgres/Dockerfile")
+if "install-walg.sh" not in postgres_df or "install-walg.sh" not in backup_df_text:
+    fail("postgres and backup Dockerfiles do not share the pinned WAL-G install routine")
+if postgres_df.count("github.com/wal-g") + backup_df_text.count("github.com/wal-g") > 0:
+    fail("postgres and backup Dockerfiles duplicate the WAL-G download block")
+walg_install = read("walg/install-walg.sh")
+if "WALG_VERSION" not in walg_install or "sha256sum -c" not in walg_install:
+    fail("the shared WAL-G install routine does not verify the pinned checksum")
+
+# Bootstrap SQL contract
+bootstrap_svc = services["db-bootstrap"]
+bootstrap_mounts = {v.get("target"): v.get("source", "") for v in (bootstrap_svc.get("volumes") or []) if isinstance(v, dict)}
+if "/bootstrap/roles.sql" not in bootstrap_mounts or "/migrations" not in bootstrap_mounts:
+    fail("db-bootstrap does not mount roles.sql and the service migrations")
+bootstrap_script = read("postgres/bootstrap.sh")
+if '\\set %s_password' not in bootstrap_script or '\\i %s' not in bootstrap_script:
+    fail("bootstrap script does not pass roles.sql variables via stdin \\set and \\i")
+if "schema_migrations" not in bootstrap_script:
+    fail("bootstrap script has no migration ledger/idempotency")
+if "partial role set" not in bootstrap_script or "to_regrole('cms_${role}')" not in bootstrap_script:
+    fail("bootstrap script does not check all roles before applying roles.sql")
+
+# Wave 7/17 service wiring & endpoints (updated for ADRs 0086-0092)
+for name in ("auth", "control", "bank", "classroom", "submission", "gateway", "judge-broker", "generator"):
+    if (services[name].get("environment") or {}).get("CMS_ASSERTION_ISSUER") != "cms-auth":
+        fail(f"{name} does not set CMS_ASSERTION_ISSUER=cms-auth")
+endpoint_expectations = {
+    "control": {"CMS_AUTH_ENDPOINT": "https://auth:8443"},
+    "bank": {"CMS_AUTH_ENDPOINT": "https://auth:8443"},
+    "classroom": {"CMS_AUTH_ENDPOINT": "https://auth:8443", "CMS_SUBMISSION_ENDPOINT": "https://submission:8443"},
+    "submission": {"CMS_AUTH_ENDPOINT": "https://auth:8443", "CMS_BANK_ENDPOINT": "https://bank:8443", "CMS_CLASSROOM_ENDPOINT": "https://classroom:8443"},
+    "gateway": {
+        "CMS_GATEWAY_AUTH_ENDPOINT": "https://auth:8443",
+        "CMS_GATEWAY_BANK_ENDPOINT": "https://bank:8443",
+        "CMS_GATEWAY_CLASSROOM_ENDPOINT": "https://classroom:8443",
+        "CMS_GATEWAY_SUBMISSION_ENDPOINT": "https://submission:8443",
+        "CMS_GATEWAY_ADMIN_ENDPOINT": "https://control:8443",
+    },
+    "generator": {"CMS_AUTH_ENDPOINT": "https://auth:8443", "CMS_BANK_ENDPOINT": "https://bank:8443", "CMS_CONTROL_ENDPOINT": "https://control:8443"},
+}
+for name, expected in endpoint_expectations.items():
+    env = services[name].get("environment") or {}
+    for var, val in expected.items():
+        if env.get(var) != val:
+            fail(f"{name} does not set {var} to {val}")
+
+auth_env = services["auth"].get("environment") or {}
+if auth_env.get("CMS_AUTH_SIGNING_KID") != "cms-auth-k1":
+    fail("auth does not set CMS_AUTH_SIGNING_KID to the configured signing kid")
+if not str(auth_env.get("CMS_AUTH_WEBAUTHN_ORIGIN", "")).startswith("https://"):
+    fail("auth does not set CMS_AUTH_WEBAUTHN_ORIGIN to an https origin")
+if auth_env.get("CMS_AUTH_DB_MAX_CONNECTIONS") != "20":
+    fail("auth does not set CMS_AUTH_DB_MAX_CONNECTIONS=20")
+if control_env.get("CMS_AUDIT_CHECKPOINT_SIGNING_KEY_FILE") != "/run/secrets/audit_checkpoint_signing_key":
+    fail("control does not mount the audit checkpoint signing key at /run/secrets/audit_checkpoint_signing_key")
+if "audit_checkpoint_signing_key" not in secret_sources("control"):
+    fail("control does not mount the audit_checkpoint_signing_key secret")
+if control_env.get("CMS_CONTROL_AUDIT_DATABASE_URL") != "postgres://cms_control_audit_writer@database:5432/cms_control?sslmode=verify-full&sslrootcert=/var/lib/cms-learn/tls/current/ca.crt":
+    fail("control does not set CMS_CONTROL_AUDIT_DATABASE_URL to the audit writer role")
+if "auth_seal_master_key: { file: ./secrets/auth_seal_master_key }" not in compose_raw:
+    fail("docker-compose.yml does not declare auth_seal_master_key from ./secrets/auth_seal_master_key")
+if "control_seal_master_key: { file: ./secrets/control_seal_master_key }" not in compose_raw:
+    fail("docker-compose.yml does not declare control_seal_master_key from ./secrets/control_seal_master_key")
+if "AUTH_DB_MAX_CONNECTIONS=20" not in read(".env.example"):
+    fail("deploy/.env.example does not set AUTH_DB_MAX_CONNECTIONS=20")
+if "generator_seal_key" not in read(".env.example") or "\nGENERATOR_SEAL_KEY=" in read(".env.example"):
+    fail("deploy/.env.example must document generator_seal_key secret file without plaintext GENERATOR_SEAL_KEY=")
+gw_env = services["gateway"].get("environment") or {}
+if gw_env.get("CMS_GATEWAY_IO_THREADS") != "2":
+    fail("gateway does not set CMS_GATEWAY_IO_THREADS=2")
+if gw_env.get("CMS_GATEWAY_WORKERS") != "8":
+    fail("gateway does not set CMS_GATEWAY_WORKERS=8")
+
+def raw_service(svc_name):
+    m = re.search(rf"^  {re.escape(svc_name)}:\n(.*?)(?=^  [a-z0-9-]+:\n|^volumes:\n|\Z)", compose_raw, re.M | re.S)
+    return m.group(1) if m else ""
+
+for name in ("submission", "judge-broker"):
+    if not re.search(r"^      CMS_NATS_URL: tls://nats:4222$", raw_service(name), re.M):
+        fail(f"{name} does not set CMS_NATS_URL explicitly in its own environment block")
+if (judge_broker.get("command") or []) != ["--mode", "nats", "--role", "broker"]:
+    fail("judge-broker does not run in NATS broker mode")
+if (judge_runner.get("command") or []) != ["--mode", "nats", "--role", "runner"]:
+    fail("judge-runner does not run in NATS runner mode")
+if str((judge_broker.get("environment") or {}).get("CMS_JUDGE_ACK_WAIT_MS", "")) != "180000":
+    fail("judge-broker does not set CMS_JUDGE_ACK_WAIT_MS=180000")
+if str((judge_broker.get("environment") or {}).get("CMS_S3_REGION", "")) != "us-east-1":
+    fail("judge-broker does not set CMS_S3_REGION=us-east-1")
+if str(runner_env.get("CMS_JUDGE_NSJAIL_PATH", "")) != "/usr/sbin/nsjail":
+    fail("judge-runner does not set CMS_JUDGE_NSJAIL_PATH=/usr/sbin/nsjail")
+runner_tmpfs = dict(tmpfs_entries(judge_runner))
+if "/var/lib/isolate" in runner_tmpfs or "/run/isolate" in runner_tmpfs:
+    fail("judge-runner still mounts the retired isolate tmpfs paths")
+if "/tmp" not in runner_tmpfs:
+    fail("judge-runner has no writable /tmp tmpfs for nsjail")
+for name in ("judge-broker", "judge-runner"):
+    hc = " ".join(str(p) for p in ((services[name].get("healthcheck") or {}).get("test") or []))
+    if "test -f" not in hc or "/run/cmslearn/judge-ready" not in hc:
+        fail(f"{name} healthcheck does not probe the ready marker /run/cmslearn/judge-ready")
+gen_hc = " ".join(str(p) for p in ((services["generator"].get("healthcheck") or {}).get("test") or []))
+if "test -f" not in gen_hc or "/run/cmslearn/generator-ready" not in gen_hc or "/dev/tcp/" in gen_hc:
+    fail("generator healthcheck does not probe the ready marker /run/cmslearn/generator-ready")
+if not str(gen_env.get("CMS_GENERATOR_COMMIT", "")).strip():
+    fail("generator does not set CMS_GENERATOR_COMMIT")
+if gen_env.get("CMS_GENERATOR_WORKER") != "/usr/local/bin/cms_generate":
+    fail("generator does not set CMS_GENERATOR_WORKER=/usr/local/bin/cms_generate")
+if gen_env.get("CMS_GENERATOR_READY_FILE") != "/run/cmslearn/generator-ready":
+    fail("generator does not set CMS_GENERATOR_READY_FILE=/run/cmslearn/generator-ready")
+if not re.match(r"^postgres://cms_generator_app@database:5432/cms_generator\?", str(gen_env.get("DATABASE_URL", ""))):
+    fail("generator DATABASE_URL does not name cms_generator")
+for target in ("database", "nats", "garage-tls", "llm-egress-proxy", "auth", "bank", "control", "step-ca-issuer"):
+    if ((services["generator"].get("depends_on") or {}).get(target) or {}).get("condition") != "service_healthy":
+        fail(f"generator does not depend on {target} healthy")
+if ((services["submission"].get("depends_on") or {}).get("garage-tls") or {}).get("condition") != "service_healthy":
+    fail("submission does not depend on garage-tls healthy")
+for name in ("control", "bank", "classroom", "submission", "generator"):
+    if ((services[name].get("depends_on") or {}).get("auth") or {}).get("condition") != "service_healthy":
+        fail(f"{name} does not depend on auth healthy")
+readme_text = read("README.md")
+for needle, msg in [
+    ("control.pgpass carries both cms_control_app and cms_control_audit_writer lines", "README.md does not document the control.pgpass audit-writer line"),
+    ("generator_seal_key", "README.md does not document generator_seal_key"),
+    ("CMS_GENERATOR_READY_FILE=/run/cmslearn/generator-ready", "README.md does not document the generator ready marker"),
+    ("CMS_JUDGE_READY_FILE=/run/cmslearn/judge-ready", "README.md does not document the judge ready marker"),
+]:
+    if needle not in readme_text:
+        fail(msg)
+note("restored Wave 6/7/17 invariants verified alongside ADRs 0086-0092")
 PY
 
 # ── 4. restore-drill preflight ──────────────────────────────────────────────────────────────────
@@ -1078,6 +1347,12 @@ grep -q 'isolated verifier host' <<<"$out" || fail "restore drill refusal does n
 preflight RESTORE_DRILL_ISOLATED_HOST=1
 [ "$rc" -ne 0 ] || fail "restore drill accepted a run without the operator-unlocked offline key"
 grep -q 'operator-unlocked offline key' <<<"$out" || fail "restore drill refusal does not name the operator-unlocked offline key"
+
+preflight RESTORE_DRILL_ISOLATED_HOST=1 RESTORE_DRILL_UNLOCKED=1 \
+  RESTORE_DRILL_OFFLINE_KEY_FILE="$key_file" RESTIC_PASSWORD_FILE="$restic_password" \
+  DEPLOYMENT_ENV=staging PATH="$work/bin:$PATH"
+[ "$rc" -ne 0 ] || fail "restore drill preflight accepted missing drill environment"
+grep -q 'WALG_S3_PREFIX is required' <<<"$out" || fail "restore drill refusal does not name WALG_S3_PREFIX"
 
 preflight RESTORE_DRILL_ISOLATED_HOST=1 RESTORE_DRILL_UNLOCKED=1 \
   RESTORE_DRILL_OFFLINE_KEY_FILE="$key_file" RESTIC_PASSWORD_FILE="$restic_password" \
