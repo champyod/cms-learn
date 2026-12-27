@@ -133,17 +133,20 @@ def stream_config_payload(stream: dict[str, object]) -> dict[str, object]:
 def ensure_stream(client: NatsTlsClient, stream: dict[str, object]) -> None:
     name = str(stream["name"])
     cfg = stream_config_payload(stream)
-    res = client.request_json(f"$JS.API.STREAM.CREATE.{name}", cfg)
-    if "error" in res:
-        err = res["error"]
-        if isinstance(err, dict) and err.get("err_code") in (10058, 10077):
-            upd = client.request_json(f"$JS.API.STREAM.UPDATE.{name}", cfg)
-            if "error" in upd:
-                raise RuntimeError(f"stream update {name} failed: {upd['error']}")
-            print(f"nats stream {name}: updated")
-            return
-        raise RuntimeError(f"stream create {name} failed: {err}")
-    print(f"nats stream {name}: created")
+    info = client.request_json(f"$JS.API.STREAM.INFO.{name}", {})
+    if "error" in info:
+        err = info["error"]
+        if not (isinstance(err, dict) and err.get("err_code") == 10059):
+            raise RuntimeError(f"stream info {name} failed: {err}")
+        res = client.request_json(f"$JS.API.STREAM.CREATE.{name}", cfg)
+        if "error" in res:
+            raise RuntimeError(f"stream create {name} failed: {res['error']}")
+        print(f"nats stream {name}: created")
+        return
+    upd = client.request_json(f"$JS.API.STREAM.UPDATE.{name}", cfg)
+    if "error" in upd:
+        raise RuntimeError(f"stream update {name} failed: {upd['error']}")
+    print(f"nats stream {name}: updated")
 
 
 def ensure_dlq_advisory_consumer(client: NatsTlsClient) -> None:

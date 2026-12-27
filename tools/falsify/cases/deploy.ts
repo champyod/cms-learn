@@ -430,7 +430,7 @@ export const DEPLOY_GATE: Gate = {
     // ── hardening, image pinning, docker.sock, tmpfs, bootstrap ─────────────────────────────────
     {
       name: "image-not-pinned-by-digest",
-      plant: [{ kind: "patchRegex", path: "deploy/docker-compose.yml", find: "(crowdsecurity/crowdsec:v1\\.8\\.2)@sha256:[0-9a-f]{64}", replace: "$1" }],
+      plant: [{ kind: "replaceAll", path: "deploy/docker-compose.yml", find: "crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4", replace: "crowdsecurity/crowdsec:v1.8.2", matches: 2 }],
       expect: red("image for crowdsec is not pinned by digest"),
     },
     {
@@ -1121,7 +1121,7 @@ export const DEPLOY_GATE: Gate = {
     {
       name: "judge-apparmor-not-unconfined",
       plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - apparmor=unconfined\n", replace: "" }],
-      expect: red("judge does not set apparmor=unconfined for nsjail MS_PRIVATE mounts"),
+      expect: red("judge-runner does not set apparmor=unconfined for nsjail MS_PRIVATE mounts"),
     },
     {
       name: "control-tmpfs-not-owned-by-10001",
@@ -1134,8 +1134,8 @@ export const DEPLOY_GATE: Gate = {
         {
           kind: "patch",
           path: "deploy/docker-compose.yml",
-          find: "      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777\n      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777\n    networks: [internal]\n",
-          replace: "      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777\n    networks: [internal]\n",
+          find: "      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777\n      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777\n    networks: [data-net]\n",
+          replace: "      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777\n    networks: [data-net]\n",
         },
       ],
       expect: red("db-bootstrap has no /tmp tmpfs for mktemp under read_only"),
@@ -1146,8 +1146,8 @@ export const DEPLOY_GATE: Gate = {
         {
           kind: "patch",
           path: "deploy/docker-compose.yml",
-          find: "      - /run:rw,noexec,nosuid,nodev,size=64m\n      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777\n    networks: [edge]\n",
-          replace: "      - /run:rw,noexec,nosuid,nodev,size=64m\n    networks: [edge]\n",
+          find: "      - /run:rw,noexec,nosuid,nodev,size=64m\n      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777\n    networks:\n",
+          replace: "      - /run:rw,noexec,nosuid,nodev,size=64m\n    networks:\n",
         },
       ],
       expect: red("proxy has no /tmp tmpfs for the internal CA truststore install"),
@@ -1217,7 +1217,7 @@ export const DEPLOY_GATE: Gate = {
     },
     {
       name: "database-drops-tls-group",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '    dockerfile: postgres/Dockerfile\n    group_add: ["10001"]\n    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]\n', replace: '    dockerfile: postgres/Dockerfile\n    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]\n' }],
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '    user: "0:0"\n    group_add: ["10001"]\n    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]\n', replace: '    user: "0:0"\n    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]\n' }],
       expect: red("database does not join group 10001 for the 0640 TLS key"),
     },
     {
@@ -1262,7 +1262,7 @@ export const DEPLOY_GATE: Gate = {
     },
     {
       name: "signoz-missing-tmpfs",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.apm.yml", find: "      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777\n", replace: "" }],
+      plant: [{ kind: "patch", path: "deploy/docker-compose.apm.yml", find: "    tmpfs:\n      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777\n", replace: "" }],
       expect: red("signoz has no writable /tmp tmpfs for queries.active"),
     },
     {
