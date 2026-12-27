@@ -183,3 +183,12 @@ message SubmissionGradedEvent {
   double max_score = 10;
   google.protobuf.Timestamp finished_at = 11;
 }
+
+// Published on CMS_DOMAIN_EVENTS subject "cms.domain.submission.source_delete" (ADR 0088).
+message SubmissionSourceDeleteEvent {
+  string submission_id = 1;
+  string principal_id = 2;
+  ObjectRef source_object_ref = 3;
+  google.protobuf.Timestamp requested_at = 4;
+  string request_id = 5;
+}

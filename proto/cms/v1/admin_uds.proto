@@ -6,10 +6,11 @@ import "cms/v1/common.proto";
 import "cms/v1/control.proto";
 import "google/protobuf/timestamp.proto";
 
-// Local operator administration service bound strictly to Unix domain socket
-// /run/cmslearn/admin.sock (parent directory mode 0750, socket mode 0660, root:cmslearn-ops).
-// The server derives PeerIdentity from Linux kernel SO_PEERCRED (uid/gid/pid) against a fail-closed
-// uid/gid allowlist and never accepts caller-claimed identity fields from the request message.
+// Local operator administration service. ADR 0090 supersedes /run/cmslearn/admin.sock UDS
+// transport with loopback mTLS on 127.0.0.1:8444 using short-lived per-operator step-ca client
+// certificates (cms-ops-<name>, distinct read-only vs admin/rotate SAN roles). Legacy UDS mode
+// derives PeerIdentity from Linux kernel SO_PEERCRED (uid/gid/pid) against a fail-closed allowlist
+// and never accepts caller-claimed identity fields from the request message.
 //
 // gRPC metadata: x-request-id, traceparent (no x-cms-assertion on local SO_PEERCRED UDS hops).
 service AdminUdsService {
@@ -30,6 +31,9 @@ message PeerIdentity {
   uint32 pid = 3;
   string resolved_username = 4;
   bool authorized = 5;
+  // ADR 0090: verified step-ca operator certificate SAN and role-scoped capabilities.
+  string operator_san = 6;
+  repeated Capability granted_caps = 7;
 }
 
 message WhoAmIRequest {}

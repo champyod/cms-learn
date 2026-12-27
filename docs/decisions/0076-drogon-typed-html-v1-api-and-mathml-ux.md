@@ -1,6 +1,6 @@
 # 0076 Drogon typed HTML, `/api/v1`, and pre-rendered Native MathML UX
 
-Status: accepted
+Status: accepted · partially superseded by 0089, 0094
 
 ## Context
 

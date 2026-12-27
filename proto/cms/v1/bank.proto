@@ -25,6 +25,8 @@ service BankService {
   rpc GetMasteryProfile(GetMasteryProfileRequest) returns (GetMasteryProfileResponse);
   rpc RecommendNextTasks(RecommendNextTasksRequest) returns (RecommendNextTasksResponse);
   rpc RecordOutcomeForMastery(RecordOutcomeForMasteryRequest) returns (RecordOutcomeForMasteryResponse);
+  // ADR 0094: server-side Markdown/LaTeX math to sanitized Native MathML preview (zero inline styles).
+  rpc PreviewStatement(PreviewStatementRequest) returns (PreviewStatementResponse);
 }
 
 enum TaskOwnershipMode {
@@ -85,6 +87,8 @@ message TaskSummary {
   double rating = 12;
   bool is_solved = 13;
   string difficulty_label = 14;
+  // ADR 0094: BCP-47 keyed titles for multi-locale content banks.
+  map<string, string> titles = 15;
 }
 
 message ExampleCase {
@@ -121,6 +125,8 @@ message GetTaskRequest {
   string task_slug = 3;
   // Caller's classroom memberships used for classroom-scoped visibility grants.
   repeated string classroom_ids = 4;
+  // ADR 0094: additive BCP-47 locale tag superseding fixed Locale enum.
+  string locale_tag = 5;
 }
 
 message GetTaskResponse {
@@ -139,6 +145,8 @@ message ListTasksRequest {
   string search = 9;
   repeated string classroom_ids = 10;
   string principal_id = 11;
+  // ADR 0094: additive BCP-47 locale tag superseding fixed Locale enum.
+  string locale_tag = 12;
 }
 
 message ListTasksResponse {
@@ -159,6 +167,12 @@ message ImportGitTaskRequest {
 message ImportGitTaskResponse {
   TaskVersionRef ref = 1;
   bool unchanged = 2;
+}
+
+message TaskTranslation {
+  string locale_tag = 1;
+  string title = 2;
+  string statement_markdown = 3;
 }
 
 message UpsertDraftRevisionRequest {
@@ -183,6 +197,8 @@ message UpsertDraftRevisionRequest {
   string statement_th_markdown = 19;
   repeated ExampleCase examples = 20;
   string starter_source = 21;
+  // ADR 0094: normalized BCP-47 translations stored in task_revision_translations.
+  repeated TaskTranslation translations = 22;
 }
 
 message UpsertDraftRevisionResponse {
@@ -334,4 +350,14 @@ message TaskPublishedEvent {
   TaskOwnershipMode ownership_mode = 2;
   string content_hash_sha256 = 3;
   google.protobuf.Timestamp published_at = 4;
+}
+
+message PreviewStatementRequest {
+  string markdown_source = 1;
+  string locale_tag = 2;
+}
+
+message PreviewStatementResponse {
+  string sanitized_html = 1;
+  repeated string warnings = 2;
 }

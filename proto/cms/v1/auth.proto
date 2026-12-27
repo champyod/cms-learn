@@ -88,6 +88,8 @@ message VerifyBrowserSessionRequest {
   // Used strictly as a fallback CSRF check when Sec-Fetch-Site is absent on older clients.
   string origin = 4;
   bool is_state_changing = 5;
+  // Target service audience for session-bound PASETO v4.public minting (ADR 0087).
+  string target_service = 6;
 }
 
 message VerifyBrowserSessionResponse {
@@ -290,6 +292,8 @@ message RevokePersonalAccessTokenResponse {
 message IntrospectApiCredentialRequest {
   string bearer_token = 1;
   CredentialKind expected_kind = 2;
+  // Target service audience for credential-bound PASETO v4.public minting (ADR 0087).
+  string target_service = 3;
 }
 
 message IntrospectApiCredentialResponse {
@@ -334,6 +338,9 @@ message MintServiceAssertionRequest {
   ActorRef subject = 2;
   // Capped server-side to <= 300 seconds.
   int32 ttl_seconds = 3;
+  // Required for human subjects to bind assertions to a live session or credential (ADR 0087).
+  string session_id = 4;
+  string credential_id = 5;
 }
 
 message MintServiceAssertionResponse {

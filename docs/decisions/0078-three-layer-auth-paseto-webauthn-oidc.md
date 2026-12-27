@@ -1,6 +1,6 @@
 # 0078 Three-layer auth with `PASETO v4.public`, WebAuthn, and school OIDC
 
-Status: accepted
+Status: accepted · partially superseded by 0087
 
 ## Context
 

@@ -132,7 +132,8 @@
         "cms.domain.auth.session_theft",
         "cms.domain.bank.task_published",
         "cms.domain.classroom.similarity_completed",
-        "cms.domain.submission.graded"
+        "cms.domain.submission.graded",
+        "cms.domain.submission.source_delete"
       ],
       "retention": "limits",
       "storage": "file",
@@ -149,7 +150,8 @@
         "cms.v1.SessionTheftDetectedEvent",
         "cms.v1.TaskPublishedEvent",
         "cms.v1.SimilarityRunCompletedEvent",
-        "cms.v1.SubmissionGradedEvent"
+        "cms.v1.SubmissionGradedEvent",
+        "cms.v1.SubmissionSourceDeleteEvent"
       ],
       "consumer_defaults": {
         "durable_name_template": "domain-event-<service>",
@@ -157,7 +159,8 @@
           "domain-event-submission",
           "domain-event-classroom",
           "domain-event-bank",
-          "domain-event-control"
+          "domain-event-control",
+          "domain-event-generator"
         ],
         "ack_policy": "explicit",
         "ack_wait_ns": 30000000000,
@@ -169,7 +172,7 @@
     },
     {
       "name": "CMS_GENERATOR_JOBS",
-      "description": "Workqueue of 7-step task generation run commands consumed by the generator fork/exec daemon.",
+      "description": "Deprecated by ADR 0091 (superseded by cms_generator FOR UPDATE SKIP LOCKED + LISTEN/NOTIFY). Workqueue of 7-step task generation run commands kept until runtime cutover.",
       "subjects": [
         "cms.generator.jobs.run"
       ],
@@ -199,7 +202,7 @@
     },
     {
       "name": "CMS_GENERATOR_CANCEL",
-      "description": "Broadcast cancellation stream separated from CMS_GENERATOR_JOBS so full worker slots never block cancels and every daemon replica receives them.",
+      "description": "Deprecated by ADR 0091 (superseded by synchronous DB cancellation in cms_generator). Broadcast cancellation stream kept until runtime cutover.",
       "subjects": [
         "cms.generator.cancel.*"
       ],

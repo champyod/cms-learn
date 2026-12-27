@@ -9,8 +9,8 @@ import "google/protobuf/timestamp.proto";
 // Required East-West gRPC metadata on every RPC (enforced by server interceptors):
 //   - x-cms-assertion: PASETO v4.public (Ed25519 via libsodium + audited v4 framing module)
 //                      short-lived caller assertion carrying claims {iss, aud, sub, actor_kind,
-//                      caps, iat, exp, jti, peer_san, kid}, bound to the step-ca 24h mTLS peer SAN
-//                      (TTL <= 300s, max clock skew 5s).
+//                      caps, iat, exp, jti, peer_san, kid, step_up_exp, auth_method}, bound to the
+//                      step-ca 24h mTLS peer SAN (TTL <= 300s, max clock skew 5s; ADR 0087).
 //   - x-request-id:    Opaque correlation UUID propagated across gateway, gRPC, and NATS headers.
 //   - traceparent:     W3C Trace Context header for OpenTelemetry span propagation.
 //
@@ -36,6 +36,8 @@ enum ActorKind {
   // Wave 7: human teaching staff. Behaves like any human actor (capabilities plus
   // organization/classroom membership and ownership checks); never a service bypass.
   ACTOR_KIND_TEACHER = 5;
+  // ADR 0090: loopback mTLS operator certificate principal (cms-ops-<name>).
+  ACTOR_KIND_OPERATOR_CERT = 6;
 }
 
 // Mirrors core Capability-RBAC bits without leaking raw internal integer bit positions over the wire.

@@ -1,6 +1,6 @@
 # 0079 Hybrid immutable task bank and Glicko-2 adaptive mastery
 
-Status: accepted
+Status: accepted · partially superseded by 0094
 
 ## Context
 
