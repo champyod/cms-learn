@@ -500,7 +500,7 @@ void NatsConnection::close() {
 auto encode_connect(const NatsConfig& config) -> std::string {
   auto out = std::string{"CONNECT {\"verbose\":false,\"pedantic\":false,\"tls_required\":"};
   out += config.tls ? "true" : "false";
-  out += ",";
+  out += ',';
   out += "\"name\":\"" + config.client_name + "\",\"lang\":\"cpp\",\"version\":\"1\",";
   out += "\"protocol\":1,\"headers\":true,\"no_responders\":true";
   if (!config.username.empty()) {

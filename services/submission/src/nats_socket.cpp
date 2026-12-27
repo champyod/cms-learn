@@ -287,7 +287,8 @@ auto NatsConnection::connect(const NatsConfig& config) -> Result<void> {
         Error::make(ErrorCode::unavailable, "cannot configure NATS socket send timeout"));
   }
   const auto flags = ::fcntl(fd, F_GETFL, 0);
-  if (flags < 0 || ::fcntl(fd, F_SETFL, flags | O_NONBLOCK) != 0) {
+  const auto nonblocking = static_cast<unsigned int>(O_NONBLOCK);
+  if (flags < 0 || ::fcntl(fd, F_SETFL, static_cast<int>(static_cast<unsigned int>(flags) | nonblocking)) != 0) {
     ::close(fd);
     return std::unexpected(
         Error::make(ErrorCode::unavailable, "cannot configure NATS socket nonblocking mode"));

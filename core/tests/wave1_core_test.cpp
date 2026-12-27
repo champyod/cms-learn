@@ -1135,8 +1135,6 @@ void test_nats_tls_and_consumers(const LoopbackCerts& certs) {
             buf.erase(0, crlf + 2);
             const std::string pong = "PONG\r\n";
             static_cast<void>(SSL_write(ssl, pong.data(), static_cast<int>(pong.size())));
-          } else if (line.starts_with("CONNECT ") || line.starts_with("SUB ")) {
-            buf.erase(0, crlf + 2);
           } else if (line.starts_with("HPUB ")) {
             std::istringstream iss{line};
             std::string cmd;
@@ -1154,8 +1152,13 @@ void test_nats_tls_and_consumers(const LoopbackCerts& certs) {
                 reject_publish.load()
                     ? R"({"error":{"code":503,"description":"discard new rejected"}})"
                     : R"({"stream":"CMS_DOMAIN_EVENTS","seq":7})";
-            const std::string msg = "MSG " + reply + " 1 " + std::to_string(ack_json.size()) +
-                                    "\r\n" + ack_json + "\r\n";
+            std::string msg = "MSG ";
+            msg += reply;
+            msg += " 1 ";
+            msg += std::to_string(ack_json.size());
+            msg += "\r\n";
+            msg += ack_json;
+            msg += "\r\n";
             static_cast<void>(SSL_write(ssl, msg.data(), static_cast<int>(msg.size())));
           } else {
             buf.erase(0, crlf + 2);
@@ -1462,7 +1465,7 @@ void test_otlp_exporter() {
   setenv("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint.c_str(), 1);
   auto env_cfg = cms::obs::OtlpExporterConfig::from_env("cms-test");
   CHECK(env_cfg.has_value() && env_cfg->has_value());
-  env_cfg->value().queue_capacity = 2;
+  (**env_cfg).queue_capacity = 2;
   cms::obs::OtlpHttpExporter exporter{**env_cfg};
   CHECK(exporter.record_span(spans[0]));
   CHECK(exporter.record_span(spans[0]));

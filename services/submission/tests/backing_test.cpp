@@ -182,7 +182,7 @@ struct TlsFixtures {
 
 class ScopedEnvVar {
  public:
-  ScopedEnvVar(std::string name, std::string value) : name_(std::move(name)) {
+  ScopedEnvVar(std::string name, const std::string& value) : name_(std::move(name)) {
     if (const auto* existing = std::getenv(name_.c_str()); existing != nullptr) {
       had_previous_ = true;
       previous_ = existing;
@@ -208,7 +208,7 @@ class ScopedEnvVar {
 class FakeS3Server {
  public:
   FakeS3Server() : FakeS3Server("", "") {}
-  FakeS3Server(std::string cert_file, std::string key_file)
+  FakeS3Server(const std::string& cert_file, const std::string& key_file)
       : listener_(make_listener(port_)), tls_(!cert_file.empty()) {
     if (tls_) {
       tls_ctx_ = SSL_CTX_new(TLS_server_method());
