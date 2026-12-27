@@ -1,0 +1,36 @@
+# Local development overlay for cms-learn (ADR 0091).
+#
+# Run via `make dev-up` (runs scripts/dev-bootstrap.sh first to generate ephemeral local secrets).
+# Never use this overlay in production.
+
+services:
+  obs-guard:
+    environment:
+      DEPLOYMENT_ENV: development
+
+  gateway:
+    environment:
+      CMS_GATEWAY_PUBLIC_ORIGIN: http://localhost:8080
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  auth:
+    environment:
+      CMS_AUTH_WEBAUTHN_ORIGIN: http://localhost:8080
+
+  backup:
+    environment:
+      WAL_MIRROR_INTERVAL_SECONDS: "300"
+      GARAGE_RESTIC_INTERVAL_SECONDS: "1800"
+
+  judge-runner:
+    environment:
+      CMS_JUDGE_CONCURRENCY: "1"
+
+  database:
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 2048m
+          pids: 300

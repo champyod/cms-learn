@@ -1,0 +1,194 @@
+# Opt-in obs-apm observability overlay (SigNoz + ClickHouse, ADR 0092).
+#
+# Usage:
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.apm.yml \
+#     --env-file deploy/.env --profile obs-apm up -d --wait
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-guard-dep: &guard-dep
+  obs-guard: { condition: service_completed_successfully }
+
+secrets:
+  clickhouse_password: { file: ./secrets/clickhouse.password }
+
+services:
+  otel-collector-apm:
+    <<: *hardening
+    profiles: ["obs-apm"]
+    image: otel/opentelemetry-collector-contrib:0.141.0@sha256:b14234c4bc1b7364629af272e564913bb57bdc9736d45b8b6db5ab3417dc75f9
+    volumes:
+      - ./otel/collector-apm.yaml:/etc/otelcol-contrib/config.yaml:ro
+    expose: ["4317", "4318", "13133"]
+    networks:
+      app-net:
+        aliases:
+          - otel-collector
+      obs-net:
+        aliases:
+          - otel-collector
+    healthcheck:
+      test: ["CMD", "/otelcol-contrib", "validate", "--config", "/etc/otelcol-contrib/config.yaml"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 256m
+          pids: 128
+    depends_on:
+      <<: *guard-dep
+
+  signoz:
+    <<: *hardening
+    profiles: ["obs-apm"]
+    image: signoz/signoz:v0.144.0@sha256:8890bd16bae9c6819fe5f15a6c4737da65f2aea514af40b1b27ca02232caa7fc
+    environment:
+      SIGNOZ_TELEMETRYSTORE_PROVIDER: clickhouse
+      SIGNOZ_TELEMETRYSTORE_CLICKHOUSE_DSN: tcp://signoz:${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in .env}@clickhouse:9000
+      SIGNOZ_LOCAL_DB_PATH: /var/lib/signoz/signoz.db
+    volumes:
+      - signoz-data:/var/lib/signoz
+    ports:
+      - "127.0.0.1:3301:8080"
+    networks: [obs-net]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/api/v1/health | grep -qi ok"]
+      interval: 20s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1536m
+          pids: 256
+    depends_on:
+      clickhouse: { condition: service_healthy }
+      signoz-schema-migrator: { condition: service_completed_successfully }
+      <<: *guard-dep
+
+  signoz-schema-migrator:
+    <<: *hardening
+    restart: "no"
+    profiles: ["obs-apm"]
+    image: signoz/signoz-schema-migrator:v0.144.0@sha256:136d9052c6ffd90f99d05f55695571fbaf1b3740eaf9cbad56191c5be1d90f42
+    entrypoint:
+      - /bin/sh
+      - -c
+      - exec /signoz-schema-migrator sync --dsn "tcp://signoz:$$(cat /run/secrets/clickhouse_password)@clickhouse:9000" --cluster-name cluster
+    secrets:
+      - clickhouse_password
+    networks: [obs-net]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 256m
+          pids: 64
+    depends_on:
+      clickhouse: { condition: service_healthy }
+      <<: *guard-dep
+
+  clickhouse:
+    <<: *hardening
+    profiles: ["obs-apm"]
+    image: clickhouse/clickhouse-server:25.8@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
+    environment:
+      CLICKHOUSE_DB: signoz
+      CLICKHOUSE_USER: signoz
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in .env}
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+    secrets:
+      - clickhouse_password
+    expose: ["8123", "9000"]
+    networks: [obs-net]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8123/ping | grep -q Ok"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 4096m
+          pids: 512
+    depends_on:
+      <<: *guard-dep
+
+  signoz-otel-collector:
+    <<: *hardening
+    profiles: ["obs-apm"]
+    image: signoz/signoz-otel-collector:v0.144.0@sha256:047e3d02cf1c003d709140ea6db53e3251443f6eb319a7f1179bff178b62fa62
+    environment:
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in .env}
+    volumes:
+      - ./obs-apm/signoz-otel-collector.yaml:/etc/otel/config.yaml:ro
+    expose: ["4317", "4318", "13133"]
+    networks: [obs-net]
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/13133'"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512m
+          pids: 128
+    depends_on:
+      clickhouse: { condition: service_healthy }
+      signoz-schema-migrator: { condition: service_completed_successfully }
+      <<: *guard-dep
+
+  signoz-retention:
+    <<: *hardening
+    restart: "no"
+    profiles: ["obs-apm"]
+    image: clickhouse/clickhouse-server:25.8@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
+    entrypoint: ["/bin/bash", "/etc/cms-learn/apply-retention.sh"]
+    environment:
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_USER: signoz
+      CLICKHOUSE_PASSWORD_FILE: /run/secrets/clickhouse_password
+      RETENTION_SQL: /etc/cms-learn/retention.sql
+    volumes:
+      - ./obs-apm/apply-retention.sh:/etc/cms-learn/apply-retention.sh:ro
+      - ./obs-apm/retention.sql:/etc/cms-learn/retention.sql:ro
+    secrets:
+      - clickhouse_password
+    networks: [obs-net]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.1"
+          memory: 128m
+          pids: 64
+    depends_on:
+      clickhouse: { condition: service_healthy }
+      signoz-schema-migrator: { condition: service_completed_successfully }
+      signoz: { condition: service_healthy }
+      <<: *guard-dep
+
+volumes:
+  signoz-data:
+  clickhouse-data:

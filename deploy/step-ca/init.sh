@@ -1,7 +1,7 @@
 #!/bin/sh
 # step-ca bootstrap: generate the CA config and keys into the step-ca-data volume on first start,
-# then enforce the 24h leaf certificate claims on the cms-services provisioner. No config or key
-# material is tracked; the tracked contract is deploy/step-ca/claims.json.
+# enforce the 24h leaf certificate claims on the cms-services provisioner, and publish only the
+# public root_ca.crt to /certs-root so rootless step-ca-issuer never mounts CA private keys.
 set -eu
 
 STEPPATH="${STEPPATH:-/home/step}"
@@ -11,6 +11,7 @@ PROVISIONER_PASSWORD_FILE="${PROVISIONER_PASSWORD_FILE:-/run/secrets/step_ca_pro
 PROVISIONER_NAME="${PROVISIONER_NAME:-cms-services}"
 CA_NAME="${CA_NAME:-cms-learn}"
 CA_DNS="${CA_DNS:-step-ca}"
+ROOT_EXPORT_DIR="${ROOT_EXPORT_DIR:-/certs-root}"
 
 export STEPPATH
 
@@ -33,5 +34,11 @@ step ca provisioner update "$PROVISIONER_NAME" \
   --x509-min-dur 5m \
   --x509-default-dur 24h \
   --x509-max-dur 24h
+
+if [ -d "$ROOT_EXPORT_DIR" ] && [ -r "${STEPPATH}/certs/root_ca.crt" ]; then
+  cp "${STEPPATH}/certs/root_ca.crt" "${ROOT_EXPORT_DIR}/root_ca.crt.next"
+  chmod 0644 "${ROOT_EXPORT_DIR}/root_ca.crt.next"
+  mv -f "${ROOT_EXPORT_DIR}/root_ca.crt.next" "${ROOT_EXPORT_DIR}/root_ca.crt"
+fi
 
 exec step-ca "$CA_CONFIG" --password-file "$CA_PASSWORD_FILE"
