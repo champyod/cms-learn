@@ -170,6 +170,16 @@ RUN mkdir -p /usr/local/share/cms-learn/web \
 
 RUN install -d -o 10001 -g 10001 -m 0750 /var/lib/cms-learn/work
 
+# nsjail bind-mounts /data/input, /data/answer, /data/output, /tools/checker, /tools/interactor and
+# /work onto its read-only rootfs; nsjail cannot create the upper directories there, so the empty
+# root-owned mountpoints exist in the image (judge sandbox, and generator sandboxes using the same paths).
+RUN if [ "${SERVICE}" = judge ] || [ "${SERVICE}" = generator ]; then \
+      install -d -m 0755 /data /tools /work; \
+      for mountpoint in /data/input /data/answer /data/output /tools/checker /tools/interactor; do \
+        install -m 0644 /dev/null "${mountpoint}"; \
+      done; \
+    fi
+
 COPY deploy/services/entrypoint.sh /usr/local/bin/cms-entrypoint.sh
 RUN chmod 0555 /usr/local/bin/cms-entrypoint.sh
 

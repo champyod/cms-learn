@@ -761,14 +761,16 @@ auto JudgeWorker::process_message(const StreamMessage& message) -> Result<Worker
       }
       return summary;
     }
-    const auto binary = scratch / "student" / (*profile)->binary_name;
-    auto error = std::error_code{};
-    if (!std::filesystem::is_regular_file(binary, error)) {
-      return fail_system("compilation produced no binary");
-    }
-    const auto binary_size = std::filesystem::file_size(binary, error);
-    if (error || binary_size > static_cast<std::uintmax_t>(job->max_binary_bytes)) {
-      return fail_system("binary exceeds max_binary_bytes");
+    if (!(*profile)->binary_name.empty()) {
+      const auto binary = scratch / "student" / (*profile)->binary_name;
+      auto error = std::error_code{};
+      if (!std::filesystem::is_regular_file(binary, error)) {
+        return fail_system("compilation produced no binary");
+      }
+      const auto binary_size = std::filesystem::file_size(binary, error);
+      if (error || binary_size > static_cast<std::uintmax_t>(job->max_binary_bytes)) {
+        return fail_system("binary exceeds max_binary_bytes");
+      }
     }
   }
   const auto max_score = read_score_file(task_directory / std::string{WORKER_BUNDLE_SCORE_FILE});

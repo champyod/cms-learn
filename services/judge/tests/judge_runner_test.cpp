@@ -941,10 +941,13 @@ class FakeExecutor : public cms::judge::nsjail::SandboxExecutor {
   std::string checker_stderr{"ok"};
   int calls{0};
   bool fail_tick{false};
+  bool create_compile_binary{true};
+  std::vector<cms::judge::nsjail::SandboxRole> roles;
 
   auto execute(const cms::judge::nsjail::SandboxSpec& spec, const Tick& tick)
       -> cms::Result<cms::judge::nsjail::ProcessOutcome> override {
     ++calls;
+    roles.push_back(spec.role);
     for (int index = 0; index < 2; ++index) {
       auto ticked = tick();
       if (!ticked.has_value()) {
@@ -961,7 +964,7 @@ class FakeExecutor : public cms::judge::nsjail::SandboxExecutor {
     if (spec.role == cms::judge::nsjail::SandboxRole::compile) {
       outcome.exit_code = compile_exit;
       outcome.stderr_text = compile_stderr;
-      if (compile_exit == 0) {
+      if (compile_exit == 0 && create_compile_binary) {
         std::error_code error;
         std::filesystem::create_directories(spec.scratch_dir, error);
         std::ofstream{std::filesystem::path{spec.scratch_dir} / "solution"} << "binary";
@@ -1352,6 +1355,90 @@ void test_worker_lifecycle() {
   }
 }
 
+void test_worker_interpreted_and_binary_check() {
+  using namespace cms::judge::nsjail;
+  using namespace cms::judge::wire;
+  expect(sodium_init() >= 0, "libsodium initializes for interpreted worker tests");
+  TempDirectory root("worker-interpreted");
+  auto manifest = load_polyglot_manifest(deploy_dir() / "languages.json");
+  expect(manifest.has_value(), "interpreted worker manifest loads");
+  if (!manifest.has_value()) {
+    return;
+  }
+  const auto scratch_root = (root.path / "scratch").string();
+  auto config = WorkerConfig{.ack_wait_ns = 3,
+                             .scratch_root = scratch_root,
+                             .deploy_dir = deploy_dir().string(),
+                             .manifest = *manifest};
+  const auto source = std::string{"print(42)\n"};
+  const auto archive = tar_archive({tar_entry("input.txt", "1\n", '0'),
+                                    tar_entry("answer.txt", "42\n", '0'),
+                                    tar_entry("checker", "#!/bin/sh\nexit 0\n", '0'),
+                                    tar_entry("score.txt", "50\n", '0')});
+  const auto archive_text =
+      std::string{reinterpret_cast<const char*>(archive.data()), archive.size()};
+  auto bundles = FakeBundles{};
+  bundles.blobs["submissions/source"] = source;
+  bundles.blobs["tasks/bundle.tar"] = archive_text;
+
+  auto python_job = make_worker_job("job-py1", source, archive_text);
+  python_job.language = LanguageId::python3_cpython;
+  auto python_stream = FakeStream{};
+  python_stream.messages.push_back(StreamMessage{
+      .subject = "cms.judge.jobs.submission",
+      .payload = encode_judge_job(python_job),
+      .ack_token = "ack-py1",
+      .delivery_count = 1});
+  auto python_executor = FakeExecutor{};
+  auto python_publisher = FakePublisher{};
+  auto python_worker =
+      JudgeWorker{config, python_stream, bundles, python_executor, python_publisher};
+  auto python_poll = python_worker.poll_once();
+  expect(python_poll.has_value() && python_poll->has_value(), "interpreted job processes once");
+  if (python_poll.has_value() && python_poll->has_value()) {
+    expect(!python_poll->value().system_failed && python_poll->value().events_published == 5 &&
+               python_poll->value().acknowledged,
+           "interpreted job without binary_name completes the full lifecycle");
+  }
+  expect(python_executor.roles ==
+             std::vector<SandboxRole>{SandboxRole::compile, SandboxRole::run,
+                                      SandboxRole::checker},
+         "interpreted job compiles, runs and checks without a compiled binary");
+  expect(python_publisher.events.size() == 5, "interpreted job publishes five events");
+  if (!python_publisher.events.empty()) {
+    const auto last = decode_judge_event(python_publisher.events.back().payload);
+    expect(last.has_value() && last->event_kind == JudgeEventKind::run_finished &&
+               last->verdict == Verdict::ok,
+           "interpreted run finishes ok");
+  }
+
+  auto native_job = make_worker_job("job-native1", source, archive_text);
+  auto native_stream = FakeStream{};
+  native_stream.messages.push_back(StreamMessage{
+      .subject = "cms.judge.jobs.submission",
+      .payload = encode_judge_job(native_job),
+      .ack_token = "ack-native1",
+      .delivery_count = 1});
+  auto missing_executor = FakeExecutor{};
+  missing_executor.create_compile_binary = false;
+  auto missing_publisher = FakePublisher{};
+  auto missing_worker =
+      JudgeWorker{config, native_stream, bundles, missing_executor, missing_publisher};
+  auto missing_poll = missing_worker.poll_once();
+  expect(missing_poll.has_value() && missing_poll->has_value() &&
+             missing_poll->value().system_failed && missing_poll->value().acknowledged,
+         "native job with no compiled binary fails with system_failed");
+  expect(missing_executor.roles == std::vector<SandboxRole>{SandboxRole::compile},
+         "native missing binary stops before running the student");
+  expect(missing_publisher.events.size() == 3, "native missing binary publishes three events");
+  if (!missing_publisher.events.empty()) {
+    const auto last = decode_judge_event(missing_publisher.events.back().payload);
+    expect(last.has_value() && last->event_kind == JudgeEventKind::system_failed &&
+               last->message == "compilation produced no binary",
+           "native missing binary event names the failure");
+  }
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -1364,6 +1451,7 @@ auto main() -> int {
     test_olympiad_and_heartbeat();
     test_job_plan();
     test_worker_lifecycle();
+    test_worker_interpreted_and_binary_check();
     test_worker_job_id_validation();
   } catch (const std::exception& error) {
     std::cerr << "uncaught exception: " << error.what() << '\n';
