@@ -1325,5 +1325,15 @@ export const DEPLOY_GATE: Gate = {
       plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]\n", replace: "    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID]\n" }],
       expect: red("database does not add back the capability its job needs: SETGID"),
     },
+    {
+      name: "stack-init-garage-missing-meta",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - ./garage/garage.toml:/etc/garage/garage.toml:ro\n      - ./secrets/s3_keys:/run/secrets/s3_keys:ro\n      - garage-meta:/var/lib/garage/meta:ro\n", replace: "      - ./garage/garage.toml:/etc/garage/garage.toml:ro\n      - ./secrets/s3_keys:/run/secrets/s3_keys:ro\n" }],
+      expect: red("stack-init-garage does not mount garage-meta read-only for the node key"),
+    },
+    {
+      name: "crowdsec-init-missing-db",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - crowdsec-etc:/etc/crowdsec\n      - crowdsec-db:/var/lib/crowdsec/data\n    tmpfs:\n      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777\n", replace: "      - crowdsec-etc:/etc/crowdsec\n    tmpfs:\n      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777\n" }],
+      expect: red("crowdsec-init does not mount crowdsec-db"),
+    },
   ],
 };

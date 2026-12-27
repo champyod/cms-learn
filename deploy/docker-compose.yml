@@ -178,8 +178,9 @@ services:
       CROWDSEC_API_KEY: ${CROWDSEC_API_KEY:?set CROWDSEC_API_KEY in .env}
     volumes:
       - crowdsec-etc:/etc/crowdsec
+      - crowdsec-db:/var/lib/crowdsec/data
     tmpfs:
-      - /tmp:rw,noexec,nosuid,nodev,size:32m,mode=1777
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
     networks: [edge]
     deploy:
       resources:
@@ -426,6 +427,7 @@ services:
     volumes:
       - ./garage/garage.toml:/etc/garage/garage.toml:ro
       - ./secrets/s3_keys:/run/secrets/s3_keys:ro
+      - garage-meta:/var/lib/garage/meta:ro
     secrets:
       - garage_rpc_secret
       - garage_admin_token

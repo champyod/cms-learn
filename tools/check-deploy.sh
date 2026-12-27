@@ -793,6 +793,10 @@ if "cscli bouncers add caddy-bouncer -k" not in crowdsec_init_cmd:
     fail("crowdsec-init does not register the Caddy bouncer")
 if not str((crowdsec_init.get("environment") or {}).get("CROWDSEC_API_KEY", "")).strip():
     fail("crowdsec-init does not receive CROWDSEC_API_KEY")
+init_sources = {v.get("source") for v in (crowdsec_init.get("volumes") or []) if isinstance(v, dict)}
+for source in ("crowdsec-etc", "crowdsec-db"):
+    if source not in init_sources:
+        fail(f"crowdsec-init does not mount {source}")
 if ((services["proxy"].get("depends_on") or {}).get("crowdsec-init") or {}).get("condition") != "service_completed_successfully":
     fail("proxy does not wait for crowdsec-init")
 
@@ -955,6 +959,9 @@ for name, svc in (("stack-init-garage", stack_garage), ("stack-init-nats", stack
         fail(f"{name} must be a one-shot container (restart: no)")
 if stack_garage.get("network_mode") != "service:garage":
     fail("stack-init-garage must share garage's network namespace for the garage CLI")
+garage_meta_mount = {v.get("target"): v for v in (stack_garage.get("volumes") or []) if isinstance(v, dict)}.get("/var/lib/garage/meta")
+if not garage_meta_mount or garage_meta_mount.get("read_only") is not True:
+    fail("stack-init-garage does not mount garage-meta read-only for the node key")
 if str((stack_garage.get("environment") or {}).get("STACK_INIT_PHASE", "")) != "garage":
     fail("stack-init-garage does not select the garage phase")
 if str((stack_nats.get("environment") or {}).get("STACK_INIT_PHASE", "")) != "nats":
