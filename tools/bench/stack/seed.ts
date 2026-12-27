@@ -10,6 +10,7 @@ import {
   TASK_LANGUAGES,
   TASK_SLUG,
   TASK_STATEMENT,
+  TASK_TITLE,
   TASK_TOPIC,
   TASK_VERSION,
   CERTIFICATION_ID,
@@ -23,14 +24,16 @@ import {
 import { GatewaySession } from "./gateway.ts";
 import {
   Checks,
-  envRequired,
+  composeVolume,
   main,
   psql,
   psqlJson,
   requireDocker,
   requireCommand,
+  ROOT,
   run as runCommand,
   runBunOnNetwork,
+  type RunResult,
   serviceImage,
   sqlText,
 } from "./lib.ts";
@@ -136,47 +139,55 @@ function sha256Hex(data: Uint8Array | string): string {
 }
 
 function compileChecker(workDir: string): Uint8Array {
-  const image = serviceImage("gateway");
+  const image = serviceImage("judge-runner");
   const uid = typeof process.getuid === "function" ? process.getuid() : 0;
   const gid = typeof process.getgid === "function" ? process.getgid() : 0;
   writeFileSync(join(workDir, "checker.c"), CHECKER_SOURCE);
-  const result = runCommand("docker", [
-    "run",
-    "--rm",
-    "--network",
-    "none",
-    "--user",
-    `${uid}:${gid}`,
-    "-v",
-    `${workDir}:/work:rw`,
-    "-w",
-    "/work",
-    "--entrypoint",
-    "/usr/local/bin/gcc",
-    image,
-    "-static",
-    "-O2",
-    "-o",
-    "/work/checker",
-    "/work/checker.c",
-  ]);
-  if (result.exitCode !== 0) {
-    throw new Error(
-      `checker compile failed: ${(result.stderr || result.stdout).trim().slice(0, 400)}`,
-    );
+  let last: RunResult = { exitCode: 1, stdout: "", stderr: "" };
+  for (const compiler of ["/usr/bin/gcc", "/usr/local/bin/gcc"]) {
+    last = runCommand("docker", [
+      "run",
+      "--rm",
+      "--network",
+      "none",
+      "--user",
+      `${uid}:${gid}`,
+      "-v",
+      `${workDir}:/work:rw`,
+      "-w",
+      "/work",
+      "--entrypoint",
+      compiler,
+      image,
+      "-static",
+      "-O2",
+      "-o",
+      "/work/checker",
+      "/work/checker.c",
+    ]);
+    if (last.exitCode === 0) {
+      return new Uint8Array(readFileSync(join(workDir, "checker")));
+    }
   }
-  return new Uint8Array(readFileSync(join(workDir, "checker")));
+  throw new Error(
+    `checker compile failed: ${(last.stderr || last.stdout).trim().slice(0, 400)}`,
+  );
 }
 
 function uploadArchive(archivePath: string, bucket: string): void {
+  const keyDir = join(ROOT, "deploy/secrets/s3_keys");
+  const accessKey = readFileSync(join(keyDir, "bank-rw.access_key_id"), "utf8").trim();
+  const secretKey = readFileSync(join(keyDir, "bank-rw.secret_access_key"), "utf8").trim();
   const result = runBunOnNetwork(
     [
       "/stack/tools/bench/stack/net.ts",
       "s3-put",
       "--endpoint",
-      "http://garage:3900",
+      "https://garage-tls:3900",
       "--region",
       "us-east-1",
+      "--ca-file",
+      "/certs-root/root_ca.crt",
       "--bucket",
       bucket,
       "--key",
@@ -186,10 +197,11 @@ function uploadArchive(archivePath: string, bucket: string): void {
     ],
     {
       env: {
-        AWS_ACCESS_KEY_ID: envRequired("GARAGE_ACCESS_KEY_ID"),
-        AWS_SECRET_ACCESS_KEY: envRequired("GARAGE_SECRET_ACCESS_KEY"),
+        AWS_ACCESS_KEY_ID: accessKey,
+        AWS_SECRET_ACCESS_KEY: secretKey,
       },
       copyFiles: [{ source: archivePath, name: "archive.tar" }],
+      mounts: [{ source: composeVolume("step-ca-root"), target: "/certs-root", readOnly: true }],
       timeoutMs: 60000,
     },
   );
@@ -247,12 +259,24 @@ INSERT INTO task_revisions (
   archive_bucket, archive_key, archive_sha256, archive_size_bytes, content_hash_sha256
 ) VALUES (
   ${slug}, ${TASK_VERSION}, 'platform_managed', 'original', 'batch', 'standard', 'draft',
-  'pending', 'Wave 17 proof sum', 'Wave 17 proof sum', 800, ARRAY[${sqlText(TASK_TOPIC)}], 2000,
+  'pending', ${sqlText(TASK_TITLE)}, ${sqlText(TASK_TITLE)}, 800, ARRAY[${sqlText(TASK_TOPIC)}], 2000,
   256, 512, 100, ARRAY[${TASK_LANGUAGES.map(sqlText).join(", ")}],
   '[]'::jsonb, '[]'::jsonb, ${sqlText(TASK_STATEMENT)}, ${sqlText(TASK_STATEMENT)}, '',
   ${bucketLiteral}, ${archiveKey}, ${sha}, ${archiveSize}, ${sqlText(contentHash)}
 )
 ON CONFLICT (task_id, task_version) DO NOTHING;
+
+INSERT INTO task_revision_translations (task_id, task_version, locale_tag, title, statement_html)
+SELECT task_id, task_version, 'en', title_en, statement_en_html
+  FROM task_revisions
+ WHERE task_id = ${slug} AND task_version = ${TASK_VERSION} AND status = 'draft'
+ON CONFLICT (task_id, task_version, locale_tag) DO NOTHING;
+
+INSERT INTO task_revision_translations (task_id, task_version, locale_tag, title, statement_html)
+SELECT task_id, task_version, 'th', title_th, statement_th_html
+  FROM task_revisions
+ WHERE task_id = ${slug} AND task_version = ${TASK_VERSION} AND status = 'draft'
+ON CONFLICT (task_id, task_version, locale_tag) DO NOTHING;
 
 INSERT INTO certification_records (
   id, task_id, task_version, outcome, commit_id, judge_run_id, checks_json, evidence_json
@@ -291,6 +315,8 @@ interface TaskRow {
   published: boolean;
   grants: number;
   cert_rows: number;
+  translations: number;
+  translation_locales: string;
 }
 
 interface PrincipalRow {
@@ -330,7 +356,12 @@ SELECT json_build_object(
               WHERE g.task_id = t.task_id AND g.scope_kind = 'public' AND g.allow),
   'cert_rows', (SELECT count(*) FROM certification_records c
                  WHERE c.task_id = t.task_id AND c.task_version = t.task_version
-                   AND c.outcome = 'verified')
+                   AND c.outcome = 'verified'),
+  'translations', (SELECT count(*) FROM task_revision_translations x
+                   WHERE x.task_id = t.task_id AND x.task_version = t.task_version),
+  'translation_locales', (SELECT COALESCE(string_agg(x.locale_tag, ',' ORDER BY x.locale_tag), '')
+                          FROM task_revision_translations x
+                          WHERE x.task_id = t.task_id AND x.task_version = t.task_version)
 )
 FROM task_revisions t
 WHERE t.task_id = ${sqlText(TASK_SLUG)} AND t.task_version = ${TASK_VERSION};
@@ -344,7 +375,10 @@ WHERE t.task_id = ${sqlText(TASK_SLUG)} AND t.task_version = ${TASK_VERSION};
     task.archive_sha256 === archiveSha &&
     Number(task.archive_size_bytes) === archiveSize &&
     Number(task.grants) >= 1 &&
-    Number(task.cert_rows) >= 1;
+    Number(task.cert_rows) >= 1 &&
+    Number(task.translations) >= 2 &&
+    task.translation_locales.split(",").includes("en") &&
+    task.translation_locales.split(",").includes("th");
   checks.record(
     "published bank task row",
     ok,
@@ -352,7 +386,8 @@ WHERE t.task_id = ${sqlText(TASK_SLUG)} AND t.task_version = ${TASK_VERSION};
       ? "missing"
       : `${TASK_SLUG}@${TASK_VERSION} ${task.status}/${task.certification_outcome}, ` +
         `archive ${task.archive_key} sha256 ${task.archive_sha256.slice(0, 12)}..., ` +
-        `${task.archive_size_bytes} bytes, public grants ${task.grants}, verified certs ${task.cert_rows}`,
+        `${task.archive_size_bytes} bytes, public grants ${task.grants}, verified certs ${task.cert_rows}, ` +
+        `translations [${task.translation_locales}]`,
   );
 }
 

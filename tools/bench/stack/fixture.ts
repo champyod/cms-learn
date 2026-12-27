@@ -14,6 +14,7 @@ export const TASK_LANGUAGES = ["cpp20", "python3_cpython", "java_lts", "rust"];
 export const TASK_INPUT = "12 30\n";
 export const TASK_ANSWER = "42\n";
 export const TASK_STATEMENT = "<p>Read two integers and print their sum.</p>";
+export const TASK_TITLE = "Wave 17 proof sum";
 
 export function proofPassword(): string {
   const override = process.env.CMS_PROOF_PASSWORD;

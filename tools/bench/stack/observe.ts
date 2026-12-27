@@ -19,7 +19,8 @@ const APP_SERVICES = [
   "bank",
   "classroom",
   "submission",
-  "judge",
+  "judge-broker",
+  "judge-runner",
   "generator",
 ];
 
@@ -29,9 +30,12 @@ const SUPPORT_SERVICES = [
   "step-ca",
   "step-ca-issuer",
   "garage",
+  "garage-tls",
   "valkey",
   "nats",
   "database",
+  "backup",
+  "llm-egress-proxy",
 ];
 
 const ONE_SHOT_SERVICES = new Set(["signoz-schema-migrator", "signoz-retention"]);
@@ -83,6 +87,24 @@ const GUARD_CASES: GuardCase[] = [
     envName: "development",
     exitCode: 0,
     message: "no observability profile selected outside production",
+  },
+  {
+    profiles: "bootstrap",
+    envName: "production",
+    exitCode: 1,
+    message: "obs-guard: COMPOSE_PROFILES is empty in production; set obs-lean or obs-apm",
+  },
+  {
+    profiles: "bootstrap",
+    envName: "development",
+    exitCode: 0,
+    message: "no observability profile selected outside production",
+  },
+  {
+    profiles: "obs-lean,bootstrap",
+    envName: "production",
+    exitCode: 0,
+    message: "observability profile enabled",
   },
 ];
 
@@ -140,7 +162,7 @@ function stateOf(row: ComposePsRow | undefined): string {
 function guardMatrix(checks: Checks): void {
   const mismatches: string[] = [];
   for (const item of GUARD_CASES) {
-    const result = run("bash", [join(ROOT, "deploy/obs-guard.sh")], {
+    const result = run("sh", [join(ROOT, "deploy/obs-guard.sh")], {
       env: { COMPOSE_PROFILES: item.profiles, DEPLOYMENT_ENV: item.envName },
     });
     const output = `${result.stdout}${result.stderr}`;
@@ -172,7 +194,7 @@ function statusChecks(checks: Checks, rows: ComposePsRow[], profile: string, con
     return stateOf(row) === "running" && healthOf(row) === "healthy";
   });
   checks.record(
-    "8 application services healthy",
+    "9 application containers healthy (8 services)",
     appOk,
     APP_SERVICES.map((service) => {
       const row = byService.get(service);
@@ -216,6 +238,18 @@ function statusChecks(checks: Checks, rows: ComposePsRow[], profile: string, con
     "obs-guard completed successfully",
     stateOf(guard) === "exited" && exitCodeOf(guard) === 0,
     `obs-guard=${stateOf(guard) || "missing"}/${exitCodeOf(guard)}`,
+  );
+  const pkiInit = byService.get("pki-init");
+  checks.record(
+    "pki-init completed successfully",
+    stateOf(pkiInit) === "exited" && exitCodeOf(pkiInit) === 0,
+    `pki-init=${stateOf(pkiInit) || "missing"}/${exitCodeOf(pkiInit)}`,
+  );
+  const stackInit = byService.get("stack-init");
+  checks.record(
+    "stack-init completed successfully",
+    stateOf(stackInit) === "exited" && exitCodeOf(stackInit) === 0,
+    `stack-init=${stateOf(stackInit) || "missing"}/${exitCodeOf(stackInit)}`,
   );
   const otherProfiles = Object.keys(contract.profiles).filter((name) => name !== profile);
   const otherServices = otherProfiles.flatMap((name) => contract.profiles[name]?.services ?? []);

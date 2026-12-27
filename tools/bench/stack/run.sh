@@ -2,15 +2,19 @@
 # Live end-to-end proof for a booted cms-learn Docker Compose stack.
 #
 # Stages (default: all in order):
-#   provision  Garage layout, buckets cms-learn + submissions, key read/write, CrowdSec bouncer,
-#              and the 7 NATS JetStream streams from deploy/nats/streams.json
-#   seed       proof learner principal (Argon2id), published bank task with a Garage archive, and
-#              gateway/bank read-through checks
-#   proof      login, submit cpp20/python3_cpython/java_lts/rust through the gateway API, capture the
-#              SSE verdict stream, check submission DB rows, NATS jobs/events and judge nsjail evidence
-#   observe    8 healthy services, selected observability profile booted, obs-guard matrix
+#   provision  pki-init/stack-init one-shots, Garage buckets and least-privilege keys, CrowdSec
+#              bouncer, and the NATS JetStream streams verified over mTLS
+#   seed       proof learner principal (Argon2id), published bank task with translations and a
+#              Garage archive uploaded over Garage TLS, and gateway/bank read-through checks
+#   proof      login via the edge, submit cpp20/python3_cpython/java_lts/rust through the gateway API,
+#              capture the SSE verdict stream, check submission DB rows over TLS, judge-broker and
+#              judge-runner logs, and NATS jobs/events over mTLS
+#   observe    9 application containers (8 services) healthy, support services, selected
+#              observability profile, pki-init/stack-init/obs-guard one-shots and obs-guard matrix
 #
 # Usage: run.sh [provision|seed|proof|observe ...] [--profile obs-lean|obs-apm]
+# Env: CMS_PROOF_COMPOSE_EXTRA colon-separated compose overrides (for example a host port bind),
+#      CMS_PROOF_INSECURE=1 for the Caddy local CA on localhost, CMS_PROOF_BASE_URL to override.
 # Exit: 0 pass, 1 an assertion failed, 2 missing prerequisite or usage.
 set -uo pipefail
 

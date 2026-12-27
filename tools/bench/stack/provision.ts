@@ -4,16 +4,20 @@ import { join } from "node:path";
 import {
   Checks,
   composeExec,
+  composeVolume,
   envRequired,
   envValue,
   main,
+  PreconditionError,
   requireDocker,
   ROOT,
   runBunOnNetwork,
+  serviceExitCode,
   serviceContainer,
 } from "./lib.ts";
 
 const GARAGE_CONFIG = "/etc/garage/garage.toml";
+const S3_KEY_NAMES = ["walg-writer", "bank-rw", "submission-rw", "judge-ro", "generator-rw"];
 
 function garage(args: string[]) {
   return composeExec("garage", ["/garage", "-c", GARAGE_CONFIG, ...args]);
@@ -24,93 +28,67 @@ function garageOutput(args: string[]): string {
   return `${result.stdout}${result.stderr}`;
 }
 
-function waitGarageReady(): void {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    if (garage(["status"]).exitCode === 0) {
-      return;
+function oneShotCheck(checks: Checks, service: string): void {
+  let code: number | null = null;
+  try {
+    serviceContainer(service);
+    code = serviceExitCode(service);
+  } catch (error) {
+    if (!(error instanceof PreconditionError)) {
+      throw error;
     }
-    Bun.sleepSync(250);
   }
-  throw new Error(`garage did not become ready: ${garageOutput(["status"]).trim().slice(0, 300)}`);
+  checks.record(`${service} completed`, code === 0, `${service} exit ${String(code)}`);
 }
 
-function ensureLayout(): string {
-  const show = garageOutput(["layout", "show"]);
-  const match = /cluster layout version:\s*(\d+)/i.exec(show);
-  if (match === null) {
-    throw new Error(`cannot read the garage layout version from: ${show.trim().slice(0, 200)}`);
-  }
-  let version = Number.parseInt(match[1] ?? "0", 10);
-  if (version > 0) {
-    return `layout version ${version}`;
-  }
-  const nodeOutput = garageOutput(["node", "id"]);
-  const node = /^([0-9a-f]{64})@/m.exec(nodeOutput)?.[1];
-  if (node === undefined) {
-    throw new Error(`garage node id not found: ${nodeOutput.trim().slice(0, 200)}`);
-  }
-  const assigned = garage(["layout", "assign", "-z", "dc1", "-c", "1G", node]);
-  if (assigned.exitCode !== 0) {
-    throw new Error(`garage layout assign failed: ${(assigned.stderr || assigned.stdout).trim()}`);
-  }
-  const applied = garage(["layout", "apply", "--version", "1"]);
-  if (applied.exitCode !== 0) {
-    throw new Error(`garage layout apply failed: ${(applied.stderr || applied.stdout).trim()}`);
-  }
-  const after = /cluster layout version:\s*(\d+)/i.exec(garageOutput(["layout", "show"]));
-  version = Number.parseInt(after?.[1] ?? "0", 10);
-  if (version < 1) {
-    throw new Error("garage layout apply did not advance the cluster layout version");
-  }
-  return `layout assigned to node ${node.slice(0, 8)}..., version ${version}`;
-}
-
-function ensureBucket(checks: Checks, bucket: string): void {
-  const info = garage(["bucket", "info", bucket]);
-  let action = "exists";
-  if (info.exitCode !== 0) {
-    const created = garage(["bucket", "create", bucket]);
-    if (created.exitCode !== 0) {
-      throw new Error(`garage bucket create ${bucket} failed: ${(created.stderr || created.stdout).trim()}`);
-    }
-    action = "created";
-  }
-  checks.ok(`garage bucket ${bucket}`, action);
-}
-
-function ensureKeyAccess(checks: Checks, bucket: string, keyId: string): void {
-  const key = garage(["key", "info", keyId]);
-  if (key.exitCode !== 0) {
-    throw new Error(
-      `garage key ${keyId} from deploy/.env is missing; create it and set GARAGE_ACCESS_KEY_ID/GARAGE_SECRET_ACCESS_KEY`,
+function checkGarage(checks: Checks): void {
+  const status = garage(["status"]);
+  checks.record(
+    "garage readiness",
+    status.exitCode === 0,
+    status.exitCode === 0 ? "garage status answered" : garageOutput(["status"]).trim().slice(0, 200),
+  );
+  const buckets = [...new Set([envValue("GARAGE_BUCKET", "cms-learn"), "submissions", "wal-g"])];
+  for (const bucket of buckets) {
+    const info = garage(["bucket", "info", bucket]);
+    checks.record(
+      `garage bucket ${bucket}`,
+      info.exitCode === 0,
+      info.exitCode === 0 ? "present" : garageOutput(["bucket", "info", bucket]).trim().slice(0, 200),
     );
   }
-  const allowed = garage(["bucket", "allow", "--read", "--write", "--owner", bucket, "--key", keyId]);
-  if (allowed.exitCode !== 0) {
-    throw new Error(
-      `garage bucket allow ${bucket} --key ${keyId} failed: ${(allowed.stderr || allowed.stdout).trim()}`,
+  const keyDir = join(ROOT, "deploy/secrets/s3_keys");
+  for (const name of S3_KEY_NAMES) {
+    const keyId = readFileSync(join(keyDir, `${name}.access_key_id`), "utf8").trim();
+    const info = garage(["key", "info", keyId]);
+    checks.record(
+      `garage key ${name}`,
+      info.exitCode === 0,
+      info.exitCode === 0 ? keyId : garageOutput(["key", "info", keyId]).trim().slice(0, 200),
     );
   }
-  checks.ok(`garage key ${keyId} read/write on ${bucket}`, "bucket allow --read --write --owner");
 }
 
 function ensureBouncer(checks: Checks): void {
   const listed = composeExec("crowdsec", ["cscli", "bouncers", "list", "-o", "json"]);
-  if (listed.exitCode === 0) {
-    const text = listed.stdout.trim();
-    if (text.includes("caddy-proxy")) {
-      checks.ok("crowdsec bouncer caddy-proxy", "present in cscli bouncers list");
-      return;
-    }
+  if (listed.exitCode === 0 && listed.stdout.includes("caddy-proxy")) {
+    checks.ok("crowdsec bouncer caddy-proxy", "present in cscli bouncers list");
+    return;
   }
-  const added = composeExec("crowdsec", ["cscli", "bouncers", "add", "caddy-proxy", "-o", "raw"]);
+  const added = composeExec("crowdsec", [
+    "cscli",
+    "bouncers",
+    "add",
+    "caddy-proxy",
+    "--key",
+    envRequired("CROWDSEC_API_KEY"),
+    "-o",
+    "raw",
+  ]);
   if (added.exitCode !== 0) {
     throw new Error(`cscli bouncers add caddy-proxy failed: ${(added.stderr || added.stdout).trim()}`);
   }
-  checks.ok(
-    "crowdsec bouncer caddy-proxy",
-    "created now; set CROWDSEC_API_KEY in deploy/.env and restart proxy if sign-in fails",
-  );
+  checks.ok("crowdsec bouncer caddy-proxy", "created with CROWDSEC_API_KEY from deploy/.env");
 }
 
 function ensureStreams(checks: Checks): void {
@@ -118,7 +96,7 @@ function ensureStreams(checks: Checks): void {
   const document = JSON.parse(readFileSync(streamsPath, "utf8")) as {
     streams: { name: string }[];
   };
-  const natsUrl = process.env.CMS_PROOF_NATS_URL ?? "nats://nats:4222";
+  const natsUrl = process.env.CMS_PROOF_NATS_URL ?? "tls://nats:4222";
   const result = runBunOnNetwork(
     [
       "/stack/tools/bench/stack/net.ts",
@@ -127,8 +105,18 @@ function ensureStreams(checks: Checks): void {
       "/stack/deploy/nats/streams.json",
       "--url",
       natsUrl,
+      "--ca-file",
+      "/certs/current/ca.crt",
+      "--cert-file",
+      "/certs/current/tls.crt",
+      "--key-file",
+      "/certs/current/tls.key",
     ],
-    { timeoutMs: 60000 },
+    {
+      groups: ["10001"],
+      mounts: [{ source: composeVolume("step-ca-cert-stack-init"), target: "/certs", readOnly: true }],
+      timeoutMs: 60000,
+    },
   );
   const lines = result.stdout
     .split(/\r?\n/)
@@ -136,7 +124,7 @@ function ensureStreams(checks: Checks): void {
     .filter((line) => line !== "");
   if (result.exitCode !== 0) {
     throw new Error(
-      `NATS stream provisioning failed: ${(result.stderr || result.stdout).trim().slice(0, 400)}`,
+      `NATS stream verification failed: ${(result.stderr || result.stdout).trim().slice(0, 400)}`,
     );
   }
   for (const line of lines) {
@@ -155,18 +143,9 @@ function ensureStreams(checks: Checks): void {
 async function run(): Promise<number> {
   requireDocker();
   const checks = new Checks();
-  serviceContainer("garage");
-  waitGarageReady();
-  checks.ok("garage readiness", "garage status answered");
-  checks.ok("garage layout", ensureLayout());
-  const buckets = [...new Set([envValue("GARAGE_BUCKET", "cms-learn"), "submissions"])];
-  const keyId = envRequired("GARAGE_ACCESS_KEY_ID");
-  for (const bucket of buckets) {
-    ensureBucket(checks, bucket);
-  }
-  for (const bucket of buckets) {
-    ensureKeyAccess(checks, bucket, keyId);
-  }
+  oneShotCheck(checks, "pki-init");
+  oneShotCheck(checks, "stack-init");
+  checkGarage(checks);
   ensureBouncer(checks);
   ensureStreams(checks);
   return checks.finish("stack provision");

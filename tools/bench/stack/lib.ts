@@ -107,11 +107,31 @@ export function compose(args: string[], options: RunOptions = {}): RunResult {
     "compose",
     "--env-file",
     envFile(),
-    "-f",
-    join(ROOT, "deploy/docker-compose.yml"),
+    ...composeFiles().flatMap((file) => ["-f", file]),
     ...args,
   ];
   return run("docker", composeArgs, options);
+}
+
+function composeFiles(): string[] {
+  const files = [join(ROOT, "deploy/docker-compose.yml")];
+  const apmOverlay = join(ROOT, "deploy/docker-compose.apm.yml");
+  if (existsSync(apmOverlay)) {
+    files.push(apmOverlay);
+  }
+  const extra = process.env.CMS_PROOF_COMPOSE_EXTRA ?? "";
+  for (const item of extra.split(":")) {
+    const trimmed = item.trim();
+    if (trimmed === "") {
+      continue;
+    }
+    const path = trimmed.startsWith("/") ? trimmed : resolve(ROOT, trimmed);
+    if (!existsSync(path)) {
+      throw new PreconditionError(`compose override ${path} from CMS_PROOF_COMPOSE_EXTRA is missing`);
+    }
+    files.push(path);
+  }
+  return files;
 }
 
 export function composeExec(
@@ -148,7 +168,7 @@ export function requireCommand(name: string): string {
 }
 
 export function serviceContainer(service: string): string {
-  const result = compose(["ps", "-q", service]);
+  const result = compose(["ps", "-a", "-q", service]);
   const container = result.stdout.trim().split(/\s+/)[0] ?? "";
   if (result.exitCode !== 0 || container === "") {
     throw new PreconditionError(
@@ -156,6 +176,13 @@ export function serviceContainer(service: string): string {
     );
   }
   return container;
+}
+
+export function serviceExitCode(service: string): number | null {
+  const container = serviceContainer(service);
+  const result = docker(["inspect", "-f", "{{.State.ExitCode}}", container]);
+  const code = Number.parseInt(result.stdout.trim(), 10);
+  return result.exitCode === 0 && Number.isFinite(code) ? code : null;
 }
 
 export function serviceImage(service: string): string {
@@ -168,8 +195,8 @@ export function serviceImage(service: string): string {
   return image;
 }
 
-export function internalNetwork(): string {
-  const container = serviceContainer("gateway");
+export function stackNetwork(suffix: string): string {
+  const container = serviceContainer("database");
   const result = docker([
     "inspect",
     "-f",
@@ -180,18 +207,36 @@ export function internalNetwork(): string {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line !== "");
-  const internal = networks.find((line) => line.endsWith("_internal"));
-  if (result.exitCode !== 0 || internal === undefined) {
+  const network = networks.find((line) => line.endsWith(`_${suffix}`));
+  if (result.exitCode !== 0 || network === undefined) {
     throw new PreconditionError(
-      `cannot find the compose internal network on gateway (networks: ${networks.join(", ")})`,
+      `cannot find the compose ${suffix} network on database (networks: ${networks.join(", ")})`,
     );
   }
-  return internal;
+  return network;
+}
+
+export function composeVolume(name: string): string {
+  const container = serviceContainer("database");
+  const result = docker([
+    "inspect",
+    "-f",
+    "{{index .Config.Labels \"com.docker.compose.project\"}}",
+    container,
+  ]);
+  const project = result.stdout.trim();
+  if (result.exitCode !== 0 || project === "") {
+    throw new PreconditionError("cannot resolve the compose project name from database");
+  }
+  return `${project}_${name}`;
 }
 
 export interface NetworkBunOptions {
   env?: Record<string, string>;
   copyFiles?: { source: string; name: string }[];
+  groups?: string[];
+  network?: string;
+  mounts?: { source: string; target: string; readOnly?: boolean }[];
   timeoutMs?: number;
 }
 
@@ -204,7 +249,7 @@ export function runBunOnNetwork(
   options: NetworkBunOptions = {},
 ): NetworkBunResult {
   const image = serviceImage("gateway");
-  const network = internalNetwork();
+  const network = options.network ?? stackNetwork("data-net");
   const bun = realpathSync(Bun.which("bun") ?? process.execPath);
   const workDir = mkdtempSync(join(tmpdir(), "cms-stack-net-"));
   for (const file of options.copyFiles ?? []) {
@@ -220,12 +265,17 @@ export function runBunOnNetwork(
     network,
     "--user",
     `${uid}:${gid}`,
+    ...(options.groups ?? []).flatMap((group) => ["--group-add", group]),
     "-v",
     `${ROOT}:/stack:ro`,
     "-v",
     `${bun}:/opt/bun:ro`,
     "-v",
     `${workDir}:/tmp:rw`,
+    ...(options.mounts ?? []).flatMap((mount) => [
+      "-v",
+      `${mount.source}:${mount.target}${mount.readOnly === true ? ":ro" : ""}`,
+    ]),
     "-e",
     "HOME=/tmp",
     "-e",
@@ -268,7 +318,14 @@ export function psql(db: string, sql: string): string {
       "-f",
       "-",
     ],
-    { input: sql, env: { PGPASSWORD: password } },
+    {
+      input: sql,
+      env: {
+        PGPASSWORD: password,
+        PGSSLMODE: "verify-full",
+        PGSSLROOTCERT: "/var/lib/cms-learn/tls/current/ca.crt",
+      },
+    },
   );
   if (result.exitCode !== 0) {
     const detail = (result.stderr || result.stdout).trim().replace(/\s+/g, " ").slice(0, 500);

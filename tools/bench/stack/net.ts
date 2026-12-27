@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
+import { connect as connectTls } from "node:tls";
 
 const EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
@@ -33,14 +34,25 @@ class NatsClient {
     socket.on("close", () => this.fail(new Error("NATS connection closed")));
   }
 
-  static async connect(urlText: string): Promise<NatsClient> {
+  static async connect(urlText: string, tls: TlsFiles | undefined): Promise<NatsClient> {
     const url = new URL(urlText);
     const port = url.port === "" ? 4222 : Number.parseInt(url.port, 10);
-    const socket = connect({ host: url.hostname, port });
+    const isTls = url.protocol === "tls:";
+    const raw = connect({ host: url.hostname, port });
     await new Promise<void>((resolve, reject) => {
-      socket.once("connect", () => resolve());
-      socket.once("error", (error: Error) => reject(error));
+      raw.once("connect", () => resolve());
+      raw.once("error", (error: Error) => reject(error));
     });
+    let socket: Socket = raw;
+    if (isTls) {
+      await readInfoLine(raw);
+      const secure = connectTls({ ...tlsOptions(tls), socket: raw, servername: url.hostname });
+      await new Promise<void>((resolve, reject) => {
+        secure.once("secureConnect", () => resolve());
+        secure.once("error", (error: Error) => reject(error));
+      });
+      socket = secure;
+    }
     const client = new NatsClient(socket);
     const options: Record<string, unknown> = {
       verbose: false,
@@ -167,6 +179,54 @@ class NatsClient {
   }
 }
 
+async function readInfoLine(socket: Socket): Promise<void> {
+  let buffer = Buffer.alloc(0);
+  await new Promise<void>((resolve, reject) => {
+    const onData = (chunk: Buffer): void => {
+      buffer = Buffer.concat([buffer, chunk]);
+      if (buffer.indexOf("\r\n") >= 0) {
+        socket.off("data", onData);
+        socket.off("error", onError);
+        resolve();
+      }
+    };
+    const onError = (error: Error): void => {
+      socket.off("data", onData);
+      reject(error);
+    };
+    socket.on("data", onData);
+    socket.once("error", onError);
+  });
+}
+
+interface TlsFiles {
+  caFile: string;
+  certFile: string;
+  keyFile: string;
+}
+
+function tlsOptions(files: TlsFiles | undefined): { ca: Buffer; cert: Buffer; key: Buffer } {
+  if (files === undefined) {
+    throw new Error("tls:// NATS requires --ca-file, --cert-file and --key-file");
+  }
+  return {
+    ca: readFileSync(files.caFile),
+    cert: readFileSync(files.certFile),
+    key: readFileSync(files.keyFile),
+  };
+}
+
+function optionalTlsFiles(argv: readonly string[]): TlsFiles | undefined {
+  if (!argv.includes("--ca-file")) {
+    return undefined;
+  }
+  return {
+    caFile: option(argv, "--ca-file"),
+    certFile: option(argv, "--cert-file"),
+    keyFile: option(argv, "--key-file"),
+  };
+}
+
 interface StreamSpec {
   name: string;
   subjects: string[];
@@ -264,7 +324,7 @@ async function createStreams(argv: readonly string[]): Promise<void> {
   const streamsPath = option(argv, "--streams");
   const url = option(argv, "--url");
   const document = JSON.parse(readFileSync(streamsPath, "utf8")) as StreamsDocument;
-  const client = await NatsClient.connect(url);
+  const client = await NatsClient.connect(url, optionalTlsFiles(argv));
   try {
     for (const spec of document.streams) {
       const expected = streamConfig(spec);
@@ -296,7 +356,7 @@ async function createStreams(argv: readonly string[]): Promise<void> {
 
 async function streamStatus(argv: readonly string[]): Promise<void> {
   const url = option(argv, "--url");
-  const client = await NatsClient.connect(url);
+  const client = await NatsClient.connect(url, optionalTlsFiles(argv));
   try {
     const jobs = await client.request("$JS.API.STREAM.INFO.CMS_JUDGE_JOBS", {});
     const events = await client.request("$JS.API.STREAM.INFO.CMS_JUDGE_EVENTS", {
@@ -389,6 +449,8 @@ async function putObject(argv: readonly string[]): Promise<void> {
   const bucket = option(argv, "--bucket");
   const key = option(argv, "--key");
   const file = option(argv, "--file");
+  const caFile = argv.includes("--ca-file") ? option(argv, "--ca-file") : "";
+  const tls = caFile === "" ? undefined : { ca: readFileSync(caFile) };
   const accessKey = process.env.AWS_ACCESS_KEY_ID ?? "";
   const secretKey = process.env.AWS_SECRET_ACCESS_KEY ?? "";
   if (accessKey === "" || secretKey === "") {
@@ -403,6 +465,7 @@ async function putObject(argv: readonly string[]): Promise<void> {
     method: "PUT",
     headers: signedHeaders("PUT", host, path, body, accessKey, secretKey, region),
     body,
+    ...(tls === undefined ? {} : { tls }),
   });
   const putText = await put.text();
   if (put.status !== 200) {
@@ -411,6 +474,7 @@ async function putObject(argv: readonly string[]): Promise<void> {
   const get = await fetch(`${endpoint}${path}`, {
     method: "GET",
     headers: signedHeaders("GET", host, path, new Uint8Array(), accessKey, secretKey, region),
+    ...(tls === undefined ? {} : { tls }),
   });
   const received = new Uint8Array(await get.arrayBuffer());
   const receivedDigest = sha256Hex(received);

@@ -11,6 +11,7 @@ import { GatewaySession, postJson, type ApiResponse, type SseEvent } from "./gat
 import {
   Checks,
   compose,
+  composeVolume,
   main,
   psqlJson,
   requireCommand,
@@ -22,31 +23,29 @@ import {
 
 const SOLUTIONS: Record<string, string> = {
   cpp20:
-    "#include <fstream>\n" +
     "#include <iostream>\n" +
     "int main() {\n" +
-    '  std::ifstream in("/data/input");\n' +
     "  long long a = 0;\n" +
     "  long long b = 0;\n" +
-    '  if (in >> a >> b) std::cout << (a + b) << "\\n";\n' +
+    '  if (std::cin >> a >> b) std::cout << (a + b) << "\\n";\n' +
     "  return 0;\n" +
     "}\n",
-  python3_cpython:
-    'values = open("/data/input").read().split()\n' +
-    "print(int(values[0]) + int(values[1]))\n",
+  python3_cpython: "a, b = map(int, input().split())\nprint(a + b)\n",
   java_lts:
     "import java.io.BufferedReader;\n" +
-    "import java.io.FileReader;\n\n" +
+    "import java.io.InputStreamReader;\n\n" +
     "public class Main {\n" +
     "  public static void main(String[] args) throws Exception {\n" +
-    '    BufferedReader reader = new BufferedReader(new FileReader("/data/input"));\n' +
+    "    BufferedReader reader = new BufferedReader(new InputStreamReader(System.in));\n" +
     '    String[] parts = reader.readLine().trim().split("\\\\s+");\n' +
     "    System.out.println(Long.parseLong(parts[0]) + Long.parseLong(parts[1]));\n" +
     "  }\n" +
     "}\n",
   rust:
+    "use std::io::Read;\n" +
     "fn main() {\n" +
-    '    let input = std::fs::read_to_string("/data/input").expect("read input");\n' +
+    '    let mut input = String::new();\n' +
+    '    std::io::stdin().read_to_string(&mut input).expect("read stdin");\n' +
     "    let numbers: Vec<i64> = input\n" +
     "        .split_whitespace()\n" +
     '        .map(|value| value.parse().expect("number"))\n' +
@@ -139,10 +138,25 @@ function eventSeq(event: SseEvent): number | null {
 }
 
 function fetchNatsStatus(): NatsStatus {
-  const natsUrl = process.env.CMS_PROOF_NATS_URL ?? "nats://nats:4222";
+  const natsUrl = process.env.CMS_PROOF_NATS_URL ?? "tls://nats:4222";
   const result = runBunOnNetwork(
-    ["/stack/tools/bench/stack/net.ts", "nats-status", "--url", natsUrl],
-    { timeoutMs: 30000 },
+    [
+      "/stack/tools/bench/stack/net.ts",
+      "nats-status",
+      "--url",
+      natsUrl,
+      "--ca-file",
+      "/certs/current/ca.crt",
+      "--cert-file",
+      "/certs/current/tls.crt",
+      "--key-file",
+      "/certs/current/tls.key",
+    ],
+    {
+      groups: ["10001"],
+      mounts: [{ source: composeVolume("step-ca-cert-stack-init"), target: "/certs", readOnly: true }],
+      timeoutMs: 30000,
+    },
   );
   if (result.exitCode !== 0) {
     throw new Error(`nats-status failed: ${(result.stderr || result.stdout).trim().slice(0, 400)}`);
@@ -448,15 +462,19 @@ async function run(): Promise<number> {
       after,
       runs.map((run) => run.accepted.run_id),
     );
-    const judgeLogs = compose(["logs", "--no-color", "--since", stamp, "judge"]);
-    writeFileSync(
-      join(outDir, "judge.log"),
-      `${judgeLogs.stdout}${judgeLogs.stderr}`,
-    );
+    const brokerLogs = compose(["logs", "--no-color", "--since", stamp, "judge-broker"]);
+    const runnerLogs = compose(["logs", "--no-color", "--since", stamp, "judge-runner"]);
+    const brokerText = `${brokerLogs.stdout}${brokerLogs.stderr}`;
+    const runnerText = `${runnerLogs.stdout}${runnerLogs.stderr}`;
+    writeFileSync(join(outDir, "judge-broker.log"), brokerText);
+    writeFileSync(join(outDir, "judge-runner.log"), runnerText);
     checks.record(
-      "judge container logs captured",
-      judgeLogs.exitCode === 0,
-      `${(judgeLogs.stdout + judgeLogs.stderr).length} bytes at judge.log`,
+      "judge-broker and judge-runner logs captured",
+      brokerLogs.exitCode === 0 &&
+        runnerLogs.exitCode === 0 &&
+        brokerText.trim() !== "" &&
+        runnerText.trim() !== "",
+      `judge-broker ${brokerText.length} bytes, judge-runner ${runnerText.length} bytes`,
     );
     writeFileSync(
       join(outDir, "results.json"),
