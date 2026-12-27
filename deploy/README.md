@@ -43,7 +43,7 @@ including pinned Apache-2.0 `nats.c` 3.10.1), `deps-generator` (`simdjson` 5.1.0
 `runtime-slim`, `runtime-judge`, and `runtime-generator`. `deploy/services/targets.json` maps every
 service to its real CMake target.
 
-Control's `/run/cmslearn` tmpfs is owned by `10001:10001` (`mode=0750`), `database` gets a root-owned `/run/cmslearn` (`mode=0755`) for its postgres-owned TLS copy, `db-bootstrap` and `crowdsec` receive writable `/tmp` tmpfs (`mktemp` and Hub upgrade), `proxy` receives a 16 MiB `/tmp` for the internal CA truststore install, `gateway` gets `/uploads` (32 MiB) and `/tmp` (16 MiB) tmpfs for Drogon uploads, and `judge-runner` adds `cgroup: host` (so the read-only rootfs can bind `/sys/fs/cgroup/cms-judge` without an EROFS mountpoint) and `apparmor=unconfined` alongside its tailored seccomp profile so Ubuntu AppArmor permits nsjail `mount(MS_REC|MS_PRIVATE)`.
+Control's `/run/cmslearn` tmpfs is owned by `10001:10001` (`mode=0750`), `database` gets a root-owned `/run/cmslearn` (`mode=0755`) for its postgres-owned TLS copy, `db-bootstrap` and `crowdsec` receive writable `/tmp` tmpfs (`mktemp` and Hub upgrade), `proxy` receives a 16 MiB `/tmp` for the internal CA truststore install, `gateway` gets `/uploads` (32 MiB) and `/tmp` (16 MiB) tmpfs for Drogon uploads, `backup` gets a 64 MiB `/tmp` tmpfs for restic temp packs, and `judge-runner` adds `cgroup: host` (so the read-only rootfs can bind `/sys/fs/cgroup/cms-judge` without an EROFS mountpoint) and `apparmor=unconfined` alongside its tailored seccomp profile so Ubuntu AppArmor permits nsjail `mount(MS_REC|MS_PRIVATE)`.
 
 The judge runtime ships Debian trixie gcc/g++ 14.2.0-19, `python3` 3.13.5-1, `pypy3` 7.3.19+dfsg-2 (PyPy
 7.3.19, Python 3.11.11), `openjdk-21-jdk-headless` 21.0.13.1+2-1~deb13u1 (`javac`/`java`
@@ -144,8 +144,9 @@ and `entrypoint: ["/root/signoz", "server"]` on a 32 MiB `/tmp` tmpfs so `querie
 Control's `/run/cmslearn` tmpfs is owned by `10001:10001` (`mode=0750`), `database` gets its own
 postgres-owned TLS copy under a root-owned `/run/cmslearn`, `db-bootstrap` and `crowdsec` receive
 writable `/tmp` tmpfs (`mktemp` and Hub upgrade), `proxy` receives a 16 MiB `/tmp` for the internal CA
-truststore install, and `judge-runner` adds `cgroup: host` and `apparmor=unconfined` alongside its
-tailored seccomp profile so Ubuntu AppArmor permits nsjail `mount(MS_REC|MS_PRIVATE)`.
+truststore install, `backup` gets a 64 MiB `/tmp` tmpfs for restic temp packs, and `judge-runner` adds
+`cgroup: host` and `apparmor=unconfined` alongside its tailored seccomp profile so Ubuntu AppArmor
+permits nsjail `mount(MS_REC|MS_PRIVATE)`.
 bash tools/check-deploy.sh
 bun run check:deploy:falsify
 ```

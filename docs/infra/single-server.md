@@ -84,7 +84,8 @@ One-shot services (obs-guard, db-bootstrap, signoz-schema-migrator, signoz-reten
 healthcheck, and dependency conditions use `service_healthy` where the target has a healthcheck.
 Control's `/run/cmslearn` tmpfs is owned by `10001:10001` with mode `0750` for its UDS socket parent;
 the other services keep `1777`. `db-bootstrap` and `crowdsec` have a `/tmp` tmpfs for `mktemp` and the
-Hub upgrade, and `proxy` has a 16 MiB `/tmp` tmpfs for its internal CA truststore install.
+Hub upgrade, `proxy` has a 16 MiB `/tmp` tmpfs for its internal CA truststore install, and `backup`
+has a 64 MiB `/tmp` tmpfs for restic temporary packs.
 
 ## Service runtime contract
 

@@ -672,8 +672,13 @@ export const DEPLOY_GATE: Gate = {
     },
     {
       name: "tmpfs-not-writable-by-service-user",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777\n      - /run/garage-secrets:rw,noexec,nosuid,nodev,size=4m,mode=1777\n    networks: [data-net, garage-net, egress]\n", replace: "      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=0700\n      - /run/garage-secrets:rw,noexec,nosuid,nodev,size=4m,mode=1777\n    networks: [data-net, garage-net, egress]\n" }],
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777\n      - /run/garage-secrets:rw,noexec,nosuid,nodev,size=4m,mode=1777\n      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777\n    networks: [data-net, garage-net, egress]\n", replace: "      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=0700\n      - /run/garage-secrets:rw,noexec,nosuid,nodev,size=4m,mode=1777\n      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777\n    networks: [data-net, garage-net, egress]\n" }],
       expect: red("backup tmpfs /run/cmslearn is not writable by the non-root service user"),
+    },
+    {
+      name: "backup-missing-tmp-tmpfs",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - /run/garage-secrets:rw,noexec,nosuid,nodev,size=4m,mode=1777\n      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777\n    networks: [data-net, garage-net, egress]\n", replace: "      - /run/garage-secrets:rw,noexec,nosuid,nodev,size=4m,mode=1777\n    networks: [data-net, garage-net, egress]\n" }],
+      expect: red("backup has no /tmp tmpfs for restic temp packs"),
     },
     // ADR 0086 updated: judge-runner must NOT use cgroup: host or seccomp:unconfined.
     {

@@ -859,6 +859,7 @@ services:
     tmpfs:
       - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777
       - /run/garage-secrets:rw,noexec,nosuid,nodev,size=4m,mode=1777
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
     networks: [data-net, garage-net, egress]
     healthcheck:
       test: ["CMD", "/usr/local/bin/health.sh"]

@@ -440,6 +440,7 @@ for name, message in [
     ("proxy", "proxy has no /tmp tmpfs for the internal CA truststore install"),
     ("db-bootstrap", "db-bootstrap has no /tmp tmpfs for mktemp under read_only"),
     ("crowdsec", "crowdsec has no /tmp tmpfs"),
+    ("backup", "backup has no /tmp tmpfs for restic temp packs"),
 ]:
     if "/tmp" not in tmpfs_options(services[name]):
         fail(message)
