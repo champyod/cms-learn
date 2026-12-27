@@ -67,6 +67,14 @@ example_profiles="$(sed -n 's/^COMPOSE_PROFILES=//p' "$deploy/.env.example" | he
 run_guard "$example_profiles" "production" >/dev/null \
   || fail "deploy/.env.example does not select exactly one valid observability profile"
 
+note "obs-apm services stay out of the base compose"
+for name in otel-collector-apm signoz clickhouse signoz-otel-collector signoz-retention \
+  signoz-schema-migrator; do
+  if grep -Eq "^  ${name}:[[:space:]]*$" "$deploy/docker-compose.yml"; then
+    fail "obs-apm service ${name} must live in deploy/docker-compose.apm.yml, not docker-compose.yml"
+  fi
+done
+
 # ── 2. render a throwaway env file and validate base, APM overlay, and dev overlay ──────────────
 python3 - "$deploy/.env.example" "$work/test.env" <<'PY'
 import sys

@@ -173,6 +173,7 @@ int main() {
   server_config.service_name = "classroom";
   server_config.mtls = mtls;
   server_config.assertion_issuer = runtime->assertion_issuer;
+  server_config.allowed_peer_sans = {std::string(cms::rpc::CALLER_GATEWAY_SAN)};
   server_config.key_source = key_source;
   server_config.enable_health = true;
   cms::rpc::RpcServer rpc_server{server_config};

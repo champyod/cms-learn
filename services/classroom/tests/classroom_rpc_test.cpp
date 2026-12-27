@@ -181,7 +181,7 @@ int main() {
       .key_path = g_cert_dir + "/srv.key",
       .ca_bundle_path = g_cert_dir + "/ca.crt",
       .refresh_interval_seconds = 30,
-      .allowed_peer_sans = {},
+      .allowed_peer_sans = {"cms-gateway"},
       .identity = "cms-classroom",
   };
   config.key_source = keys;
