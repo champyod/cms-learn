@@ -29,8 +29,8 @@ Use `--require-all` to turn any blocked piece into exit 1.
 
 `tools/bench/stack/run.sh` proves a booted ADR 0086-0094 single-server Docker Compose stack on the
 compose host: the 9 application containers (8 services: `judge-broker` and `judge-runner` are split)
-are healthy, the TLS data plane works (NATS mTLS, Garage TLS, PostgreSQL TLS), `pki-init` and
-`stack-init` completed, and a real submission is graded end to end through the gateway.
+are healthy, the TLS data plane works (NATS mTLS, Garage TLS, PostgreSQL TLS), the PKI, CrowdSec,
+Garage and NATS one-shots completed, and a real submission is graded end to end through the gateway.
 Run it after `deploy/.env`, `deploy/secrets/` and the `bootstrap` profile are ready and the stack is
 up (`docker compose --env-file deploy/.env --profile obs-lean up -d --wait`, or `obs-apm`).
 
@@ -47,11 +47,12 @@ file for curl instead.
 
 Stages:
 
-- `provision`: checks `pki-init` and `stack-init` exited 0, that Garage holds buckets `cms-learn` (or
-  `GARAGE_BUCKET`) and `submissions` with the five per-bucket keys from `deploy/secrets/s3_keys/`,
-  that the CrowdSec `caddy-proxy` bouncer exists with `CROWDSEC_API_KEY` from `deploy/.env`, and all 7
-  NATS JetStream streams from `deploy/nats/streams.json` through the JetStream API over mTLS using a
-  one-off `bun` container on the data network with the `stack-init` client certificate.
+- `provision`: checks `pki-init`, `crowdsec-init`, `stack-init-garage` and `stack-init-nats` exited 0,
+  that Garage holds buckets `cms-learn` (or `GARAGE_BUCKET`), `submissions` and `wal-g` with the five
+  per-bucket keys from `deploy/secrets/s3_keys/`, that the CrowdSec `caddy-bouncer` bouncer exists with
+  `CROWDSEC_API_KEY` from `deploy/.env`, and all 7 NATS JetStream streams from
+  `deploy/nats/streams.json` through the JetStream API over mTLS using a one-off `bun` container on the
+  data network with the `stack-init` client certificate.
 - `seed`: compiles the static task checker with the `judge-runner` image toolchain, builds a
   deterministic task archive (`input.txt`, `answer.txt`, `checker`), uploads it to
   `https://garage-tls:3900` with SigV4 using the `bank-rw` key and the step-ca root CA, inserts an
@@ -71,10 +72,11 @@ Stages:
 - `observe`: the 9 application containers healthy, support services (`proxy`, `crowdsec`, `step-ca`,
   `step-ca-issuer`, `garage`, `garage-tls`, `valkey`, `nats`, `database`, `backup`,
   `llm-egress-proxy`) healthy, the selected observability profile booted and healthy (one-shot
-  services exited 0), `pki-init`, `stack-init` and `obs-guard` exited 0, the other profile stopped, and
-  the `deploy/obs-guard.sh` profile matrix (obs-lean, obs-apm, both, unknown, empty production, empty
-  non-production, bootstrap-only, bootstrap plus profile). Switch `COMPOSE_PROFILES` in `deploy/.env`,
-  re-boot, and run `observe` again to prove both profiles.
+  services exited 0), `pki-init`, `crowdsec-init`, `stack-init-garage`, `stack-init-nats` and
+  `obs-guard` exited 0, the other profile stopped, and the `deploy/obs-guard.sh` profile matrix
+  (obs-lean, obs-apm, both, unknown, empty production, empty non-production, bootstrap-only, bootstrap
+  plus profile). Switch `COMPOSE_PROFILES` in `deploy/.env`, re-boot, and run `observe` again to prove
+  both profiles.
 
 The proof is repeatable and uses an operator throwaway account (`w17-proof-learner@example.com`,
 password `w17-proof-password` unless `CMS_PROOF_PASSWORD` overrides it) and task `w17-proof-sum`.

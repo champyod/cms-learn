@@ -71,24 +71,24 @@ function checkGarage(checks: Checks): void {
 
 function ensureBouncer(checks: Checks): void {
   const listed = composeExec("crowdsec", ["cscli", "bouncers", "list", "-o", "json"]);
-  if (listed.exitCode === 0 && listed.stdout.includes("caddy-proxy")) {
-    checks.ok("crowdsec bouncer caddy-proxy", "present in cscli bouncers list");
+  if (listed.exitCode === 0 && listed.stdout.includes("caddy-bouncer")) {
+    checks.ok("crowdsec bouncer caddy-bouncer", "present in cscli bouncers list");
     return;
   }
   const added = composeExec("crowdsec", [
     "cscli",
     "bouncers",
     "add",
-    "caddy-proxy",
+    "caddy-bouncer",
     "--key",
     envRequired("CROWDSEC_API_KEY"),
     "-o",
     "raw",
   ]);
   if (added.exitCode !== 0) {
-    throw new Error(`cscli bouncers add caddy-proxy failed: ${(added.stderr || added.stdout).trim()}`);
+    throw new Error(`cscli bouncers add caddy-bouncer failed: ${(added.stderr || added.stdout).trim()}`);
   }
-  checks.ok("crowdsec bouncer caddy-proxy", "created with CROWDSEC_API_KEY from deploy/.env");
+  checks.ok("crowdsec bouncer caddy-bouncer", "created with CROWDSEC_API_KEY from deploy/.env");
 }
 
 function ensureStreams(checks: Checks): void {
@@ -144,7 +144,9 @@ async function run(): Promise<number> {
   requireDocker();
   const checks = new Checks();
   oneShotCheck(checks, "pki-init");
-  oneShotCheck(checks, "stack-init");
+  oneShotCheck(checks, "crowdsec-init");
+  oneShotCheck(checks, "stack-init-garage");
+  oneShotCheck(checks, "stack-init-nats");
   checkGarage(checks);
   ensureBouncer(checks);
   ensureStreams(checks);

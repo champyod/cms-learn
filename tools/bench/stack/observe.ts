@@ -239,18 +239,14 @@ function statusChecks(checks: Checks, rows: ComposePsRow[], profile: string, con
     stateOf(guard) === "exited" && exitCodeOf(guard) === 0,
     `obs-guard=${stateOf(guard) || "missing"}/${exitCodeOf(guard)}`,
   );
-  const pkiInit = byService.get("pki-init");
-  checks.record(
-    "pki-init completed successfully",
-    stateOf(pkiInit) === "exited" && exitCodeOf(pkiInit) === 0,
-    `pki-init=${stateOf(pkiInit) || "missing"}/${exitCodeOf(pkiInit)}`,
-  );
-  const stackInit = byService.get("stack-init");
-  checks.record(
-    "stack-init completed successfully",
-    stateOf(stackInit) === "exited" && exitCodeOf(stackInit) === 0,
-    `stack-init=${stateOf(stackInit) || "missing"}/${exitCodeOf(stackInit)}`,
-  );
+  for (const oneShot of ["pki-init", "crowdsec-init", "stack-init-garage", "stack-init-nats"]) {
+    const row = byService.get(oneShot);
+    checks.record(
+      `${oneShot} completed successfully`,
+      stateOf(row) === "exited" && exitCodeOf(row) === 0,
+      `${oneShot}=${stateOf(row) || "missing"}/${exitCodeOf(row)}`,
+    );
+  }
   const otherProfiles = Object.keys(contract.profiles).filter((name) => name !== profile);
   const otherServices = otherProfiles.flatMap((name) => contract.profiles[name]?.services ?? []);
   const runningOther = otherServices.filter((service) => {
