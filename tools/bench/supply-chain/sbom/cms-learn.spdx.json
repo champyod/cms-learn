@@ -125,6 +125,22 @@
       "comment": "source: deploy/runner/Dockerfile (not digest-pinned)"
     },
     {
+      "SPDXID": "SPDXRef-clickhouse-clickhouse-server-25.8-0152dd51",
+      "name": "clickhouse/clickhouse-server",
+      "versionInfo": "25.8",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77"
+        }
+      ],
+      "comment": "source: deploy/docker-compose.apm.yml (digest-pinned)"
+    },
+    {
       "SPDXID": "SPDXRef-cmake-3.31.6",
       "name": "cmake",
       "versionInfo": "3.31.6",
@@ -551,6 +567,54 @@
       "comment": "source: deploy/services/Dockerfile (not digest-pinned)"
     },
     {
+      "SPDXID": "SPDXRef-signoz-signoz-v0.144.0-8890bd16",
+      "name": "signoz/signoz",
+      "versionInfo": "v0.144.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "8890bd16bae9c6819fe5f15a6c4737da65f2aea514af40b1b27ca02232caa7fc"
+        }
+      ],
+      "comment": "source: deploy/docker-compose.apm.yml (digest-pinned); licence note: MIT Expat for the core project; the Enterprise licence applies only to ee/ directories and no Enterprise code is enabled (aligned with docs/dependencies.md and the upstream LICENSE)"
+    },
+    {
+      "SPDXID": "SPDXRef-signoz-signoz-otel-collector-v0.144.0-047e3d02",
+      "name": "signoz/signoz-otel-collector",
+      "versionInfo": "v0.144.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "047e3d02cf1c003d709140ea6db53e3251443f6eb319a7f1179bff178b62fa62"
+        }
+      ],
+      "comment": "source: deploy/docker-compose.apm.yml (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-signoz-signoz-schema-migrator-v0.144.0-136d9052",
+      "name": "signoz/signoz-schema-migrator",
+      "versionInfo": "v0.144.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "136d9052c6ffd90f99d05f55695571fbaf1b3740eaf9cbad56191c5be1d90f42"
+        }
+      ],
+      "comment": "source: deploy/docker-compose.apm.yml (digest-pinned)"
+    },
+    {
       "SPDXID": "SPDXRef-simdjson-5.1.0",
       "name": "simdjson",
       "versionInfo": "5.1.0",
@@ -816,6 +880,11 @@
     {
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-clickhouse-clickhouse-server-25.8-0152dd51"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-cmake-3.31.6"
     },
     {
@@ -977,6 +1046,21 @@
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-rustc-1.85.1-dfsg1-1-deb13u1"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-signoz-signoz-v0.144.0-8890bd16"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-signoz-signoz-otel-collector-v0.144.0-047e3d02"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-signoz-signoz-schema-migrator-v0.144.0-136d9052"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",

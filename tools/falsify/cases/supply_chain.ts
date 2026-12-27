@@ -33,10 +33,11 @@ export const SUPPLY_CHAIN_GATE: Gate = {
       name: "compose-image-unpinned",
       plant: [
         {
-          kind: "patchRegex",
+          kind: "replaceAll",
           path: "deploy/docker-compose.yml",
-          find: "(crowdsecurity/crowdsec:v1\\.8\\.2)@sha256:[0-9a-f]{64}",
-          replace: "$1",
+          find: "crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4",
+          replace: "crowdsecurity/crowdsec:v1.8.2",
+          matches: 2,
         },
       ],
       expect: red("deploy/docker-compose.yml image crowdsecurity/crowdsec:v1.8.2 is not pinned by digest"),

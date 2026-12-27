@@ -4,6 +4,8 @@ import { join, relative, sep } from "node:path";
 const SBOM_DIR = "tools/bench/supply-chain/sbom";
 const CYCLONEDX = "cms-learn.cdx.json";
 const SPDX = "cms-learn.spdx.json";
+/// Every compose file whose digest-pinned images ship in the stack: the base topology and the obs-apm overlay.
+export const COMPOSE_FILES = ["deploy/docker-compose.yml", "deploy/docker-compose.apm.yml"] as const;
 const IMAGE_LINE = /^\s+image:\s+(\S+)\s*$/gm;
 const FROM_LINE = /^\s*FROM\s+(\S+)(?:\s+AS\s+(\S+))?\s*$/gim;
 const IMAGE_REF = /^([^@]+?)(?::([^:@]+))?(@sha256:[0-9a-f]{64})?$/;
@@ -78,14 +80,16 @@ function imageComponent(ref: string, source: string, description: string, pins: 
 }
 
 function composeComponents(root: string, pins: Pins): Component[] {
-  const compose = join(root, "deploy/docker-compose.yml");
-  if (!existsSync(compose)) throw new Error("deploy/docker-compose.yml is missing; the SBOM reads its digest-pinned images");
-  const text = readFileSync(compose, "utf8");
   const components: Component[] = [];
-  for (const match of text.matchAll(IMAGE_LINE)) {
-    const ref = match[1] ?? "";
-    if (!/@sha256:[0-9a-f]{64}$/.test(ref)) throw new Error(`deploy/docker-compose.yml image ${ref} is not pinned as <name>:<tag>@sha256:<64 hex>`);
-    components.push(imageComponent(ref, "deploy/docker-compose.yml", "digest-pinned deployment image", pins));
+  for (const file of COMPOSE_FILES) {
+    const compose = join(root, file);
+    if (!existsSync(compose)) throw new Error(`${file} is missing; the SBOM reads its digest-pinned images`);
+    const text = readFileSync(compose, "utf8");
+    for (const match of text.matchAll(IMAGE_LINE)) {
+      const ref = match[1] ?? "";
+      if (!/@sha256:[0-9a-f]{64}$/.test(ref)) throw new Error(`${file} image ${ref} is not pinned as <name>:<tag>@sha256:<64 hex>`);
+      components.push(imageComponent(ref, file, "digest-pinned deployment image", pins));
+    }
   }
   return components;
 }

@@ -250,6 +250,38 @@
       ]
     },
     {
+      "type": "container",
+      "bom-ref": "pkg:docker/clickhouse/clickhouse-server@25.8#0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77",
+      "name": "clickhouse/clickhouse-server",
+      "version": "25.8",
+      "purl": "pkg:docker/clickhouse/clickhouse-server@25.8",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/docker-compose.apm.yml"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "digest-pinned deployment image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
       "type": "application",
       "bom-ref": "pkg:generic/cmake@3.31.6#3.31.6",
       "name": "cmake",
@@ -1200,6 +1232,106 @@
         {
           "name": "cms-learn:digest-pinned",
           "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/signoz/signoz@v0.144.0#8890bd16bae9c6819fe5f15a6c4737da65f2aea514af40b1b27ca02232caa7fc",
+      "name": "signoz/signoz",
+      "version": "v0.144.0",
+      "purl": "pkg:docker/signoz/signoz@v0.144.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8890bd16bae9c6819fe5f15a6c4737da65f2aea514af40b1b27ca02232caa7fc"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/docker-compose.apm.yml"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "digest-pinned deployment image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        },
+        {
+          "name": "cms-learn:license-note",
+          "value": "MIT Expat for the core project; the Enterprise licence applies only to ee/ directories and no Enterprise code is enabled (aligned with docs/dependencies.md and the upstream LICENSE)"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/signoz/signoz-otel-collector@v0.144.0#047e3d02cf1c003d709140ea6db53e3251443f6eb319a7f1179bff178b62fa62",
+      "name": "signoz/signoz-otel-collector",
+      "version": "v0.144.0",
+      "purl": "pkg:docker/signoz/signoz-otel-collector@v0.144.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "047e3d02cf1c003d709140ea6db53e3251443f6eb319a7f1179bff178b62fa62"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/docker-compose.apm.yml"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "digest-pinned deployment image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/signoz/signoz-schema-migrator@v0.144.0#136d9052c6ffd90f99d05f55695571fbaf1b3740eaf9cbad56191c5be1d90f42",
+      "name": "signoz/signoz-schema-migrator",
+      "version": "v0.144.0",
+      "purl": "pkg:docker/signoz/signoz-schema-migrator@v0.144.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "136d9052c6ffd90f99d05f55695571fbaf1b3740eaf9cbad56191c5be1d90f42"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/docker-compose.apm.yml"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "digest-pinned deployment image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
         }
       ]
     },

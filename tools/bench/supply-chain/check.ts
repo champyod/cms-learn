@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { readPins, renderSbom, type PinArtifact } from "./generate-sbom.ts";
+import { COMPOSE_FILES, readPins, renderSbom, type PinArtifact } from "./generate-sbom.ts";
 
 const REQUIRED_ARTIFACTS = [
   "gcc", "clang-tidy", "bun", "nsjail", "kafel", "pgschema", "trivy",
@@ -96,9 +96,6 @@ function pinsErrors(root: string): { errors: string[]; pins: ReturnType<typeof r
 }
 
 function imageErrors(root: string, pins: ReturnType<typeof readPins> | null): string[] {
-  const path = join(root, "deploy/docker-compose.yml");
-  if (!existsSync(path)) return ["deploy/docker-compose.yml is missing; the SBOM reads its digest-pinned images"];
-  const text = readFileSync(path, "utf8");
   const errors: string[] = [];
   let count = 0;
   const licenses = pins?.image_licenses ?? {};
@@ -106,12 +103,20 @@ function imageErrors(root: string, pins: ReturnType<typeof readPins> | null): st
     if ((licenses[repository] ?? "").trim() === "") errors.push(`pins.json image_license_notes names ${repository}, which has no licence in image_licenses`);
     if (note.trim() === "") errors.push(`pins.json image_license_notes for ${repository} is empty`);
   }
-  for (const match of text.matchAll(IMAGE_LINE)) {
-    count += 1;
-    const ref = match[1] ?? "";
-    if (!/@sha256:[0-9a-f]{64}$/.test(ref)) errors.push(`deploy/docker-compose.yml image ${ref} is not pinned by digest`);
-    const repository = ref.split("@")[0]?.split(":")[0] ?? ref;
-    if ((licenses[repository] ?? "").trim() === "") errors.push(`pins.json image_licenses has no licence for compose image ${repository}`);
+  for (const file of COMPOSE_FILES) {
+    const path = join(root, file);
+    if (!existsSync(path)) {
+      errors.push(`${file} is missing; the SBOM reads its digest-pinned images`);
+      continue;
+    }
+    const text = readFileSync(path, "utf8");
+    for (const match of text.matchAll(IMAGE_LINE)) {
+      count += 1;
+      const ref = match[1] ?? "";
+      if (!/@sha256:[0-9a-f]{64}$/.test(ref)) errors.push(`${file} image ${ref} is not pinned by digest`);
+      const repository = ref.split("@")[0]?.split(":")[0] ?? ref;
+      if ((licenses[repository] ?? "").trim() === "") errors.push(`pins.json image_licenses has no licence for compose image ${repository}`);
+    }
   }
   if (count === 0) errors.push("deploy/docker-compose.yml declares no image; the SBOM would be empty");
   return errors;
