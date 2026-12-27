@@ -42,12 +42,14 @@ gateway) or a loopback-bound operator port; the judge has **no egress at all**.
 |---|---|---|---|---|---|
 | `proxy` | built `deploy/proxy` (Caddy 2.11.7) | 80/443 | 0.3 / 256m | admin config probe | TLS 1.3, CSP/HSTS, CrowdSec bouncer + AppSec |
 | `crowdsec` | `crowdsecurity/crowdsec:v1.8.2` | no | 0.3 / 256m | LAPI status | LAPI + inline `crowdsecurity/appsec-virtual-patching` (collection) |
+| `crowdsec-init` | `crowdsecurity/crowdsec:v1.8.2` | no | 0.1 / 64m | one-shot (exit 0 required) | registers `caddy-bouncer` for `CROWDSEC_API_KEY` idempotently; `proxy` waits |
 | `step-ca` | `smallstep/step-ca:0.29.0` | no | 0.25 / 256m | `step ca health` | runtime-initialized CA, 24h leaf claims |
 | `step-ca-issuer` | `smallstep/step-ca:0.29.0` | no | 0.25 / 256m | loop service | issues/renews per-service leaf certs every 12h |
+| `pki-init` | `busybox:1.37.0` | no | 0.05 / 32m | one-shot (exit 0 required) | chowns fresh PKI, Garage, and wal-spool volumes before the rootless PKI and Garage start |
 | `garage` | `dxflrs/garage:v2.1.0` | no | 0.5 / 512m | `garage status` (exec, no shell) | S3 object store on 3900 (data + meta) |
-| `valkey` | `valkey/valkey:9.0.3` | no | 0.25 / 512m | `valkey-cli ping` | shared cache, `allkeys-lfu`, ACL file |
+| `valkey` | `valkey/valkey:9.0.3` (uid 10001, TLS 1.3) | no | 0.25 / 512m | `valkey-cli ping` | shared cache, `allkeys-lfu`, ACL file, mTLS clients |
 | `nats` | `nats:2.12.2-alpine` | no | 0.5 / 768m | `/healthz` | JetStream, 7 streams (`deploy/nats/streams.json`) |
-| `database` | built `deploy/postgres` (PostgreSQL 18.6 + WAL-G 3.0.10) | loopback 5432 | 1.0 / 1536m | `pg_isready` | 6 logical databases, continuous WAL archiving |
+| `database` | built `deploy/postgres` (PostgreSQL 18.6 + WAL-G 3.0.10) | loopback 5432 | 1.0 / 1536m | `pg_isready` | 6 logical databases, TLS 1.3, postgres-owned TLS key copy + SIGHUP refresh, continuous WAL archiving |
 | `db-bootstrap` | built `deploy/postgres`, profile `bootstrap` | no | 0.25 / 256m | one-shot | applies `roles.sql` + `migrate:up` per service |
 | `obs-guard` | `busybox:1.37.0` | no | 0.05 / 32m | one-shot (exit 0 required) | fail-loud `COMPOSE_PROFILES` guard |
 | `backup` | built `deploy/backup` (WAL-G + restic 0.18.0 + garage CLI) | no | 0.3 / 256m | marker/failure probe | Garage data+meta snapshot, WAL-G base backup |
@@ -125,10 +127,10 @@ Operator-provisioned inputs carried by Wave 7 (documented in `deploy/README.md` 
   `control` audit checkpoint signatures; key id `AUDIT_CHECKPOINT_SIGNING_KEY_ID` (`audit-cp-k1`).
 - `deploy/secrets/control.pgpass`: two libpq lines, one for `cms_control_app` and one for
   `cms_control_audit_writer`, because `control` opens both the app pool and the audit-writer pool.
-- Secret file modes: compose file secrets are bind-mounted at their host mode, so every file under
-  `deploy/secrets/` (including `garage.rpc` and `garage.admin`, which Garage and backup uid 999 read)
-  is 0644 with directories 0755; `.env` stays 0600. See `deploy/README.md` "Secret file permissions"
-  for the exact list.
+- Secret file modes: compose file secrets are bind-mounted at their host mode, so `scripts/dev-bootstrap.sh`
+  writes every file under `deploy/secrets/` (including `garage.rpc`/`garage.admin`, read by Garage uid 1001
+  and backup uid 999) as 0644 with directories 0755; `.env` stays 0600. The provisioner password is
+  `step_ca_provisioner_password` (underscore), matching compose and step-ca.
 - `deploy/.env`: generator keys `GENERATOR_COMMIT=local`, `GENERATOR_SEAL_KEY=` (exactly 32 raw bytes; 64-hex is rejected),
   `GENERATOR_MAX_CONCURRENT_JOBS=2`, `GENERATOR_MAX_CONCURRENT_PER_ORG=1`,
   `GENERATOR_MAX_LLM_CALLS_PER_ORG=100`, `GENERATOR_DB_MAX_CONNECTIONS=8`; optional
@@ -156,9 +158,15 @@ Operator-provisioned inputs carried by Wave 7 (documented in `deploy/README.md` 
 The observability-APM chain is end to end: `otel-collector-apm` -> `signoz-otel-collector:4317`
 -> ClickHouse exporters (`clickhousetraces`, `signozclickhousemetrics`, `clickhouselogsexporter`)
 against `signoz_traces`, `signoz_metrics`, `signoz_logs`; `signoz-schema-migrator` creates the
-tables before SigNoz and the collectors start; `signoz-retention` applies `retention.sql` and then
-verifies every table in `system.tables` and `SHOW CREATE TABLE` has the 14d/30d TTL. SigNoz itself
-reads ClickHouse through `SIGNOZ_TELEMETRYSTORE_CLICKHOUSE_DSN`.
+tables before SigNoz and the collectors start (ClickHouse runs with `cap_add: [CHOWN, SETGID, SETUID]`,
+tmpfs `/tmp`, `/etc/clickhouse-server/users.d`, `/var/log/clickhouse-server`, `pids: 2048`, and the
+cluster/keeper config `deploy/obs-apm/clickhouse-cluster.xml`). SigNoz keeps `read_only: true` with
+`working_dir: /tmp`, `entrypoint: ["/root/signoz", "server"]` and a 32 MiB `/tmp` tmpfs so
+`queries.active` is writable. `signoz-retention` applies plain `ALTER TABLE` statements in
+`retention.sql` for `signoz_logs.logs_v2`, `signoz_traces.signoz_index_v3` (14d),
+`signoz_metrics.samples_v4`, `signoz_metrics.time_series_v4` (30d) and verifies those four tables in
+`system.tables` and `SHOW CREATE TABLE`. SigNoz reads ClickHouse through
+`SIGNOZ_TELEMETRYSTORE_CLICKHOUSE_DSN`.
 
 The retired stack's `api`, `objects` (SeaweedFS), `schema`, `prometheus`, `node-exporter`, age-based
 backup scripts, `stack.template.yml`, and `host.env.example` are no longer part of the deployment.

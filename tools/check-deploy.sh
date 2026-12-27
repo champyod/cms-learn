@@ -112,6 +112,7 @@ compose_with_dev --profile obs-lean config -q || fail "dev overlay config is inv
 # ── 3. static contract assertions over the rendered configs and the deploy tree ─────────────────
 python3 - "$work/base-config.json" "$work/config.json" "$deploy" "$repo" <<'PY'
 import json
+import ipaddress
 import re
 import sys
 from pathlib import Path
@@ -331,8 +332,8 @@ for name in apm_services:
         fail(f"obs-apm service {name} is missing from docker-compose.apm.yml")
 
 required_services = [
-    "proxy", "crowdsec", "step-ca", "step-ca-issuer", "garage", "garage-tls", "valkey", "nats",
-    "stack-init", "database", "db-bootstrap", "obs-guard", "pki-init", "backup", "llm-egress-proxy",
+    "proxy", "crowdsec", "crowdsec-init", "step-ca", "step-ca-issuer", "garage", "garage-tls", "valkey", "nats",
+    "stack-init-garage", "stack-init-nats", "database", "db-bootstrap", "obs-guard", "pki-init", "backup", "llm-egress-proxy",
     "gateway", "auth", "control", "bank", "classroom", "submission",
     "judge-broker", "judge-runner", "generator",
     "otel-collector-lean", "victoriametrics", "victorialogs", "victoriatraces", "grafana",
@@ -393,9 +394,10 @@ note("every image is digest-pinned or built from a digest-pinned base; zero dock
 ALLOWED_CAPS = {
     "judge-runner": {"SYS_ADMIN", "SYS_CHROOT", "SETUID", "SETGID", "CHOWN", "DAC_OVERRIDE", "FOWNER", "SETFCAP"},
     "valkey": {"SETUID", "SETGID", "CHOWN"},
-    "pki-init": {"CHOWN"},
+    "pki-init": {"CHOWN", "DAC_OVERRIDE", "FOWNER"},
     "clickhouse": {"CHOWN", "SETGID", "SETUID"},
     "step-ca": {"NET_BIND_SERVICE"},
+    "database": {"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"},
 }
 
 for name, svc in services.items():
@@ -426,6 +428,9 @@ for name, svc in services.items():
         if name == "control":
             if not {"uid=10001", "gid=10001", "mode=0750"}.issubset(set(run_options)):
                 fail("control tmpfs /run/cmslearn is not owned by 10001:10001 with mode 0750")
+        elif name == "database":
+            if "mode=0755" not in run_options:
+                fail("database tmpfs /run/cmslearn is not mode 0755 for the root-owned TLS copy")
         else:
             mode = next((part.split("=", 1)[1] for part in run_options if part.startswith("mode=")), "")
             if mode not in ("1777", "0o1777"):
@@ -438,6 +443,10 @@ for name, message in [
 ]:
     if "/tmp" not in tmpfs_options(services[name]):
         fail(message)
+if "/uploads" not in tmpfs_options(services["gateway"]):
+    fail("gateway has no writable /uploads tmpfs for Drogon uploads")
+if "/tmp" not in tmpfs_options(services["gateway"]):
+    fail("gateway has no writable /tmp tmpfs")
 
 # Postgres memory limit alignment (ADR 0091/0092)
 if memory_bytes("database") < 2048 * 1024 * 1024:
@@ -578,6 +587,23 @@ if "internal" in networks:
 for net_name in ("app-net", "data-net", "garage-net", "judge-net", "llm-link", "obs-net"):
     if (networks.get(net_name) or {}).get("internal") is not True:
         fail(f"network {net_name} is not marked internal: true")
+subnets = {}
+for net_name in ("edge", "app-net", "data-net", "garage-net", "judge-net", "llm-link", "obs-net", "egress"):
+    net = networks.get(net_name)
+    if not net:
+        fail(f"network {net_name} is missing from docker-compose.yml")
+    configs = (net.get("ipam") or {}).get("config") or []
+    subnet = str(configs[0].get("subnet", "")) if configs else ""
+    if not subnet:
+        fail(f"network {net_name} does not pin an explicit ipam subnet")
+    subnets[net_name] = subnet
+if subnets["edge"] != "172.28.0.0/24":
+    fail("edge network subnet must be 172.28.0.0/24 for the pinned proxy address")
+segments = list(subnets.items())
+for index, (net_name, subnet) in enumerate(segments):
+    for other_name, other_subnet in segments[index + 1:]:
+        if ipaddress.ip_network(subnet, strict=False).overlaps(ipaddress.ip_network(other_subnet, strict=False)):
+            fail(f"network {net_name} subnet overlaps {other_name}")
 if set((services["gateway"].get("networks") or {}).keys()) != {"edge", "app-net"}:
     fail("gateway must sit strictly on edge and app-net")
 if set((services["database"].get("networks") or {}).keys()) != {"data-net"}:
@@ -694,12 +720,13 @@ for needle, message in [
     ("chown -R 1000:1000 /pki/step-ca-data /pki/step-ca-root", "pki-init does not give step-ca its volumes (1000:1000)"),
     ("chown -R 10001:10001 /pki/certs/*", "pki-init does not chown the step-ca-cert volumes to 10001:10001"),
     ("chown -R 1001:1001 /pki/garage-data /pki/garage-meta /pki/garage-snapshots", "pki-init does not chown the Garage volumes to 1001:1001"),
+    ("chown -R 999:999 /pki/wal-spool", "pki-init does not chown the wal-spool volume to postgres 999:999"),
 ]:
     if needle not in pki_cmd:
         fail(message)
 pki_sources = {v.get("source") for v in (pki_init.get("volumes") or []) if isinstance(v, dict)}
 required_pki_volumes = {
-    "step-ca-data", "step-ca-root", "garage-data", "garage-meta", "garage-snapshots",
+    "step-ca-data", "step-ca-root", "garage-data", "garage-meta", "garage-snapshots", "wal-spool",
     "step-ca-cert-gateway", "step-ca-cert-auth", "step-ca-cert-control", "step-ca-cert-bank",
     "step-ca-cert-classroom", "step-ca-cert-submission", "step-ca-cert-judge",
     "step-ca-cert-generator", "step-ca-cert-database", "step-ca-cert-nats",
@@ -719,6 +746,15 @@ for name in ("database", "nats", "backup"):
         fail(f"{name} does not join group 10001 for the 0640 TLS key")
 if str(services["valkey"].get("user", "")) != "10001:10001":
     fail("valkey must run as uid 10001 to read the 0640 TLS key")
+db_entry = " ".join(str(p) for p in ((services["database"].get("entrypoint") or []) + (services["database"].get("command") or [])))
+if "install -o postgres -g postgres -m 0600 /var/lib/cms-learn/tls/current/tls.key /run/cmslearn/tls/tls.key" not in db_entry:
+    fail("database does not copy its TLS key as postgres 0600 into /run/cmslearn/tls")
+if "ssl_key_file=/run/cmslearn/tls/tls.key" not in db_entry:
+    fail("database does not point ssl_key_file at the postgres-owned copy")
+if "exec /usr/local/bin/docker-entrypoint.sh" not in db_entry:
+    fail("database entrypoint does not exec the official postgres entrypoint")
+if "kill -HUP 1" not in db_entry:
+    fail("database TLS copy has no reload loop to survive 12h certificate renewal")
 for image_file, message in [
     ("garage-tls/Dockerfile", "garage-tls image does not run as uid 10001 for the 0640 TLS key"),
     ("stack-init/Dockerfile", "stack-init image does not run as uid 10001 for the 0640 TLS key"),
@@ -749,6 +785,16 @@ if "crowdsecurity/crs" in appsec_config:
 appsec_yaml = read("crowdsec/appsec.yaml")
 if "listen_addr: 0.0.0.0:7422" not in appsec_yaml or "appsec_config: cms-learn/inband" not in appsec_yaml:
     fail("crowdsec/appsec.yaml does not wire the inline AppSec listener on 7422")
+crowdsec_init = services["crowdsec-init"]
+if crowdsec_init.get("restart") not in ("no", False):
+    fail("crowdsec-init must be a one-shot container (restart: no)")
+crowdsec_init_cmd = " ".join(str(p) for p in ((crowdsec_init.get("entrypoint") or []) + (crowdsec_init.get("command") or [])))
+if "cscli bouncers add caddy-bouncer -k" not in crowdsec_init_cmd:
+    fail("crowdsec-init does not register the Caddy bouncer")
+if not str((crowdsec_init.get("environment") or {}).get("CROWDSEC_API_KEY", "")).strip():
+    fail("crowdsec-init does not receive CROWDSEC_API_KEY")
+if ((services["proxy"].get("depends_on") or {}).get("crowdsec-init") or {}).get("condition") != "service_completed_successfully":
+    fail("proxy does not wait for crowdsec-init")
 
 caddy = read("Caddyfile")
 if "private_ranges" in caddy or "trusted_proxies" in caddy:
@@ -902,9 +948,24 @@ for name in ("gateway", "auth", "control", "bank", "classroom", "submission", "j
     if env.get("CMS_VALKEY_URL") != "rediss://valkey:6379":
         fail(f"{name} does not use rediss://valkey:6379")
 
-stack_init = services["stack-init"]
-if stack_init.get("restart") not in ("no", False):
-    fail("stack-init must be a one-shot container (restart: no)")
+stack_garage = services["stack-init-garage"]
+stack_nats = services["stack-init-nats"]
+for name, svc in (("stack-init-garage", stack_garage), ("stack-init-nats", stack_nats)):
+    if svc.get("restart") not in ("no", False):
+        fail(f"{name} must be a one-shot container (restart: no)")
+if stack_garage.get("network_mode") != "service:garage":
+    fail("stack-init-garage must share garage's network namespace for the garage CLI")
+if str((stack_garage.get("environment") or {}).get("STACK_INIT_PHASE", "")) != "garage":
+    fail("stack-init-garage does not select the garage phase")
+if str((stack_nats.get("environment") or {}).get("STACK_INIT_PHASE", "")) != "nats":
+    fail("stack-init-nats does not select the nats phase")
+if "step-ca-cert-stack-init" not in {v.get("source") for v in (stack_nats.get("volumes") or []) if isinstance(v, dict)}:
+    fail("stack-init-nats does not mount the stack-init leaf certificate")
+for name in ("backup", "auth", "control", "bank", "classroom", "submission", "judge-broker", "generator"):
+    deps = services[name].get("depends_on") or {}
+    for target in ("stack-init-garage", "stack-init-nats"):
+        if (deps.get(target) or {}).get("condition") != "service_completed_successfully":
+            fail(f"{name} does not wait for {target}")
 stack_init_sh = read("stack-init/init.sh")
 for needle in ("wal-g", "submissions", "walg-writer", "bank-rw", "submission-rw", "judge-ro", "generator-rw", "nats_bootstrap.py"):
     if needle not in stack_init_sh:

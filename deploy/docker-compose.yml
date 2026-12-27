@@ -115,6 +115,7 @@ services:
           pids: 256
     depends_on:
       crowdsec: { condition: service_healthy }
+      crowdsec-init: { condition: service_completed_successfully }
       gateway: { condition: service_healthy }
       step-ca: { condition: service_healthy }
       <<: *guard-dep
@@ -153,6 +154,41 @@ services:
           memory: 256m
           pids: 128
     depends_on:
+      <<: *guard-dep
+
+  crowdsec-init:
+    <<: *hardening
+    restart: "no"
+    image: crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        if cscli bouncers list -o raw 2>/dev/null | grep -q caddy-bouncer; then
+        echo "crowdsec-init: caddy-bouncer exists"; exit 0; fi;
+        for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        if cscli bouncers add caddy-bouncer -k "$$CROWDSEC_API_KEY" >/dev/null 2>&1; then
+        echo "crowdsec-init: registered caddy-bouncer"; exit 0; fi;
+        if cscli bouncers list -o raw 2>/dev/null | grep -q caddy-bouncer; then
+        echo "crowdsec-init: caddy-bouncer exists"; exit 0; fi;
+        sleep 1;
+        done;
+        echo "crowdsec-init FAILED: could not register caddy-bouncer" >&2; exit 1
+    environment:
+      CROWDSEC_API_KEY: ${CROWDSEC_API_KEY:?set CROWDSEC_API_KEY in .env}
+    volumes:
+      - crowdsec-etc:/etc/crowdsec
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size:32m,mode=1777
+    networks: [edge]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.1"
+          memory: 64m
+          pids: 32
+    depends_on:
+      crowdsec: { condition: service_healthy }
       <<: *guard-dep
 
   step-ca:
@@ -375,33 +411,27 @@ services:
       step-ca-issuer: { condition: service_healthy }
       <<: *guard-dep
 
-  stack-init:
+  stack-init-garage:
     <<: *hardening
     restart: "no"
     build:
       context: .
       dockerfile: stack-init/Dockerfile
+    network_mode: "service:garage"
     environment:
+      STACK_INIT_PHASE: garage
       GARAGE_CONFIG: /etc/garage/garage.toml
       GARAGE_BUCKET: ${GARAGE_BUCKET:-cms-learn}
-      STREAMS_FILE: /etc/cms-learn/nats/streams.json
       GARAGE_KEYS_DIR: /run/secrets/s3_keys
-      CMS_NATS_URL: tls://nats:4222
-      CMS_MTLS_CERT_FILE: /var/lib/cms-learn/tls/current/tls.crt
-      CMS_MTLS_KEY_FILE: /var/lib/cms-learn/tls/current/tls.key
-      CMS_MTLS_CA_FILE: /var/lib/cms-learn/tls/current/ca.crt
     volumes:
       - ./garage/garage.toml:/etc/garage/garage.toml:ro
-      - ./nats/streams.json:/etc/cms-learn/nats/streams.json:ro
       - ./secrets/s3_keys:/run/secrets/s3_keys:ro
-      - step-ca-cert-stack-init:/var/lib/cms-learn/tls:ro
     secrets:
       - garage_rpc_secret
       - garage_admin_token
     tmpfs:
       - /run/garage-secrets:rw,noexec,nosuid,nodev,size=4m,mode=1777
       - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777
-    networks: [data-net, garage-net]
     deploy:
       resources:
         limits:
@@ -410,6 +440,34 @@ services:
           pids: 64
     depends_on:
       garage: { condition: service_healthy }
+      <<: *guard-dep
+
+  stack-init-nats:
+    <<: *hardening
+    restart: "no"
+    build:
+      context: .
+      dockerfile: stack-init/Dockerfile
+    environment:
+      STACK_INIT_PHASE: nats
+      STREAMS_FILE: /etc/cms-learn/nats/streams.json
+      CMS_NATS_URL: tls://nats:4222
+      CMS_MTLS_CERT_FILE: /var/lib/cms-learn/tls/current/tls.crt
+      CMS_MTLS_KEY_FILE: /var/lib/cms-learn/tls/current/tls.key
+      CMS_MTLS_CA_FILE: /var/lib/cms-learn/tls/current/ca.crt
+    volumes:
+      - ./nats/streams.json:/etc/cms-learn/nats/streams.json:ro
+      - step-ca-cert-stack-init:/var/lib/cms-learn/tls:ro
+    tmpfs:
+      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    networks: [data-net]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 192m
+          pids: 64
+    depends_on:
       nats: { condition: service_healthy }
       step-ca-issuer: { condition: service_healthy }
       <<: *guard-dep
@@ -419,8 +477,39 @@ services:
     build:
       context: .
       dockerfile: postgres/Dockerfile
+    user: "0:0"
     group_add: ["10001"]
-    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
+    command:
+      - postgres
+      - -c
+      - config_file=/etc/postgresql/postgresql.conf
+      - -c
+      - ssl_cert_file=/run/cmslearn/tls/tls.crt
+      - -c
+      - ssl_key_file=/run/cmslearn/tls/tls.key
+      - -c
+      - ssl_ca_file=/run/cmslearn/tls/ca.crt
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - >-
+        install -d -o postgres -g postgres -m 0755 /run/cmslearn/tls &&
+        install -o postgres -g postgres -m 0600 /var/lib/cms-learn/tls/current/tls.key /run/cmslearn/tls/tls.key &&
+        install -o postgres -g postgres -m 0644 /var/lib/cms-learn/tls/current/tls.crt /run/cmslearn/tls/tls.crt &&
+        install -o postgres -g postgres -m 0644 /var/lib/cms-learn/tls/current/ca.crt /run/cmslearn/tls/ca.crt &&
+        ( while sleep 300; do
+        if ! cmp -s /run/cmslearn/tls/tls.key /var/lib/cms-learn/tls/current/tls.key ||
+        ! cmp -s /run/cmslearn/tls/tls.crt /var/lib/cms-learn/tls/current/tls.crt; then
+        install -o postgres -g postgres -m 0600 /var/lib/cms-learn/tls/current/tls.key /run/cmslearn/tls/tls.key.next &&
+        install -o postgres -g postgres -m 0644 /var/lib/cms-learn/tls/current/tls.crt /run/cmslearn/tls/tls.crt.next &&
+        install -o postgres -g postgres -m 0644 /var/lib/cms-learn/tls/current/ca.crt /run/cmslearn/tls/ca.crt.next &&
+        mv -f /run/cmslearn/tls/tls.key.next /run/cmslearn/tls/tls.key &&
+        mv -f /run/cmslearn/tls/tls.crt.next /run/cmslearn/tls/tls.crt &&
+        mv -f /run/cmslearn/tls/ca.crt.next /run/cmslearn/tls/ca.crt &&
+        kill -HUP 1;
+        fi; done ) &
+        exec /usr/local/bin/docker-entrypoint.sh "$$@"
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-cmslearn}
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
@@ -439,6 +528,7 @@ services:
     secrets:
       - walg_pg_public_key
     tmpfs:
+      - /run/cmslearn:rw,noexec,nosuid,nodev,size=8m,mode=0755
       - /var/run/postgresql:rw,noexec,nosuid,nodev,size=32m,mode=1777
     ports:
       - "127.0.0.1:5432:5432"
@@ -528,8 +618,8 @@ services:
     command:
       - /bin/sh
       - -c
-      - "chown -R 1000:1000 /pki/step-ca-data /pki/step-ca-root && chown -R 10001:10001 /pki/certs/* && chown -R 1001:1001 /pki/garage-data /pki/garage-meta /pki/garage-snapshots"
-    cap_add: [CHOWN]
+      - "chown -R 1000:1000 /pki/step-ca-data /pki/step-ca-root && chown -R 10001:10001 /pki/certs/* && chown -R 1001:1001 /pki/garage-data /pki/garage-meta /pki/garage-snapshots && chown -R 999:999 /pki/wal-spool"
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
     volumes:
       - step-ca-data:/pki/step-ca-data
       - step-ca-root:/pki/step-ca-root
@@ -550,6 +640,7 @@ services:
       - garage-data:/pki/garage-data
       - garage-meta:/pki/garage-meta
       - garage-snapshots:/pki/garage-snapshots
+      - wal-spool:/pki/wal-spool
     networks: [app-net]
     deploy:
       resources:
@@ -783,7 +874,8 @@ services:
       garage: { condition: service_healthy }
       garage-tls: { condition: service_healthy }
       step-ca-issuer: { condition: service_healthy }
-      stack-init: { condition: service_completed_successfully }
+      stack-init-garage: { condition: service_completed_successfully }
+      stack-init-nats: { condition: service_completed_successfully }
       <<: *guard-dep
 
   llm-egress-proxy:
@@ -838,6 +930,8 @@ services:
       - step-ca-cert-gateway:/var/lib/cms-learn/tls:ro
     tmpfs:
       - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777
+      - /uploads:rw,noexec,nosuid,nodev,size=32m,mode=1777
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
     expose: ["8080"]
     networks: [edge, app-net]
     healthcheck:
@@ -896,7 +990,8 @@ services:
       valkey: { condition: service_healthy }
       nats: { condition: service_healthy }
       step-ca-issuer: { condition: service_healthy }
-      stack-init: { condition: service_completed_successfully }
+      stack-init-garage: { condition: service_completed_successfully }
+      stack-init-nats: { condition: service_completed_successfully }
       <<: *guard-dep
 
   control:
@@ -944,7 +1039,8 @@ services:
       valkey: { condition: service_healthy }
       nats: { condition: service_healthy }
       step-ca-issuer: { condition: service_healthy }
-      stack-init: { condition: service_completed_successfully }
+      stack-init-garage: { condition: service_completed_successfully }
+      stack-init-nats: { condition: service_completed_successfully }
       auth: { condition: service_healthy }
       <<: *guard-dep
 
@@ -988,7 +1084,8 @@ services:
       garage-tls: { condition: service_healthy }
       nats: { condition: service_healthy }
       step-ca-issuer: { condition: service_healthy }
-      stack-init: { condition: service_completed_successfully }
+      stack-init-garage: { condition: service_completed_successfully }
+      stack-init-nats: { condition: service_completed_successfully }
       auth: { condition: service_healthy }
       <<: *guard-dep
 
@@ -1034,7 +1131,8 @@ services:
       nats: { condition: service_healthy }
       submission: { condition: service_healthy }
       step-ca-issuer: { condition: service_healthy }
-      stack-init: { condition: service_completed_successfully }
+      stack-init-garage: { condition: service_completed_successfully }
+      stack-init-nats: { condition: service_completed_successfully }
       auth: { condition: service_healthy }
       <<: *guard-dep
 
@@ -1082,7 +1180,8 @@ services:
       garage-tls: { condition: service_healthy }
       auth: { condition: service_healthy }
       step-ca-issuer: { condition: service_healthy }
-      stack-init: { condition: service_completed_successfully }
+      stack-init-garage: { condition: service_completed_successfully }
+      stack-init-nats: { condition: service_completed_successfully }
       <<: *guard-dep
 
   judge-broker:
@@ -1133,7 +1232,8 @@ services:
       nats: { condition: service_healthy }
       garage-tls: { condition: service_healthy }
       step-ca-issuer: { condition: service_healthy }
-      stack-init: { condition: service_completed_successfully }
+      stack-init-garage: { condition: service_completed_successfully }
+      stack-init-nats: { condition: service_completed_successfully }
       <<: *guard-dep
 
   judge-runner:
@@ -1254,7 +1354,8 @@ services:
       bank: { condition: service_healthy }
       control: { condition: service_healthy }
       step-ca-issuer: { condition: service_healthy }
-      stack-init: { condition: service_completed_successfully }
+      stack-init-garage: { condition: service_completed_successfully }
+      stack-init-nats: { condition: service_completed_successfully }
       <<: *guard-dep
 
 volumes:
@@ -1300,14 +1401,35 @@ networks:
         - subnet: 172.28.0.0/24
   app-net:
     internal: true
+    ipam:
+      config:
+        - subnet: 172.29.0.0/24
   data-net:
     internal: true
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
   garage-net:
     internal: true
+    ipam:
+      config:
+        - subnet: 172.31.0.0/24
   judge-net:
     internal: true
+    ipam:
+      config:
+        - subnet: 172.32.0.0/24
   llm-link:
     internal: true
+    ipam:
+      config:
+        - subnet: 172.33.0.0/24
   obs-net:
     internal: true
+    ipam:
+      config:
+        - subnet: 172.34.0.0/24
   egress:
+    ipam:
+      config:
+        - subnet: 172.35.0.0/24

@@ -7,6 +7,7 @@ GARAGE_CONFIG="${GARAGE_CONFIG:-/etc/garage/garage.toml}"
 GARAGE_BUCKET="${GARAGE_BUCKET:-cms-learn}"
 STREAMS_FILE="${STREAMS_FILE:-/etc/cms-learn/nats/streams.json}"
 KEYS_DIR="${GARAGE_KEYS_DIR:-/run/secrets/s3_keys}"
+PHASE="${STACK_INIT_PHASE:-all}"
 
 log() {
   printf '%s stack-init: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"
@@ -80,32 +81,36 @@ grant_bucket() {
   log "granted ${key_name} on bucket ${bucket} ($*)"
 }
 
-# Copy bind-mounted garage secrets into a private 0600 directory when readable.
-if [ -r /run/secrets/garage_rpc_secret ] && [ -r /run/secrets/garage_admin_token ]; then
-  install -m 600 /run/secrets/garage_rpc_secret /run/garage-secrets/rpc_secret
-  install -m 600 /run/secrets/garage_admin_token /run/garage-secrets/admin_token
+if [ "$PHASE" = "garage" ] || [ "$PHASE" = "all" ]; then
+  # Copy bind-mounted garage secrets into a private 0600 directory when readable.
+  if [ -r /run/secrets/garage_rpc_secret ] && [ -r /run/secrets/garage_admin_token ]; then
+    install -m 600 /run/secrets/garage_rpc_secret /run/garage-secrets/rpc_secret
+    install -m 600 /run/secrets/garage_admin_token /run/garage-secrets/admin_token
+  fi
+
+  wait_garage
+  ensure_layout
+
+  for bucket in "$GARAGE_BUCKET" submissions wal-g; do
+    ensure_bucket "$bucket"
+  done
+
+  for key_name in walg-writer bank-rw submission-rw judge-ro generator-rw; do
+    ensure_key_import "$key_name"
+  done
+
+  # Strict per-bucket least-privilege isolation (ADR 0086, ADR 0087):
+  # WAL-G bucket is accessible solely to walg-writer; judge-ro is read-only on task/source buckets.
+  grant_bucket wal-g walg-writer --read --write --owner
+  grant_bucket "$GARAGE_BUCKET" bank-rw --read --write --owner
+  grant_bucket submissions submission-rw --read --write --owner
+  grant_bucket "$GARAGE_BUCKET" judge-ro --read
+  grant_bucket submissions judge-ro --read
+  grant_bucket "$GARAGE_BUCKET" generator-rw --read --write
 fi
 
-wait_garage
-ensure_layout
-
-for bucket in "$GARAGE_BUCKET" submissions wal-g; do
-  ensure_bucket "$bucket"
-done
-
-for key_name in walg-writer bank-rw submission-rw judge-ro generator-rw; do
-  ensure_key_import "$key_name"
-done
-
-# Strict per-bucket least-privilege isolation (ADR 0086, ADR 0087):
-# WAL-G bucket is accessible solely to walg-writer; judge-ro is read-only on task/source buckets.
-grant_bucket wal-g walg-writer --read --write --owner
-grant_bucket "$GARAGE_BUCKET" bank-rw --read --write --owner
-grant_bucket submissions submission-rw --read --write --owner
-grant_bucket "$GARAGE_BUCKET" judge-ro --read
-grant_bucket submissions judge-ro --read
-grant_bucket "$GARAGE_BUCKET" generator-rw --read --write
-
-# Bootstrap NATS JetStream streams and DLQ advisory consumer over TLS.
-python3 /usr/local/bin/nats_bootstrap.py --streams "$STREAMS_FILE"
+if [ "$PHASE" = "nats" ] || [ "$PHASE" = "all" ]; then
+  # Bootstrap NATS JetStream streams and DLQ advisory consumer over TLS.
+  python3 /usr/local/bin/nats_bootstrap.py --streams "$STREAMS_FILE"
+fi
 log "stack-init complete"

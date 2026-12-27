@@ -1094,7 +1094,7 @@ export const DEPLOY_GATE: Gate = {
     },
     {
       name: "w17-control-missing-auth-dependency",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      step-ca-issuer: { condition: service_healthy }\n      stack-init: { condition: service_completed_successfully }\n      auth: { condition: service_healthy }\n      <<: *guard-dep\n\n  bank:\n", replace: "      step-ca-issuer: { condition: service_healthy }\n      stack-init: { condition: service_completed_successfully }\n      <<: *guard-dep\n\n  bank:\n" }],
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      step-ca-issuer: { condition: service_healthy }\n      stack-init-garage: { condition: service_completed_successfully }\n      stack-init-nats: { condition: service_completed_successfully }\n      auth: { condition: service_healthy }\n      <<: *guard-dep\n\n  bank:\n", replace: "      step-ca-issuer: { condition: service_healthy }\n      stack-init-garage: { condition: service_completed_successfully }\n      stack-init-nats: { condition: service_completed_successfully }\n      <<: *guard-dep\n\n  bank:\n" }],
       expect: red("control does not depend on auth healthy"),
     },
     {
@@ -1264,6 +1264,66 @@ export const DEPLOY_GATE: Gate = {
       name: "signoz-missing-tmpfs",
       plant: [{ kind: "patch", path: "deploy/docker-compose.apm.yml", find: "      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777\n", replace: "" }],
       expect: red("signoz has no writable /tmp tmpfs for queries.active"),
+    },
+    {
+      name: "pki-init-missing-dac-override",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]\n", replace: "    cap_add: [CHOWN, FOWNER]\n" }],
+      expect: red("pki-init does not add back the capability its job needs: DAC_OVERRIDE"),
+    },
+    {
+      name: "database-tls-key-not-copied",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - ssl_key_file=/run/cmslearn/tls/tls.key\n", replace: "      - ssl_key_file=/var/lib/cms-learn/tls/current/tls.key\n" }],
+      expect: red("database does not point ssl_key_file at the postgres-owned copy"),
+    },
+    {
+      name: "database-tls-copy-no-reload",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "        kill -HUP 1;\n", replace: "        true;\n" }],
+      expect: red("database TLS copy has no reload loop to survive 12h certificate renewal"),
+    },
+    {
+      name: "network-subnet-overlap",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "        - subnet: 172.31.0.0/24\n", replace: "        - subnet: 172.29.0.0/24\n" }],
+      expect: red("network app-net subnet overlaps garage-net"),
+    },
+    {
+      name: "network-subnet-missing",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "  egress:\n    ipam:\n      config:\n        - subnet: 172.35.0.0/24\n", replace: "  egress:\n" }],
+      expect: red("network egress does not pin an explicit ipam subnet"),
+    },
+    {
+      name: "pki-init-skips-wal-spool",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "chown -R 999:999 /pki/wal-spool", replace: "chown -R 0:0 /pki/wal-spool" }],
+      expect: red("pki-init does not chown the wal-spool volume to postgres 999:999"),
+    },
+    {
+      name: "gateway-missing-uploads-tmpfs",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - /uploads:rw,noexec,nosuid,nodev,size=32m,mode=1777\n", replace: "" }],
+      expect: red("gateway has no writable /uploads tmpfs for Drogon uploads"),
+    },
+    {
+      name: "stack-init-garage-wrong-network",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '    network_mode: "service:garage"\n', replace: "" }],
+      expect: red("stack-init-garage must share garage's network namespace for the garage CLI"),
+    },
+    {
+      name: "stack-init-nats-missing-cert",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - step-ca-cert-stack-init:/var/lib/cms-learn/tls:ro\n", replace: "" }],
+      expect: red("stack-init-nats does not mount the stack-init leaf certificate"),
+    },
+    {
+      name: "crowdsec-init-missing-bouncer",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: 'cscli bouncers add caddy-bouncer -k "$$CROWDSEC_API_KEY"', replace: 'cscli bouncers add other-bouncer -k "$$CROWDSEC_API_KEY"' }],
+      expect: red("crowdsec-init does not register the Caddy bouncer"),
+    },
+    {
+      name: "proxy-does-not-wait-for-crowdsec-init",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      crowdsec-init: { condition: service_completed_successfully }\n", replace: "" }],
+      expect: red("proxy does not wait for crowdsec-init"),
+    },
+    {
+      name: "database-missing-setgid",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]\n", replace: "    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID]\n" }],
+      expect: red("database does not add back the capability its job needs: SETGID"),
     },
   ],
 };

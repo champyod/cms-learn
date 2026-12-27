@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 
-def read_crlf_line(sock: ssl.SSLSocket, buf: bytearray) -> bytes:
+def read_crlf_line(sock: socket.socket | ssl.SSLSocket, buf: bytearray) -> bytes:
     while b"\r\n" not in buf:
         chunk = sock.recv(4096)
         if not chunk:
@@ -52,12 +52,15 @@ class NatsTlsClient:
         ctx = ssl.create_default_context(ssl.Purpose.SERVER_AUTH, cafile=ca_file)
         ctx.minimum_version = ssl.TLSVersion.TLSv1_3
         ctx.load_cert_chain(certfile=cert_file, keyfile=key_file)
-        raw = socket.create_connection((self.host, self.port), timeout=15.0)
-        self.sock = ctx.wrap_socket(raw, server_hostname=self.host)
         self.buf = bytearray()
-        info_line = read_crlf_line(self.sock, self.buf)
+        # nats.conf has no handshake_first: the server sends plaintext INFO before the TLS handshake.
+        raw = socket.create_connection((self.host, self.port), timeout=15.0)
+        raw.settimeout(15.0)
+        info_line = read_crlf_line(raw, self.buf)
         if not info_line.startswith(b"INFO "):
+            raw.close()
             raise RuntimeError(f"expected NATS INFO, got {info_line!r}")
+        self.sock = ctx.wrap_socket(raw, server_hostname=self.host)
         connect_opts: dict[str, object] = {
             "verbose": False,
             "pedantic": False,
