@@ -115,6 +115,8 @@
     "@types/node": "^26.6.6",
     "ajv": "^8.17.1",
     "daisyui": "5.7.50",
+    "react": "19",
+    "react-dom": "19",
     "tailwindcss": "4.3.3"
   }
 }
