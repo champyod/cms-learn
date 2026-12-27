@@ -56,6 +56,9 @@ services:
     <<: *hardening
     profiles: ["obs-apm"]
     image: signoz/signoz:v0.144.0@sha256:8890bd16bae9c6819fe5f15a6c4737da65f2aea514af40b1b27ca02232caa7fc
+    # The binary writes queries.active in its cwd; /root is read-only, so run from the /tmp tmpfs.
+    working_dir: /tmp
+    entrypoint: ["/root/signoz", "server"]
     environment:
       SIGNOZ_TELEMETRYSTORE_PROVIDER: clickhouse
       SIGNOZ_TELEMETRYSTORE_CLICKHOUSE_DSN: tcp://signoz:${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in .env}@clickhouse:9000
@@ -64,6 +67,8 @@ services:
       - signoz-data:/var/lib/signoz
     ports:
       - "127.0.0.1:3301:8080"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
     networks: [obs-net]
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/api/v1/health | grep -qi ok"]
@@ -108,15 +113,21 @@ services:
     <<: *hardening
     profiles: ["obs-apm"]
     image: clickhouse/clickhouse-server:25.8@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
+    cap_add: [CHOWN, SETGID, SETUID]
     environment:
       CLICKHOUSE_DB: signoz
       CLICKHOUSE_USER: signoz
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in .env}
     volumes:
       - clickhouse-data:/var/lib/clickhouse
+      - ./obs-apm/clickhouse-cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
     secrets:
       - clickhouse_password
     expose: ["8123", "9000"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+      - /etc/clickhouse-server/users.d:rw,noexec,nosuid,nodev,size=4m,mode=0755
+      - /var/log/clickhouse-server:rw,noexec,nosuid,nodev,size=16m,mode=0755
     networks: [obs-net]
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8123/ping | grep -q Ok"]
@@ -129,7 +140,7 @@ services:
         limits:
           cpus: "2.0"
           memory: 4096m
-          pids: 512
+          pids: 2048
     depends_on:
       <<: *guard-dep
 

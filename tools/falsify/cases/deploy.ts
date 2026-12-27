@@ -71,8 +71,8 @@ export const DEPLOY_GATE: Gate = {
         {
           kind: "patch",
           path: "deploy/obs-apm/retention.sql",
-          find: "ALTER TABLE IF EXISTS signoz_logs.logs_v2\n  MODIFY TTL toDateTime(toUInt64(timestamp) / 1000000000) + INTERVAL 14 DAY;",
-          replace: "ALTER TABLE IF EXISTS signoz_logs.logs_v2\n  MODIFY TTL toDateTime(toUInt64(timestamp) / 1000000000) + INTERVAL 30 DAY;",
+          find: "ALTER TABLE signoz_logs.logs_v2\n  MODIFY TTL toDateTime(toUInt64(timestamp) / 1000000000) + INTERVAL 14 DAY;",
+          replace: "ALTER TABLE signoz_logs.logs_v2\n  MODIFY TTL toDateTime(toUInt64(timestamp) / 1000000000) + INTERVAL 30 DAY;",
         },
       ],
       expect: red("obs-apm retention.sql does not enforce 14d logs (signoz_logs.logs_v2)"),
@@ -672,9 +672,9 @@ export const DEPLOY_GATE: Gate = {
     },
     // ADR 0086 updated: judge-runner must NOT use cgroup: host or seccomp:unconfined.
     {
-      name: "judge-cgroup-not-host",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '    command: ["--mode", "nats", "--role", "runner"]\n', replace: '    cgroup: host\n    command: ["--mode", "nats", "--role", "runner"]\n' }],
-      expect: red("judge-runner must not set cgroup: host"),
+      name: "judge-runner-missing-cgroup-host",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "    # cgroup: host lets the read-only rootfs bind the delegated subtree without an EROFS mountpoint.\n    cgroup: host\n", replace: "    # cgroup: host lets the read-only rootfs bind the delegated subtree without an EROFS mountpoint.\n" }],
+      expect: red("judge-runner must set cgroup: host for the read-only cgroup bind mount"),
     },
     {
       name: "judge-seccomp-not-unconfined",
@@ -1183,6 +1183,87 @@ export const DEPLOY_GATE: Gate = {
       name: "crowdsec-appsec-config-missing-base-rules",
       plant: [{ kind: "patch", path: "deploy/crowdsec/appsec-config.yaml", find: "  - crowdsecurity/base-config\n", replace: "  - crowdsecurity/other-config\n" }],
       expect: red("crowdsec/appsec-config.yaml does not load crowdsecurity/base-config and crowdsecurity/vpatch-* in-band"),
+    },
+    // ── Wave 18 live boot: rootless PKI volumes, TLS readers, obs-apm overlay ────────────────────
+    {
+      name: "pki-init-missing-volume",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - step-ca-cert-stack-init:/pki/certs/stack-init\n", replace: "" }],
+      expect: red("pki-init is missing volumes: step-ca-cert-stack-init"),
+    },
+    {
+      name: "step-ca-missing-net-bind-capability",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "    # The image binary carries file cap NET_BIND_SERVICE; cap_drop ALL needs it in the bounding set.\n    cap_add: [NET_BIND_SERVICE]\n", replace: "    # The image binary carries file cap NET_BIND_SERVICE; cap_drop ALL needs it in the bounding set.\n" }],
+      expect: red("step-ca does not add back the capability its job needs: NET_BIND_SERVICE"),
+    },
+    {
+      name: "step-ca-does-not-wait-for-pki-init",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      pki-init: { condition: service_completed_successfully }\n      <<: *guard-dep\n\n  step-ca-issuer:\n", replace: "      <<: *guard-dep\n\n  step-ca-issuer:\n" }],
+      expect: red("step-ca does not wait for pki-init"),
+    },
+    {
+      name: "garage-does-not-wait-for-pki-init",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      pki-init: { condition: service_completed_successfully }\n      <<: *guard-dep\n\n  garage-tls:\n", replace: "      <<: *guard-dep\n\n  garage-tls:\n" }],
+      expect: red("garage does not wait for pki-init"),
+    },
+    {
+      name: "pki-init-skips-garage-ownership",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "chown -R 1001:1001 /pki/garage-data /pki/garage-meta /pki/garage-snapshots", replace: "chown -R 0:0 /pki/garage-data /pki/garage-meta /pki/garage-snapshots" }],
+      expect: red("pki-init does not chown the Garage volumes to 1001:1001"),
+    },
+    {
+      name: "valkey-not-uid-10001",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '    user: "10001:10001"\n    command: ["valkey-server", "/etc/valkey/valkey.conf"]\n', replace: '    command: ["valkey-server", "/etc/valkey/valkey.conf"]\n' }],
+      expect: red("valkey must run as uid 10001 to read the 0640 TLS key"),
+    },
+    {
+      name: "database-drops-tls-group",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: '    dockerfile: postgres/Dockerfile\n    group_add: ["10001"]\n    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]\n', replace: '    dockerfile: postgres/Dockerfile\n    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]\n' }],
+      expect: red("database does not join group 10001 for the 0640 TLS key"),
+    },
+    {
+      name: "obs-apm-retention-uses-if-exists",
+      plant: [{ kind: "patch", path: "deploy/obs-apm/retention.sql", find: "ALTER TABLE signoz_logs.logs_v2\n", replace: "ALTER TABLE IF EXISTS signoz_logs.logs_v2\n" }],
+      expect: red("obs-apm retention.sql uses ALTER TABLE IF EXISTS; ClickHouse does not support IF EXISTS"),
+    },
+    {
+      name: "obs-apm-retention-references-distributed-traces",
+      plant: [{ kind: "append", path: "deploy/obs-apm/apply-retention.sh", content: "verify_ttl signoz_traces distributed_traces_v3 14\n" }],
+      expect: red("obs-apm retention references missing table signoz_traces.distributed_traces_v3"),
+    },
+    {
+      name: "clickhouse-missing-caps",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.apm.yml", find: "    cap_add: [CHOWN, SETGID, SETUID]\n", replace: "" }],
+      expect: red("clickhouse does not add back the capability its job needs: CHOWN"),
+    },
+    {
+      name: "clickhouse-pids-too-low",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.apm.yml", find: "          pids: 2048\n", replace: "          pids: 512\n" }],
+      expect: red("clickhouse pids limit is below 2048 for its background thread pool"),
+    },
+    {
+      name: "clickhouse-missing-tmpfs",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.apm.yml", find: "      - /etc/clickhouse-server/users.d:rw,noexec,nosuid,nodev,size=4m,mode=0755\n", replace: "" }],
+      expect: red("clickhouse has no tmpfs /etc/clickhouse-server/users.d for read_only"),
+    },
+    {
+      name: "clickhouse-missing-cluster-config",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.apm.yml", find: "      - ./obs-apm/clickhouse-cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro\n", replace: "" }],
+      expect: red("clickhouse does not mount the cluster/keeper config read-only"),
+    },
+    {
+      name: "clickhouse-cluster-loses-keeper",
+      plant: [{ kind: "patch", path: "deploy/obs-apm/clickhouse-cluster.xml", find: "<keeper_server>", replace: "<keeper_server_removed>" }],
+      expect: red("clickhouse-cluster.xml does not configure embedded keeper_server"),
+    },
+    {
+      name: "signoz-working-dir-read-only-root",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.apm.yml", find: '    working_dir: /tmp\n    entrypoint: ["/root/signoz", "server"]\n', replace: "" }],
+      expect: red("signoz working_dir is not /tmp for queries.active under read_only"),
+    },
+    {
+      name: "signoz-missing-tmpfs",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.apm.yml", find: "      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777\n", replace: "" }],
+      expect: red("signoz has no writable /tmp tmpfs for queries.active"),
     },
   ],
 };

@@ -158,6 +158,8 @@ services:
   step-ca:
     <<: *hardening
     image: smallstep/step-ca:0.29.0@sha256:de5d0c3fa983b27a7ec09f1fa403b4fb90932f011840a191b1283b90d24edf11
+    # The image binary carries file cap NET_BIND_SERVICE; cap_drop ALL needs it in the bounding set.
+    cap_add: [NET_BIND_SERVICE]
     entrypoint: ["/bin/sh", "/usr/local/bin/step-ca-init.sh"]
     environment:
       STEPPATH: /home/step
@@ -186,6 +188,7 @@ services:
           memory: 256m
           pids: 128
     depends_on:
+      pki-init: { condition: service_completed_successfully }
       <<: *guard-dep
 
   step-ca-issuer:
@@ -267,6 +270,7 @@ services:
           memory: 512m
           pids: 256
     depends_on:
+      pki-init: { condition: service_completed_successfully }
       <<: *guard-dep
 
   garage-tls:
@@ -302,6 +306,8 @@ services:
   valkey:
     <<: *hardening
     image: valkey/valkey:9.0.3@sha256:3b55fbaa0cd93cf0d9d961f405e4dfcc70efe325e2d84da207a0a8e6d8fde4f9
+    # Runs as 10001 so the 0640 TLS key owned by the rootless issuer is readable.
+    user: "10001:10001"
     command: ["valkey-server", "/etc/valkey/valkey.conf"]
     group_add: ["10001"]
     cap_add:
@@ -513,6 +519,46 @@ services:
           cpus: "0.05"
           memory: 32m
           pids: 16
+
+  pki-init:
+    <<: *hardening
+    restart: "no"
+    image: busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+    user: "0:0"
+    command:
+      - /bin/sh
+      - -c
+      - "chown -R 1000:1000 /pki/step-ca-data /pki/step-ca-root && chown -R 10001:10001 /pki/certs/* && chown -R 1001:1001 /pki/garage-data /pki/garage-meta /pki/garage-snapshots"
+    cap_add: [CHOWN]
+    volumes:
+      - step-ca-data:/pki/step-ca-data
+      - step-ca-root:/pki/step-ca-root
+      - step-ca-cert-gateway:/pki/certs/gateway
+      - step-ca-cert-auth:/pki/certs/auth
+      - step-ca-cert-control:/pki/certs/control
+      - step-ca-cert-bank:/pki/certs/bank
+      - step-ca-cert-classroom:/pki/certs/classroom
+      - step-ca-cert-submission:/pki/certs/submission
+      - step-ca-cert-judge:/pki/certs/judge
+      - step-ca-cert-generator:/pki/certs/generator
+      - step-ca-cert-database:/pki/certs/database
+      - step-ca-cert-nats:/pki/certs/nats
+      - step-ca-cert-valkey:/pki/certs/valkey
+      - step-ca-cert-garage-tls:/pki/certs/garage-tls
+      - step-ca-cert-backup:/pki/certs/backup
+      - step-ca-cert-stack-init:/pki/certs/stack-init
+      - garage-data:/pki/garage-data
+      - garage-meta:/pki/garage-meta
+      - garage-snapshots:/pki/garage-snapshots
+    networks: [app-net]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.05"
+          memory: 32m
+          pids: 16
+    depends_on:
+      <<: *guard-dep
 
   otel-collector-lean:
     <<: *hardening
@@ -1094,6 +1140,8 @@ services:
     <<: *hardening
     build: { <<: *app-build, args: { SERVICE: judge }, target: runtime-judge }
     command: ["--mode", "nats", "--role", "runner"]
+    # cgroup: host lets the read-only rootfs bind the delegated subtree without an EROFS mountpoint.
+    cgroup: host
     # Executes nsjail strictly inside the delegated /sys/fs/cgroup/cms-judge subtree with zero network.
     user: "0:0"
     network_mode: none

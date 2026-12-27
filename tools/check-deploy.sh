@@ -300,6 +300,7 @@ required_files = [
     "obs-apm/retention.yaml",
     "obs-apm/retention.sql",
     "obs-apm/apply-retention.sh",
+    "obs-apm/clickhouse-cluster.xml",
     "obs-apm/signoz-otel-collector.yaml",
     "services/Dockerfile",
     "services/targets.json",
@@ -331,7 +332,7 @@ for name in apm_services:
 
 required_services = [
     "proxy", "crowdsec", "step-ca", "step-ca-issuer", "garage", "garage-tls", "valkey", "nats",
-    "stack-init", "database", "db-bootstrap", "obs-guard", "backup", "llm-egress-proxy",
+    "stack-init", "database", "db-bootstrap", "obs-guard", "pki-init", "backup", "llm-egress-proxy",
     "gateway", "auth", "control", "bank", "classroom", "submission",
     "judge-broker", "judge-runner", "generator",
     "otel-collector-lean", "victoriametrics", "victorialogs", "victoriatraces", "grafana",
@@ -392,6 +393,9 @@ note("every image is digest-pinned or built from a digest-pinned base; zero dock
 ALLOWED_CAPS = {
     "judge-runner": {"SYS_ADMIN", "SYS_CHROOT", "SETUID", "SETGID", "CHOWN", "DAC_OVERRIDE", "FOWNER", "SETFCAP"},
     "valkey": {"SETUID", "SETGID", "CHOWN"},
+    "pki-init": {"CHOWN"},
+    "clickhouse": {"CHOWN", "SETGID", "SETUID"},
+    "step-ca": {"NET_BIND_SERVICE"},
 }
 
 for name, svc in services.items():
@@ -525,8 +529,8 @@ if any("seccomp:unconfined" in item for item in runner_sec):
     fail("judge-runner must not set seccomp:unconfined")
 if not any(item.startswith("seccomp=") for item in runner_sec):
     fail("judge-runner must set a tailored seccomp profile")
-if judge_runner.get("cgroup") == "host":
-    fail("judge-runner must not set cgroup: host")
+if judge_runner.get("cgroup") != "host":
+    fail("judge-runner must set cgroup: host for the read-only cgroup bind mount")
 runner_mounts = {v.get("target"): v for v in (judge_runner.get("volumes") or []) if isinstance(v, dict)}
 if "/sys/fs/cgroup/cms-judge" not in runner_mounts or "/sys/fs/cgroup" in runner_mounts:
     fail("judge-runner must mount only the delegated /sys/fs/cgroup/cms-judge subtree")
@@ -681,7 +685,47 @@ for svc, expected_identity in cert_holders:
     seen_cert_vols.append(expected_vol)
 if len(seen_cert_vols) != len(set(seen_cert_vols)):
     fail("shared step-ca leaf certificate volume across services")
-note("rootless step-ca-issuer (10001:10001), root_ca.crt-only mount, and atomic symlink swap verified")
+
+pki_init = services["pki-init"]
+if pki_init.get("restart") not in ("no", False):
+    fail("pki-init must be a one-shot container (restart: no)")
+pki_cmd = " ".join(str(p) for p in ((pki_init.get("command") or []) if isinstance(pki_init.get("command"), list) else [pki_init.get("command") or ""]))
+for needle, message in [
+    ("chown -R 1000:1000 /pki/step-ca-data /pki/step-ca-root", "pki-init does not give step-ca its volumes (1000:1000)"),
+    ("chown -R 10001:10001 /pki/certs/*", "pki-init does not chown the step-ca-cert volumes to 10001:10001"),
+    ("chown -R 1001:1001 /pki/garage-data /pki/garage-meta /pki/garage-snapshots", "pki-init does not chown the Garage volumes to 1001:1001"),
+]:
+    if needle not in pki_cmd:
+        fail(message)
+pki_sources = {v.get("source") for v in (pki_init.get("volumes") or []) if isinstance(v, dict)}
+required_pki_volumes = {
+    "step-ca-data", "step-ca-root", "garage-data", "garage-meta", "garage-snapshots",
+    "step-ca-cert-gateway", "step-ca-cert-auth", "step-ca-cert-control", "step-ca-cert-bank",
+    "step-ca-cert-classroom", "step-ca-cert-submission", "step-ca-cert-judge",
+    "step-ca-cert-generator", "step-ca-cert-database", "step-ca-cert-nats",
+    "step-ca-cert-valkey", "step-ca-cert-garage-tls", "step-ca-cert-backup",
+    "step-ca-cert-stack-init",
+}
+missing_pki = sorted(required_pki_volumes - pki_sources)
+if missing_pki:
+    fail(f"pki-init is missing volumes: {', '.join(missing_pki)}")
+for name in ("step-ca", "garage"):
+    if ((services[name].get("depends_on") or {}).get("pki-init") or {}).get("condition") != "service_completed_successfully":
+        fail(f"{name} does not wait for pki-init")
+
+for name in ("database", "nats", "backup"):
+    groups = services[name].get("group_add") or []
+    if "10001" not in [str(g) for g in groups]:
+        fail(f"{name} does not join group 10001 for the 0640 TLS key")
+if str(services["valkey"].get("user", "")) != "10001:10001":
+    fail("valkey must run as uid 10001 to read the 0640 TLS key")
+for image_file, message in [
+    ("garage-tls/Dockerfile", "garage-tls image does not run as uid 10001 for the 0640 TLS key"),
+    ("stack-init/Dockerfile", "stack-init image does not run as uid 10001 for the 0640 TLS key"),
+]:
+    if "USER 10001:10001" not in read(image_file):
+        fail(message)
+note("rootless PKI volumes (pki-init), zero-cap issuer + 10001:10001 TLS readers, and atomic symlink swap verified")
 
 # ── edge: Caddy + direct-edge XFF lock + CrowdSec ───────────────────────────────────────────────
 crowdsec_env = services["crowdsec"].get("environment") or {}
@@ -978,19 +1022,61 @@ for signal, exporter, table in [
 if "${env:CLICKHOUSE_PASSWORD}" not in signoz_otel:
     fail("obs-apm collector is missing ClickHouse credentials")
 retention_sql = read("obs-apm/retention.sql")
+if "ALTER TABLE IF EXISTS" in retention_sql:
+    fail("obs-apm retention.sql uses ALTER TABLE IF EXISTS; ClickHouse does not support IF EXISTS")
 for table_fragment, days, label in [
     ("signoz_logs.logs_v2", apm["logs_retention_days"], "logs"),
     ("signoz_traces.signoz_index_v3", apm["traces_retention_days"], "traces"),
-    ("signoz_traces.distributed_traces_v3", apm["traces_retention_days"], "traces"),
     ("signoz_metrics.samples_v4", apm["metrics_retention_days"], "metrics"),
     ("signoz_metrics.time_series_v4", apm["metrics_retention_days"], "metrics"),
 ]:
-    match = re.search(rf"ALTER TABLE IF EXISTS {re.escape(table_fragment)}.*?INTERVAL (\d+) DAY", retention_sql, re.S)
+    match = re.search(rf"ALTER TABLE {re.escape(table_fragment)}.*?INTERVAL (\d+) DAY", retention_sql, re.S)
     if not match or match.group(1) != str(days):
         fail(f"obs-apm retention.sql does not enforce {days}d {label} ({table_fragment})")
 retention_apply = read("obs-apm/apply-retention.sh")
 if "system.tables" not in retention_apply or "SHOW CREATE TABLE" not in retention_apply or "TTL" not in retention_apply or "is missing" not in retention_apply:
     fail("signoz-retention does not verify system.tables TTL after applying retention.sql")
+for db, table, days in [
+    ("signoz_logs", "logs_v2", apm["logs_retention_days"]),
+    ("signoz_traces", "signoz_index_v3", apm["traces_retention_days"]),
+    ("signoz_metrics", "samples_v4", apm["metrics_retention_days"]),
+    ("signoz_metrics", "time_series_v4", apm["metrics_retention_days"]),
+]:
+    if f"verify_ttl {db} {table} {days}" not in retention_apply:
+        fail(f"apply-retention.sh does not verify {db}.{table} TTL {days}d")
+if "distributed_traces_v3" in retention_sql or "distributed_traces_v3" in retention_apply:
+    fail("obs-apm retention references missing table signoz_traces.distributed_traces_v3")
+
+clickhouse = services["clickhouse"]
+clickhouse_mounts = {v.get("target"): v for v in (clickhouse.get("volumes") or []) if isinstance(v, dict)}
+cluster_mount = clickhouse_mounts.get("/etc/clickhouse-server/config.d/cluster.xml")
+if not cluster_mount or cluster_mount.get("read_only") is not True:
+    fail("clickhouse does not mount the cluster/keeper config read-only")
+cluster_xml = read("obs-apm/clickhouse-cluster.xml")
+for needle, message in [
+    ("<remote_servers>", "clickhouse-cluster.xml does not define remote_servers"),
+    ("<cluster>", "clickhouse-cluster.xml does not define the cluster"),
+    ("<keeper_server>", "clickhouse-cluster.xml does not configure embedded keeper_server"),
+    ("<zookeeper>", "clickhouse-cluster.xml does not configure zookeeper"),
+    ("<distributed_ddl>", "clickhouse-cluster.xml does not configure distributed_ddl"),
+    ("/clickhouse/task_queue/ddl", "clickhouse-cluster.xml does not set the DDL queue path"),
+]:
+    if needle not in cluster_xml:
+        fail(message)
+clickhouse_tmpfs = tmpfs_options(clickhouse)
+for target in ("/tmp", "/etc/clickhouse-server/users.d", "/var/log/clickhouse-server"):
+    if target not in clickhouse_tmpfs:
+        fail(f"clickhouse has no tmpfs {target} for read_only")
+if int((((clickhouse.get("deploy") or {}).get("resources", {}).get("limits", {}) or {}).get("pids", 0))) < 2048:
+    fail("clickhouse pids limit is below 2048 for its background thread pool")
+signoz = services["signoz"]
+if signoz.get("working_dir") != "/tmp":
+    fail("signoz working_dir is not /tmp for queries.active under read_only")
+signoz_entry = " ".join(str(p) for p in (signoz.get("entrypoint") or []))
+if "/root/signoz" not in signoz_entry:
+    fail("signoz entrypoint does not invoke the absolute /root/signoz binary")
+if "/tmp" not in tmpfs_options(signoz):
+    fail("signoz has no writable /tmp tmpfs for queries.active")
 note("obs-lean (base) and obs-apm (overlay) profiles, budgets, routing, and retention verified")
 
 # ── ADR 0090: local WAL spool, continuous offsite WAL mirror, restic cadence, split keys, mTLS ──
@@ -1589,7 +1675,7 @@ case "$query" in
       echo "CREATE TABLE x (ts DateTime) ENGINE = MergeTree ORDER BY ts"
     else
       case "$query" in
-        *logs_v2*|*signoz_index_v3*|*distributed_traces_v3*) echo "CREATE TABLE x (ts DateTime) ENGINE = MergeTree ORDER BY ts TTL toDateTime(ts) + INTERVAL 14 DAY" ;;
+        *logs_v2*|*signoz_index_v3*) echo "CREATE TABLE x (ts DateTime) ENGINE = MergeTree ORDER BY ts TTL toDateTime(ts) + INTERVAL 14 DAY" ;;
         *) echo "CREATE TABLE x (ts DateTime) ENGINE = MergeTree ORDER BY ts TTL toDateTime(ts) + INTERVAL 30 DAY" ;;
       esac
     fi ;;

@@ -98,9 +98,9 @@ fi
 
 # step-ca, Garage, Valkey, NATS, ClickHouse secrets.
 write_secret "${secrets_dir}/step_ca.password" 0644 "openssl rand -hex 24"
-write_secret "${secrets_dir}/step_ca_provisioner.password" 0644 "openssl rand -hex 24"
-write_secret "${secrets_dir}/garage.rpc" 0600 "openssl rand -hex 32"
-write_secret "${secrets_dir}/garage.admin" 0600 "openssl rand -hex 32"
+write_secret "${secrets_dir}/step_ca_provisioner_password" 0644 "openssl rand -hex 24"
+write_secret "${secrets_dir}/garage.rpc" 0644 "openssl rand -hex 32"
+write_secret "${secrets_dir}/garage.admin" 0644 "openssl rand -hex 32"
 write_secret "${secrets_dir}/valkey.password" 0644 "openssl rand -hex 24"
 valkey_pw="$(cat "${secrets_dir}/valkey.password")"
 if [ ! -e "${secrets_dir}/valkey.acl" ] || [ "$force" -eq 1 ]; then
