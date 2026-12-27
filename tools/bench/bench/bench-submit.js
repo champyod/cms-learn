@@ -4,7 +4,7 @@ import { Rate, Trend } from 'k6/metrics';
 
 const baseUrl = __ENV.BASE_URL;
 const token = __ENV.TOKEN;
-const taskId = __ENV.TASK_ID;
+const taskSlug = __ENV.TASK_ID;
 const vus = Number(__ENV.VUS || 100);
 const duration = __ENV.DURATION || '30m';
 
@@ -30,15 +30,15 @@ export const options = {
 };
 
 export function setup() {
-  if (!baseUrl || !token || !taskId) {
+  if (!baseUrl || !token || !taskSlug) {
     throw new Error('BASE_URL, TOKEN and TASK_ID are required to run the submit benchmark');
   }
-  return { baseUrl, token, taskId };
+  return { baseUrl, token, taskSlug };
 }
 
 export function submit(data) {
   const payload = JSON.stringify({
-    task_id: data.taskId,
+    task_slug: data.taskSlug,
     language: 'cpp20',
     source,
   });
@@ -59,5 +59,5 @@ export function submit(data) {
 }
 
 export default function () {
-  submit({ baseUrl, token, taskId });
+  submit({ baseUrl, token, taskSlug });
 }
