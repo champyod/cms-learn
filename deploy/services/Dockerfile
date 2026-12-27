@@ -80,7 +80,7 @@ RUN curl -fsSL https://github.com/an-tao/trantor/archive/v1.5.28.tar.gz -o /tmp/
       /tmp/nats-c-src /tmp/trantor.tar.gz /tmp/drogon.tar.gz /tmp/tree-sitter.tar.gz \
       /tmp/tree-sitter-c.tar.gz /tmp/nats-c.tar.gz /tmp/tree-sitter-c.o /opt/patches
 
-# ── Tier 2a: Generator-only libraries ───────────────────────────────────────────────────────────
+# ── Tier 2a: Generator-only libraries: simdjson 5.1.0, sqlpp23 0.70, AWS SDK for C++ 1.11.900 ───
 FROM deps-base AS deps-generator
 
 RUN set -e; \
@@ -124,7 +124,8 @@ RUN set -e; \
     install -Dm0644 /tmp/aws-sdk-cpp/LICENSE /usr/local/share/doc/aws-sdk-cpp/LICENSE; \
     rm -rf /tmp/aws-sdk-cpp
 
-# ── Tier 2b: nsjail 3.4 + Kafel 3.4 (judge sandbox only) ────────────────────────────────────────
+# ── Tier 2b: nsjail 3.4 (commit 079d70dda4aa1edd9512cfd25ff1e47e316dc355) with
+# Kafel 3.4 (commit 1af0975af45ca4404f357b9a4e1636f53a01bfd3) (judge sandbox only) ────────────────
 FROM deps-base AS deps-nsjail
 
 RUN apt-get update \
@@ -180,7 +181,7 @@ RUN case "${SERVICE}" in \
  && if [ "${SERVICE}" != generator ]; then \
       cmake -S . -B /src/build-service -DCMAKE_BUILD_TYPE=Release \
         -DCMS_WAVE1_STANDALONE="${standalone}" -DCMS_WITH_API=OFF -DCMS_WITH_JUDGE=OFF \
-        -DCMS_BUILD_TESTS=OFF -DCMAKE_CXX_COMPILER=g++ \
+        -DCMS_BUILD_TESTS=OFF -DCMS_LEARN_SANITIZE=OFF -DCMAKE_CXX_COMPILER=g++ \
         -DCMAKE_CXX_FLAGS="-I/usr/include/jsoncpp" \
         -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"; \
       cmake --build /src/build-service --target "${target}" -j"$(nproc)"; \
@@ -207,7 +208,7 @@ COPY content/ ./content/
 RUN target=cms_generate_daemon; artifact=cms_generate_daemon; bin=cms_generator \
  && cmake -S . -B /src/build-service -DCMAKE_BUILD_TYPE=Release \
       -DCMS_WAVE1_STANDALONE=OFF -DCMS_WITH_API=OFF -DCMS_WITH_JUDGE=OFF \
-      -DCMS_BUILD_TESTS=OFF -DCMAKE_CXX_COMPILER=g++ \
+      -DCMS_BUILD_TESTS=OFF -DCMS_LEARN_SANITIZE=OFF -DCMAKE_CXX_COMPILER=g++ \
       -DCMAKE_CXX_FLAGS="-I/usr/include/jsoncpp" \
       -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc" \
  && cmake --build /src/build-service --target cms_generate_daemon cms_generate -j"$(nproc)" \

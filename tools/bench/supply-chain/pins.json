@@ -361,6 +361,18 @@
       "status": "pinned-release"
     },
     {
+      "name": "nats.c",
+      "kind": "library",
+      "version": "3.10.1",
+      "license": "Apache-2.0",
+      "pin": "sha256:1765533bbc1270ab7c89e3481b4778db7d1e7b4db2fa906b6602cd5c02846222",
+      "pin_kind": "digest",
+      "source": "deploy/services/Dockerfile",
+      "evidence": "1765533bbc1270ab7c89e3481b4778db7d1e7b4db2fa906b6602cd5c02846222",
+      "used_for": "NATS JetStream client in cms::wave1_core for the service images (static, deps-base)",
+      "status": "pinned-in-tree"
+    },
+    {
       "name": "simdjson",
       "kind": "library",
       "version": "5.1.0",

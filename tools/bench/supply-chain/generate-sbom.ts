@@ -5,7 +5,7 @@ const SBOM_DIR = "tools/bench/supply-chain/sbom";
 const CYCLONEDX = "cms-learn.cdx.json";
 const SPDX = "cms-learn.spdx.json";
 const IMAGE_LINE = /^\s+image:\s+(\S+)\s*$/gm;
-const FROM_LINE = /^\s*FROM\s+(\S+)(?:\s+AS\s+\S+)?\s*$/gim;
+const FROM_LINE = /^\s*FROM\s+(\S+)(?:\s+AS\s+(\S+))?\s*$/gim;
 const IMAGE_REF = /^([^@]+?)(?::([^:@]+))?(@sha256:[0-9a-f]{64})?$/;
 // Caches that can sit inside the tree (the gate container's vcpkg checkout, tool caches) are not product images.
 const SKIPPED_DIRS = new Set([".git", "node_modules", "build", ".vcpkg-root", ".cache"]);
@@ -109,10 +109,16 @@ function dockerfileComponents(root: string, pins: Pins): Component[] {
   const components: Component[] = [];
   for (const file of dockerfiles(root)) {
     const text = readFileSync(join(root, file), "utf8");
+    // A multi-stage FROM may name an earlier stage in the same file; only external images are components.
+    const stages = new Set<string>();
     for (const match of text.matchAll(FROM_LINE)) {
       const ref = match[1] ?? "";
-      if (ref.toLowerCase() === "scratch") continue;
-      components.push(imageComponent(ref, file, "Dockerfile base image", pins));
+      const alias = match[2];
+      const key = ref.toLowerCase();
+      if (key !== "scratch" && !stages.has(key)) {
+        components.push(imageComponent(ref, file, "Dockerfile base image", pins));
+      }
+      if (alias !== undefined) stages.add(alias.toLowerCase());
     }
   }
   return components;
