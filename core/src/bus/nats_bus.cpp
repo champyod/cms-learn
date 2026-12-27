@@ -790,6 +790,7 @@ auto has_crlf_or_nul(std::string_view value) noexcept -> bool {
   return false;
 }
 
+#if !defined(CMS_HAVE_NATSC) || !CMS_HAVE_NATSC
 auto json_escape(std::string_view value) -> std::string {
   std::string out;
   out.reserve(value.size() + 2);
@@ -825,6 +826,7 @@ auto json_escape(std::string_view value) -> std::string {
   out.push_back('"');
   return out;
 }
+#endif
 
 auto read_secret_env(std::string_view env_name) -> Result<std::optional<std::string>> {
   if (env_name.empty()) {
