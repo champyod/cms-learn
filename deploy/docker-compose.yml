@@ -179,6 +179,7 @@ services:
     volumes:
       - crowdsec-etc:/etc/crowdsec
       - crowdsec-db:/var/lib/crowdsec/data
+      - ./crowdsec/profiles.yaml:/etc/crowdsec/profiles.yaml:ro
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
     networks: [edge]

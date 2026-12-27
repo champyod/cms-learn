@@ -797,6 +797,9 @@ init_sources = {v.get("source") for v in (crowdsec_init.get("volumes") or []) if
 for source in ("crowdsec-etc", "crowdsec-db"):
     if source not in init_sources:
         fail(f"crowdsec-init does not mount {source}")
+init_targets = {v.get("target") for v in (crowdsec_init.get("volumes") or []) if isinstance(v, dict)}
+if "/etc/crowdsec/profiles.yaml" not in init_targets:
+    fail("crowdsec-init does not mount profiles.yaml for cscli")
 if ((services["proxy"].get("depends_on") or {}).get("crowdsec-init") or {}).get("condition") != "service_completed_successfully":
     fail("proxy does not wait for crowdsec-init")
 

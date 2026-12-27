@@ -13,7 +13,7 @@ manifest hash check); the falsification cases in `tools/falsify/cases/deploy.ts`
 |---|---|---|
 | `proxy` | built from `deploy/proxy` (Caddy 2.11.7 + CrowdSec bouncer + appsec + rate limit) | TLS 1.3, CSP/HSTS, direct-edge XFF lock (`172.28.0.10`), CrowdSec bouncer + AppSec |
 | `crowdsec` | `crowdsecurity/crowdsec:v1.8.2` | LAPI, inline `crowdsecurity/appsec-virtual-patching` on 7422 |
-| `crowdsec-init` | `crowdsecurity/crowdsec:v1.8.2` (one-shot) | idempotently registers the `caddy-bouncer` key `CROWDSEC_API_KEY` with `cscli bouncers add`; `proxy` waits for it |
+| `crowdsec-init` | `crowdsecurity/crowdsec:v1.8.2` (one-shot, crowdsec-etc/db + profiles.yaml) | idempotently registers the `caddy-bouncer` key `CROWDSEC_API_KEY` with `cscli bouncers add`; `proxy` waits for it |
 | `step-ca` | `smallstep/step-ca:0.29.0` (USER step in `/home/step`, `cap_add: [NET_BIND_SERVICE]`) | runtime-initialized CA, 24h leaf claims, exports public `root_ca.crt` |
 | `pki-init` | `busybox:1.37.0` (one-shot root, `cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]`) | chowns PKI/data volumes: step-ca data/root `1000:1000`, step-ca-cert-* `10001:10001`, Garage `1001:1001`, wal-spool `999:999` |
 | `step-ca-issuer` | `smallstep/step-ca:0.29.0` (`10001:10001`, zero `cap_add`) | rootless leaf issuance every 12h with atomic symlink swap (`mv -Tf`) |
@@ -107,7 +107,7 @@ The flat `internal` network is replaced by `edge` (`172.28.0.0/24`, `proxy` pinn
   `127.0.0.1:3903`; `stack-init-nats` runs on `data-net` with the `stack-init` leaf cert. `backup`,
   `auth`, `control`, `bank`, `classroom`, `submission`, `judge-broker`, and `generator` wait for both
   completions.
-- `crowdsec-init` runs on `edge` with the `crowdsec-etc` volume and registers `caddy-bouncer` for
+- `crowdsec-init` runs on `edge` with the `crowdsec-etc`/`crowdsec-db` volumes and `profiles.yaml` and registers `caddy-bouncer` for
   `CROWDSEC_API_KEY` idempotently; `proxy` waits for it and CrowdSec healthy before starting.
 - Every service endpoint uses the canonical format `https://<service>:8443`.
 

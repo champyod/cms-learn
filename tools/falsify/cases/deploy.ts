@@ -1332,8 +1332,13 @@ export const DEPLOY_GATE: Gate = {
     },
     {
       name: "crowdsec-init-missing-db",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - crowdsec-etc:/etc/crowdsec\n      - crowdsec-db:/var/lib/crowdsec/data\n    tmpfs:\n      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777\n", replace: "      - crowdsec-etc:/etc/crowdsec\n    tmpfs:\n      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777\n" }],
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - crowdsec-etc:/etc/crowdsec\n      - crowdsec-db:/var/lib/crowdsec/data\n      - ./crowdsec/profiles.yaml:/etc/crowdsec/profiles.yaml:ro\n    tmpfs:\n      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777\n", replace: "      - crowdsec-etc:/etc/crowdsec\n      - ./crowdsec/profiles.yaml:/etc/crowdsec/profiles.yaml:ro\n    tmpfs:\n      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777\n" }],
       expect: red("crowdsec-init does not mount crowdsec-db"),
+    },
+    {
+      name: "crowdsec-init-missing-profiles",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - crowdsec-db:/var/lib/crowdsec/data\n      - ./crowdsec/profiles.yaml:/etc/crowdsec/profiles.yaml:ro\n", replace: "      - crowdsec-db:/var/lib/crowdsec/data\n" }],
+      expect: red("crowdsec-init does not mount profiles.yaml for cscli"),
     },
   ],
 };
