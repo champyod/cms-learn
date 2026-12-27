@@ -70,6 +70,7 @@ custom_main_binaries+=(
   db/tests/cms_wave1_db_tests
   cmsctl/cmsctl_tests
   services/judge/cms_judge_runner_tests
+  services/judge/cms_judge_runtime_tests
   services/gateway/cms_gateway_components_tests
   services/gateway/cms_gateway_live_tests
   services/gateway/cms_gateway_drogon_tests
