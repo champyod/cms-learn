@@ -524,6 +524,7 @@ auto run_live_grpc_tests(std::string_view app_dsn, std::string_view audit_dsn) -
   server_config.assertion_issuer = "cms-auth";
   server_config.key_source = key_source;
   server_config.allowed_peer_sans.push_back("cms-bank");
+  server_config.allowed_peer_sans.push_back("cms-gateway");
   server_config.enable_health = false;
   server_config.enable_reflection = false;
   cms::rpc::RpcServer server{server_config};
