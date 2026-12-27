@@ -228,6 +228,11 @@ export const DEPLOY_GATE: Gate = {
       expect: red("pg_hba.conf must require hostssl and reject hostnossl"),
     },
     {
+      name: "postgres-local-socket-peer-auth",
+      plant: [{ kind: "patch", path: "deploy/postgres/pg_hba.conf", find: "local   all             all                                     trust\n", replace: "local   all             all                                     peer\n" }],
+      expect: red("pg_hba.conf must trust the container-private local socket for first boot"),
+    },
+    {
       name: "auth-db-url-drops-verify-full",
       plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "postgres://cms_auth_app@database:5432/cms_auth?sslmode=verify-full&sslrootcert=/var/lib/cms-learn/tls/current/ca.crt", replace: "postgres://cms_auth_app@database:5432/cms_auth" }],
       expect: red("auth DATABASE_URL must enforce sslmode=verify-full"),

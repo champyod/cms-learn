@@ -57,7 +57,9 @@ The flat `internal` network is replaced by `edge` (`192.0.2.0/28`, `proxy` pinne
 - `gateway` sits only on `edge` and `app-net` (cannot route to PostgreSQL or Garage) and pins
   `CMS_GATEWAY_TRUSTED_PROXIES=192.0.2.10/32`.
 - `database` sits strictly on `data-net` (zero egress) with `ssl = on`, `TLSv1.3`, and `hostssl`
-  rules in `deploy/postgres/pg_hba.conf`.
+  rules in `deploy/postgres/pg_hba.conf`; the local socket is `trust` inside the container-private
+  `/var/run/postgresql` tmpfs so the official image's first-boot initdb post-step succeeds without a
+  restart.
 - `garage` sits strictly on `garage-net`; all clients connect to `https://garage-tls:3900` with
   per-bucket keys (`walg-writer`, `bank-rw`, `submission-rw`, `judge-ro`, `generator-rw`) mounted
   from secret files.

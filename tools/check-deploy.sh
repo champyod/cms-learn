@@ -1003,6 +1003,8 @@ if (
     or not re.search(r"^hostnossl\s+all\s+all\s+::/0\s+reject\s*$", pg_hba, re.M)
 ):
     fail("pg_hba.conf must require hostssl and reject hostnossl")
+if not re.search(r"^local\s+all\s+all\s+trust\s*$", pg_hba, re.M):
+    fail("pg_hba.conf must trust the container-private local socket for first boot")
 if not re.search(r"^archive_mode\s*=\s*on\s*$", postgres_conf, re.M):
     fail("PostgreSQL archive_mode is not on")
 match = re.search(r"^archive_timeout\s*=\s*(\d+)\s*$", postgres_conf, re.M)
