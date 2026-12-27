@@ -67,9 +67,9 @@
       "license": "Apache-2.0",
       "pin": "version:3.4",
       "pin_kind": "version",
-      "source": "docs/dependencies.md",
-      "evidence": "| nsjail | **3.4**",
-      "used_for": "judge compile and run sandbox",
+      "source": "deploy/services/Dockerfile",
+      "evidence": "nsjail 3.4 (commit 079d70dda4aa1edd9512cfd25ff1e47e316dc355)",
+      "used_for": "judge compile and run sandbox, built from the pinned commit into /usr/sbin/nsjail in the service image",
       "status": "pinned-in-tree"
     },
     {
@@ -79,9 +79,9 @@
       "license": "Apache-2.0",
       "pin": "version:3.4",
       "pin_kind": "version",
-      "source": "docs/dependencies.md",
-      "evidence": "| Kafel | bundled with nsjail **3.4**",
-      "used_for": "seccomp-BPF policy language",
+      "source": "deploy/services/Dockerfile",
+      "evidence": "Kafel 3.4 (commit 1af0975af45ca4404f357b9a4e1636f53a01bfd3)",
+      "used_for": "seccomp-BPF policy language linked into /usr/sbin/nsjail in the service image",
       "status": "pinned-in-tree"
     },
     {
@@ -359,6 +359,90 @@
       "evidence": "https://github.com/grafana/k6/releases/download/v2.4.0/k6-v2.4.0-linux-amd64.tar.gz sha256:5a5ecf23529ccf93135bc7e5b0c1cd5126ecf5f2672e22eed1556a0ab74abb87 released 2026-11-12 checked 2026-12-24",
       "used_for": "load and soak benchmarks (unmodified standalone CLI; the bench wrapper refuses any other version)",
       "status": "pinned-release"
+    },
+    {
+      "name": "simdjson",
+      "kind": "library",
+      "version": "5.1.0",
+      "license": "Apache-2.0",
+      "pin": "version:5.1.0",
+      "pin_kind": "version",
+      "source": "deploy/services/Dockerfile",
+      "evidence": "simdjson 5.1.0",
+      "used_for": "generator JSON parsing in the service image (source-built from the SHA-512 verified tarball)",
+      "status": "pinned-in-tree"
+    },
+    {
+      "name": "sqlpp23",
+      "kind": "library",
+      "version": "0.70",
+      "license": "BSD-2-Clause",
+      "pin": "version:0.70",
+      "pin_kind": "version",
+      "source": "deploy/services/Dockerfile",
+      "evidence": "sqlpp23 0.70",
+      "used_for": "compile-time-checked SQL in the generator image (header-only, source-built from the SHA-512 verified tarball)",
+      "status": "pinned-in-tree"
+    },
+    {
+      "name": "aws-sdk-cpp",
+      "kind": "library",
+      "version": "1.11.900",
+      "license": "Apache-2.0",
+      "pin": "version:1.11.900",
+      "pin_kind": "version",
+      "source": "deploy/services/Dockerfile",
+      "evidence": "AWS SDK for C++ 1.11.900",
+      "used_for": "S3 object-store client linked into the generator binaries (release tag and commit pinned, s3 component only)",
+      "status": "pinned-in-tree"
+    },
+    {
+      "name": "python3",
+      "kind": "toolchain",
+      "version": "3.13.5-1",
+      "license": "PSF-2.0",
+      "pin": "version:3.13.5-1",
+      "pin_kind": "version",
+      "source": "deploy/services/Dockerfile",
+      "evidence": "python3 3.13.5-1",
+      "used_for": "python3_cpython judge language runtime in the service image",
+      "status": "pinned-in-tree"
+    },
+    {
+      "name": "pypy3",
+      "kind": "toolchain",
+      "version": "7.3.19+dfsg-2",
+      "license": "MIT",
+      "pin": "version:7.3.19+dfsg-2",
+      "pin_kind": "version",
+      "source": "deploy/services/Dockerfile",
+      "evidence": "pypy3 7.3.19+dfsg-2",
+      "used_for": "python3_pypy judge language runtime in the service image",
+      "status": "pinned-in-tree"
+    },
+    {
+      "name": "openjdk-21-jdk-headless",
+      "kind": "toolchain",
+      "version": "21.0.13.1+2-1~deb13u1",
+      "license": "GPL-2.0-only WITH Classpath-exception-2.0",
+      "pin": "version:21.0.13.1+2-1~deb13u1",
+      "pin_kind": "version",
+      "source": "deploy/services/Dockerfile",
+      "evidence": "openjdk-21-jdk-headless 21.0.13.1+2-1~deb13u1",
+      "used_for": "java_lts judge javac and java runtime in the service image",
+      "status": "pinned-in-tree"
+    },
+    {
+      "name": "rustc",
+      "kind": "toolchain",
+      "version": "1.85.1+dfsg1-1+deb13u1",
+      "license": "MIT OR Apache-2.0",
+      "pin": "version:1.85.1+dfsg1-1+deb13u1",
+      "pin_kind": "version",
+      "source": "deploy/services/Dockerfile",
+      "evidence": "rustc 1.85.1+dfsg1-1+deb13u1",
+      "used_for": "rust judge language compiler in the service image",
+      "status": "pinned-in-tree"
     }
   ],
   "image_license_notes": {

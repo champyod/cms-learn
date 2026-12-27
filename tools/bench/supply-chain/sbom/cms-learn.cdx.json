@@ -19,6 +19,32 @@
   "components": [
     {
       "type": "application",
+      "bom-ref": "pkg:generic/aws-sdk-cpp@1.11.900#1.11.900",
+      "name": "aws-sdk-cpp",
+      "version": "1.11.900",
+      "purl": "pkg:generic/aws-sdk-cpp@1.11.900",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "S3 object-store client linked into the generator binaries (release tag and commit pinned, s3 component only)"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "application",
       "bom-ref": "pkg:generic/brotli@1.1.0#1.1.0",
       "name": "brotli",
       "version": "1.1.0",
@@ -745,11 +771,11 @@
       "properties": [
         {
           "name": "cms-learn:source",
-          "value": "docs/dependencies.md"
+          "value": "deploy/services/Dockerfile"
         },
         {
           "name": "cms-learn:used-for",
-          "value": "seccomp-BPF policy language"
+          "value": "seccomp-BPF policy language linked into /usr/sbin/nsjail in the service image"
         },
         {
           "name": "cms-learn:digest-pinned",
@@ -881,11 +907,37 @@
       "properties": [
         {
           "name": "cms-learn:source",
-          "value": "docs/dependencies.md"
+          "value": "deploy/services/Dockerfile"
         },
         {
           "name": "cms-learn:used-for",
-          "value": "judge compile and run sandbox"
+          "value": "judge compile and run sandbox, built from the pinned commit into /usr/sbin/nsjail in the service image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/openjdk-21-jdk-headless@21.0.13.1+2-1~deb13u1#21.0.13.1+2-1~deb13u1",
+      "name": "openjdk-21-jdk-headless",
+      "version": "21.0.13.1+2-1~deb13u1",
+      "purl": "pkg:generic/openjdk-21-jdk-headless@21.0.13.1+2-1~deb13u1",
+      "licenses": [
+        {
+          "expression": "GPL-2.0-only WITH Classpath-exception-2.0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "java_lts judge javac and java runtime in the service image"
         },
         {
           "name": "cms-learn:digest-pinned",
@@ -1011,6 +1063,58 @@
     },
     {
       "type": "application",
+      "bom-ref": "pkg:generic/pypy3@7.3.19+dfsg-2#7.3.19+dfsg-2",
+      "name": "pypy3",
+      "version": "7.3.19+dfsg-2",
+      "purl": "pkg:generic/pypy3@7.3.19+dfsg-2",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "python3_pypy judge language runtime in the service image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/python3@3.13.5-1#3.13.5-1",
+      "name": "python3",
+      "version": "3.13.5-1",
+      "purl": "pkg:generic/python3@3.13.5-1",
+      "licenses": [
+        {
+          "expression": "PSF-2.0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "python3_cpython judge language runtime in the service image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "application",
       "bom-ref": "pkg:generic/restic@0.18.0#4cf4a61ef9786f4de53e9de8c8f5c040f33830eb0a10bf3d614410ee2fcb6120",
       "name": "restic",
       "version": "0.18.0",
@@ -1070,6 +1174,32 @@
         {
           "name": "cms-learn:digest-pinned",
           "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/rustc@1.85.1+dfsg1-1+deb13u1#1.85.1+dfsg1-1+deb13u1",
+      "name": "rustc",
+      "version": "1.85.1+dfsg1-1+deb13u1",
+      "purl": "pkg:generic/rustc@1.85.1+dfsg1-1+deb13u1",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "rust judge language compiler in the service image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
         }
       ]
     },
@@ -1174,6 +1304,32 @@
       ]
     },
     {
+      "type": "application",
+      "bom-ref": "pkg:generic/simdjson@5.1.0#5.1.0",
+      "name": "simdjson",
+      "version": "5.1.0",
+      "purl": "pkg:generic/simdjson@5.1.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "generator JSON parsing in the service image (source-built from the SHA-512 verified tarball)"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
       "type": "container",
       "bom-ref": "pkg:docker/smallstep/step-ca@0.29.0#de5d0c3fa983b27a7ec09f1fa403b4fb90932f011840a191b1283b90d24edf11",
       "name": "smallstep/step-ca",
@@ -1224,6 +1380,32 @@
         {
           "name": "cms-learn:used-for",
           "value": "structured logging in the service executables"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/sqlpp23@0.70#0.70",
+      "name": "sqlpp23",
+      "version": "0.70",
+      "purl": "pkg:generic/sqlpp23@0.70",
+      "licenses": [
+        {
+          "expression": "BSD-2-Clause"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "compile-time-checked SQL in the generator image (header-only, source-built from the SHA-512 verified tarball)"
         },
         {
           "name": "cms-learn:digest-pinned",

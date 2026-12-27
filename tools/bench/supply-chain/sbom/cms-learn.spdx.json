@@ -21,6 +21,16 @@
       "licenseDeclared": "NOASSERTION"
     },
     {
+      "SPDXID": "SPDXRef-aws-sdk-cpp-1.11.900",
+      "name": "aws-sdk-cpp",
+      "versionInfo": "1.11.900",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "comment": "source: deploy/services/Dockerfile (not digest-pinned)"
+    },
+    {
       "SPDXID": "SPDXRef-brotli-1.1.0",
       "name": "brotli",
       "versionInfo": "1.1.0",
@@ -358,7 +368,7 @@
       "filesAnalyzed": false,
       "licenseConcluded": "Apache-2.0",
       "licenseDeclared": "Apache-2.0",
-      "comment": "source: docs/dependencies.md (not digest-pinned)"
+      "comment": "source: deploy/services/Dockerfile (not digest-pinned)"
     },
     {
       "SPDXID": "SPDXRef-libpq-17.12",
@@ -414,7 +424,17 @@
       "filesAnalyzed": false,
       "licenseConcluded": "Apache-2.0",
       "licenseDeclared": "Apache-2.0",
-      "comment": "source: docs/dependencies.md (not digest-pinned)"
+      "comment": "source: deploy/services/Dockerfile (not digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-openjdk-21-jdk-headless-21.0.13.1-2-1-deb13u1",
+      "name": "openjdk-21-jdk-headless",
+      "versionInfo": "21.0.13.1+2-1~deb13u1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "GPL-2.0-only WITH Classpath-exception-2.0",
+      "licenseDeclared": "GPL-2.0-only WITH Classpath-exception-2.0",
+      "comment": "source: deploy/services/Dockerfile (not digest-pinned)"
     },
     {
       "SPDXID": "SPDXRef-otel-opentelemetry-collector-contrib-0.141.0-b14234c4",
@@ -469,6 +489,26 @@
       "comment": "source: docs/dependencies.md (not digest-pinned)"
     },
     {
+      "SPDXID": "SPDXRef-pypy3-7.3.19-dfsg-2",
+      "name": "pypy3",
+      "versionInfo": "7.3.19+dfsg-2",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "comment": "source: deploy/services/Dockerfile (not digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-python3-3.13.5-1",
+      "name": "python3",
+      "versionInfo": "3.13.5-1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "PSF-2.0",
+      "licenseDeclared": "PSF-2.0",
+      "comment": "source: deploy/services/Dockerfile (not digest-pinned)"
+    },
+    {
       "SPDXID": "SPDXRef-restic-0.18.0-4cf4a61e",
       "name": "restic",
       "versionInfo": "0.18.0",
@@ -499,6 +539,16 @@
         }
       ],
       "comment": "source: deploy/backup/Dockerfile (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-rustc-1.85.1-dfsg1-1-deb13u1",
+      "name": "rustc",
+      "versionInfo": "1.85.1+dfsg1-1+deb13u1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT OR Apache-2.0",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "comment": "source: deploy/services/Dockerfile (not digest-pinned)"
     },
     {
       "SPDXID": "SPDXRef-signoz-signoz-v0.144.0-8890bd16",
@@ -549,6 +599,16 @@
       "comment": "source: deploy/docker-compose.yml (digest-pinned)"
     },
     {
+      "SPDXID": "SPDXRef-simdjson-5.1.0",
+      "name": "simdjson",
+      "versionInfo": "5.1.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "comment": "source: deploy/services/Dockerfile (not digest-pinned)"
+    },
+    {
       "SPDXID": "SPDXRef-smallstep-step-ca-0.29.0-de5d0c3f",
       "name": "smallstep/step-ca",
       "versionInfo": "0.29.0",
@@ -573,6 +633,16 @@
       "licenseConcluded": "MIT",
       "licenseDeclared": "MIT",
       "comment": "source: docs/dependencies.md (not digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-sqlpp23-0.70",
+      "name": "sqlpp23",
+      "versionInfo": "0.70",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "BSD-2-Clause",
+      "licenseDeclared": "BSD-2-Clause",
+      "comment": "source: deploy/services/Dockerfile (not digest-pinned)"
     },
     {
       "SPDXID": "SPDXRef-squawk-2.76.0-c69a8e08",
@@ -754,6 +824,11 @@
     {
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-aws-sdk-cpp-1.11.900"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-brotli-1.1.0"
     },
     {
@@ -904,6 +979,11 @@
     {
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-openjdk-21-jdk-headless-21.0.13.1-2-1-deb13u1"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-otel-opentelemetry-collector-contrib-0.141.0-b14234c4"
     },
     {
@@ -924,12 +1004,27 @@
     {
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-pypy3-7.3.19-dfsg-2"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-python3-3.13.5-1"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-restic-0.18.0-4cf4a61e"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-restic-restic-0.18.0-4cf4a61e"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-rustc-1.85.1-dfsg1-1-deb13u1"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",
@@ -949,12 +1044,22 @@
     {
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-simdjson-5.1.0"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-smallstep-step-ca-0.29.0-de5d0c3f"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-spdlog-1.15.2"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-sqlpp23-0.70"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",
