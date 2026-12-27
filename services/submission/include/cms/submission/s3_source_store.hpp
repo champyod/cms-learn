@@ -13,6 +13,7 @@ namespace cms::submission {
 /// @brief Garage/S3-compatible endpoint and credential for immutable submission source objects.
 struct S3SourceStoreConfig {
   std::string endpoint;
+  std::string ca_file;
   std::string region;
   std::string access_key_id;
   std::string secret_access_key;
@@ -24,8 +25,8 @@ struct S3SourceStoreConfig {
 [[nodiscard]] auto validate_s3_source_store_config(const S3SourceStoreConfig& config)
     -> Result<void>;
 
-/// @brief Loads the S3 source store configuration from CMS_S3_ENDPOINT, CMS_S3_REGION
-///        (default us-east-1), CMS_S3_DEADLINE_SECONDS (default 30),
+/// @brief Loads the S3 source store configuration from CMS_S3_ENDPOINT, optional CMS_S3_CA_FILE,
+///        CMS_S3_REGION (default us-east-1), CMS_S3_DEADLINE_SECONDS (default 30),
 ///        AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.
 [[nodiscard]] auto load_s3_source_store_config() -> Result<S3SourceStoreConfig>;
 

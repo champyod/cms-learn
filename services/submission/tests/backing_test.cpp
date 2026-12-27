@@ -3,7 +3,10 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <map>
@@ -16,6 +19,7 @@
 #include <vector>
 
 #include <arpa/inet.h>
+#include <openssl/ssl.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -80,9 +84,144 @@ auto recv_available(int fd, std::string& buffer, int timeout_ms) -> int {
   return 1;
 }
 
+auto recv_ssl_available(SSL* ssl, std::string& buffer, int timeout_ms) -> int {
+  if (SSL_pending(ssl) == 0) {
+    pollfd descriptor{SSL_get_fd(ssl), POLLIN, 0};
+    if (::poll(&descriptor, 1, timeout_ms) <= 0) {
+      return 0;
+    }
+  }
+  char chunk[4096];
+  const auto got = SSL_read(ssl, chunk, static_cast<int>(sizeof(chunk)));
+  if (got <= 0) {
+    return -1;
+  }
+  buffer.append(chunk, static_cast<std::size_t>(got));
+  return 1;
+}
+
+void send_all(int fd, SSL* ssl, std::string_view data) {
+  std::size_t offset = 0;
+  while (offset < data.size()) {
+    const auto sent =
+        ssl == nullptr
+            ? static_cast<int>(::send(fd, data.data() + offset, data.size() - offset, MSG_NOSIGNAL))
+            : SSL_write(ssl, data.data() + offset, static_cast<int>(data.size() - offset));
+    if (sent <= 0) {
+      return;
+    }
+    offset += static_cast<std::size_t>(sent);
+  }
+}
+
+auto run_shell(const std::string& command) -> bool {
+  return std::system(command.c_str()) == 0;
+}
+
+struct TlsFixtures {
+  std::filesystem::path dir;
+  bool ok{false};
+
+  ~TlsFixtures() {
+    std::error_code ec;
+    if (!dir.empty()) {
+      std::filesystem::remove_all(dir, ec);
+    }
+  }
+
+  auto generate() -> bool {
+    std::error_code ec;
+    dir = std::filesystem::temp_directory_path() /
+          ("cms_submission_backing_tls_" + std::to_string(static_cast<long long>(::getpid())));
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir, ec);
+    if (ec) {
+      return false;
+    }
+    if (!run_shell("openssl genrsa -out " + (dir / "ca.key").string() + " 2048 >/dev/null 2>&1") ||
+        !run_shell("openssl req -x509 -new -key " + (dir / "ca.key").string() + " -out " +
+                   (dir / "ca.crt").string() +
+                   " -days 2 -subj \"/CN=cms-submission-backing-ca\" >/dev/null 2>&1")) {
+      return false;
+    }
+    if (!issue("server", "serverAuth", "DNS:localhost,DNS:nats,IP:127.0.0.1") ||
+        !issue("submission", "clientAuth", "")) {
+      return false;
+    }
+    ok = true;
+    return true;
+  }
+
+  auto issue(const std::string& name, const std::string& purpose, const std::string& san) -> bool {
+    const auto prefix = (dir / name).string();
+    if (!run_shell("openssl genrsa -out " + prefix + ".key 2048 >/dev/null 2>&1") ||
+        !run_shell("openssl req -new -key " + prefix + ".key -out " + prefix +
+                   ".csr -subj \"/CN=cms-" + name + "\" >/dev/null 2>&1")) {
+      return false;
+    }
+    {
+      std::ofstream ext{prefix + ".ext"};
+      ext << "basicConstraints=CA:FALSE\nextendedKeyUsage=" << purpose << "\n";
+      if (!san.empty()) {
+        ext << "subjectAltName=" << san << "\n";
+      }
+    }
+    return run_shell("openssl x509 -req -in " + prefix + ".csr -CA " + (dir / "ca.crt").string() +
+                     " -CAkey " + (dir / "ca.key").string() + " -CAcreateserial -out " + prefix +
+                     ".crt -days 2 -sha256 -extfile " + prefix + ".ext >/dev/null 2>&1");
+  }
+
+  [[nodiscard]] auto cert(const std::string& name) const -> std::string {
+    return (dir / (name + ".crt")).string();
+  }
+  [[nodiscard]] auto key(const std::string& name) const -> std::string {
+    return (dir / (name + ".key")).string();
+  }
+  [[nodiscard]] auto ca_file() const -> std::string { return (dir / "ca.crt").string(); }
+};
+
+class ScopedEnvVar {
+ public:
+  ScopedEnvVar(std::string name, std::string value) : name_(std::move(name)) {
+    if (const auto* existing = std::getenv(name_.c_str()); existing != nullptr) {
+      had_previous_ = true;
+      previous_ = existing;
+    }
+    ::setenv(name_.c_str(), value.c_str(), 1);
+  }
+  ScopedEnvVar(const ScopedEnvVar&) = delete;
+  auto operator=(const ScopedEnvVar&) -> ScopedEnvVar& = delete;
+  ~ScopedEnvVar() {
+    if (had_previous_) {
+      ::setenv(name_.c_str(), previous_.c_str(), 1);
+    } else {
+      ::unsetenv(name_.c_str());
+    }
+  }
+
+ private:
+  std::string name_;
+  std::string previous_;
+  bool had_previous_{false};
+};
+
 class FakeS3Server {
  public:
-  FakeS3Server() : listener_(make_listener(port_)) {
+  FakeS3Server() : FakeS3Server("", "") {}
+  FakeS3Server(std::string cert_file, std::string key_file)
+      : listener_(make_listener(port_)), tls_(!cert_file.empty()) {
+    if (tls_) {
+      tls_ctx_ = SSL_CTX_new(TLS_server_method());
+      if (tls_ctx_ == nullptr ||
+          SSL_CTX_use_certificate_chain_file(tls_ctx_, cert_file.c_str()) != 1 ||
+          SSL_CTX_use_PrivateKey_file(tls_ctx_, key_file.c_str(), SSL_FILETYPE_PEM) != 1) {
+        if (tls_ctx_ != nullptr) {
+          SSL_CTX_free(tls_ctx_);
+          tls_ctx_ = nullptr;
+        }
+        tls_ = false;
+      }
+    }
     if (listener_ >= 0) {
       thread_ = std::thread([this] { serve(); });
     }
@@ -96,8 +235,14 @@ class FakeS3Server {
     if (thread_.joinable()) {
       thread_.join();
     }
+    if (tls_ctx_ != nullptr) {
+      SSL_CTX_free(tls_ctx_);
+      tls_ctx_ = nullptr;
+    }
   }
-  [[nodiscard]] auto endpoint() const -> std::string { return "http://127.0.0.1:" + port_; }
+  [[nodiscard]] auto endpoint() const -> std::string {
+    return (tls_ ? "https://127.0.0.1:" : "http://127.0.0.1:") + port_;
+  }
   [[nodiscard]] auto put_authorization() const -> std::string {
     auto lock = std::lock_guard{mutex_};
     return put_authorization_;
@@ -130,14 +275,34 @@ class FakeS3Server {
       if (client < 0) {
         continue;
       }
-      handle(client);
+      SSL* ssl = nullptr;
+      if (tls_ctx_ != nullptr) {
+        ssl = SSL_new(tls_ctx_);
+        if (ssl != nullptr) {
+          SSL_set_fd(ssl, client);
+          if (SSL_accept(ssl) != 1) {
+            SSL_free(ssl);
+            ::close(client);
+            continue;
+          }
+        }
+      }
+      handle(client, ssl);
+      if (ssl != nullptr) {
+        SSL_shutdown(ssl);
+        SSL_free(ssl);
+      }
       ::close(client);
     }
   }
-  void handle(int client) {
+  static auto receive(int client, SSL* ssl, std::string& buffer, int timeout_ms) -> int {
+    return ssl == nullptr ? recv_available(client, buffer, timeout_ms)
+                          : recv_ssl_available(ssl, buffer, timeout_ms);
+  }
+  void handle(int client, SSL* ssl) {
     auto request = std::string{};
     while (request.find("\r\n\r\n") == std::string::npos) {
-      if (recv_available(client, request, 2000) <= 0) {
+      if (receive(client, ssl, request, 2000) <= 0) {
         return;
       }
     }
@@ -160,7 +325,7 @@ class FakeS3Server {
           std::stoul(head.substr(length_pos + 15, line_end - (length_pos + 15))));
     }
     while (request.size() < header_end + 4 + content_length) {
-      if (recv_available(client, request, 2000) <= 0) {
+      if (receive(client, ssl, request, 2000) <= 0) {
         break;
       }
     }
@@ -221,12 +386,13 @@ class FakeS3Server {
     const auto response = "HTTP/1.1 " + status + "\r\nContent-Length: " +
                           std::to_string(length) + "\r\nConnection: close\r\n\r\n" +
                           response_body;
-    const auto sent = ::send(client, response.data(), response.size(), 0);
-    static_cast<void>(sent);
+    send_all(client, ssl, response);
   }
 
   std::string port_;
   int listener_{-1};
+  SSL_CTX* tls_ctx_{nullptr};
+  bool tls_{false};
   std::thread thread_;
   std::atomic<bool> stop_{false};
   mutable std::mutex mutex_;
@@ -509,6 +675,170 @@ class FakeNatsServer {
   std::vector<FakeConsumerCreate> consumer_creates_;
 };
 
+class FakeTlsNatsServer {
+ public:
+  explicit FakeTlsNatsServer(const TlsFixtures& fixtures) : listener_(make_listener(port_)) {
+    ctx_ = SSL_CTX_new(TLS_server_method());
+    if (ctx_ != nullptr) {
+      const bool loaded =
+          SSL_CTX_use_certificate_chain_file(ctx_, fixtures.cert("server").c_str()) == 1 &&
+          SSL_CTX_use_PrivateKey_file(ctx_, fixtures.key("server").c_str(),
+                                      SSL_FILETYPE_PEM) == 1 &&
+          SSL_CTX_load_verify_locations(ctx_, fixtures.ca_file().c_str(), nullptr) == 1;
+      if (!loaded) {
+        SSL_CTX_free(ctx_);
+        ctx_ = nullptr;
+      } else {
+        SSL_CTX_set_verify(ctx_, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, nullptr);
+      }
+    }
+    if (listener_ >= 0 && ctx_ != nullptr) {
+      thread_ = std::thread([this] { serve(); });
+    }
+  }
+  ~FakeTlsNatsServer() {
+    stop_.store(true);
+    if (listener_ >= 0) {
+      ::shutdown(listener_, SHUT_RDWR);
+      ::close(listener_);
+    }
+    if (thread_.joinable()) {
+      thread_.join();
+    }
+    if (ctx_ != nullptr) {
+      SSL_CTX_free(ctx_);
+      ctx_ = nullptr;
+    }
+  }
+  [[nodiscard]] auto started() const -> bool { return listener_ >= 0 && ctx_ != nullptr; }
+  [[nodiscard]] auto url() const -> std::string { return "tls://localhost:" + port_; }
+  [[nodiscard]] auto connect_line() const -> std::string {
+    auto lock = std::lock_guard{mutex_};
+    return connect_line_;
+  }
+  [[nodiscard]] auto servername() const -> std::string {
+    auto lock = std::lock_guard{mutex_};
+    return servername_;
+  }
+  [[nodiscard]] auto received() const -> std::string {
+    auto lock = std::lock_guard{mutex_};
+    return received_;
+  }
+
+ private:
+  static auto split(std::string_view line) -> std::vector<std::string> {
+    auto out = std::vector<std::string>{};
+    auto rest = line;
+    while (!rest.empty()) {
+      const auto space = rest.find(' ');
+      if (space == std::string_view::npos) {
+        out.emplace_back(rest);
+        break;
+      }
+      out.emplace_back(rest.substr(0, space));
+      rest = rest.substr(space + 1);
+    }
+    return out;
+  }
+  void serve() {
+    while (!stop_.load()) {
+      pollfd descriptor{listener_, POLLIN, 0};
+      if (::poll(&descriptor, 1, 100) <= 0) {
+        continue;
+      }
+      const auto client = ::accept(listener_, nullptr, nullptr);
+      if (client < 0) {
+        continue;
+      }
+      send_all(client, nullptr,
+               "INFO {\"server_id\":\"fake-tls\",\"version\":\"2.12.0\",\"headers\":true,"
+               "\"tls_required\":true}\r\n");
+      auto* ssl = SSL_new(ctx_);
+      if (ssl != nullptr) {
+        SSL_set_fd(ssl, client);
+        if (SSL_accept(ssl) == 1) {
+          if (const auto* name = SSL_get_servername(ssl, TLSEXT_NAMETYPE_host_name);
+              name != nullptr) {
+            auto lock = std::lock_guard{mutex_};
+            servername_ = name;
+          }
+          handle(ssl);
+        }
+        SSL_shutdown(ssl);
+        SSL_free(ssl);
+      }
+      ::close(client);
+    }
+  }
+  void handle(SSL* ssl) {
+    auto buffer = std::string{};
+    while (!stop_.load()) {
+      const auto received = recv_ssl_available(ssl, buffer, 100);
+      if (received < 0) {
+        break;
+      }
+      if (received == 0) {
+        continue;
+      }
+      while (true) {
+        const auto line_end = buffer.find("\r\n");
+        if (line_end == std::string::npos) {
+          break;
+        }
+        const auto line = buffer.substr(0, line_end);
+        const auto tokens = split(line);
+        if (tokens.empty()) {
+          buffer.erase(0, line_end + 2);
+          continue;
+        }
+        if (tokens[0] == "CONNECT") {
+          {
+            auto lock = std::lock_guard{mutex_};
+            connect_line_ = line;
+          }
+          buffer.erase(0, line_end + 2);
+          continue;
+        }
+        if (tokens[0] == "PING") {
+          buffer.erase(0, line_end + 2);
+          send_all(SSL_get_fd(ssl), ssl, "PONG\r\n");
+          continue;
+        }
+        if (tokens[0] == "PUB" || tokens[0] == "HPUB") {
+          const auto total = line_end + 2 +
+                             static_cast<std::size_t>(std::stoul(tokens.back())) + 2;
+          if (buffer.size() < total) {
+            break;
+          }
+          auto header_len = std::size_t{0};
+          if (tokens[0] == "HPUB") {
+            header_len = static_cast<std::size_t>(std::stoul(tokens[tokens.size() - 2]));
+          }
+          const auto payload_len = static_cast<std::size_t>(std::stoul(tokens.back()));
+          {
+            auto lock = std::lock_guard{mutex_};
+            received_ = tokens[1] + "|" +
+                        buffer.substr(line_end + 2 + header_len, payload_len - header_len);
+          }
+          buffer.erase(0, total);
+          continue;
+        }
+        buffer.erase(0, line_end + 2);
+      }
+    }
+  }
+
+  std::string port_;
+  int listener_{-1};
+  SSL_CTX* ctx_{nullptr};
+  std::thread thread_;
+  std::atomic<bool> stop_{false};
+  mutable std::mutex mutex_;
+  std::string connect_line_;
+  std::string servername_;
+  std::string received_;
+};
+
 
 auto read_proto_varint(std::string_view data, std::size_t& position) -> std::optional<std::uint64_t> {
   std::uint64_t value = 0;
@@ -689,6 +1019,7 @@ void test_s3_source_store() {
   expect(server.endpoint().find("http://127.0.0.1:") == 0, "fake S3 listener started");
   auto config = cms::submission::S3SourceStoreConfig{
       .endpoint = server.endpoint(),
+      .ca_file = "",
       .region = "us-east-1",
       .access_key_id = "test-access",
       .secret_access_key = "test-secret",
@@ -768,6 +1099,7 @@ void test_s3_transfer_deadline() {
   expect(server.endpoint().find("http://127.0.0.1:") == 0, "stalling S3 listener started");
   auto config = cms::submission::S3SourceStoreConfig{
       .endpoint = server.endpoint(),
+      .ca_file = "",
       .region = "us-east-1",
       .access_key_id = "test-access",
       .secret_access_key = "test-secret",
@@ -795,12 +1127,79 @@ void test_s3_transfer_deadline() {
   }
 }
 
+void test_s3_source_tls(const TlsFixtures& fixtures) {
+  using namespace cms::submission;
+  auto server = FakeS3Server{fixtures.cert("server"), fixtures.key("server")};
+  expect(server.endpoint().rfind("https://127.0.0.1:", 0) == 0,
+         "fake https S3 listener started");
+  auto config = S3SourceStoreConfig{
+      .endpoint = server.endpoint(),
+      .ca_file = fixtures.ca_file(),
+      .region = "us-east-1",
+      .access_key_id = "test-access",
+      .secret_access_key = "test-secret",
+  };
+  expect(validate_s3_source_store_config(config).has_value(), "s3 tls config validates");
+  auto store = S3SourceObjectStore{config};
+  const auto source = std::string{"int main() { return 0; }\n"};
+  const auto digest = cms::store::sha256_hex(source);
+  const auto written = store.write_source("submissions", "submissions/tls/source", source, digest);
+  expect(written.has_value(), "s3 write_source succeeds over https with CMS_S3_CA_FILE");
+  const auto read = store.read_source("submissions", "submissions/tls/source", digest,
+                                      MAX_SOURCE_BYTES);
+  expect(read.has_value() && *read == source, "s3 read_source succeeds over https");
+  const auto stat = store.object_size("submissions", "submissions/tls/source", MAX_SOURCE_BYTES);
+  expect(stat.has_value() && *stat == static_cast<std::int64_t>(source.size()),
+         "s3 object_size succeeds over https");
+  auto missing_ca = config;
+  missing_ca.ca_file = (fixtures.dir / "missing-ca.crt").string();
+  auto missing_store = S3SourceObjectStore{missing_ca};
+  const auto missing_read =
+      missing_store.read_source("submissions", "submissions/tls/source", digest, MAX_SOURCE_BYTES);
+  expect(!missing_read.has_value() &&
+             missing_read.error().code == cms::ErrorCode::invalid_argument,
+         "s3 tls reports a CA file that cannot be loaded");
+  auto no_ca = config;
+  no_ca.ca_file.clear();
+  auto no_ca_store = S3SourceObjectStore{no_ca};
+  const auto no_ca_read =
+      no_ca_store.read_source("submissions", "submissions/tls/source", digest, MAX_SOURCE_BYTES);
+  expect(!no_ca_read.has_value(), "s3 https without CA file rejects an unconfigured CA");
+  const auto env_endpoint = ScopedEnvVar{"CMS_S3_ENDPOINT", "https://garage-tls:3900"};
+  const auto env_ca = ScopedEnvVar{"CMS_S3_CA_FILE", "/cfg/s3-ca.crt"};
+  const auto env_region = ScopedEnvVar{"CMS_S3_REGION", "us-east-1"};
+  const auto env_key_id = ScopedEnvVar{"AWS_ACCESS_KEY_ID", "test-access"};
+  const auto env_secret = ScopedEnvVar{"AWS_SECRET_ACCESS_KEY", "test-secret"};
+  const auto loaded = load_s3_source_store_config();
+  expect(loaded.has_value() && loaded->endpoint == "https://garage-tls:3900" &&
+             loaded->ca_file == "/cfg/s3-ca.crt",
+         "s3 env loads CMS_S3_CA_FILE");
+  static_cast<void>(env_endpoint);
+  static_cast<void>(env_ca);
+  static_cast<void>(env_region);
+  static_cast<void>(env_key_id);
+  static_cast<void>(env_secret);
+}
+
 void test_nats_frames() {
   using namespace cms::submission;
   const auto parsed = parse_nats_url("nats://user:pass@nats:4222");
   expect(parsed.has_value() && parsed->host == "nats" && parsed->port == "4222" &&
              parsed->username == "user",
          "nats url parses credentials and host");
+  expect(parsed.has_value() && !parsed->tls, "nats scheme stays plain");
+  if (parsed.has_value()) {
+    expect(encode_connect(*parsed).find("\"tls_required\":false") != std::string::npos,
+           "plain connect announces tls_required false");
+  }
+  const auto tls_parsed = parse_nats_url("tls://user:pass@nats:4222");
+  expect(tls_parsed.has_value() && tls_parsed->tls && tls_parsed->host == "nats" &&
+             tls_parsed->port == "4222" && tls_parsed->username == "user",
+         "tls url parses credentials and host");
+  if (tls_parsed.has_value()) {
+    expect(encode_connect(*tls_parsed).find("\"tls_required\":true") != std::string::npos,
+           "tls connect announces tls_required true");
+  }
   expect(!parse_nats_url("http://nats:4222").has_value(), "non-nats url rejected");
   const auto encoded = encode_hpub(
       "cms.judge.jobs.submission",
@@ -878,6 +1277,116 @@ void test_consumer_create_request() {
          "consumer create payload has no top-level ConsumerConfig fields");
   expect(fields.size() == 9,
          "consumer create payload holds stream_name plus the eight config fields");
+}
+
+void test_nats_tls(const TlsFixtures& fixtures) {
+  using namespace cms::submission;
+  auto server = FakeTlsNatsServer{fixtures};
+  expect(server.started(), "fake tls nats server started");
+  auto config = parse_nats_url(server.url());
+  expect(config.has_value() && config->tls && config->host == "localhost",
+         "tls nats url parses localhost");
+  if (!config.has_value()) {
+    return;
+  }
+  config->tls_ca_file = fixtures.ca_file();
+  config->tls_cert_file = fixtures.cert("submission");
+  config->tls_key_file = fixtures.key("submission");
+  auto publisher = NatsBusPublisher{*config};
+  const auto body = std::string{"tls-job-bytes"};
+  const auto payload = std::span<const std::uint8_t>{
+      reinterpret_cast<const std::uint8_t*>(body.data()), body.size()};
+  const auto headers = std::vector<std::pair<std::string, std::string>>{
+      {"Nats-Msg-Id", "tls-msg-1"},
+      {"x-request-id", "tls-req-1"},
+      {"x-cms-proto-type", "cms.v1.JudgeJob"}};
+  const auto published = publisher.publish("cms.judge.jobs.submission", headers, payload);
+  expect(published.has_value(), "nats tls publisher publishes over mtls");
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (server.received().empty() && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  expect(server.received() == "cms.judge.jobs.submission|tls-job-bytes",
+         "nats tls server receives the published payload");
+  expect(server.servername() == "localhost", "nats tls sends SNI host");
+  expect(server.connect_line().find("\"tls_required\":true") != std::string::npos,
+         "nats tls connect announces tls_required true");
+}
+
+void test_nats_tls_env() {
+  using namespace cms::submission;
+  const auto url = ScopedEnvVar{"CMS_NATS_URL", "tls://nats:4222"};
+  const auto cert = ScopedEnvVar{"CMS_MTLS_CERT_FILE", "/cfg/tls.crt"};
+  const auto key = ScopedEnvVar{"CMS_MTLS_KEY_FILE", "/cfg/tls.key"};
+  const auto s3_ca = ScopedEnvVar{"CMS_S3_CA_FILE", "/cfg/s3-ca.crt"};
+  const auto mtls_ca = ScopedEnvVar{"CMS_MTLS_CA_FILE", "/cfg/mtls-ca.crt"};
+  {
+    const auto nats_ca = ScopedEnvVar{"CMS_NATS_CA_FILE", "/cfg/nats-ca.crt"};
+    const auto loaded = load_nats_config_from_env();
+    expect(loaded.has_value() && loaded->tls && loaded->tls_ca_file == "/cfg/nats-ca.crt" &&
+               loaded->tls_cert_file == "/cfg/tls.crt" &&
+               loaded->tls_key_file == "/cfg/tls.key",
+           "nats tls env prefers CMS_NATS_CA_FILE and loads cert paths");
+    expect(loaded.has_value() && loaded->host == "nats" && loaded->port == "4222",
+           "nats tls env parses host and port");
+  }
+  {
+    const auto nats_ca = ScopedEnvVar{"CMS_NATS_CA_FILE", ""};
+    const auto loaded = load_nats_config_from_env();
+    expect(loaded.has_value() && loaded->tls_ca_file == "/cfg/mtls-ca.crt",
+           "nats tls env falls back to CMS_MTLS_CA_FILE");
+    const auto mtls_empty = ScopedEnvVar{"CMS_MTLS_CA_FILE", ""};
+    const auto fallback = load_nats_config_from_env();
+    expect(fallback.has_value() && fallback->tls_ca_file == "/cfg/s3-ca.crt",
+           "nats tls env falls back to CMS_S3_CA_FILE");
+  }
+  static_cast<void>(s3_ca);
+  static_cast<void>(mtls_ca);
+}
+
+void test_compose_tls_env_startup() {
+  using namespace cms::submission;
+  const auto url = ScopedEnvVar{"CMS_NATS_URL", "tls://nats:4222"};
+  const auto cert = ScopedEnvVar{"CMS_MTLS_CERT_FILE", "/var/lib/cms-learn/tls/current/tls.crt"};
+  const auto key = ScopedEnvVar{"CMS_MTLS_KEY_FILE", "/var/lib/cms-learn/tls/current/tls.key"};
+  const auto ca = ScopedEnvVar{"CMS_MTLS_CA_FILE", "/var/lib/cms-learn/tls/current/ca.crt"};
+  const auto nats_ca = ScopedEnvVar{"CMS_NATS_CA_FILE", ""};
+  const auto s3_endpoint = ScopedEnvVar{"CMS_S3_ENDPOINT", "https://garage-tls:3900"};
+  const auto s3_ca = ScopedEnvVar{"CMS_S3_CA_FILE", "/var/lib/cms-learn/tls/current/ca.crt"};
+  const auto region = ScopedEnvVar{"CMS_S3_REGION", "us-east-1"};
+  const auto key_id = ScopedEnvVar{"AWS_ACCESS_KEY_ID", "test-access"};
+  const auto secret = ScopedEnvVar{"AWS_SECRET_ACCESS_KEY", "test-secret"};
+  const auto nats = load_nats_config_from_env();
+  expect(nats.has_value() && nats->tls &&
+             nats->tls_ca_file == "/var/lib/cms-learn/tls/current/ca.crt" &&
+             nats->tls_cert_file == "/var/lib/cms-learn/tls/current/tls.crt" &&
+             nats->tls_key_file == "/var/lib/cms-learn/tls/current/tls.key",
+         "compose nats tls env loads URL, CA, and client certificate paths");
+  const auto s3 = load_s3_source_store_config();
+  expect(s3.has_value() && s3->endpoint == "https://garage-tls:3900" &&
+             s3->ca_file == "/var/lib/cms-learn/tls/current/ca.crt",
+         "compose s3 env loads https endpoint and CA file");
+  if (nats.has_value()) {
+    auto publisher = NatsBusPublisher{*nats};
+    auto consumer = NatsJudgeEventConsumer{
+        *nats, NatsJudgeEventConsumer::Options{},
+        [](const NatsMessage&) -> cms::Result<void> { return {}; }};
+    expect(true, "compose nats tls config constructs publisher and consumer");
+  }
+  if (s3.has_value()) {
+    auto store = S3SourceObjectStore{*s3};
+    expect(true, "compose s3 config constructs the source store");
+  }
+  static_cast<void>(url);
+  static_cast<void>(cert);
+  static_cast<void>(key);
+  static_cast<void>(ca);
+  static_cast<void>(nats_ca);
+  static_cast<void>(s3_endpoint);
+  static_cast<void>(s3_ca);
+  static_cast<void>(region);
+  static_cast<void>(key_id);
+  static_cast<void>(secret);
 }
 
 void test_nats_publisher_and_consumer() {
@@ -1182,7 +1691,16 @@ int main() {
   }
   test_s3_source_store();
   test_s3_transfer_deadline();
+  auto fixtures = TlsFixtures{};
+  if (fixtures.generate()) {
+    test_s3_source_tls(fixtures);
+    test_nats_tls(fixtures);
+  } else {
+    expect(false, "tls fixture generation");
+  }
   test_nats_frames();
+  test_nats_tls_env();
+  test_compose_tls_env_startup();
   test_consumer_create_request();
   test_nats_publisher_and_consumer();
   test_nats_consumer_dlq_and_poison();

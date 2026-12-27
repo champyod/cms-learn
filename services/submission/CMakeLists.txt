@@ -89,7 +89,8 @@ if(CMS_BUILD_TESTS)
   endif()
 
   add_executable(cms_submission_backing_tests tests/backing_test.cpp)
-  target_link_libraries(cms_submission_backing_tests PRIVATE cms::submission_lib Threads::Threads)
+  target_link_libraries(cms_submission_backing_tests PRIVATE cms::submission_lib Threads::Threads
+                        ${CMS_SUBMISSION_TLS_TARGETS})
   target_compile_features(cms_submission_backing_tests PRIVATE cxx_std_26)
   cms_apply_warnings(cms_submission_backing_tests PRIVATE)
   cms_apply_hardening(cms_submission_backing_tests)

@@ -116,6 +116,12 @@ struct NatsBusPublisher::Impl {
         const auto& frame = **parsed;
         if (frame.kind == NatsFrameKind::info && !sent_connect) {
           saw_info = true;
+          if (config.tls) {
+            if (auto upgraded = connection.upgrade_tls(config); !upgraded.has_value()) {
+              connection.close();
+              return std::unexpected(upgraded.error());
+            }
+          }
           auto written = connection.write_all(encode_connect(config) + "PING\r\n");
           if (!written.has_value()) {
             connection.close();
@@ -294,6 +300,12 @@ struct NatsJudgeEventConsumer::Impl {
       }
       if ((*frame)->kind == NatsFrameKind::info && !sent_connect) {
         saw_info = true;
+        if (config.tls) {
+          if (auto upgraded = connection.upgrade_tls(config); !upgraded.has_value()) {
+            connection.close();
+            return std::unexpected(upgraded.error());
+          }
+        }
         auto written = connection.write_all(encode_connect(config) + "PING\r\n");
         if (!written.has_value()) {
           return std::unexpected(written.error());

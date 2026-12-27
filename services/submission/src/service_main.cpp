@@ -217,6 +217,7 @@ int main() {
   }
   std::signal(SIGINT, handle_signal);
   std::signal(SIGTERM, handle_signal);
+  std::signal(SIGPIPE, SIG_IGN);
 
   const auto runtime = cms::rpc::load_runtime_config(
       cms::rpc::RuntimeConfigLoadOptions{.require_database_url = true});

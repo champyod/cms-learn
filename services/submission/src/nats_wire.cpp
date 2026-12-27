@@ -128,15 +128,21 @@ auto encode_header_block(std::span<const std::pair<std::string, std::string>> he
 }  // namespace
 
 auto parse_nats_url(std::string_view url, std::string_view client_name) -> Result<NatsConfig> {
-  if (!url.starts_with("nats://")) {
-    return std::unexpected(Error::make(ErrorCode::invalid_argument, "NATS URL must start with nats://"));
+  auto config = NatsConfig{};
+  config.client_name = std::string{client_name};
+  auto rest = std::string_view{};
+  if (url.starts_with("tls://")) {
+    config.tls = true;
+    rest = url.substr(6);
+  } else if (url.starts_with("nats://")) {
+    rest = url.substr(7);
+  } else {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "NATS URL must start with nats:// or tls://"));
   }
-  auto rest = url.substr(7);
   if (rest.empty() || rest.find_first_of("?#/ \t\r\n") != std::string_view::npos) {
     return std::unexpected(Error::make(ErrorCode::invalid_argument, "NATS URL is malformed"));
   }
-  auto config = NatsConfig{};
-  config.client_name = std::string{client_name};
   const auto at = rest.find('@');
   if (at != std::string_view::npos) {
     const auto credentials = rest.substr(0, at);
@@ -198,7 +204,22 @@ auto load_nats_config_from_env() -> Result<NatsConfig> {
   if (client_name.empty()) {
     client_name = "cms-submission";
   }
-  return parse_nats_url(url, client_name);
+  auto config = parse_nats_url(url, client_name);
+  if (!config.has_value()) {
+    return std::unexpected(config.error());
+  }
+  if (config->tls) {
+    config->tls_ca_file = from_environment("CMS_NATS_CA_FILE");
+    if (config->tls_ca_file.empty()) {
+      config->tls_ca_file = from_environment("CMS_MTLS_CA_FILE");
+    }
+    if (config->tls_ca_file.empty()) {
+      config->tls_ca_file = from_environment("CMS_S3_CA_FILE");
+    }
+    config->tls_cert_file = from_environment("CMS_MTLS_CERT_FILE");
+    config->tls_key_file = from_environment("CMS_MTLS_KEY_FILE");
+  }
+  return config;
 }
 
 void NatsFrameReader::append(std::string_view data) { buffer_.append(data); }
@@ -304,7 +325,9 @@ auto NatsFrameReader::next() -> std::optional<Result<NatsFrame>> {
 }
 
 auto encode_connect(const NatsConfig& config) -> std::string {
-  auto out = std::string{"CONNECT {\"verbose\":false,\"pedantic\":false,\"tls_required\":false,"};
+  auto out = std::string{"CONNECT {\"verbose\":false,\"pedantic\":false,\"tls_required\":"};
+  out += config.tls ? "true" : "false";
+  out += ",";
   out += "\"name\":\"" + config.client_name + "\",\"lang\":\"cpp\",\"version\":\"1\",";
   out += "\"protocol\":1,\"headers\":true,\"no_responders\":true";
   if (!config.username.empty()) {

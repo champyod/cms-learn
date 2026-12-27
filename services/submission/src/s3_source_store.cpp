@@ -272,7 +272,8 @@ auto parse_http_response(std::string_view raw, std::size_t max_bytes) -> Result<
 /// @brief One HTTP exchange with a single wall-clock deadline covering connect, TLS, send and receive.
 class Transport {
  public:
-  explicit Transport(std::chrono::steady_clock::time_point deadline) : deadline_(deadline) {}
+  Transport(std::chrono::steady_clock::time_point deadline, std::string ca_file)
+      : deadline_(deadline), ca_file_(std::move(ca_file)) {}
   Transport(const Transport&) = delete;
   auto operator=(const Transport&) -> Transport& = delete;
   ~Transport() { close(); }
@@ -504,7 +505,14 @@ class Transport {
     if (ctx_ == nullptr) {
       return std::unexpected(Error::make(ErrorCode::unavailable, "TLS context creation failed"));
     }
-    SSL_CTX_set_default_verify_paths(ctx_);
+    if (!ca_file_.empty()) {
+      if (SSL_CTX_load_verify_locations(ctx_, ca_file_.c_str(), nullptr) != 1) {
+        return std::unexpected(
+            Error::make(ErrorCode::invalid_argument, "S3 TLS CA file could not be loaded"));
+      }
+    } else {
+      SSL_CTX_set_default_verify_paths(ctx_);
+    }
     SSL_CTX_set_verify(ctx_, SSL_VERIFY_PEER, nullptr);
     ssl_ = SSL_new(ctx_);
     if (ssl_ == nullptr) {
@@ -533,6 +541,7 @@ class Transport {
   }
 
   std::chrono::steady_clock::time_point deadline_;
+  std::string ca_file_;
   int fd_{-1};
   SSL_CTX* ctx_{nullptr};
   SSL* ssl_{nullptr};
@@ -541,9 +550,10 @@ class Transport {
 auto http_exchange(const S3SourceObjectStore::Target& target, std::string_view method,
                    std::string_view path, std::string_view body,
                    const std::vector<std::pair<std::string, std::string>>& headers,
-                   std::size_t max_bytes, std::int32_t deadline_seconds) -> Result<HttpResponse> {
+                   std::size_t max_bytes, std::int32_t deadline_seconds,
+                   const std::string& ca_file) -> Result<HttpResponse> {
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(deadline_seconds);
-  auto transport = Transport{deadline};
+  auto transport = Transport{deadline, ca_file};
   if (auto connected = transport.connect_to(target.host, target.port, target.tls); !connected.has_value()) {
     return std::unexpected(connected.error());
   }
@@ -633,6 +643,7 @@ auto load_s3_source_store_config() -> Result<S3SourceStoreConfig> {
   }
   auto config = S3SourceStoreConfig{
       .endpoint = from_environment("CMS_S3_ENDPOINT"),
+      .ca_file = from_environment("CMS_S3_CA_FILE"),
       .region = std::move(region),
       .access_key_id = from_environment("AWS_ACCESS_KEY_ID"),
       .secret_access_key = from_environment("AWS_SECRET_ACCESS_KEY"),
@@ -770,7 +781,7 @@ auto S3SourceObjectStore::write_source(std::string_view bucket, std::string_view
       {"Authorization", authorization},
   };
   auto put = http_exchange(*target, "PUT", path, bytes, headers, MAX_CONTROL_RESPONSE_BYTES,
-                           config_.deadline_seconds);
+                           config_.deadline_seconds, config_.ca_file);
   if (!put.has_value()) {
     return std::unexpected(put.error());
   }
@@ -824,8 +835,8 @@ auto S3SourceObjectStore::read_source(std::string_view bucket, std::string_view 
       {"x-amz-date", amz_date},
       {"Authorization", authorization},
   };
-  auto response =
-      http_exchange(*target, "GET", path, {}, headers, max_bytes, config_.deadline_seconds);
+  auto response = http_exchange(*target, "GET", path, {}, headers, max_bytes,
+                                config_.deadline_seconds, config_.ca_file);
   if (!response.has_value()) {
     return std::unexpected(response.error());
   }
@@ -882,9 +893,9 @@ auto S3SourceObjectStore::object_size(std::string_view bucket, std::string_view 
       {"x-amz-date", amz_date},
       {"Authorization", authorization},
   };
-  auto response =
-      http_exchange(*target, "HEAD", path, {}, headers, MAX_CONTROL_RESPONSE_BYTES,
-                    config_.deadline_seconds);
+  auto response = http_exchange(*target, "HEAD", path, {}, headers,
+                                MAX_CONTROL_RESPONSE_BYTES, config_.deadline_seconds,
+                                config_.ca_file);
   if (!response.has_value()) {
     return std::unexpected(response.error());
   }
