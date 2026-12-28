@@ -4,7 +4,7 @@ import type { Gate } from "../contract.ts";
 /// each plant deletes one of them and the checker must name it.
 export const CI_DISK_GATE: Gate = {
   id: "ci-disk",
-  stage: [".github/workflows/ci.yml"],
+  stage: [".github/workflows/ci.yml", ".github/workflows/nightly.yml"],
   command: {
     command: "bun",
     args: ["run", "{repo}/tools/check-ci-disk.ts", "--root", "{root}"],

@@ -14,7 +14,7 @@ import { join } from "node:path";
 
 const TIER = "tools/gate-fast.sh";
 const FULL_TIER = "tools/gate-all.sh";
-const WORKFLOW = ".github/workflows/ci.yml";
+const WORKFLOWS = [".github/workflows/ci.yml", ".github/workflows/nightly.yml"] as const;
 
 /** Commands the workflow runs that are not fast-tier steps, each with the lane that owns it. */
 const LANES: readonly { command: string; reason: string }[] = [
@@ -124,7 +124,7 @@ function wholeTierStages(root: string): string[] {
 
 function main(argv: readonly string[]): number {
   const { root } = options(argv);
-  for (const file of [TIER, FULL_TIER, WORKFLOW]) {
+  for (const file of [TIER, FULL_TIER, ...WORKFLOWS]) {
     if (!existsSync(join(root, file))) {
       console.error(`ci-parity FAILED: no ${file} at ${join(root, file)}`);
       return 2;
@@ -132,42 +132,44 @@ function main(argv: readonly string[]): number {
   }
   const tier = tierCommands(root);
   const lanes = new Map(LANES.map((entry) => [entry.command, entry.reason]));
-  const workflow = readFileSync(join(root, WORKFLOW), "utf8");
   const violations: string[] = [];
   let tierInvocations = 0;
   let laneInvocations = 0;
   let tierCall = false;
   const invokedNames = new Set<string>();
 
-  for (const [index, line] of workflow.split("\n").entries()) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith("#")) {
-      continue;
-    }
-    for (const match of line.matchAll(/bun run ([a-z][a-z0-9:_-]*)([^\n'"&;|]*)/g)) {
-      const name = match[1] ?? "";
-      const extra = (match[2] ?? "").trim();
-      invokedNames.add(name);
-      if (name === "gate:fast") {
-        tierCall = true;
+  for (const workflowFile of WORKFLOWS) {
+    const workflow = readFileSync(join(root, workflowFile), "utf8");
+    for (const [index, line] of workflow.split("\n").entries()) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith("#")) {
         continue;
       }
-      if (tier.names.has(name)) {
-        tierInvocations += 1;
-        if (extra !== "") {
-          violations.push(
-            `.github/workflows/ci.yml:${index + 1}: the workflow runs 'bun run ${name} ${extra}', but the fast tier declares 'bun run ${name}' — a step whose command differs is a divergence`,
-          );
+      for (const match of line.matchAll(/bun run ([a-z][a-z0-9:_-]*)([^\n'"&;|]*)/g)) {
+        const name = match[1] ?? "";
+        const extra = (match[2] ?? "").trim();
+        invokedNames.add(name);
+        if (name === "gate:fast") {
+          tierCall = true;
+          continue;
         }
-        continue;
+        if (tier.names.has(name)) {
+          tierInvocations += 1;
+          if (extra !== "") {
+            violations.push(
+              `${workflowFile}:${index + 1}: the workflow runs 'bun run ${name} ${extra}', but the fast tier declares 'bun run ${name}' — a step whose command differs is a divergence`,
+            );
+          }
+          continue;
+        }
+        if (lanes.has(name)) {
+          laneInvocations += 1;
+          continue;
+        }
+        violations.push(
+          `${workflowFile}:${index + 1}: the workflow runs 'bun run ${name}', which the fast tier does not declare and no lane reason lists`,
+        );
       }
-      if (lanes.has(name)) {
-        laneInvocations += 1;
-        continue;
-      }
-      violations.push(
-        `.github/workflows/ci.yml:${index + 1}: the workflow runs 'bun run ${name}', which the fast tier does not declare and no lane reason lists`,
-      );
     }
   }
 

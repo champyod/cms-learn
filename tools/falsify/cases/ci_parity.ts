@@ -4,7 +4,7 @@ import type { Gate } from "../contract.ts";
 /// an extra argument, or a command the tier does not declare — is refused by name.
 export const CI_PARITY_GATE: Gate = {
   id: "ci-parity",
-  stage: ["tools/gate-fast.sh", "tools/gate-all.sh", ".github/workflows/ci.yml"],
+  stage: ["tools/gate-fast.sh", "tools/gate-all.sh", ".github/workflows/ci.yml", ".github/workflows/nightly.yml"],
   command: {
     command: "bun",
     args: ["run", "{repo}/tools/check-ci-parity.ts", "--root", "{root}"],
