@@ -27,6 +27,10 @@
 #include <cms/generate/quota.hpp>
 #include <cms/generate/wire.hpp>
 
+namespace cms::obs {
+class OtlpHttpExporter;
+}
+
 namespace cms::generate {
 
 inline constexpr std::string_view GENERATOR_JOB_STREAM = "CMS_GENERATOR_JOBS";
@@ -135,6 +139,8 @@ struct DaemonLimits {
   QuotaPolicy quota{};
   /// Called after both subscriptions are established, so the ready marker follows real readiness.
   std::function<Result<void>()> on_ready{};
+  /// Optional OTLP exporter that receives one span and RED sample per finished job.
+  cms::obs::OtlpHttpExporter* exporter{nullptr};
 };
 
 /// @brief The JetStream daemon: one fresh fork/exec child per job, broadcast cancel, and quota caps.
@@ -173,6 +179,9 @@ class GeneratorDaemon {
   auto persist_cancel(std::int64_t job_id) -> bool;
   auto is_terminal(std::int64_t job_id) -> bool;
   auto settle_after_exit(std::int64_t job_id, std::string_view message) -> Result<bool>;
+  void record_job_execution(const WireMessage& message, std::int64_t job_id,
+                            std::chrono::system_clock::time_point started,
+                            std::chrono::system_clock::time_point finished, bool ok);
 
   GeneratorTransport& transport_;
   BankClient& bank_;

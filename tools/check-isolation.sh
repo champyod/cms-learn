@@ -16,7 +16,7 @@
 set -uo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-isolation_dir="${ISOLATION_DIR:-$repo/judge/isolation}"
+isolation_dir="${ISOLATION_DIR:-$repo/services/judge/legacy/isolation}"
 image="cms-learn-isolate:check"
 
 command -v docker >/dev/null 2>&1 || { echo "  skipped: docker is not installed"; exit 77; }

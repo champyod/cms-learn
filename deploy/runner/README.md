@@ -17,7 +17,7 @@ Two things are mounted as data rather than baked in, because they are the checko
 | Mount | What it is |
 |---|---|
 | the tree | the code under judgement |
-| `$HOME/.vcpkg` over `build/vcpkg` | the package cache vcpkg has already built; `VCPKG_ROOT` names it |
+| `/home/runner/deps` | the source-pinned dependencies installed by `tools/bench/supply-chain/install-source-deps.sh`; `CMAKE_PREFIX_PATH` names it |
 
 ## Why clang-tidy is not from Debian
 
@@ -46,17 +46,17 @@ unknown version instead of silently installing a different one.
 
 ## Running the gate inside it
 
-The image runs as `runner` (uid/gid 1000), the first user on a typical Linux host, so a checkout and a
-vcpkg cache owned by that user are writable without a chown. The gate writes only the build tree inside
+The image runs as `runner` (uid/gid 1000), the first user on a typical Linux host, so a checkout owned by
+that user is writable without a chown. The gate writes only the build tree inside
 the mounted checkout; every other path it writes is named in the image:
 
 | Path | Owner | What writes there |
 |---|---|---|
-| `/src/build` | the mounted checkout | CMake's build trees and `vcpkg_installed` |
+| `/src/build` | the mounted checkout | CMake's build trees |
 | `/home/runner/.cache/ccache` | the image's `runner` | ccache |
 | `/home/runner/.cache/bun` | `runner` | bun's install cache |
 | `/home/runner/.cache/tmp` | `runner` | `TMPDIR`: clang-tidy's scratch reports |
-| `/home/runner/.vcpkg` | the mounted cache | vcpkg's downloads and build trees |
+| `/home/runner/deps` | the mounted source-deps prefix | headers, libraries and CMake configs from `install-source-deps.sh` |
 
 A write anywhere else — `/etc`, `/usr`, another user's home — is refused with EACCES, which is the point
 of the user: the analyser runs a checkout's code and cannot take the image with it.
@@ -64,32 +64,29 @@ of the user: the analyser runs a checkout's code and cannot take the image with 
 ```sh
 docker run --rm --network host --user root \
   -v "$PWD:/src" \
-  -v "$HOME/.vcpkg:/home/runner/.vcpkg" \
+  -v "$HOME/.cms-learn/deps:/home/runner/deps:ro" \
   --group-add "$(stat -c %g /var/run/docker.sock)" \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -w /src cms-runner:gcc16 bash -lc '
     apt-get update -qq && apt-get install -y -qq postgresql postgresql-client
     curl -fsSL https://download.docker.com/linux/static/stable/x86_64/docker-27.5.1.tgz -o /tmp/docker.tgz
     tar -xzf /tmp/docker.tgz -C /tmp && install -m 755 /tmp/docker/docker /usr/local/bin/docker
-    exec su runner -s /bin/bash -c "cd /src && cmake --preset safety && bun run check:cpp"'
+    exec su runner -s /bin/bash -c "cd /src && CMAKE_PREFIX_PATH=/home/runner/deps cmake --preset safety && CMAKE_PREFIX_PATH=/home/runner/deps bun run check:cpp"'
 ```
 
 The root step installs only what the image deliberately leaves out (the docker CLI and a PostgreSQL
-server); the gate itself runs as `runner` through `su`. The checkout and the vcpkg cache must be owned by
-1000 — on a host whose first user is not 1000, chown them, or pass `--user` and mount a home and cache
-that user owns.
-
-The vcpkg tree must be one this image built. vcpkg's ABI hash mixes the compiler, and a tree built by the
-host's compiler links against symbols the image's glibc may not carry (measured: a host-built `libcurl`
-referenced `memset_explicit`, which glibc 2.41 in the image does not export), so mount a cache the image
-produced, not the host's. A checkout's `build/` directory also carries the compiler-launcher path it was
+server); the gate itself runs as `runner` through `su`. The checkout must be owned by 1000 — on a host
+whose first user is not 1000, chown it, or pass `--user` and mount a home that user owns. Build the
+source-deps prefix with `tools/bench/supply-chain/install-source-deps.sh` on the host (the container uses
+glibc no newer than the host), then mount it read-only at `/home/runner/deps` and point
+`CMAKE_PREFIX_PATH` at it. A checkout's `build/` directory carries the compiler-launcher path it was
 configured with, so a tree configured outside the image is not a drop-in either.
 
 The tree may be a Docker volume instead of a host directory: mount the volume at an absolute path in place of `$PWD`, and
 remove `build/safety` and `build/tidy` when that path changes — CMake refuses a cache created at a different directory,
 which is a moved tree rather than a broken one.
 
-The store proof needs the host's Docker socket and the `chrislusf/seaweedfs:4.51` image. Without both, that case skips
+The store proof uses the host's Docker socket. Without it, that case skips
 and the gate fails by name rather than passing quietly.
 
 The image says what it carries before it judges anything: `RUN clang-tidy --version && g++ --version` is the last layer,
@@ -119,11 +116,11 @@ unknown version instead of silently installing a different one.
 ```sh
 docker run --rm --network host \
   -v "$PWD:/src" \
-  -v /path/to/vcpkg:/src/build/vcpkg \
+  -v "$HOME/.cms-learn/deps:/home/runner/deps:ro" \
   -v /path/to/bun:/opt/bun \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -w /src \
-  -e VCPKG_ROOT=/src/build/vcpkg -e CCACHE_DIR=/src/build/ccache -e PATH=/opt/bun:$PATH \
+  -e CMAKE_PREFIX_PATH=/home/runner/deps -e CCACHE_DIR=/src/build/ccache -e PATH=/opt/bun:$PATH \
   cms-runner:gcc16 bash -lc '
     curl -fsSL https://download.docker.com/linux/static/stable/x86_64/docker-27.5.1.tgz -o /tmp/docker.tgz
     tar -xzf /tmp/docker.tgz -C /tmp && install -m 755 /tmp/docker/docker /usr/local/bin/docker
@@ -135,7 +132,7 @@ The tree may be a Docker volume instead of a host directory: mount the volume at
 remove `build/safety` and `build/tidy` when that path changes — CMake refuses a cache created at a different directory,
 which is a moved tree rather than a broken one.
 
-The store proof needs the host's Docker socket and the `chrislusf/seaweedfs:4.51` image. Without both, that case skips
+The store proof uses the host's Docker socket. Without it, that case skips
 and the gate fails by name rather than passing quietly.
 
 The image says what it carries before it judges anything: `RUN clang-tidy --version && g++ --version` is the last layer,

@@ -14,6 +14,7 @@
 #include <cms/bank/event_mesh.hpp>
 #include <cms/bus/nats_bus.hpp>
 #include <cms/db/pg_pool.hpp>
+#include <cms/obs/observability.hpp>
 #include <cms/rpc/assertion.hpp>
 #include <cms/rpc/client.hpp>
 #include <cms/rpc/config.hpp>
@@ -113,6 +114,13 @@ int main() {
   auto bank = std::make_shared<cms::bank::TaskBankService>(*pool);
   cms::bank::BankGrpcService service{bank, *pool, cache};
 
+  auto started_exporter = cms::obs::start_otlp_http_exporter_from_env("bank");
+  if (!started_exporter.has_value()) {
+    std::fprintf(stderr, "cms_bank: %s\n", started_exporter.error().message.c_str());
+    return 1;
+  }
+  const auto& exporter = *started_exporter;
+
   cms::rpc::RpcServerConfig server_config;
   server_config.listen_addr = runtime->listen_addr;
   server_config.service_name = "bank";
@@ -125,6 +133,7 @@ int main() {
   };
   server_config.key_source = key_source;
   server_config.enable_health = true;
+  server_config.exporter = exporter;
   cms::rpc::RpcServer rpc_server{server_config};
   rpc_server.register_service(&service);
   auto running_server = rpc_server.start();
@@ -180,5 +189,6 @@ int main() {
   control_thread.join();
   relay_thread.join();
   nats_client->close();
+  cms::obs::stop_otlp_http_exporter(exporter);
   return 0;
 }

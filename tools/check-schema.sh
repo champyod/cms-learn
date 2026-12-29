@@ -2,7 +2,7 @@
 # Schema gate.
 #
 # Two claims, both about the committed pair of files in deploy/plan:
-#   1. they are exactly what deploy/schema/main.sql renders today
+#   1. they are exactly what db/schema/main.sql renders today
 #   2. applying them produces that schema, with nothing left to change
 #
 # The comparison of a render is field by field rather than byte by byte, because every render stamps
@@ -38,7 +38,7 @@ for tool in initdb pg_ctl createdb psql sha256sum bun; do
 done
 
 for file in 0001_init.sql 0001_init.json CHECKSUMS; do
-  [ -f "$plan_dir/$file" ] || die "deploy/plan/$file is missing; render it from deploy/schema/main.sql"
+  [ -f "$plan_dir/$file" ] || die "deploy/plan/$file is missing; render it from db/schema/main.sql"
 done
 
 ( cd "$repo" && sha256sum --quiet --check deploy/plan/CHECKSUMS ) \
@@ -74,15 +74,15 @@ done
 "$pgschema_bin" plan \
   --host "$work" --port "$port" --db render_target --user "$owner" \
   --plan-host "$work" --plan-port "$port" --plan-db render_plan --plan-user "$owner" \
-  --file "$repo/deploy/schema/main.sql" \
+  --file "$repo/db/schema/main.sql" \
   --output-sql "$work/render.sql" --output-json "$work/render.json" --no-color \
   >"$work/render.log" 2>&1 \
-  || die "pgschema could not render deploy/schema/main.sql; see $work/render.log"
+  || die "pgschema could not render db/schema/main.sql; see $work/render.log"
 
 cmp -s "$work/render.sql" "$plan_dir/0001_init.sql" \
-  || die "deploy/plan/0001_init.sql is not what deploy/schema/main.sql renders"
+  || die "deploy/plan/0001_init.sql is not what db/schema/main.sql renders"
 bun run "$repo/tools/compare-plan.ts" "$work/render.json" "$plan_dir/0001_init.json" \
-  || die "deploy/plan/0001_init.json is not what deploy/schema/main.sql renders"
+  || die "deploy/plan/0001_init.json is not what db/schema/main.sql renders"
 
 # 2. That plan creates exactly the declared schema.
 PGHOST="$work" PGPORT="$port" PGDATABASE=verify_target PGUSER="$owner" \
@@ -92,13 +92,13 @@ PGHOST="$work" PGPORT="$port" PGDATABASE=verify_target PGUSER="$owner" \
 "$pgschema_bin" plan \
   --host "$work" --port "$port" --db verify_target --user "$owner" \
   --plan-host "$work" --plan-port "$port" --plan-db verify_plan --plan-user "$owner" \
-  --file "$repo/deploy/schema/main.sql" \
+  --file "$repo/db/schema/main.sql" \
   --output-human stdout --no-color \
   >"$work/verify.log" 2>&1 \
   || die "pgschema could not inspect the applied schema; see $work/verify.log"
 
 grep -q "No changes detected." "$work/verify.log" \
-  || die "applying the plan does not produce the schema deploy/schema/main.sql declares"
+  || die "applying the plan does not produce the schema db/schema/main.sql declares"
 
 tables="$(psql -h "$work" -p "$port" -U postgres -d verify_target -tAc \
   "select count(*) from pg_tables where schemaname = 'public'")"

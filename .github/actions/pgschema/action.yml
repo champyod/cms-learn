@@ -6,7 +6,7 @@
 # version assertion stays where the resolution already is, and every job that needs the tool includes this
 # one step instead of writing its own curl.
 name: pinned pgschema
-description: Provides the pgschema release docs/dependencies.md pins, verified against deploy/schema/Dockerfile
+description: Provides the pgschema release docs/dependencies.md pins, verified against db/schema/Dockerfile
 runs:
   using: composite
   steps:

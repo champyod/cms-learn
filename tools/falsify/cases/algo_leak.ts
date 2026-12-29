@@ -48,7 +48,6 @@ const command = (directory: string) => ({
 export const ALGO_LEAK_GATE: Gate = {
   id: "algo-leak",
   stage: ["content", "core", "db", "docs/dependencies.md", "generator", "tools"],
-  link: ["build/vcpkg_installed"],
   command: { command: "bash", args: ["tools/check-algo-leak.sh"] },
   cases: [
     { name: "self-check", expect: { status: "zero" } },

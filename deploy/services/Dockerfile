@@ -18,7 +18,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates cmake curl git libbrotli-dev libc-ares-dev libcurl4-openssl-dev \
       libgrpc++-dev libjsoncpp-dev libpq-dev libprotobuf-dev libsodium-dev libspdlog-dev \
-      libssl-dev pkg-config protobuf-compiler protobuf-compiler-grpc uuid-dev zlib1g-dev \
+      libssl-dev libzstd-dev patch pkg-config protobuf-compiler protobuf-compiler-grpc uuid-dev zlib1g-dev \
  && rm -rf /var/lib/apt/lists/*
 
 # Copy only the Drogon patches so unrelated source changes do not invalidate deps-base.
@@ -79,6 +79,29 @@ RUN curl -fsSL https://github.com/an-tao/trantor/archive/v1.5.28.tar.gz -o /tmp/
  && rm -rf /tmp/trantor-src /tmp/drogon-src /tmp/tree-sitter-src /tmp/tree-sitter-c-src \
       /tmp/nats-c-src /tmp/trantor.tar.gz /tmp/drogon.tar.gz /tmp/tree-sitter.tar.gz \
       /tmp/tree-sitter-c.tar.gz /tmp/nats-c.tar.gz /tmp/tree-sitter-c.o /opt/patches
+
+# Catch2 3.16.1 and inja 3.5.0: the test framework and template engine the unified CMake targets link.
+RUN set -e; \
+    catch2_sha512=a6b0f1d1bd9178382f06de9773b31e3efdcdfb20fc3b65b23d9675e0838da6f64c417a75e062bda918dd28781e5d11a78e7130cef2394e676c7bc2da9e49106b; \
+    inja_sha512=3b8924f22ae62d58f03ae16b9c485ee35c617aa37d99d94b0ab21e8fd70fa51ef3a10de6f578b51fa3e1dcf37afe484c409c9abb5c6525b5b49a3bafc46c47c7; \
+    curl -fsSL https://github.com/catchorg/Catch2/archive/refs/tags/v3.16.1.tar.gz -o /tmp/catch2.tar.gz; \
+    echo "${catch2_sha512}  /tmp/catch2.tar.gz" | sha512sum -c -; \
+    curl -fsSL https://github.com/pantor/inja/archive/refs/tags/v3.5.0.tar.gz -o /tmp/inja.tar.gz; \
+    echo "${inja_sha512}  /tmp/inja.tar.gz" | sha512sum -c -; \
+    mkdir -p /tmp/catch2-src /tmp/inja-src; \
+    tar -xzf /tmp/catch2.tar.gz -C /tmp/catch2-src --strip-components=1; \
+    tar -xzf /tmp/inja.tar.gz -C /tmp/inja-src --strip-components=1; \
+    cmake -S /tmp/catch2-src -B /tmp/catch2-src/build -DCMAKE_BUILD_TYPE=Release \
+      -DBUILD_TESTING=OFF -DCATCH_BUILD_TESTING=OFF -DCATCH_INSTALL_DOCS=OFF \
+      -DCATCH_INSTALL_EXTRAS=ON; \
+    cmake --build /tmp/catch2-src/build -j"$(nproc)"; \
+    cmake --install /tmp/catch2-src/build; \
+    cmake -S /tmp/inja-src -B /tmp/inja-src/build -DCMAKE_BUILD_TYPE=Release \
+      -DBUILD_TESTING=OFF -DINJA_BUILD_TESTS=OFF -DINJA_EXPORT=OFF -DINJA_USE_EMBEDDED_JSON=ON; \
+    cmake --install /tmp/inja-src/build; \
+    install -Dm0644 /tmp/catch2-src/LICENSE.txt /usr/local/share/doc/catch2/LICENSE; \
+    install -Dm0644 /tmp/inja-src/LICENSE /usr/local/share/doc/inja/LICENSE; \
+    rm -rf /tmp/catch2-src /tmp/inja-src /tmp/catch2.tar.gz /tmp/inja.tar.gz
 
 # ── Tier 2a: Generator-only libraries: simdjson 5.1.0, sqlpp23 0.70, AWS SDK for C++ 1.11.900 ───
 FROM deps-base AS deps-generator
@@ -150,7 +173,7 @@ RUN nsjail_sha512=2dc1e158dbbea43fe8255654cf0726204d8c69a33f7e01b38b559bf33bff71
  && rm -rf /tmp/nsjail-src /tmp/kafel-src /tmp/nsjail.tar.gz /tmp/kafel.tar.gz
 
 # ── Tier 3a: Service builder (static libstdc++/libgcc, zero COPY . .) ───────────────────────────
-FROM deps-base AS builder
+FROM deps-generator AS builder
 
 ARG SERVICE=gateway
 WORKDIR /src
@@ -164,23 +187,24 @@ COPY services/ ./services/
 COPY generator/ ./generator/
 COPY cmsctl/ ./cmsctl/
 COPY web/public/ ./web/public/
+COPY content/ ./content/
+COPY references/ ./references/
 
 RUN case "${SERVICE}" in \
-      gateway) target=cms_gateway_server; artifact=cms_gateway_server; bin=cms_gateway; standalone=ON ;; \
-      judge) target=cms_judge_worker; artifact=cms_judge_worker; bin=cms_judge; standalone=ON ;; \
-      auth) target=cms_auth_service; artifact=cms_auth; bin=cms_auth; standalone=ON ;; \
-      control) target=cms_control_service; artifact=cms_control; bin=cms_control; standalone=ON ;; \
-      bank) target=cms_bank_service; artifact=cms_bank; bin=cms_bank; standalone=ON ;; \
-      classroom) target=cms_classroom_service; artifact=cms_classroom; bin=cms_classroom; standalone=ON ;; \
-      submission) target=cms_submission_service; artifact=cms_submission; bin=cms_submission; standalone=ON ;; \
-      generator) target=cms_generate_daemon; artifact=cms_generate_daemon; bin=cms_generator; standalone=OFF ;; \
+      gateway) target=cms_gateway_server; artifact=cms_gateway_server; bin=cms_gateway ;; \
+      judge) target=cms_judge_worker; artifact=cms_judge_worker; bin=cms_judge ;; \
+      auth) target=cms_auth_service; artifact=cms_auth; bin=cms_auth ;; \
+      control) target=cms_control_service; artifact=cms_control; bin=cms_control ;; \
+      bank) target=cms_bank_service; artifact=cms_bank; bin=cms_bank ;; \
+      classroom) target=cms_classroom_service; artifact=cms_classroom; bin=cms_classroom ;; \
+      submission) target=cms_submission_service; artifact=cms_submission; bin=cms_submission ;; \
+      generator) target=cms_generate_daemon; artifact=cms_generate_daemon; bin=cms_generator ;; \
       *) echo "unknown SERVICE '${SERVICE}'" >&2; exit 1 ;; \
     esac \
  && install -d /out/usr/local/bin /out/usr/local/share/cms-learn/web \
  && cp -a /src/web/public /out/usr/local/share/cms-learn/web/public \
  && if [ "${SERVICE}" != generator ]; then \
       cmake -S . -B /src/build-service -DCMAKE_BUILD_TYPE=Release \
-        -DCMS_WAVE1_STANDALONE="${standalone}" -DCMS_WITH_API=OFF -DCMS_WITH_JUDGE=OFF \
         -DCMS_BUILD_TESTS=OFF -DCMS_LEARN_SANITIZE=OFF -DCMAKE_CXX_COMPILER=g++ \
         -DCMAKE_CXX_FLAGS="-I/usr/include/jsoncpp" \
         -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"; \
@@ -208,7 +232,6 @@ COPY references/ ./references/
 
 RUN target=cms_generate_daemon; artifact=cms_generate_daemon; bin=cms_generator \
  && cmake -S . -B /src/build-service -DCMAKE_BUILD_TYPE=Release \
-      -DCMS_WAVE1_STANDALONE=OFF -DCMS_WITH_API=OFF -DCMS_WITH_JUDGE=OFF \
       -DCMS_BUILD_TESTS=OFF -DCMS_LEARN_SANITIZE=OFF -DCMAKE_CXX_COMPILER=g++ \
       -DCMAKE_CXX_FLAGS="-I/usr/include/jsoncpp" \
       -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc" \

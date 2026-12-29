@@ -55,7 +55,7 @@ const stagedSource = (entry: string): string => {
 /** Why a linked entry is absent: build state comes from the build the presets run, a package directory from bun. */
 const linkedRefusal = (gateId: string, entry: string): string =>
   entry.startsWith("build/")
-    ? `build state is not installed — the "${gateId}" gate links "${entry}" and it is absent, so install the vcpkg packages the build tree holds: set VCPKG_ROOT and run \`cmake --preset safety\` (CMakePresets.json), or install the ports with vcpkg`
+    ? `build state is not installed — the "${gateId}" gate links "${entry}" and it is absent, so install the pinned source dependencies with \`tools/bench/supply-chain/install-source-deps.sh\` and run \`cmake --preset safety\` (CMakePresets.json)`
     : `dependencies are not installed — the "${gateId}" gate links "${entry}" and it is absent, so run \`bun install\` in the repository first`;
 
 const linkedSource = (gateId: string, entry: string): string => {

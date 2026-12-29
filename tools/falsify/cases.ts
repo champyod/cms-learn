@@ -13,7 +13,6 @@ import { FEATURE_GATES_GATE } from "./cases/feature_gates.ts";
 import { OBJECTS_GATE } from "./cases/objects.ts";
 import { PIPELINE_GATE } from "./cases/pipeline.ts";
 import { ISOLATION_GATE } from "./cases/isolation.ts";
-import { JUDGE_GATE } from "./cases/judge.ts";
 import { LIVE_GATE } from "./cases/live.ts";
 import { PM_GATE } from "./cases/pm.ts";
 import { REFERENCES_GATE } from "./cases/references.ts";
@@ -47,7 +46,6 @@ export const GATES: readonly Gate[] = [
   CLAIM_GATE,
   CONTENT_GATE,
   VISIBILITY_GATE,
-  JUDGE_GATE,
   ISOLATION_GATE,
   LIVE_GATE,
   SECURITY_MATRIX_GATE,

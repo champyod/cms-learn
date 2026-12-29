@@ -377,11 +377,11 @@
       "kind": "library",
       "version": "5.1.0",
       "license": "Apache-2.0",
-      "pin": "version:5.1.0",
-      "pin_kind": "version",
+      "pin": "sha512:e166657fdb4a80796ff7991c298aeaab0296dc2a4f8bf3a95a8bde2dbf0eda9cf5e967a6d3bfd140fde4458ba8bf2690dd089edefa82b9033b1da325a1173915",
+      "pin_kind": "sha512",
       "source": "deploy/services/Dockerfile",
-      "evidence": "simdjson 5.1.0",
-      "used_for": "generator JSON parsing in the service image (source-built from the SHA-512 verified tarball)",
+      "evidence": "e166657fdb4a80796ff7991c298aeaab0296dc2a4f8bf3a95a8bde2dbf0eda9cf5e967a6d3bfd140fde4458ba8bf2690dd089edefa82b9033b1da325a1173915",
+      "used_for": "JSON parsing in the api, legacy bank, generator and service images (source-built from the SHA-512 verified tarball)",
       "status": "pinned-in-tree"
     },
     {
@@ -389,11 +389,35 @@
       "kind": "library",
       "version": "0.70",
       "license": "BSD-2-Clause",
-      "pin": "version:0.70",
-      "pin_kind": "version",
+      "pin": "sha512:1e2229a39f5fabcaa597c3d6a86d6457703c3e69309b93dc7cba4e3bad7540d23be3c1a225205dec0ab526cfbc8bf7e819ce1dbebf123bfaa78dbae85f060ab8",
+      "pin_kind": "sha512",
       "source": "deploy/services/Dockerfile",
-      "evidence": "sqlpp23 0.70",
-      "used_for": "compile-time-checked SQL in the generator image (header-only, source-built from the SHA-512 verified tarball)",
+      "evidence": "1e2229a39f5fabcaa597c3d6a86d6457703c3e69309b93dc7cba4e3bad7540d23be3c1a225205dec0ab526cfbc8bf7e819ce1dbebf123bfaa78dbae85f060ab8",
+      "used_for": "compile-time-checked SQL in db/ and the generator image (header-only, source-built from the SHA-512 verified tarball)",
+      "status": "pinned-in-tree"
+    },
+    {
+      "name": "catch2",
+      "kind": "library",
+      "version": "3.16.1",
+      "license": "BSL-1.0",
+      "pin": "sha512:a6b0f1d1bd9178382f06de9773b31e3efdcdfb20fc3b65b23d9675e0838da6f64c417a75e062bda918dd28781e5d11a78e7130cef2394e676c7bc2da9e49106b",
+      "pin_kind": "sha512",
+      "source": "deploy/services/Dockerfile",
+      "evidence": "a6b0f1d1bd9178382f06de9773b31e3efdcdfb20fc3b65b23d9675e0838da6f64c417a75e062bda918dd28781e5d11a78e7130cef2394e676c7bc2da9e49106b",
+      "used_for": "C++ test framework for core, db, api, legacy bank, legacy judge and generator tests",
+      "status": "pinned-in-tree"
+    },
+    {
+      "name": "inja",
+      "kind": "library",
+      "version": "3.5.0",
+      "license": "MIT",
+      "pin": "sha512:3b8924f22ae62d58f03ae16b9c485ee35c617aa37d99d94b0ab21e8fd70fa51ef3a10de6f578b51fa3e1dcf37afe484c409c9abb5c6525b5b49a3bafc46c47c7",
+      "pin_kind": "sha512",
+      "source": "deploy/services/Dockerfile",
+      "evidence": "3b8924f22ae62d58f03ae16b9c485ee35c617aa37d99d94b0ab21e8fd70fa51ef3a10de6f578b51fa3e1dcf37afe484c409c9abb5c6525b5b49a3bafc46c47c7",
+      "used_for": "template rendering in the services/api library and its tests",
       "status": "pinned-in-tree"
     },
     {
@@ -405,7 +429,7 @@
       "pin_kind": "version",
       "source": "deploy/services/Dockerfile",
       "evidence": "AWS SDK for C++ 1.11.900",
-      "used_for": "S3 object-store client linked into the generator binaries (release tag and commit pinned, s3 component only)",
+      "used_for": "the one S3 object-store client in core/src/object_store.cpp and the generator binaries (release tag and commit pinned, s3 component only)",
       "status": "pinned-in-tree"
     },
     {

@@ -71,6 +71,7 @@ custom_main_binaries+=(
   cmsctl/cmsctl_tests
   services/judge/cms_judge_runner_tests
   services/judge/cms_judge_runtime_tests
+  services/judge/cms_judge_telemetry_tests
   services/gateway/cms_gateway_components_tests
   services/gateway/cms_gateway_live_tests
   services/gateway/cms_gateway_drogon_tests

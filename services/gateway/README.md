@@ -25,6 +25,9 @@ event replay buffer. The blocking thread-per-stream `StreamJudgeEvents` proxy is
   companion static libraries are found in the configured prefix. The server links the Drogon archive
   directly without PostgreSQL: `src/drogon_no_orm.cpp` replaces the ORM manager referenced by
   Drogon's HTTP core so no libpq member is pulled.
+- **Solver HTML helper**: `cms_gateway_solver_html` renders the deterministic `FakeBackend` two-sum
+  solver page and writes it to stdout; `check:island` uses it as the rendered-page fixture instead
+  of the retired Inja template. Run `build/safety/services/gateway/cms_gateway_solver_html`.
 
 Build and test commands (run on the build host):
 
@@ -51,7 +54,10 @@ Required keys:
   whitespace; `http://` is accepted only in explicit development mode)
 
 Startup is fail-closed. Missing and invalid keys are collected together into one message and the
-process exits non-zero. Live mode also requires the East-West transport keys
+process exits non-zero. When `OTEL_EXPORTER_OTLP_ENDPOINT` is set, the gateway starts the thin
+OTLP/HTTP exporter on startup, records one span and one RED metric per request
+(`http.<METHOD>.<STATUS>` with duration and status-derived error flag), and flushes on graceful
+shutdown before the process exits. Live mode also requires the East-West transport keys
 `CMS_GATEWAY_AUTH_ENDPOINT`, `CMS_GATEWAY_BANK_ENDPOINT`, `CMS_GATEWAY_CLASSROOM_ENDPOINT`,
 `CMS_GATEWAY_SUBMISSION_ENDPOINT`, and `CMS_GATEWAY_ADMIN_ENDPOINT` (the control service); the shared
 names `CMS_AUTH_ENDPOINT`, `CMS_BANK_ENDPOINT`, `CMS_CLASSROOM_ENDPOINT`,

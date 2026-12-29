@@ -61,10 +61,10 @@ done
 "$pgschema_bin" plan \
   --host "$work" --port "$port" --db render_target --user "$owner" \
   --plan-host "$work" --plan-port "$port" --plan-db render_plan --plan-user "$owner" \
-  --file "$repo/deploy/schema/main.sql" \
+  --file "$repo/db/schema/main.sql" \
   --output-sql "$work/render.sql" --output-json "$work/render.json" --no-color \
   >"$work/render.log" 2>&1 \
-  || die "pgschema could not render deploy/schema/main.sql; see $work/render.log"
+  || die "pgschema could not render db/schema/main.sql; see $work/render.log"
 
 # Each render stamps created_at; keeping the committed stamp makes a clean-tree render byte-identical.
 if [ -f "$plan_dir/0001_init.json" ]; then

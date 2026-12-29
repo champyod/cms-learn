@@ -1,7 +1,7 @@
 import type { Gate } from "../contract.ts";
 
-const GENERATOR = "{repo}/build/safety/judge/cms_generate_task";
-const PROMOTER = "{repo}/build/safety/judge/cms_promote_task";
+const GENERATOR = "{repo}/build/safety/services/judge/cms_generate_task";
+const PROMOTER = "{repo}/build/safety/services/judge/cms_promote_task";
 const REFERENCE = "{repo}/build/safety/references/ref_range_sum_query_main";
 
 /// The publish gate, ported from the shell falsifier so the runner refuses once when its build is absent. The two
@@ -9,8 +9,8 @@ const REFERENCE = "{repo}/build/safety/references/ref_range_sum_query_main";
 export const PUBLISH_GATE: Gate = {
   id: "publish",
   needs: [
-    "build/safety/judge/cms_generate_task",
-    "build/safety/judge/cms_promote_task",
+    "build/safety/services/judge/cms_generate_task",
+    "build/safety/services/judge/cms_promote_task",
     "build/safety/references/ref_range_sum_query_main",
   ],
   stage: ["content", "deploy", "docs/dependencies.md", "tools"],

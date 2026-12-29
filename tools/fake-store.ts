@@ -83,6 +83,10 @@ const server = Bun.serve({
       objects.set(key, await requestBody(request));
       return reply(new Uint8Array(0), 200);
     }
+    if (request.method === "DELETE") {
+      objects.delete(key);
+      return reply(new Uint8Array(0), 204, "text/plain");
+    }
     return reply(new Uint8Array(0), 405, "text/plain");
   },
 });

@@ -64,13 +64,29 @@ fi
 note "no credential in a tracked file"
 
 # ── 4. the proof both readers rest on actually ran ──────────────────────────────────────────────
-# The gate above proves the contract of the client; the case below proves the two readers against a real S3
-# gateway. A suite that drops it cannot report success: a skip here is a failure of this gate, with the reason
-# the case gave, so "no docker" reads as "the proof did not run" and never as a pass.
-readers="$repo/api/tests/object_readers_e2e.sh"
-api_binary="${CMS_API_BINARY:-$repo/build/safety/api/cms_api}"
+# The gate above proves the contract of the client; the case below proves the two readers against an S3
+# gateway, the local stand-in this gate starts so the proof needs no docker. A suite that drops it cannot
+# report success: a skip here is a failure of this gate, with the reason the case gave, so "no docker" reads
+# as "the proof did not run" and never as a pass.
+readers="$repo/services/api/tests/object_readers_e2e.sh"
+api_binary="${CMS_API_BINARY:-$repo/build/safety/services/api/cms_api}"
 [ -f "$readers" ] || fail "no readers case at $readers"
 [ -x "$api_binary" ] || fail "no api binary at $api_binary; build it with: cmake --build --preset safety"
+
+# The SDK sends a PUT as `aws-chunked` with `Transfer-Encoding: chunked` (no Content-Length), so the body is
+# decoded from its chunks; a handler that read Content-Length only would store empty bytes and the read would
+# pass for the wrong reason.
+port=$((34800 + (RANDOM % 200)))
+bun run "$repo/tools/fake-store.ts" "$port" "$work/ready" >"$work/store.log" 2>&1 &
+store_pid=$!
+for _ in $(seq 1 50); do [ -f "$work/ready" ] && break; sleep 0.1; done
+[ -f "$work/ready" ] || fail "the local store did not start"
+export CMSLEARN_S3_ENDPOINT="http://127.0.0.1:$port"
+export CMSLEARN_S3_REGION="us-east-1"
+export CMSLEARN_S3_BUCKET="cms-learn"
+export CMSLEARN_S3_ACCESS_KEY_ID="probe-access-key"
+export CMSLEARN_S3_SECRET_ACCESS_KEY="probe-secret-key"
+
 set +e
 bash "$readers" "$api_binary" >"$work/readers.log" 2>&1
 readers_status=$?
@@ -84,21 +100,6 @@ fi
 note "the object readers case ran and passed ($(grep -c '\[ok\]' "$work/readers.log") assertion(s))"
 
 # ── 5. a local store the client can write to and read back from ──────────────────────────────────
-port=$((34800 + (RANDOM % 200)))
-# The SDK sends a PUT as `aws-chunked` with `Transfer-Encoding: chunked` (no Content-Length), so the body is
-# decoded from its chunks; a handler that read Content-Length only would store empty bytes and the read would
-# pass for the wrong reason.
-bun run "$repo/tools/fake-store.ts" "$port" "$work/ready" >"$work/store.log" 2>&1 &
-store_pid=$!
-for _ in $(seq 1 50); do [ -f "$work/ready" ] && break; sleep 0.1; done
-[ -f "$work/ready" ] || fail "the local store did not start"
-
-export CMSLEARN_S3_ENDPOINT="http://127.0.0.1:$port"
-export CMSLEARN_S3_REGION="us-east-1"
-export CMSLEARN_S3_BUCKET="cms-learn"
-export CMSLEARN_S3_ACCESS_KEY_ID="probe-access-key"
-export CMSLEARN_S3_SECRET_ACCESS_KEY="probe-secret-key"
-
 set +e
 present="$("$reader" tasks/alpha/statement.th.md 2>"$work/present.err")"
 present_status=$?

@@ -115,6 +115,22 @@
       "comment": "source: deploy/proxy/Dockerfile (digest-pinned)"
     },
     {
+      "SPDXID": "SPDXRef-catch2-3.16.1-a6b0f1d1",
+      "name": "catch2",
+      "versionInfo": "3.16.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "BSL-1.0",
+      "licenseDeclared": "BSL-1.0",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "a6b0f1d1bd9178382f06de9773b31e3efdcdfb20fc3b65b23d9675e0838da6f64c417a75e062bda918dd28781e5d11a78e7130cef2394e676c7bc2da9e49106b"
+        }
+      ],
+      "comment": "source: deploy/services/Dockerfile (digest-pinned)"
+    },
+    {
       "SPDXID": "SPDXRef-clang-tidy-23.1.9",
       "name": "clang-tidy",
       "versionInfo": "23.1.9",
@@ -200,7 +216,7 @@
       "filesAnalyzed": false,
       "licenseConcluded": "LicenseRef-Debian-DFSG",
       "licenseDeclared": "LicenseRef-Debian-DFSG",
-      "comment": "source: api/Dockerfile (not digest-pinned)"
+      "comment": "source: services/api/Dockerfile (not digest-pinned)"
     },
     {
       "SPDXID": "SPDXRef-debian-trixie-slim-f6b08b09",
@@ -216,7 +232,7 @@
           "checksumValue": "f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4"
         }
       ],
-      "comment": "source: deploy/llm-egress-proxy/Dockerfile (digest-pinned)"
+      "comment": "source: db/schema/Dockerfile (digest-pinned)"
     },
     {
       "SPDXID": "SPDXRef-drogon-1.9.14-19108dc0",
@@ -290,7 +306,7 @@
       "filesAnalyzed": false,
       "licenseConcluded": "GPL-3.0-or-later WITH GCC-exception-3.1",
       "licenseDeclared": "GPL-3.0-or-later WITH GCC-exception-3.1",
-      "comment": "source: api/Dockerfile (not digest-pinned)"
+      "comment": "source: services/api/Dockerfile (not digest-pinned)"
     },
     {
       "SPDXID": "SPDXRef-gcc-16.2.0-trixie-07280eb2",
@@ -333,6 +349,22 @@
       "licenseConcluded": "Apache-2.0",
       "licenseDeclared": "Apache-2.0",
       "comment": "source: docs/dependencies.md (not digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-inja-3.5.0-3b8924f2",
+      "name": "inja",
+      "versionInfo": "3.5.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "3b8924f22ae62d58f03ae16b9c485ee35c617aa37d99d94b0ab21e8fd70fa51ef3a10de6f578b51fa3e1dcf37afe484c409c9abb5c6525b5b49a3bafc46c47c7"
+        }
+      ],
+      "comment": "source: deploy/services/Dockerfile (digest-pinned)"
     },
     {
       "SPDXID": "SPDXRef-jsoncpp-1.9.6",
@@ -615,14 +647,20 @@
       "comment": "source: deploy/docker-compose.apm.yml (digest-pinned)"
     },
     {
-      "SPDXID": "SPDXRef-simdjson-5.1.0",
+      "SPDXID": "SPDXRef-simdjson-5.1.0-e166657f",
       "name": "simdjson",
       "versionInfo": "5.1.0",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "licenseConcluded": "Apache-2.0",
       "licenseDeclared": "Apache-2.0",
-      "comment": "source: deploy/services/Dockerfile (not digest-pinned)"
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "e166657fdb4a80796ff7991c298aeaab0296dc2a4f8bf3a95a8bde2dbf0eda9cf5e967a6d3bfd140fde4458ba8bf2690dd089edefa82b9033b1da325a1173915"
+        }
+      ],
+      "comment": "source: deploy/services/Dockerfile (digest-pinned)"
     },
     {
       "SPDXID": "SPDXRef-smallstep-step-ca-0.29.0-de5d0c3f",
@@ -651,14 +689,20 @@
       "comment": "source: docs/dependencies.md (not digest-pinned)"
     },
     {
-      "SPDXID": "SPDXRef-sqlpp23-0.70",
+      "SPDXID": "SPDXRef-sqlpp23-0.70-1e2229a3",
       "name": "sqlpp23",
       "versionInfo": "0.70",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "licenseConcluded": "BSD-2-Clause",
       "licenseDeclared": "BSD-2-Clause",
-      "comment": "source: deploy/services/Dockerfile (not digest-pinned)"
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "1e2229a39f5fabcaa597c3d6a86d6457703c3e69309b93dc7cba4e3bad7540d23be3c1a225205dec0ab526cfbc8bf7e819ce1dbebf123bfaa78dbae85f060ab8"
+        }
+      ],
+      "comment": "source: deploy/services/Dockerfile (digest-pinned)"
     },
     {
       "SPDXID": "SPDXRef-squawk-2.76.0-c69a8e08",
@@ -875,6 +919,11 @@
     {
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-catch2-3.16.1-a6b0f1d1"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-clang-tidy-23.1.9"
     },
     {
@@ -951,6 +1000,11 @@
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-grpc-1.51.1"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-inja-3.5.0-3b8924f2"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",
@@ -1065,7 +1119,7 @@
     {
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
-      "relatedSpdxElement": "SPDXRef-simdjson-5.1.0"
+      "relatedSpdxElement": "SPDXRef-simdjson-5.1.0-e166657f"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",
@@ -1080,7 +1134,7 @@
     {
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
-      "relatedSpdxElement": "SPDXRef-sqlpp23-0.70"
+      "relatedSpdxElement": "SPDXRef-sqlpp23-0.70-1e2229a3"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",

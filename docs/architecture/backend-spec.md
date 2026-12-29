@@ -13,9 +13,10 @@ Status: accepted · authoritative contract superseding pre-0075 plans, `FEATURES
 ## 1. Service Topology (Pure CMake + C++26)
 
 Eight C++26 services run behind Caddy (with `judge` split into unprivileged `judge-broker` plus
-networkless `judge-runner`, and generator LLM HTTP routed through `llm-egress-proxy` per ADR 0086),
-retiring the legacy monolith (`api/`, `bank/`, `judge/`, `deploy/schema/`, `api/vcpkg.json`) per
-ADR 0092:
+networkless `judge-runner`, and generator LLM HTTP routed through `llm-egress-proxy` per ADR 0086).
+The legacy monolith (`api/`, `bank/`, `judge/`, `deploy/schema/`, `api/vcpkg.json`) is retired per
+ADR 0092: its sources move to `services/api` and `services/{bank,judge}/legacy`, the schema to
+`db/schema`, and the unified CMake preset matrix is `safety`, `release` and `tidy`.
 
 | Service | Role | Database | Direct DB Access | Connection Limit |
 |---|---|---|---|---|

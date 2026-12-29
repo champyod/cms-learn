@@ -7,7 +7,7 @@
 set -uo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-template="${1:-$repo/api/templates/settings.html}"
+template="${1:-$repo/services/api/templates/settings.html}"
 catalogue="${2:-$repo/deploy/catalogue/settings.json}"
 
 fail() { printf 'settings gate FAILED: %s\n' "$*" >&2; exit 1; }
@@ -36,7 +36,7 @@ esac
 # A secret may not declare a default: a credential in a committed file is a credential in git. Every key the
 # service reads must exist in the catalogue, or the admin page shows no control for it — that is how the mail
 # settings were found missing. Both questions read the same generated file, so one process answers both.
-code_defaults="$repo/api/include/cms/api/settings_defaults.hpp"
+code_defaults="$repo/core/include/cms/settings_defaults.hpp"
 extra=()
 if [ -f "$code_defaults" ]; then
   extra+=("$code_defaults")

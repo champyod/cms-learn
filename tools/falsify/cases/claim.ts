@@ -1,11 +1,11 @@
 import type { Gate } from "../contract.ts";
 
 /// The claim gate: a claim is exclusive, an empty queue hands out nothing, and a claim older than the lease
-/// comes back. The statement under test is extracted from judge/src/worker.cpp rather than copied here, so the
+/// comes back. The statement under test is extracted from services/judge/legacy/src/worker.cpp rather than copied here, so the
 /// two plants below break the lease clause in that file and the gate reports what stopped holding.
 export const CLAIM_GATE: Gate = {
   id: "claim",
-  stage: ["deploy", "docs/dependencies.md", "judge", "tools"],
+  stage: ["deploy", "docs/dependencies.md", "services/judge/legacy", "tools"],
   requires: [
     {
       command: "psql",
@@ -28,7 +28,7 @@ export const CLAIM_GATE: Gate = {
       plant: [
         {
           kind: "patch",
-          path: "judge/src/worker.cpp",
+          path: "services/judge/legacy/src/worker.cpp",
           find: "(claimed_at IS NULL OR claimed_at < now() - make_interval(mins => $2::int))",
           replace: "claimed_at IS NULL",
         },
@@ -40,7 +40,7 @@ export const CLAIM_GATE: Gate = {
       plant: [
         {
           kind: "patch",
-          path: "judge/src/worker.cpp",
+          path: "services/judge/legacy/src/worker.cpp",
           find: "claimed_at < now() - make_interval(mins => $2::int)",
           replace: "claimed_at < now()",
         },

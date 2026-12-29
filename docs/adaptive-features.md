@@ -2,9 +2,9 @@
 
 Status: review complete 2026-12-18 · base commit `64db067` (pushed tip)
 Source of truth read: `deploy/catalogue/settings.json` (113 keys), `core/include/cms/settings_defaults.hpp`,
-`docs/settings.md`, `docs/decisions/0054-every-setting-says-where-it-belongs.md`, `api/include/cms/api/settings_catalogue.hpp`,
-`FEATURES.md`, `deploy/schema/settings.sql`, the settings gates (`tools/check-settings.sh`, `tools/check-settings.ts`,
-`tools/render-catalogue.ts`, `tools/falsify-settings-gate.sh`) and `api/src/settings_*.cpp`.
+`docs/settings.md`, `docs/decisions/0054-every-setting-says-where-it-belongs.md`, `services/api/include/cms/api/settings_catalogue.hpp`,
+`FEATURES.md`, `db/schema/settings.sql`, the settings gates (`tools/check-settings.sh`, `tools/check-settings.ts`,
+`tools/render-catalogue.ts`, `tools/falsify-settings-gate.sh`) and `services/api/src/settings_*.cpp`.
 
 An **adaptive feature** is a behaviour that changes when a configuration value changes. Every candidate below is
 advice only: the operator decides ON or OFF per candidate. Accepted decisions are recorded in
@@ -34,10 +34,10 @@ External sources were fetched on 2026-12-18 and are cited by tag in the cards.
 | E15 | OWASP Authorization Cheat Sheet — https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html | deny-by-default feature gates |
 
 Repo evidence: **R1** `docs/settings.md`; **R2** `core/include/cms/settings_defaults.hpp`; **R3**
-`api/include/cms/api/settings_catalogue.hpp` (offered-only list, ADR 0054 §6); **R4** `FEATURES.md`;
-**R5** `deploy/Caddyfile` and `tools/check-deploy.sh`; **R6** `deploy/schema/settings.sql`;
+`services/api/include/cms/api/settings_catalogue.hpp` (offered-only list, ADR 0054 §6); **R4** `FEATURES.md`;
+**R5** `deploy/Caddyfile` and `tools/check-deploy.sh`; **R6** `db/schema/settings.sql`;
 **R7** `docs/decisions/0054-every-setting-says-where-it-belongs.md`; **R8** `docs/decisions/0064-a-learners-data-lives-as-long-as-the-account-does.md`;
-**R9** `api/tests/settings_route_test.sh`; **R10** `api/src/web.cpp` and `api/templates/*.html`.
+**R9** `services/api/tests/settings_route_test.sh`; **R10** `services/api/src/web.cpp` and `services/api/templates/*.html`.
 
 ## Card legend
 
@@ -55,7 +55,7 @@ for the exploit/misuse path named in the card.
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|
 | AF-site.name-1 | Render the stored site name in the page `<title>`, header brand link, signin/signup, policy, tasks and admin/settings pages through the existing `shell_model` field | A: bind the already-computed `site_name` field in templates (R10; single source) — pro: one field, autoescaped by Inja; con: template pass. B: string-replace `CMS Learn` in rendered HTML — con: fragile, misses new pages, risks replacing content | intended: operator renames the site once, every page reflects it; exploit: operator sets markup/script — Inja autoescape keeps text, reject control chars and cap length (e.g. 120) so a page cannot be broken | S | **ON** · accepted 2026-12-18 (ADR 0072) |
-| AF-site.name-2 | Put `site.name` in outbound mail subject and body (verification mail currently hardcodes "Your CMS Learn verification code", `api/src/accounts.cpp`) | A: format subject/body from the setting at send time — pro: consistent identity, no code change; con: subject header injection if the value contains CR/LF, so strip/refuse control chars. B: leave hardcoded — con: second name in the product | intended: rename applies to mail too; exploit: CRLF header injection or phishing-like name — refuse control chars, RFC 9110 (E9) field-value rule | S | **ON** · accepted 2026-12-19 (ADR 0072) |
+| AF-site.name-2 | Put `site.name` in outbound mail subject and body (verification mail currently hardcodes "Your CMS Learn verification code", `services/api/src/accounts.cpp`) | A: format subject/body from the setting at send time — pro: consistent identity, no code change; con: subject header injection if the value contains CR/LF, so strip/refuse control chars. B: leave hardcoded — con: second name in the product | intended: rename applies to mail too; exploit: CRLF header injection or phishing-like name — refuse control chars, RFC 9110 (E9) field-value rule | S | **ON** · accepted 2026-12-19 (ADR 0072) |
 | AF-site.name-3 | Allow raw HTML/markup in `site.name` (e.g. logo combined with the name) | A: escaped text only (see AF-1) — pro: no script execution; B: raw markup — con: public tier + stored XSS, the operator account becomes a script injection vector | exploit: `<script>` or event handler in a public setting runs for every visitor and can steal sessions; no sanitizer exists in the tree | S | **OFF** · decided 2026-12-19: keep escaped text (ADR 0072) |
 
 ### `site.tagline` — text · public · hot — current: read and rendered under the brand (AF-site.tagline-1, 2026-12-19)
@@ -562,7 +562,7 @@ for the exploit/misuse path named in the card.
 | AF-identity.revoke_on_password_change-1 | On a password change, revoke every other session for that account when true (keep the current one or require re-sign-in) | A: delete sessions for the account in the same transaction as the password update — pro: a stolen session dies when the owner rotates; con: needs a password-change path (none exists today) so this ships with or after that path; B: leave unread — con: a compromise survives a password change | intended: operator keeps the default on; exploit: turning it off lets an attacker with a stolen session keep access after the victim changes the password — the setting is operator-only and audited; if ON, implement the revocation where password changes happen | S | **ON** (when a password-change route exists) |
 | AF-identity.revoke_on_password_change-2 | Revoke sessions on any password reset by anyone, including the current session | A: revoke others (AF-1); B: revoke all — con: the user who just changed their password is signed out too (acceptable or annoying) | intended: stronger; exploit: none; con: UX | S | **OFF** |
 
-### `identity.argon2_memory_kib` / `identity.argon2_iterations` — int · operator · restart — current: read by `api/src/auth.cpp`; non-positive refuses
+### `identity.argon2_memory_kib` / `identity.argon2_iterations` — int · operator · restart — current: read by `services/api/src/auth.cpp`; non-positive refuses
 
 | ID | Candidate | Options, pros/cons, evidence | Intended / exploit-misuse path | Cost | Advice |
 |---|---|---|---|---|---|

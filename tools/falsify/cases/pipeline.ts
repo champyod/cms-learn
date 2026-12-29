@@ -16,6 +16,7 @@ export const PIPELINE_GATE: Gate = {
     "tools/render-plan.sh",
     "docs/dependencies.md",
     "deploy",
+    "db/schema",
     "generator/src/config.cpp",
   ],
   command: {
@@ -49,7 +50,7 @@ export const PIPELINE_GATE: Gate = {
         {
           kind: "run",
           script:
-            "printf '\\nGRANT UPDATE ON tasks TO cmslearn_generator;\\n' >> deploy/schema/grants.sql && " +
+            "printf '\\nGRANT UPDATE ON tasks TO cmslearn_generator;\\n' >> db/schema/grants.sql && " +
             "bash tools/render-plan.sh",
           // pgschema renders every grant with ON TABLE, so the witness looks for what the plan really holds.
           verify: "grep -q 'GRANT UPDATE ON TABLE tasks TO cmslearn_generator' deploy/plan/0001_init.sql",

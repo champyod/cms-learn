@@ -8,7 +8,7 @@ import { join, isAbsolute } from "node:path";
 import { pages, render } from "../design/render.tsx";
 
 const root = join(import.meta.dir, "..");
-const defaultDir = join(root, "api", "templates");
+const defaultDir = join(root, "services", "api", "templates");
 
 const args = process.argv.slice(2);
 const check = args.includes("--check");

@@ -11,10 +11,10 @@ set -uo pipefail
 binary="${1:?usage: object_readers_e2e.sh <path to cms_api>}"
 # CMS_PROBE_REPO lets a gate run this case from a staged tree while reading the checkout it staged from: the
 # case is the proof, and the fixtures it reads (deploy/, content/, tools/) are not part of what was staged.
-repo="${CMS_PROBE_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+repo="${CMS_PROBE_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
 seeder="${2:-$(cd "$(dirname "$binary")/.." && pwd)/bank/cms_seed_content}"
 
-# shellcheck source=../../tools/postgres-cluster.sh
+# shellcheck source=../../../tools/postgres-cluster.sh
 . "$repo/tools/postgres-cluster.sh"
 
 pg_cluster_binaries
@@ -195,7 +195,7 @@ CMSLEARN_BOOTSTRAP_ADMIN=objects@example.org
 CMSLEARN_TLS_MODE=proxy
 CMSLEARN_ADMIN_SOCKET=$work/admin.sock
 CMSLEARN_ADMIN_UID=$(id -u)
-CMSLEARN_TEMPLATE_ROOT=$repo/api/templates
+CMSLEARN_TEMPLATE_ROOT=$repo/services/api/templates
 CMSLEARN_STATIC_ROOT=$repo/web/public
 CMSLEARN_S3_ENDPOINT=$CMSLEARN_S3_ENDPOINT
 CMSLEARN_S3_REGION=$CMSLEARN_S3_REGION

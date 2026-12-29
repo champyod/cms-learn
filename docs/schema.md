@@ -1,6 +1,6 @@
 # Schema
 
-`deploy/schema/` is the only DDL in the repository, linked by `main.sql` and rendered by pgschema.
+`db/schema/` is the only DDL in the repository, linked by `main.sql` and rendered by pgschema.
 `deploy/roles.sql` runs before every apply, because a grant naming a role that does not exist fails
 the whole migration.
 
@@ -10,7 +10,7 @@ One file is edited, three are committed, and nothing is applied by hand:
 
 | Step | Command | Produces |
 |---|---|---|
-| edit | — | `deploy/schema/*.sql` |
+| edit | — | `db/schema/*.sql` |
 | render | `pgschema plan … --output-sql --output-json` | `deploy/plan/0001_init.sql`, `.json` |
 | seal | `sha256sum … > deploy/plan/CHECKSUMS` | the digests of those two files |
 | apply | `tools/apply-plan.sh` | the schema, in the target database |
@@ -22,7 +22,7 @@ process — so both are passed explicitly:
 ```bash
 pgschema plan --host "$PGHOST" --port "$PGPORT" --db cmslearn --user postgres \
   --plan-host "$PGHOST" --plan-port "$PGPORT" --plan-db cmslearn_plan --plan-user postgres \
-  --file deploy/schema/main.sql \
+  --file db/schema/main.sql \
   --output-sql deploy/plan/0001_init.sql --output-json deploy/plan/0001_init.json
 ```
 
@@ -47,14 +47,14 @@ connecting if they disagree. Every apply path calls it — the schema container,
 manual run — so the reviewed file is the only file that can reach a cluster.
 
 `check:schema` proves both halves hold: the committed pair still equals a fresh render of
-`deploy/schema/main.sql`, and applying it leaves nothing to change (`No changes detected.`).
+`db/schema/main.sql`, and applying it leaves nothing to change (`No changes detected.`).
 `check:schema:falsify` breaks the plan, the digests, and the source in seven ways and requires the
 specific refusal each time, because a harness that crashes also exits non-zero.
 
 ## The server the plan needs
 
 The plan requires **PostgreSQL 15 or newer**. One constraint needs it: `generation_artefacts_call_unique`
-is `UNIQUE NULLS NOT DISTINCT (job_id, step, kind, locale, call_index)` — `deploy/schema/generation.sql:174`,
+is `UNIQUE NULLS NOT DISTINCT (job_id, step, kind, locale, call_index)` — `db/schema/generation.sql:174`,
 rendered to `deploy/plan/0001_init.sql:583` — and `NULLS NOT DISTINCT` is the PostgreSQL 15 spelling of
 "these two NULLs are the same value".
 
@@ -161,7 +161,7 @@ Note the names: an account is a `learner_accounts`, `admin_accounts` or `system_
 8. **History outlives the row.** `settings_audit` carries no foreign key to `settings`, and
    `audit_events` none to anything it describes, so deleting a setting or an account leaves the record
    of what happened intact.
-9. **A closed account is a tombstone, not a deletion.** `close_account` (`api/src/admin_actions.cpp`) is an
+9. **A closed account is a tombstone, not a deletion.** `close_account` (`services/api/src/admin_actions.cpp`) is an
    `UPDATE`: the handle becomes `closed-<id>` and the identifying columns are cleared. The row stays because
    `audit_events`, `settings`, `settings_plans`, `models` and `elevations` reference a learner actor without
    `ON DELETE`, so a delete can fail on the record of what the account did; the children that would cascade —

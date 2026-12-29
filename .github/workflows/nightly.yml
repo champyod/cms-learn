@@ -15,7 +15,7 @@ permissions:
 env:
   BUILD_TOOLS: >-
     cmake ninja-build make clang clang-tidy git curl ca-certificates zip unzip tar pkg-config
-    bison flex autoconf autoconf-archive automake libtool python3 perl openssl
+    patch bison flex autoconf autoconf-archive automake libtool python3 perl openssl libzstd-dev
     libgrpc++-dev libprotobuf-dev protobuf-compiler protobuf-compiler-grpc
     libcurl4-openssl-dev libjsoncpp-dev libbrotli-dev libc-ares-dev uuid-dev zlib1g-dev
     libssl-dev libsodium-dev libspdlog-dev libpq-dev
@@ -52,8 +52,6 @@ jobs:
           bun run check:schema:falsify
           bun run check:pm:falsify
           bun run check:cli:falsify
-          bun run falsify:templates
-          bun run falsify:island
           bun run falsify:settings
           bun run check:gate-reach:falsify
           bun run falsify:runner-selfcheck
@@ -174,7 +172,6 @@ jobs:
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq '"${BUILD_TOOLS}"'
             bash tools/bench/supply-chain/install-source-deps.sh /usr/local
             cmake -S . -B build/wave7-live -DCMAKE_BUILD_TYPE=Debug \
-              -DCMS_WAVE1_STANDALONE=ON -DCMS_WITH_API=OFF -DCMS_WITH_JUDGE=OFF \
               -DCMS_BUILD_TESTS=ON -DCMS_RPC_BUILD=ON -DCMAKE_CXX_COMPILER=g++
             cmake --build build/wave7-live -j"$(nproc)" --target \
               cms_rpc_tests cms_auth_tests cms_auth_service_tests cms_control_tests \
@@ -250,8 +247,6 @@ jobs:
     name: cpp full (nightly tier)
     runs-on: ubuntu-latest
     env:
-      VCPKG_ROOT: /src/.vcpkg-root
-      CMSLEARN_S3_ENDPOINT: http://host.docker.internal:8333
       GATE_EXEC: >-
         docker exec -u 1000
         -e HOME=/home/runner
@@ -264,8 +259,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      # The vcpkg archive cache stays on purpose: deleting it turns every port on the next run into a
-      # from-source build, which costs more disk and time, not less.
       - name: runner disk — before the heavy step
         run: |
           set -eu
@@ -285,39 +278,15 @@ jobs:
           echo "${avail_gib}" > "$RUNNER_TEMP/disk-before-gib"
           if [ "$avail_gib" -lt "$floor_gib" ]; then
             echo "runner disk: ${avail_gib} GiB free, floor ${floor_gib} GiB — short by $((floor_gib - avail_gib)) GiB" >&2
-            echo "cleanup that fixes it: remove old build trees (rm -rf build .vcpkg-root) and cached images (docker image prune -a -f); the vcpkg archive cache under ~/.cache/vcpkg stays on purpose" >&2
+            echo "cleanup that fixes it: remove old build trees (rm -rf build) and cached images (docker image prune -a -f)" >&2
             exit 1
           fi
-
-      - name: object store on the host
-        run: |
-          docker run -d --rm --name cms-store -p 8333:8333 chrislusf/seaweedfs:4.51 server -s3 -dir=/data
-          for _ in $(seq 1 80); do
-            curl -sf -o /dev/null --max-time 2 http://127.0.0.1:8333/status && exit 0
-            sleep 0.5
-          done
-          docker logs cms-store || true
-          echo "::error::the object store did not answer on 127.0.0.1:8333"
-          exit 1
-
-      - name: vcpkg package cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            ${{ github.workspace }}/.vcpkg-root/downloads
-            ~/.cache/vcpkg/archives
-          key: vcpkg-${{ runner.os }}-gcc16.2.0-trixie-${{ hashFiles('api/vcpkg.json', 'api/vcpkg-configuration.json') }}
-          restore-keys: |
-            vcpkg-${{ runner.os }}-gcc16.2.0-trixie-
 
       - name: gate container, no socket
         run: |
           docker run -d --name cms-gate --user 0 \
             --add-host host.docker.internal:host-gateway \
             -v "$GITHUB_WORKSPACE:/src" \
-            -v "$HOME/.cache/vcpkg/archives:/root/.cache/vcpkg/archives" \
-            -e VCPKG_ROOT=/src/.vcpkg-root \
-            -e CMSLEARN_S3_ENDPOINT="$CMSLEARN_S3_ENDPOINT" \
             -w /src gcc:16.2.0-trixie tail -f /dev/null
           docker exec -u 0 cms-gate bash -c '
             set -euo pipefail
@@ -338,19 +307,6 @@ jobs:
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql-common postgresql-client
             server="$(apt-cache search --names-only "^postgresql-1[5-9]" | sort | tail -1 | cut -d" " -f1)"
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${server:-postgresql}"
-            if [ ! -d /src/.vcpkg-root/.git ]; then
-              if [ -d /src/.vcpkg-root/downloads ]; then
-                rm -rf /tmp/vcpkg-downloads
-                mv /src/.vcpkg-root/downloads /tmp/vcpkg-downloads
-              fi
-              rm -rf /src/.vcpkg-root
-              git clone --filter=blob:none https://github.com/microsoft/vcpkg /src/.vcpkg-root
-              if [ -d /tmp/vcpkg-downloads ]; then
-                mv /tmp/vcpkg-downloads /src/.vcpkg-root/downloads
-              fi
-            fi
-            git -C /src/.vcpkg-root checkout --quiet ab9a05e70421507222d83861ac1a31be7e4272d4
-            /src/.vcpkg-root/bootstrap-vcpkg.sh -disableMetrics
             bash /src/tools/bench/supply-chain/install-source-deps.sh
             curl -fsSL --retry 2 -o /tmp/bun.zip https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-linux-x64.zip
             echo "951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e848f  /tmp/bun.zip" | sha256sum -c -
@@ -389,8 +345,8 @@ jobs:
       - name: full tier — database, content and query gates
         run: ${GATE_EXEC} 'cd /src && bun run check:db && bun run check:content:db && bun run check:unseen && bun run check:visibility && bun run check:visibility:falsify'
 
-      - name: full tier — verifier, judge and render gates
-        run: ${GATE_EXEC} 'cd /src && bun run check:verify && bun run check:judge && bun run check:judge:falsify && bun run check:render'
+      - name: full tier — verifier and render gates
+        run: ${GATE_EXEC} 'cd /src && bun run check:verify && bun run check:render && bun run check:island && bun run falsify:island'
 
       - name: full tier — live database cases
         run: ${GATE_EXEC} 'cd /src && bun run check:live'
@@ -430,4 +386,4 @@ jobs:
 
       - name: stop the containers
         if: always()
-        run: docker rm -f cms-gate cms-store || true
+        run: docker rm -f cms-gate || true

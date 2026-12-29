@@ -13,6 +13,7 @@
 #include <cms/bus/nats_bus.hpp>
 #include <cms/generate/claim.hpp>
 #include <cms/generate/config.hpp>
+#include <cms/obs/observability.hpp>
 
 #include "proto_wire.hpp"
 
@@ -554,6 +555,7 @@ void GeneratorDaemon::dispatch_job(WireMessage message) {
 
 void GeneratorDaemon::supervise(ChildProcess child, const std::shared_ptr<ActiveJob>& active,
                                 const WireMessage& message, std::int64_t deadline_unix_ms) {
+  const auto job_started = std::chrono::system_clock::now();
   auto deadline = std::optional<std::chrono::steady_clock::time_point>{};
   if (deadline_unix_ms > 0) {
     const auto remaining = deadline_unix_ms - now_ms();
@@ -627,6 +629,9 @@ void GeneratorDaemon::supervise(ChildProcess child, const std::shared_ptr<Active
     const auto settled = settle_after_exit(active->job_id, "child exit");
     should_ack = settled && *settled && !heartbeat_failed;
   }
+  const auto final_state = state_.job_state(active->job_id);
+  record_job_execution(message, active->job_id, job_started, std::chrono::system_clock::now(),
+                       final_state && final_state->has_value() && **final_state == "done");
   quota_.release(active->organization_id);
   {
     const auto lock = std::scoped_lock{active_mutex_};
@@ -641,6 +646,47 @@ void GeneratorDaemon::supervise(ChildProcess child, const std::shared_ptr<Active
     }
   }
   finish_worker();
+}
+
+void GeneratorDaemon::record_job_execution(const WireMessage& message, std::int64_t job_id,
+                                           std::chrono::system_clock::time_point started,
+                                           std::chrono::system_clock::time_point finished, bool ok) {
+  (void)job_id;
+  if (limits_.exporter == nullptr) {
+    return;
+  }
+  auto traceparent = header_value(message, cms::bus::HEADER_TRACEPARENT);
+  if (traceparent.empty()) {
+    traceparent = std::string{FALLBACK_TRACEPARENT};
+  }
+  auto context = cms::obs::parse_traceparent(traceparent);
+  auto generated = cms::obs::TraceContext{};
+  if (!context) {
+    auto fresh = cms::obs::generate_trace_context(true);
+    if (!fresh) {
+      return;
+    }
+    generated = *fresh;
+  }
+  const auto& trace = context ? *context : generated;
+  const auto start_ns =
+      std::chrono::duration_cast<std::chrono::nanoseconds>(started.time_since_epoch()).count();
+  const auto end_ns =
+      std::chrono::duration_cast<std::chrono::nanoseconds>(finished.time_since_epoch()).count();
+  (void)limits_.exporter->record_span(cms::obs::SpanRecord{
+      .name = "generator.job",
+      .trace_id = trace.trace_id,
+      .span_id = trace.span_id,
+      .parent_span_id = {},
+      .start_unix_ns = start_ns,
+      .end_unix_ns = end_ns,
+      .ok = ok,
+  });
+  const auto duration_ms =
+      static_cast<double>(
+          std::chrono::duration_cast<std::chrono::microseconds>(finished - started).count()) /
+      1000.0;
+  limits_.exporter->record_request("generator.job", duration_ms, !ok);
 }
 
 void GeneratorDaemon::finish_worker() {

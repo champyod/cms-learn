@@ -13,6 +13,10 @@
 #include <cms/rpc/mtls.hpp>
 #include <cms/rpc/mtls_metadata.hpp>
 
+namespace cms::obs {
+class OtlpHttpExporter;
+}
+
 namespace cms::rpc {
 
 /// @brief Configuration for one East-West gRPC service listener.
@@ -29,6 +33,8 @@ struct RpcServerConfig {
   // Sync server worker pool sizing; zero fields read CMS_RPC_* or safe defaults (2/2/8).
   SyncServerOptions sync_options;
   std::vector<std::string> extra_exempt_methods;
+  // Optional OTLP exporter; when non-null every RPC records one span and RED metric.
+  std::shared_ptr<cms::obs::OtlpHttpExporter> exporter{};
 };
 
 /// @brief Builds and starts one mTLS gRPC server with assertion verification, health and reflection.

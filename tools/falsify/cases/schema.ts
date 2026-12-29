@@ -5,6 +5,7 @@ const APPLY_PLAN: GateCommand = { command: "bash", args: ["tools/apply-plan.sh"]
 export const SCHEMA_GATE: Gate = {
   id: "schema",
   stage: [
+    "db/schema",
     "deploy",
     "docs/dependencies.md",
     "tools/pinned-pgschema.sh",
@@ -75,10 +76,10 @@ export const SCHEMA_GATE: Gate = {
     {
       name: "source-moved-ahead",
       plant: [
-        { kind: "write", path: "deploy/schema/gate_probe.sql", content: "CREATE TABLE gate_probe (id integer);\n" },
-        { kind: "append", path: "deploy/schema/main.sql", content: "\\i gate_probe.sql\n" },
+        { kind: "write", path: "db/schema/gate_probe.sql", content: "CREATE TABLE gate_probe (id integer);\n" },
+        { kind: "append", path: "db/schema/main.sql", content: "\\i gate_probe.sql\n" },
       ],
-      expect: { status: "non-zero", message: "is not what deploy/schema/main.sql renders" },
+      expect: { status: "non-zero", message: "is not what db/schema/main.sql renders" },
     },
     {
       name: "plan-and-digests-forged",
@@ -90,7 +91,7 @@ export const SCHEMA_GATE: Gate = {
           verify: "sha256sum --quiet --check deploy/plan/CHECKSUMS && grep -q -- '-- forged' deploy/plan/0001_init.sql",
         },
       ],
-      expect: { status: "non-zero", message: "is not what deploy/schema/main.sql renders" },
+      expect: { status: "non-zero", message: "is not what db/schema/main.sql renders" },
     },
   ],
 };

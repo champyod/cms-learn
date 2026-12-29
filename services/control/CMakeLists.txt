@@ -38,6 +38,7 @@ if(TARGET cms::rpc)
     src/event_mesh.cpp
     src/grpc_service.cpp
     src/key_material.cpp
+    src/otlp_runtime.cpp
     src/outbox_relay.cpp
     src/service_config.cpp
     src/time_util.cpp)

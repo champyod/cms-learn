@@ -180,8 +180,8 @@ cluster/keeper config `deploy/obs-apm/clickhouse-cluster.xml`). SigNoz keeps `re
 
 The retired stack's `api`, `objects` (SeaweedFS), `schema`, `prometheus`, `node-exporter`, age-based
 backup scripts, `stack.template.yml`, and `host.env.example` are no longer part of the deployment.
-The legacy `deploy/schema/`, `deploy/plan/`, `deploy/catalogue/`, `deploy/runner/`, and
-`deploy/nsjail/` trees remain for their owning tools until those tools are retired or repointed.
+The DDL source lives in `db/schema/` and its rendered plan in `deploy/plan/`; `deploy/catalogue/`,
+`deploy/runner/`, and `deploy/nsjail/` remain for their owning tools.
 
 ## Observability profiles
 

@@ -43,18 +43,18 @@ ENTRYPOINT ["/usr/bin/isolate"]
 
 export const ISOLATION_GATE: Gate = {
   id: "isolation",
-  stage: ["judge/isolation"],
+  stage: ["services/judge/legacy/isolation"],
   command: {
     command: "bash",
     args: ["{repo}/tools/check-isolation.sh"],
-    env: { ISOLATION_DIR: "{root}/judge/isolation" },
+    env: { ISOLATION_DIR: "{root}/services/judge/legacy/isolation" },
   },
   cases: [
     {
       name: "sandbox-sets-up-but-execve-fails",
       plant: [
-        { kind: "write", path: "judge/isolation/fake-isolate", content: FAKE_ISOLATE },
-        { kind: "write", path: "judge/isolation/Dockerfile", content: FAKE_DOCKERFILE },
+        { kind: "write", path: "services/judge/legacy/isolation/fake-isolate", content: FAKE_ISOLATE },
+        { kind: "write", path: "services/judge/legacy/isolation/Dockerfile", content: FAKE_DOCKERFILE },
       ],
       expect: { status: "non-zero", message: "did not execute" },
     },

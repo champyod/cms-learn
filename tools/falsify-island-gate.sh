@@ -16,13 +16,20 @@ ok() { printf '  [ok]   %s\n' "$1"; pass=$((pass + 1)); }
 bad() { printf '  [!!]   %s — %s\n' "$1" "$2"; fail=$((fail + 1)); }
 
 gate="$repo/tools/check-island-fallback.sh"
-source_template="$repo/api/templates/task.html"
+renderer="$repo/build/safety/services/gateway/cms_gateway_solver_html"
 
-if bash "$gate" "$source_template" >/dev/null 2>&1; then
-  ok "the shipped task page passes"
+if bash "$gate" >/dev/null 2>&1; then
+  ok "the shipped solver page passes"
 else
-  bad "the shipped task page passes" "the gate refused the committed template"
+  bad "the shipped solver page passes" "the gate refused the rendered solver page"
 fi
+
+if ! "$renderer" >"$work/solver.html" 2>"$work/render.log"; then
+  bad "the shipped solver page renders" "the renderer failed: $(tail -3 "$work/render.log")"
+  printf '\n%s assertion(s) behaved, %s did not\n' "$pass" "$fail"
+  exit 1
+fi
+source_template="$work/solver.html"
 
 # No textarea: the island has nothing to upgrade and the form has nothing to post.
 sed 's/<textarea[^>]*name="source"[^>]*>/<div><\/div>/' "$source_template" >"$work/no-textarea.html"
@@ -35,7 +42,7 @@ fi
 # A GET form: it would put the whole submission in the URL. The plant edits the form that carries the
 # source field, not the first form on the page — the level switch posts too, so a page-wide replacement
 # would leave the submission form correct and test nothing.
-sed 's|action="{{ submit_action }}" method="post"|action="{{ submit_action }}" method="get"|' \
+sed 's|<form id="submission-form" method="post"|<form id="submission-form" method="get"|' \
   "$source_template" >"$work/get-form.html"
 if bash "$gate" "$work/get-form.html" >/dev/null 2>&1; then
   bad "a form that does not post is refused" "the gate accepted method=get"

@@ -2,6 +2,7 @@
 #include <cms/gateway/fakes.hpp>
 #include <cms/gateway/routes.hpp>
 #include <cms/gateway/sse.hpp>
+#include <cms/obs/observability.hpp>
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -799,9 +800,14 @@ int main(int argc, char** argv) {
   cms::gateway::JudgeStreamHub hub;
   auto judge_source = std::make_shared<JudgeStubSource>();
   cms::gateway::JudgeEventBridge bridge(hub, judge_source);
+  cms::obs::OtlpExporterConfig exporter_config;
+  exporter_config.endpoint = "http://127.0.0.1:1";
+  exporter_config.service_name = "gateway";
+  cms::obs::OtlpHttpExporter exporter{exporter_config};
   cms::gateway::server::DrogonGatewayOptions options;
   options.read_queue_capacity = 8;
   options.write_queue_capacity = 8;
+  options.exporter = &exporter;
   cms::gateway::server::DrogonGateway gateway(router, hub, config.static_root, &bridge, options);
   expect(gateway.worker_threads() == cms::gateway::server::DEFAULT_WORKER_THREADS &&
              gateway.read_worker_threads() == 4 && gateway.write_worker_threads() == 4,
@@ -851,6 +857,14 @@ int main(int argc, char** argv) {
     expect(contains(header_of(tasks, "Content-Security-Policy"), "style-src 'self'"),
            "tasks CSP strict");
     expect(header_of(tasks, "Content-Language") == "en", "tasks content language");
+    bool recorded_red = false;
+    for (const auto& entry : exporter.metrics().snapshot()) {
+      if (entry.operation == "http.GET.200" && entry.requests > 0) {
+        recorded_red = true;
+      }
+    }
+    expect(recorded_red, "gateway records RED HTTP metric with method and status");
+    expect(exporter.span_queue().size() > 0, "gateway records HTTP spans");
 
     const auto solver = send_raw(
         port, request_text("GET", "/tasks/two-sum", host,

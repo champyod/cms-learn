@@ -7,7 +7,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const SCHEMA_DIR = "deploy/schema";
+const SCHEMA_DIR = "db/schema";
 const DOCUMENT = "docs/schema.md";
 
 function main(argv: readonly string[]): number {

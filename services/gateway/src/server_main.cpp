@@ -21,6 +21,7 @@
 #include <cms/gateway/judge_bridge.hpp>
 #include <cms/gateway/routes.hpp>
 #include <cms/gateway/sse.hpp>
+#include <cms/obs/observability.hpp>
 #ifdef CMS_GATEWAY_HAS_LIVE
 #include <cms/gateway/live.hpp>
 #endif
@@ -391,6 +392,16 @@ int main() {
     return fail_configuration(missing, invalid, "missing or invalid keys");
   }
 
+  std::unique_ptr<cms::obs::OtlpHttpExporter> exporter;
+  auto otlp_config = cms::obs::OtlpExporterConfig::from_env("gateway");
+  if (!otlp_config.has_value()) {
+    std::cerr << "gateway OTLP configuration refused: " << otlp_config.error().message << '\n';
+    return 1;
+  }
+  if (otlp_config->has_value()) {
+    exporter = std::make_unique<cms::obs::OtlpHttpExporter>(**otlp_config);
+  }
+
   cms::gateway::GatewayConfig config;
   config.public_origin = *public_origin;
   config.default_locale = "en";
@@ -457,6 +468,7 @@ int main() {
   cms::gateway::server::DrogonGatewayOptions gateway_options;
   gateway_options.worker_threads = workers;
   gateway_options.trusted_proxies = std::move(trusted_proxies);
+  gateway_options.exporter = exporter.get();
   cms::gateway::server::DrogonGateway gateway(router, hub, *static_root, bridge.get(),
                                               std::move(gateway_options));
 
@@ -464,6 +476,9 @@ int main() {
   gateway.register_routes(app);
   app.addListener(*address, port);
   app.setThreadNum(io_threads);
+  if (exporter) {
+    exporter->start();
+  }
   std::thread signal_thread([&gateway, &app, &shutdown_signals]() {
     int received = 0;
     if (sigwait(&shutdown_signals, &received) != 0) {
@@ -476,6 +491,9 @@ int main() {
   gateway.shutdown();
   if (signal_thread.joinable()) {
     signal_thread.join();
+  }
+  if (exporter) {
+    exporter->stop();
   }
   std::_Exit(0);
 }

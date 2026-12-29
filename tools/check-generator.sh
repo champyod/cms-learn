@@ -6,7 +6,7 @@
 set -uo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-generator="${1:-$repo/build/safety/judge/cms_generate_task}"
+generator="${1:-$repo/build/safety/services/judge/cms_generate_task}"
 
 [ -x "$generator" ] || { echo "generator gate FAILED: no generator at $generator" >&2; exit 1; }
 

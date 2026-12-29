@@ -2,7 +2,7 @@
 //
 // check-settings.sh asks check-settings.ts four things: that no secret declares a default, that every
 // setting the service reads is declared in the catalogue, and that every catalogue entry — and every key the
-// code reads — can actually be stored under deploy/schema/settings.sql. The last question is E2.2: a setting
+// code reads — can actually be stored under db/schema/settings.sql. The last question is E2.2: a setting
 // declared in code but absent from the schema has no row the service could ever read, and before this check
 // nothing noticed. Asking them in separate processes re-read the same 108-entry file each time.
 //
@@ -36,7 +36,7 @@ interface SchemaRules {
 
 const SECRET_TIER = "secret";
 const DECLARATION = /SettingDefault\{"([^"]+)"/g;
-const ISSUE = "deploy/schema/settings.sql";
+const ISSUE = "db/schema/settings.sql";
 const REPOSITORY = join(import.meta.dir, "..");
 const CMS_INCLUDE = /#include\s+<cms\/([^>]+)>/g;
 
@@ -200,7 +200,7 @@ function main(): void {
   }
 
   const { rules, failures: schemaFailures } = readSchemaRules(
-    schemaDirectory ?? join(import.meta.dir, "..", "deploy", "schema"),
+    schemaDirectory ?? join(import.meta.dir, "..", "db", "schema"),
   );
   failures.push(...schemaFailures);
 

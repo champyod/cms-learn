@@ -15,7 +15,7 @@ if [ "${1:-}" = "--write" ]; then
   write_manifests=1
   shift
 fi
-verifier="${1:-$repo/build/safety/judge/cms_verify_task}"
+verifier="${1:-$repo/build/safety/services/judge/cms_verify_task}"
 references="${2:-$repo/build/safety/references}"
 
 if [ ! -x "$verifier" ]; then

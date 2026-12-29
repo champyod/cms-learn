@@ -28,6 +28,10 @@ namespace trantor {
 class EventLoop;
 }
 
+namespace cms::obs {
+class OtlpHttpExporter;
+}
+
 namespace cms::gateway::server {
 
 /// @brief Guards coroutine resumption so workers never queue work on a stopped Drogon loop.
@@ -60,6 +64,7 @@ struct DrogonGatewayOptions {
   std::size_t write_queue_capacity{DEFAULT_QUEUE_DEPTH};
   TrustedProxies trusted_proxies{TrustedProxies::defaults()};
   std::int64_t tick_interval_ms{DEFAULT_TICK_INTERVAL_MS};
+  cms::obs::OtlpHttpExporter* exporter{nullptr};
 };
 
 /// @brief Adapts the transport-neutral router and SSE hub to Drogon HTTP.
@@ -94,6 +99,7 @@ class DrogonGateway {
 
  private:
   drogon::Task<drogon::HttpResponsePtr> handle_http(const drogon::HttpRequestPtr& request);
+  drogon::Task<drogon::HttpResponsePtr> dispatch_http(const drogon::HttpRequestPtr& request);
   [[nodiscard]] drogon::HttpResponsePtr handle_static(const drogon::HttpRequestPtr& request) const;
   [[nodiscard]] drogon::HttpResponsePtr stream_response(const Response& response,
                                                         std::uint64_t reservation_id);
@@ -118,6 +124,7 @@ class DrogonGateway {
   std::int64_t tick_interval_ms_{DEFAULT_TICK_INTERVAL_MS};
   std::atomic<bool> shutting_down_{false};
   std::atomic<std::uint64_t> tick_count_{0};
+  cms::obs::OtlpHttpExporter* exporter_{nullptr};
 };
 
 }  // namespace cms::gateway::server

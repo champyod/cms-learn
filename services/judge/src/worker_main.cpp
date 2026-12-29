@@ -3,7 +3,9 @@
 #include <cms/judge/nats_runtime.hpp>
 #include <cms/judge/runtime_config.hpp>
 #include <cms/judge/s3_bundle.hpp>
+#include <cms/judge/telemetry.hpp>
 #include <cms/judge/worker.hpp>
+#include <cms/obs/observability.hpp>
 
 #include <array>
 #include <charconv>
@@ -42,6 +44,11 @@ using cms::judge::runtime::JetStreamJobStream;
 using cms::judge::runtime::JudgeJobConsumerOptions;
 using cms::judge::runtime::JudgeRole;
 using cms::judge::runtime::NatsEventPublisher;
+using cms::judge::telemetry::begin_job_span;
+using cms::judge::telemetry::finish_job_span;
+using cms::judge::telemetry::JUDGE_JOB_BROKER_OPERATION;
+using cms::judge::telemetry::JUDGE_JOB_RUNNER_OPERATION;
+using cms::judge::telemetry::JUDGE_JOB_SUBMISSION_OPERATION;
 
 volatile std::sig_atomic_t g_stop_requested = 0;
 
@@ -59,6 +66,11 @@ void install_signal_handlers() {
 }
 
 constexpr std::string_view HEX_DIGITS = "0123456789abcdef";
+
+auto message_traceparent(const cms::judge::nsjail::StreamMessage& message) -> std::string {
+  auto job = cms::judge::wire::decode_judge_job(message.payload);
+  return job.has_value() ? job->traceparent : std::string{};
+}
 
 auto bytes_to_hex(std::span<const std::byte> bytes) -> std::string {
   auto out = std::string{};
@@ -328,7 +340,8 @@ auto parse_arguments(int argc, char** argv) -> cms::Result<Arguments> {
   return args;
 }
 
-auto run_file_worker(const Arguments& args) -> cms::Result<std::size_t> {
+auto run_file_worker(const Arguments& args, cms::obs::OtlpHttpExporter* exporter)
+    -> cms::Result<std::size_t> {
   auto config = cms::judge::nsjail::load_worker_config(
       args.scratch_root, args.deploy_dir, args.ack_wait_ms * 1'000'000LL);
   if (!config.has_value()) {
@@ -349,13 +362,17 @@ auto run_file_worker(const Arguments& args) -> cms::Result<std::size_t> {
   auto worker = JudgeWorker{std::move(*config), stream, bundles, *executor, events};
   auto handled = std::size_t{0};
   while (true) {
+    const auto span = begin_job_span(exporter, "");
     auto summary = worker.poll_once();
     if (!summary.has_value()) {
+      finish_job_span(exporter, span, JUDGE_JOB_SUBMISSION_OPERATION, false);
       return std::unexpected(summary.error());
     }
     if (!summary->has_value()) {
       break;
     }
+    finish_job_span(exporter, span, JUDGE_JOB_SUBMISSION_OPERATION,
+                    !(**summary).system_failed && !(**summary).retried);
     ++handled;
   }
   return handled;
@@ -363,7 +380,8 @@ auto run_file_worker(const Arguments& args) -> cms::Result<std::size_t> {
 
 void run_combined_slot(std::uint32_t slot, const cms::judge::runtime::RuntimeConfig& config,
                        NsjailExecutor& executor, std::mutex& log_mutex,
-                       JetStreamJobStream& stream, NatsEventPublisher& publisher) {
+                       JetStreamJobStream& stream, NatsEventPublisher& publisher,
+                       cms::obs::OtlpHttpExporter* exporter) {
   auto bundles = cms::judge::runtime::S3BundleReader{config.nats_mode.s3};
   auto worker = JudgeWorker{config.worker, stream, bundles, executor, publisher};
   while (!stop_requested()) {
@@ -378,8 +396,10 @@ void run_combined_slot(std::uint32_t slot, const cms::judge::runtime::RuntimeCon
     if (!message->has_value()) {
       continue;
     }
+    const auto span = begin_job_span(exporter, message_traceparent(**message));
     auto summary = worker.process_message(**message);
     if (!summary.has_value()) {
+      finish_job_span(exporter, span, JUDGE_JOB_SUBMISSION_OPERATION, false);
       const auto lock = std::lock_guard{log_mutex};
       std::fprintf(stderr, "cms_judge_worker[slot=%u]: job processing failed: %s\n", slot,
                    summary.error().message.c_str());
@@ -390,6 +410,8 @@ void run_combined_slot(std::uint32_t slot, const cms::judge::runtime::RuntimeCon
       }
       continue;
     }
+    finish_job_span(exporter, span, JUDGE_JOB_SUBMISSION_OPERATION,
+                    !summary->system_failed && !summary->retried);
     const auto lock = std::lock_guard{log_mutex};
     std::cout << "cms_judge_worker[slot=" << slot << "]: job " << summary->job_id
               << (summary->retried ? " retried after " : " published ")
@@ -401,7 +423,8 @@ void run_combined_slot(std::uint32_t slot, const cms::judge::runtime::RuntimeCon
 
 void run_broker_slot(std::uint32_t slot, const cms::judge::runtime::HandoffLayout& layout,
                      const cms::judge::runtime::RuntimeConfig& config, std::mutex& log_mutex,
-                     JetStreamJobStream& stream, NatsEventPublisher& publisher) {
+                     JetStreamJobStream& stream, NatsEventPublisher& publisher,
+                     cms::obs::OtlpHttpExporter* exporter) {
   auto bundles = cms::judge::runtime::S3BundleReader{config.nats_mode.s3};
   const auto ack_wait_ns = config.nats_mode.ack_wait_ms * 1'000'000LL;
   while (!stop_requested()) {
@@ -416,10 +439,12 @@ void run_broker_slot(std::uint32_t slot, const cms::judge::runtime::HandoffLayou
     if (!message->has_value()) {
       continue;
     }
+    const auto span = begin_job_span(exporter, message_traceparent(**message));
     auto summary = cms::judge::runtime::run_broker_job(
         layout, **message, stream, bundles, publisher, ack_wait_ns,
         config.nats_mode.max_deliver, config.nats_mode.retry_delay_ms, 25, stop_requested);
     if (!summary.has_value()) {
+      finish_job_span(exporter, span, JUDGE_JOB_BROKER_OPERATION, false);
       const auto lock = std::lock_guard{log_mutex};
       std::fprintf(stderr, "cms_judge_broker[slot=%u]: job failed: %s\n", slot,
                    summary.error().message.c_str());
@@ -430,6 +455,8 @@ void run_broker_slot(std::uint32_t slot, const cms::judge::runtime::HandoffLayou
       }
       continue;
     }
+    finish_job_span(exporter, span, JUDGE_JOB_BROKER_OPERATION,
+                    !summary->system_failed && !summary->retried);
     const auto lock = std::lock_guard{log_mutex};
     std::cout << "cms_judge_broker[slot=" << slot << "]: job " << summary->job_id
               << (summary->retried ? " retried" : " completed")
@@ -440,7 +467,7 @@ void run_broker_slot(std::uint32_t slot, const cms::judge::runtime::HandoffLayou
 
 void run_runner_slot(std::uint32_t slot, const cms::judge::runtime::HandoffLayout& layout,
                      const cms::judge::runtime::RuntimeConfig& config, NsjailExecutor& executor,
-                     std::mutex& log_mutex) {
+                     std::mutex& log_mutex, cms::obs::OtlpHttpExporter* exporter) {
   while (!stop_requested()) {
     auto claimed = cms::judge::runtime::claim_next_handoff_job(layout);
     if (!claimed.has_value()) {
@@ -455,8 +482,11 @@ void run_runner_slot(std::uint32_t slot, const cms::judge::runtime::HandoffLayou
       continue;
     }
     const auto& job_id = **claimed;
+    const auto span = begin_job_span(exporter, "");
     auto summary = cms::judge::runtime::process_claimed_handoff_job(layout, job_id, config.worker,
                                                                     executor);
+    finish_job_span(exporter, span, JUDGE_JOB_RUNNER_OPERATION,
+                    summary.has_value() && !summary->system_failed && !summary->retried);
     const auto lock = std::lock_guard{log_mutex};
     if (!summary.has_value()) {
       std::fprintf(stderr, "cms_judge_runner[slot=%u]: job %s failed: %s\n", slot,
@@ -474,7 +504,8 @@ struct ReadyGuard {
   ~ReadyGuard() { cms::judge::runtime::remove_ready_file(path); }
 };
 
-auto run_nats_worker(const Arguments& args) -> cms::Result<void> {
+auto run_nats_worker(const Arguments& args, cms::obs::OtlpHttpExporter* exporter)
+    -> cms::Result<void> {
   install_signal_handlers();
   auto ready_override = cms::judge::runtime::process_environment("CMS_JUDGE_READY_FILE");
   const auto initial_ready = ready_override.empty()
@@ -522,7 +553,9 @@ auto run_nats_worker(const Arguments& args) -> cms::Result<void> {
     auto threads = std::vector<std::thread>{};
     threads.reserve(mode.concurrency);
     for (std::uint32_t slot = 0; slot < mode.concurrency; ++slot) {
-      threads.emplace_back([&, slot]() { run_runner_slot(slot, *layout, *config, *executor, log_mutex); });
+      threads.emplace_back([&, slot]() {
+        run_runner_slot(slot, *layout, *config, *executor, log_mutex, exporter);
+      });
     }
     for (auto& worker_thread : threads) {
       worker_thread.join();
@@ -592,11 +625,13 @@ auto run_nats_worker(const Arguments& args) -> cms::Result<void> {
     auto& client = clients[slot];
     if (mode.role == JudgeRole::broker) {
       threads.emplace_back([&, slot]() {
-        run_broker_slot(slot, *layout, *config, log_mutex, *client.stream, *client.publisher);
+        run_broker_slot(slot, *layout, *config, log_mutex, *client.stream, *client.publisher,
+                        exporter);
       });
     } else {
       threads.emplace_back([&, slot]() {
-        run_combined_slot(slot, *config, *executor, log_mutex, *client.stream, *client.publisher);
+        run_combined_slot(slot, *config, *executor, log_mutex, *client.stream, *client.publisher,
+                          exporter);
       });
     }
   }
@@ -615,24 +650,39 @@ auto main(int argc, char** argv) -> int {
     return 1;
   }
   std::signal(SIGPIPE, SIG_IGN);
+  auto started_exporter = cms::obs::start_otlp_http_exporter_from_env("judge");
+  if (!started_exporter.has_value()) {
+    std::cerr << "cms_judge_worker: " << started_exporter.error().message << '\n';
+    return 1;
+  }
+  const auto& exporter = *started_exporter;
+  struct ExporterGuard {
+    std::shared_ptr<cms::obs::OtlpHttpExporter> exporter;
+    ~ExporterGuard() {
+      cms::obs::stop_otlp_http_exporter(exporter);
+    }
+  };
+  auto exporter_guard = ExporterGuard{.exporter = exporter};
   auto args = parse_arguments(argc, argv);
   if (!args.has_value()) {
     std::cerr << "cms_judge_worker: " << args.error().message << '\n';
     return 1;
   }
   if (args->mode == "nats") {
-    auto ran = run_nats_worker(*args);
+    auto ran = run_nats_worker(*args, exporter.get());
     if (!ran.has_value()) {
       std::cerr << "cms_judge_worker: " << ran.error().message << '\n';
       return 1;
     }
+    cms::obs::stop_otlp_http_exporter(exporter);
     return 0;
   }
-  auto handled = run_file_worker(*args);
+  auto handled = run_file_worker(*args, exporter.get());
   if (!handled.has_value()) {
     std::cerr << "cms_judge_worker: " << handled.error().message << '\n';
     return 1;
   }
+  cms::obs::stop_otlp_http_exporter(exporter);
   std::cout << "cms_judge_worker: processed " << *handled << " job(s)\n";
   return 0;
 }

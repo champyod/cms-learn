@@ -130,7 +130,7 @@ export const DEPLOY_GATE: Gate = {
     // ── ADR 0086: 3-tier Dockerfile, split judge-broker/runner, llm-egress-proxy ────────────────
     {
       name: "dockerfile-readds-copy-dot-dot",
-      plant: [{ kind: "patch", path: "deploy/services/Dockerfile", find: "# ── Tier 3a: Service builder (static libstdc++/libgcc, zero COPY . .) ───────────────────────────\nFROM deps-base AS builder\n", replace: "# ── Tier 3a: Service builder (static libstdc++/libgcc, zero COPY . .) ───────────────────────────\nFROM deps-base AS builder\nCOPY . .\n" }],
+      plant: [{ kind: "patch", path: "deploy/services/Dockerfile", find: "# ── Tier 3a: Service builder (static libstdc++/libgcc, zero COPY . .) ───────────────────────────\nFROM deps-generator AS builder\n", replace: "# ── Tier 3a: Service builder (static libstdc++/libgcc, zero COPY . .) ───────────────────────────\nFROM deps-generator AS builder\nCOPY . .\n" }],
       expect: red("services/Dockerfile must not run COPY . ."),
     },
     {

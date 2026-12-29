@@ -16,10 +16,17 @@
 #include <utility>
 #include <vector>
 
-#include <spdlog/logger.h>
-#include <spdlog/sinks/sink.h>
-
 #include <cms/error.hpp>
+
+namespace spdlog {
+class logger;
+namespace sinks {
+class sink;
+}
+namespace level {
+enum level_enum : int;
+}
+}  // namespace spdlog
 
 namespace cms::obs {
 
@@ -273,5 +280,17 @@ class OtlpHttpExporter {
   std::atomic<std::uint64_t> exported_batches_{0};
   std::atomic<std::uint64_t> export_failures_{0};
 };
+
+/// @brief Builds and starts an OtlpHttpExporter from OTEL_EXPORTER_OTLP_ENDPOINT.
+/// @param service_name Resource service.name attached to exported spans and metrics.
+/// @return Started exporter, an empty shared_ptr when the endpoint env is unset, or config error.
+///
+/// Service main usage: assign the returned pointer to RpcServerConfig.exporter, and on shutdown
+/// call stop_otlp_http_exporter(exporter) after stopping the server.
+[[nodiscard]] auto start_otlp_http_exporter_from_env(std::string_view service_name)
+    -> Result<std::shared_ptr<OtlpHttpExporter>>;
+
+/// @brief Stops an exporter returned by start_otlp_http_exporter_from_env; safe when null.
+void stop_otlp_http_exporter(const std::shared_ptr<OtlpHttpExporter>& exporter) noexcept;
 
 }  // namespace cms::obs

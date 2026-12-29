@@ -35,7 +35,7 @@
         },
         {
           "name": "cms-learn:used-for",
-          "value": "S3 object-store client linked into the generator binaries (release tag and commit pinned, s3 component only)"
+          "value": "the one S3 object-store client in core/src/object_store.cpp and the generator binaries (release tag and commit pinned, s3 component only)"
         },
         {
           "name": "cms-learn:digest-pinned",
@@ -216,6 +216,38 @@
         {
           "name": "cms-learn:used-for",
           "value": "Dockerfile base image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/catch2@3.16.1#a6b0f1d1bd9178382f06de9773b31e3efdcdfb20fc3b65b23d9675e0838da6f64c417a75e062bda918dd28781e5d11a78e7130cef2394e676c7bc2da9e49106b",
+      "name": "catch2",
+      "version": "3.16.1",
+      "purl": "pkg:generic/catch2@3.16.1",
+      "licenses": [
+        {
+          "expression": "BSL-1.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a6b0f1d1bd9178382f06de9773b31e3efdcdfb20fc3b65b23d9675e0838da6f64c417a75e062bda918dd28781e5d11a78e7130cef2394e676c7bc2da9e49106b"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "C++ test framework for core, db, api, legacy bank, legacy judge and generator tests"
         },
         {
           "name": "cms-learn:digest-pinned",
@@ -411,7 +443,7 @@
       "properties": [
         {
           "name": "cms-learn:source",
-          "value": "api/Dockerfile"
+          "value": "services/api/Dockerfile"
         },
         {
           "name": "cms-learn:used-for",
@@ -443,7 +475,7 @@
       "properties": [
         {
           "name": "cms-learn:source",
-          "value": "deploy/llm-egress-proxy/Dockerfile"
+          "value": "db/schema/Dockerfile"
         },
         {
           "name": "cms-learn:used-for",
@@ -597,7 +629,7 @@
       "properties": [
         {
           "name": "cms-learn:source",
-          "value": "api/Dockerfile"
+          "value": "services/api/Dockerfile"
         },
         {
           "name": "cms-learn:used-for",
@@ -696,6 +728,38 @@
         {
           "name": "cms-learn:digest-pinned",
           "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/inja@3.5.0#3b8924f22ae62d58f03ae16b9c485ee35c617aa37d99d94b0ab21e8fd70fa51ef3a10de6f578b51fa3e1dcf37afe484c409c9abb5c6525b5b49a3bafc46c47c7",
+      "name": "inja",
+      "version": "3.5.0",
+      "purl": "pkg:generic/inja@3.5.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3b8924f22ae62d58f03ae16b9c485ee35c617aa37d99d94b0ab21e8fd70fa51ef3a10de6f578b51fa3e1dcf37afe484c409c9abb5c6525b5b49a3bafc46c47c7"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "template rendering in the services/api library and its tests"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
         }
       ]
     },
@@ -1337,13 +1401,19 @@
     },
     {
       "type": "application",
-      "bom-ref": "pkg:generic/simdjson@5.1.0#5.1.0",
+      "bom-ref": "pkg:generic/simdjson@5.1.0#e166657fdb4a80796ff7991c298aeaab0296dc2a4f8bf3a95a8bde2dbf0eda9cf5e967a6d3bfd140fde4458ba8bf2690dd089edefa82b9033b1da325a1173915",
       "name": "simdjson",
       "version": "5.1.0",
       "purl": "pkg:generic/simdjson@5.1.0",
       "licenses": [
         {
           "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e166657fdb4a80796ff7991c298aeaab0296dc2a4f8bf3a95a8bde2dbf0eda9cf5e967a6d3bfd140fde4458ba8bf2690dd089edefa82b9033b1da325a1173915"
         }
       ],
       "properties": [
@@ -1353,11 +1423,11 @@
         },
         {
           "name": "cms-learn:used-for",
-          "value": "generator JSON parsing in the service image (source-built from the SHA-512 verified tarball)"
+          "value": "JSON parsing in the api, legacy bank, generator and service images (source-built from the SHA-512 verified tarball)"
         },
         {
           "name": "cms-learn:digest-pinned",
-          "value": "false"
+          "value": "true"
         }
       ]
     },
@@ -1421,13 +1491,19 @@
     },
     {
       "type": "application",
-      "bom-ref": "pkg:generic/sqlpp23@0.70#0.70",
+      "bom-ref": "pkg:generic/sqlpp23@0.70#1e2229a39f5fabcaa597c3d6a86d6457703c3e69309b93dc7cba4e3bad7540d23be3c1a225205dec0ab526cfbc8bf7e819ce1dbebf123bfaa78dbae85f060ab8",
       "name": "sqlpp23",
       "version": "0.70",
       "purl": "pkg:generic/sqlpp23@0.70",
       "licenses": [
         {
           "expression": "BSD-2-Clause"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1e2229a39f5fabcaa597c3d6a86d6457703c3e69309b93dc7cba4e3bad7540d23be3c1a225205dec0ab526cfbc8bf7e819ce1dbebf123bfaa78dbae85f060ab8"
         }
       ],
       "properties": [
@@ -1437,11 +1513,11 @@
         },
         {
           "name": "cms-learn:used-for",
-          "value": "compile-time-checked SQL in the generator image (header-only, source-built from the SHA-512 verified tarball)"
+          "value": "compile-time-checked SQL in db/ and the generator image (header-only, source-built from the SHA-512 verified tarball)"
         },
         {
           "name": "cms-learn:digest-pinned",
-          "value": "false"
+          "value": "true"
         }
       ]
     },

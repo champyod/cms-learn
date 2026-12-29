@@ -6,7 +6,15 @@ const red = (message: string): FalsifyCase["expect"] => ({ status: "non-zero", m
 /// byte-identical CycloneDX/SPDX SBOMs, and the Trivy configuration and wrapper contract.
 export const SUPPLY_CHAIN_GATE: Gate = {
   id: "supply-chain",
-  stage: ["api/Dockerfile", "deploy", "docs/dependencies.md", "judge/Dockerfile", "judge/isolation/Dockerfile", "tools"],
+  stage: [
+    "db/schema/Dockerfile",
+    "services/api/Dockerfile",
+    "deploy",
+    "docs/dependencies.md",
+    "services/judge/legacy/Dockerfile",
+    "services/judge/legacy/isolation/Dockerfile",
+    "tools",
+  ],
   command: { command: "bash", args: ["tools/bench/supply-chain/check-supply-chain.sh"] },
   cases: [
     {
@@ -106,7 +114,7 @@ export const SUPPLY_CHAIN_GATE: Gate = {
     },
     {
       name: "dockerfile-base-image-unlicensed",
-      plant: [{ kind: "patch", path: "api/Dockerfile", find: "FROM debian:trixie-slim AS runtime", replace: "FROM alpine:3.21 AS runtime" }],
+      plant: [{ kind: "patch", path: "services/api/Dockerfile", find: "FROM debian:trixie-slim AS runtime", replace: "FROM alpine:3.21 AS runtime" }],
       expect: red("no licence for image alpine"),
     },
     {

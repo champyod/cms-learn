@@ -20,7 +20,6 @@ const SOURCE_PRINT = "floor_source";
 const SHORTFALL = "short by";
 const PRUNE_IMAGES = "docker image prune";
 const PRUNE_CONTAINERS = "docker container prune";
-const CACHE_REASON = "vcpkg archive cache stays";
 
 function main(argv: readonly string[]): number {
   let root = process.cwd();
@@ -86,9 +85,6 @@ function main(argv: readonly string[]): number {
     if (stepStart >= 0 && !step.includes(SOURCE_PRINT)) {
       problems.push(`${file}: the step does not print which floor applied and where it came from — it must print the value and whether it is the default or the environment`);
     }
-    if (!text.includes(CACHE_REASON)) {
-      problems.push(`${file}: the step does not say why the vcpkg archive cache is kept — deleting it turns the next run into a from-source build of every port, and that reason must sit in the step's own comment`);
-    }
   }
 
   if (problems.length > 0) {
@@ -99,7 +95,7 @@ function main(argv: readonly string[]): number {
     return 1;
   }
   console.log(
-    `  ${totalMeasurements} free-space reading(s) across ${WORKFLOWS.length} workflow(s), the ${lastFloor} GiB default floor before the heavy step (overridable via CMSLEARN_RUNNER_FLOOR_GIB, with its source printed), bounded cleanup (dangling images, stopped containers), and the vcpkg archive cache kept with its reason`,
+    `  ${totalMeasurements} free-space reading(s) across ${WORKFLOWS.length} workflow(s), the ${lastFloor} GiB default floor before the heavy step (overridable via CMSLEARN_RUNNER_FLOOR_GIB, with its source printed), and bounded cleanup (dangling images, stopped containers)`,
   );
   return 0;
 }

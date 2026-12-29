@@ -16,6 +16,7 @@
 
 #include <cms/db/pg_pool.hpp>
 #include <cms/bus/nats_bus.hpp>
+#include <cms/obs/observability.hpp>
 #include <cms/rpc/assertion.hpp>
 #include <cms/rpc/client.hpp>
 #include <cms/rpc/config.hpp>
@@ -290,6 +291,12 @@ int main() {
       cms::submission::SubmissionServiceImpl{store, *resources->source_store, bank_source,
                                              classroom_source, hub};
 
+  auto started_exporter = cms::obs::start_otlp_http_exporter_from_env("submission");
+  if (!started_exporter.has_value()) {
+    return fail(started_exporter.error().message);
+  }
+  const auto& exporter = *started_exporter;
+
   auto server_mtls = cms::rpc::MtlsConfig{};
   server_mtls.cert_path = runtime->mtls_cert_file;
   server_mtls.key_path = runtime->mtls_key_file;
@@ -307,6 +314,7 @@ int main() {
   rpc_config.assertion_issuer = runtime->assertion_issuer;
   rpc_config.allowed_peer_sans = allowed_peer_sans();
   rpc_config.key_source = key_source;
+  rpc_config.exporter = exporter;
   auto rpc_server = cms::rpc::RpcServer{rpc_config};
   rpc_server.register_service(&service);
   auto started = rpc_server.start();
@@ -361,6 +369,7 @@ int main() {
   domain_thread.join();
   control_thread.join();
   relay_thread.join();
+  cms::obs::stop_otlp_http_exporter(exporter);
   resources->pool->shutdown();
   return 0;
 }

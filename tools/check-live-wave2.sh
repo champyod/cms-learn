@@ -5,7 +5,7 @@
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-build="${CMS_WAVE1_BUILD_DIR:-$repo/build/wave1-safety}"
+build="${CMS_WAVE1_BUILD_DIR:-$repo/build/safety}"
 
 # shellcheck source=tools/postgres-cluster.sh
 . "$repo/tools/postgres-cluster.sh"

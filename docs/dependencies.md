@@ -3,40 +3,36 @@
 Every package, image and tool the project uses, with the version it is pinned to and the licence it
 carries. A dependency that is not in this table is not allowed in the build.
 
-## C++ — pinned by vcpkg baseline `ab9a05e7`
+## C++ — pinned source builds (ADR 0092)
+
+The unified CMake build links source-pinned dependencies built by
+`tools/bench/supply-chain/install-source-deps.sh` and by `deploy/services/Dockerfile`. Every tarball is
+verified by SHA-512; the digests are recorded in `tools/bench/supply-chain/pins.json` and appear
+identically in both build paths.
 
 | Package | Version | Licence | Used for |
 |---|---|---|---|
-| drogon | **1.9.14** (overlay port; the service image builds it from the SHA-512-pinned tarball with `BUILD_ORM=ON`, `BUILD_POSTGRESQL=ON`, and the in-tree `vcpkg-ports/drogon/000{1,2,4}` patches) | MIT | HTTP server, routing, `orm::DbClient` Postgres pool, sessions |
-| trantor | **1.5.28** (source-pinned tarball, SHA-512 in `deploy/services/Dockerfile` and `tools/bench/supply-chain/install-source-deps.sh`) | BSD-2-Clause | event loop under Drogon for the gateway HTTP stack |
-| inja | baseline `ab9a05e7` | MIT | retired runtime template engine (ADR 0076); typed C++26 components render HTML |
-| simdjson | **5.1.0** (overlay port, `default-features: false`, `utf8-validation`; the generator image also builds it from the SHA-512-pinned tarball in `deploy/services/Dockerfile`) | Apache-2.0 | JSON parsing in the api's settings and manifest readers, and in the generator's candidate reader (`generator/src/candidate.cpp`) |
-| libsodium | baseline `ab9a05e7` | ISC | envelope encryption for sealed secrets, SHA-256 source digests, signature checks in services |
-| spdlog | baseline `ab9a05e7` | MIT | structured logging — declared, not yet included by any source file |
-| tree-sitter | **0.26.9** (source-pinned tarball, SHA-512 in `deploy/services/Dockerfile`) | MIT | incremental AST parsing for the classroom similarity engine |
-| tree-sitter-c | **0.24.1** (source-pinned tarball, SHA-512 in `deploy/services/Dockerfile`) | MIT | C grammar linked by the classroom similarity engine |
+| drogon | **1.9.14** (SHA-512-pinned tarball with `BUILD_ORM=ON`, `BUILD_POSTGRESQL=ON`, and the in-tree `vcpkg-ports/drogon/000{1,2,4}` patches) | MIT | HTTP server, routing, `orm::DbClient` Postgres pool, sessions |
+| trantor | **1.5.28** (SHA-512-pinned tarball) | BSD-2-Clause | event loop under Drogon for the gateway HTTP stack |
+| inja | **3.5.0** (SHA-512-pinned tarball, `INJA_USE_EMBEDDED_JSON=ON`) | MIT | template rendering in the `services/api` library and its tests |
+| simdjson | **5.1.0** (SHA-512-pinned tarball, exceptions off) | Apache-2.0 | JSON parsing in the api, legacy bank, generator and service images |
+| tree-sitter | **0.26.9** (SHA-512-pinned tarball) | MIT | incremental AST parsing for the classroom similarity engine |
+| tree-sitter-c | **0.24.1** (SHA-512-pinned tarball) | MIT | C grammar linked by the classroom similarity engine |
 | nsjail | **3.4** (commit `079d70dda4aa1edd9512cfd25ff1e47e316dc355`, built from the SHA-512-pinned tarball in `deploy/services/Dockerfile` into `/usr/sbin/nsjail` in the judge and generator images) | Apache-2.0 | judge compile, run, checker, and interactor sandbox |
 | Kafel | bundled with nsjail **3.4** (commit `1af0975af45ca4404f357b9a4e1636f53a01bfd3`, linked into nsjail from a SHA-512-pinned tarball) | Apache-2.0 | seccomp-BPF allowlists for judge sandbox profiles |
-| sqlpp23 | **0.70** (vcpkg baseline version; the generator image also builds it from the SHA-512-pinned tarball in `deploy/services/Dockerfile`) | BSD-2-Clause | compile-time-checked SQL; executed through the connector in `db/` |
-| catch2 | baseline `ab9a05e7`, `tests` feature only | BSL-1.0 | core, db and judge tests |
-| aws-sdk-cpp | baseline `ab9a05e7`, `default-features: false`, `s3` feature only; the generator image builds **1.11.900** (tag `1.11.900`, commit `51167b10e1e8818efb5fd57be6f8ce09e4bcd79d`, `BUILD_DEPS=ON`, s3 only, static) | Apache-2.0 | the one object-store client in `core/src/object_store.cpp`: `GetObject` to read, `PutObject` to write; nothing else in the tree speaks S3 |
-| openssl | **3.6.5#2**, transitive — never named in any manifest | Apache-2.0 | TLS under `curl`, `libpq`, `trantor` (Drogon), `aws-c-cal`, `s2n` and `aws-sdk-cpp`. Its version is decided by the dependency graph, not by us |
+| sqlpp23 | **0.70** (SHA-512-pinned tarball, header-only) | BSD-2-Clause | compile-time-checked SQL; executed through the connector in `db/` |
+| catch2 | **3.16.1** (SHA-512-pinned tarball, extras installed) | BSL-1.0 | core, db, api, legacy bank, legacy judge and generator tests |
+| aws-sdk-cpp | **1.11.900** (tag `1.11.900`, commit `51167b10e1e8818efb5fd57be6f8ce09e4bcd79d`, `BUILD_DEPS=ON`, s3 only, static) | Apache-2.0 | the one object-store client in `core/src/object_store.cpp`: `GetObject` to read, `PutObject` to write; nothing else in the tree speaks S3 |
+| libsodium | Debian trixie `libsodium-dev` 1.0.18-1+deb13u1 | ISC | envelope encryption for sealed secrets, SHA-256 source digests, signature checks in services |
+| spdlog | Debian trixie `libspdlog-dev` 1:1.15.2+ds-2 | MIT | structured logging in the service executables |
+| openssl | Debian trixie `libssl-dev` 3.5.10-1~deb13u1 | Apache-2.0 | TLS under `curl`, `libpq`, `trantor` (Drogon), `aws-c-cal`, `s2n` and `aws-sdk-cpp` |
 
-`aws-sdk-cpp` declares `dynamodb`, `kinesis` and `s3` as default features, so naming the port without
-`default-features: false` compiles three service SDKs to use one. The manifest turns the defaults off
-and enables `s3` alone; the dependency list and the version of each service are visible in
-`~/.local/share/vcpkg/ports/aws-sdk-cpp/vcpkg.json`.
-
-The generator image builds its own copies of the three generator libraries instead of resolving them
-through vcpkg: simdjson 5.1.0, sqlpp23 0.70, and AWS SDK for C++ 1.11.900 (s3 component only,
-static), each verified by SHA-512 or release-tag/commit in `deploy/services/Dockerfile`.
-
-Exact baseline versions are resolved at configure time by vcpkg and recorded in `vcpkg-lock` output;
-the two overlay ports are the ones that differ from the registry. The drogon overlay also carries one
-local patch the registry does not (`vcpkg-ports/drogon/0004-db-client-teardown.patch`): the last
-`DbClient` reference released inside a DbLoop callback destroyed the loop pool on that same thread and
-`EventLoopThread`'s destructor joined itself (drogon issue #2552, `Resource deadlock avoided`), so
-the pool is held in a `unique_ptr` and torn down on a helper thread in that case.
+The `vcpkg-ports/drogon` directory now carries patches only, not a vcpkg manifest; the installer applies
+`0001-vcpkg.patch`, `0002-drogon-config.patch`, and `0004-db-client-teardown.patch` to the drogon
+tarball. The last patch fixes drogon issue #2552: the last `DbClient` reference released inside a
+DbLoop callback destroyed the loop pool on that same thread and `EventLoopThread`'s destructor joined
+itself (`Resource deadlock avoided`), so the pool is held in a `unique_ptr` and torn down on a helper
+thread in that case.
 
 ### Debian build dependencies — service image and CI lanes
 
@@ -58,6 +54,7 @@ are the trixie package versions recorded here and in `tools/bench/supply-chain/p
 | zlib1g-dev | 1:1.3.dfsg+really1.3.1-1+deb13u1 | Zlib | gzip and HTTP compression in Drogon and libcurl |
 | libsodium-dev | 1.0.18-1+deb13u1 | ISC | envelope encryption in auth and control, HMAC/SHA-256 and Ed25519 in submission |
 | libpq-dev | 17.12-0+deb13u1 | PostgreSQL | libpq client used by `db/` and the database-backed services |
+| libzstd-dev | 1.5.7+dfsg-1+deb13u1 | BSD-3-Clause | zstd symbols required by the static `libcrypto.a` linked through the AWS SDK |
 | python3 | 3.13.5-1 | PSF-2.0 | `python3_cpython` judge language runtime (and generator sandbox) |
 | pypy3 | 7.3.19+dfsg-2 (PyPy 7.3.19, Python 3.11.11) | MIT | `python3_pypy` judge language runtime |
 | openjdk-21-jdk-headless | 21.0.13.1+2-1~deb13u1 | GPL-2.0-only WITH Classpath-exception-2.0 | `java_lts` judge `javac`/`java` runtime (21.0.13.1) |
@@ -68,14 +65,14 @@ distribution Drogon 1.9.0 predates the SSE stream API the gateway uses); Drogon 
 `BUILD_ORM=ON` and `BUILD_POSTGRESQL=ON` and the in-tree `vcpkg-ports/drogon/000{1,2,4}` patches so
 the generator image can use its PostgreSQL pool. The judge/generator image also installs `bison`,
 `flex`, and `libnl-route-3-dev` as build inputs for nsjail 3.4. The LICENSE files of the source-built
-dependencies (trantor, drogon, tree-sitter, tree-sitter-c, nsjail, kafel, and in the generator image
-simdjson, sqlpp23, aws-sdk-cpp) are installed under `/usr/local/share/doc/<name>/LICENSE` in the
-service image. CI builds trantor, drogon, tree-sitter, and tree-sitter-c from the pinned tarballs
-through `tools/bench/supply-chain/install-source-deps.sh`.
+dependencies (trantor, drogon, tree-sitter, tree-sitter-c, catch2, inja, simdjson, sqlpp23,
+aws-sdk-cpp, nsjail and kafel) are installed under `/usr/local/share/doc/<name>/LICENSE` in the
+service image. CI builds all of them from the pinned tarballs and AWS tag through
+`tools/bench/supply-chain/install-source-deps.sh`, the same script a development host runs.
 
 ### OpenSSL 4.x is deliberately not taken
 
-OpenSSL 4.1.0 exists upstream and this project stays on 3.6.5. That was measured, not assumed: a probe
+OpenSSL 4.1.0 exists upstream and this project stays on the Debian trixie 3.5 line (3.5.10). That was measured, not assumed: a probe
 built 4.1.0 from source, and while the library itself compiles, `s2n` 1.7.6 does not — it dereferences
 `ASN1_IA5STRING`, which 4.x made opaque, and calls `ASN1_STRING_data`, which 4.x removed. `aws-c-io`,
 `aws-crt-cpp` and `aws-sdk-cpp` all sit on `s2n`, so the S3 path is the first casualty. Adopting 4.1
@@ -84,82 +81,64 @@ shipping 4.x support; the five port-recipe changes 4.1 needs are already known a
 
 ### How the packages arrive
 
-The presets name `cmake/vcpkg-toolchain.cmake` as their toolchain. It reads `VCPKG_ROOT` and hands
-resolution to vcpkg's manifest mode, which bootstraps vcpkg if needed, installs what the manifest
-declares, and links from `build/vcpkg_installed`.
+The presets are the unified matrix `safety`, `release`, and `tidy`; there is no toolchain file and no
+manifest resolver. CMake finds the source-built packages through the standard prefix (`/usr/local`) or
+`CMAKE_PREFIX_PATH`. The service image builds them in `deps-base`/`deps-generator`; a development host
+and CI install them once with:
 
-The manifest is **per service**, not one list for everything: `api/vcpkg.json` and its
-`api/vcpkg-configuration.json` sit beside the service that consumes them, because vcpkg looks for both
-files in the manifest directory and does not search upward. The presets point at it with
-`VCPKG_MANIFEST_DIR`. A second service gets its own pair, and only then, so nothing is declared for a
-directory that does not exist.
+```bash
+export CMAKE_PREFIX_PATH="$HOME/.cms-learn/deps"   # or install into /usr/local
+bash tools/bench/supply-chain/install-source-deps.sh "$HOME/.cms-learn/deps"
+```
 
-There is no separate install command to run. Four cases, four outcomes:
-
-| `VCPKG_ROOT` | a target needs packages | outcome |
-|---|---|---|
-| unset | no — `CMS_WITH_API` and `CMS_WITH_JUDGE` are off | configures; nothing is resolved |
-| unset | yes | fails, naming `VCPKG_ROOT` |
-| set, and the checkout contains `scripts/buildsystems/vcpkg.cmake` | either | resolves through vcpkg |
-| set, but the path is wrong | either | fails, naming the path |
-
-`CMakeUserPresets.json` holds a machine-specific `VCPKG_ROOT` and is not committed. The `tests` manifest
-feature is requested by the preset, so Catch2 arrives with the packages instead of being skipped.
+All targets are configured together: `core`, `db`, `services/*` (including `services/api` and the legacy
+bank/judge targets under `services/{bank,judge}/legacy`), `generator`, `cmsctl`, and `references`.
+`CMakeUserPresets.json` may hold a machine-specific `CMAKE_PREFIX_PATH` and is not committed.
 
 ### Preparing a development host
 
-`VCPKG_ROOT` must name a vcpkg checkout, because that checkout is the package registry: the `ports/`
-tree is where every package definition lives. A binary alone is not enough — the distribution package
-ships only `/usr/bin/vcpkg`, and invoking it without a checkout fails with
-`Could not detect vcpkg-root`. So installing `vcpkg` from a distribution adds a command to `PATH` but
-does not remove the checkout.
+The host needs GCC 16 or newer, CMake, pkg-config, gRPC/protobuf development packages, libpq, libsodium,
+spdlog, jsoncpp, libcurl, brotli, c-ares, uuid, zlib and OpenSSL development headers (the Debian
+packages in the table above; Arch equivalents via pacman), plus `git`, `curl`, `patch` and `tar` to run
+the installer. Build the source dependencies once into a prefix you can write:
 
 ```bash
-git clone https://github.com/microsoft/vcpkg.git ~/.local/share/vcpkg
-~/.local/share/vcpkg/bootstrap-vcpkg.sh -disableMetrics
+bash tools/bench/supply-chain/install-source-deps.sh "$HOME/.cms-learn/deps"
+export CMAKE_PREFIX_PATH="$HOME/.cms-learn/deps"
+cmake --preset safety && cmake --build --preset safety
 ```
 
-`~/.local/share/vcpkg` is also the path the Arch package's `/etc/profile.d/vcpkg.sh` exports, so either
-route leaves `VCPKG_ROOT` pointing at the same place. Nothing here runs in production: the server has
-containers only, and the build images carry their own toolchain.
+Nothing here runs in production: the server has containers only, and the build images carry their own
+toolchain.
 
 ### Caches, and how to clear them
 
-Nothing is cached inside the repository except the installed tree:
+The installer builds in a temporary directory and installs into the prefix; nothing is cached inside the
+repository except the build trees:
 
 | What | Where | Cleared by |
 |---|---|---|
-| built packages | `build/vcpkg_installed` | `rm -rf build` |
-| source and tool downloads | `$VCPKG_ROOT/downloads` | `rm -rf "$VCPKG_ROOT/downloads"` |
-| binary archives | `$XDG_CACHE_HOME/vcpkg/archives`, else `~/.cache/vcpkg/archives` | `rm -rf ~/.cache/vcpkg/archives` |
+| installed source dependencies | the prefix (`/usr/local` or `$CMAKE_PREFIX_PATH`) | delete the prefix and re-run `install-source-deps.sh` |
+| CMake build trees | `build/{safety,release,tidy}` | `rm -rf build` |
 
-All three are disposable; the next configure rebuilds whatever it needs. The baseline in
-`api/vcpkg-configuration.json`, not the cache, is what decides versions.
+Both are disposable; the SHA-512 pins in `tools/bench/supply-chain/pins.json` and the installer decide
+versions, not the cache.
 
-### Build tools the manifest needs
+### Build tools the installer needs
 
-The compiler is not the only build tool the packages need. When vcpkg's binary archive cache is empty,
-every port builds from source, and those builds run tools the base image does not carry. Beyond `cmake`
-and the compiler, a manifest build needs:
+Beyond the compiler and `cmake`, the source-dependency build needs:
 
 | Tool | What needs it |
 |---|---|
-| `ninja` or `make` | the ports' CMake, Makefile and other build systems |
-| `pkg-config` | dependency discovery in the ports that use it |
-| `bison`, `flex` | libpq (PostgreSQL): its parser and lexer are generated, and the build stops at the first missing one |
-| `perl` | OpenSSL's `Configure`, which the whole TLS tree under libpq and the S3 client builds with |
-| `autoconf`, `automake`, `libtool`, `autoconf-archive` | the autotools-based ports that regenerate or run `configure` |
-| `git`, `curl`, `ca-certificates`, `zip`, `unzip`, `tar` | fetching and unpacking the port sources |
+| `make` or `ninja` | the source-dependency CMake projects |
+| `pkg-config` | dependency discovery for the system libraries |
+| `patch` | the three drogon patches applied to the tarball |
+| `perl` | CMake/OpenSSL helper scripts |
+| `git`, `curl`, `ca-certificates`, `tar`, `gzip` | fetching and unpacking the pinned sources and the AWS SDK tag |
+| `python3`, `bison`, `flex`, `autoconf`, `automake`, `libtool` | helper build steps of the service image and CI lanes |
 
-These are OS packages, not the libraries the project links. A host with the compiler and a warm
-`build/vcpkg_installed` can go a long time without noticing them and then fail on the first cold build;
-that is the gap CI hit, where the image carried the compiler but not `bison`. The list is kept in one
-place in CI: the workflow's `BUILD_TOOLS` environment variable, installed by both C++ lanes (`cpp-fast`
-and `cpp-full`), so the tool a port fails on is added once. Measured 2026-11-19: in the
-`gcc:16.2.0-trixie` container with `VCPKG_BINARY_SOURCES=clear` and an empty downloads root, `libpq`
-builds from source once the list is installed, and the same build stops at
-`ports/libpq/portfile.cmake` with `Could not find bison` when it is not. On a development host, install
-the same list from the distribution before the first configure.
+These are OS packages, not the libraries the project links. The list is kept in one place in CI: the
+workflow's `BUILD_TOOLS` environment variable, installed by both C++ lanes (`cpp-fast` and `cpp-full`).
 
 ## Rust — retired
 

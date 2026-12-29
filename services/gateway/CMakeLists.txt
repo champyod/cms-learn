@@ -43,6 +43,15 @@ cms_apply_warnings(cms_gateway_components PRIVATE)
 cms_apply_hardening(cms_gateway_components)
 cms_apply_sanitizers(cms_gateway_components)
 
+add_executable(cms_gateway_solver_html src/solver_html_main.cpp)
+target_link_libraries(cms_gateway_solver_html PRIVATE cms::gateway_components)
+target_compile_definitions(cms_gateway_solver_html PRIVATE
+  CMS_GATEWAY_WEB_ROOT="${CMAKE_SOURCE_DIR}/web")
+target_compile_features(cms_gateway_solver_html PRIVATE cxx_std_26)
+cms_apply_warnings(cms_gateway_solver_html PRIVATE)
+cms_apply_hardening(cms_gateway_solver_html)
+cms_apply_sanitizers(cms_gateway_solver_html)
+
 if(CMS_BUILD_TESTS)
   add_executable(cms_gateway_components_tests tests/components_test.cpp)
   target_link_libraries(cms_gateway_components_tests PRIVATE cms::gateway_components)
@@ -101,6 +110,7 @@ if(CMS_GATEWAY_DROGON_INCLUDE_DIR AND CMS_GATEWAY_DROGON_LIBRARY)
   get_filename_component(CMS_GATEWAY_DROGON_LIB_DIR "${CMS_GATEWAY_DROGON_LIBRARY}" DIRECTORY)
   find_library(CMS_GATEWAY_TRANTOR_LIBRARY NAMES trantor HINTS "${CMS_GATEWAY_DROGON_LIB_DIR}")
   find_library(CMS_GATEWAY_JSONCPP_LIBRARY NAMES jsoncpp HINTS "${CMS_GATEWAY_DROGON_LIB_DIR}")
+  find_path(CMS_GATEWAY_JSONCPP_INCLUDE_DIR NAMES json/json.h PATH_SUFFIXES jsoncpp)
   find_library(CMS_GATEWAY_UUID_LIBRARY NAMES uuid HINTS "${CMS_GATEWAY_DROGON_LIB_DIR}")
   find_library(CMS_GATEWAY_BROTLI_DEC_LIBRARY NAMES brotlidec HINTS "${CMS_GATEWAY_DROGON_LIB_DIR}")
   find_library(CMS_GATEWAY_BROTLI_ENC_LIBRARY NAMES brotlienc HINTS "${CMS_GATEWAY_DROGON_LIB_DIR}")
@@ -135,10 +145,11 @@ if(CMS_GATEWAY_DROGON_INCLUDE_DIR AND CMS_GATEWAY_DROGON_LIBRARY)
     target_include_directories(cms_gateway_drogon PUBLIC
       "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
     target_include_directories(cms_gateway_drogon SYSTEM PRIVATE
-      "${CMS_GATEWAY_DROGON_INCLUDE_DIR}")
+      "${CMS_GATEWAY_DROGON_INCLUDE_DIR}"
+      "${CMS_GATEWAY_JSONCPP_INCLUDE_DIR}")
     target_link_libraries(cms_gateway_drogon
       PUBLIC cms::gateway_components
-      PRIVATE ${CMS_GATEWAY_DROGON_LIBS})
+      PRIVATE cms::wave1_core ${CMS_GATEWAY_DROGON_LIBS})
     target_compile_features(cms_gateway_drogon PUBLIC cxx_std_26)
     cms_apply_warnings(cms_gateway_drogon PRIVATE)
     cms_apply_hardening(cms_gateway_drogon)
@@ -151,6 +162,7 @@ if(CMS_GATEWAY_DROGON_INCLUDE_DIR AND CMS_GATEWAY_DROGON_LIBRARY)
       target_compile_definitions(cms_gateway_server PRIVATE CMS_GATEWAY_HAS_LIVE=1)
     endif()
     target_include_directories(cms_gateway_server SYSTEM PRIVATE "${CMS_GATEWAY_DROGON_INCLUDE_DIR}")
+    target_include_directories(cms_gateway_server SYSTEM PRIVATE "${CMS_GATEWAY_JSONCPP_INCLUDE_DIR}")
     target_compile_features(cms_gateway_server PRIVATE cxx_std_26)
     cms_apply_warnings(cms_gateway_server PRIVATE)
     cms_apply_hardening(cms_gateway_server)
@@ -161,7 +173,8 @@ if(CMS_GATEWAY_DROGON_INCLUDE_DIR AND CMS_GATEWAY_DROGON_LIBRARY)
       target_link_libraries(cms_gateway_drogon_tests
         PRIVATE cms_gateway_drogon cms::gateway_components ${CMS_GATEWAY_DROGON_LIBS})
       target_include_directories(cms_gateway_drogon_tests SYSTEM PRIVATE
-        "${CMS_GATEWAY_DROGON_INCLUDE_DIR}")
+        "${CMS_GATEWAY_DROGON_INCLUDE_DIR}"
+        "${CMS_GATEWAY_JSONCPP_INCLUDE_DIR}")
       target_include_directories(cms_gateway_drogon_tests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src")
       target_compile_definitions(cms_gateway_drogon_tests PRIVATE

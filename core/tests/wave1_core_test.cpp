@@ -24,6 +24,7 @@
 #include <vector>
 
 #include <openssl/ssl.h>
+#include <spdlog/logger.h>
 #include <spdlog/sinks/ostream_sink.h>
 
 #include <cms/authz/policy.hpp>
@@ -565,7 +566,7 @@ void test_observability() {
 
   oss.str("");
   oss.clear();
-  logger->info("{fake\ninjected");
+  logger->log(spdlog::level::info, spdlog::string_view_t{"{fake\ninjected"});
   const auto injected = oss.str();
   CHECK(injected.find("\"msg\":\"{fake\\ninjected\"") != std::string::npos);
   CHECK(injected.find('\n') == injected.size() - 1);
@@ -1577,8 +1578,11 @@ void test_otlp_exporter() {
   unsetenv("OTEL_EXPORTER_OTLP_ENDPOINT");
   const auto unset_cfg = cms::obs::OtlpExporterConfig::from_env("cms-test");
   CHECK(unset_cfg.has_value() && !unset_cfg->has_value());
+  const auto unset_exporter = cms::obs::start_otlp_http_exporter_from_env("cms-test");
+  CHECK(unset_exporter.has_value() && *unset_exporter == nullptr);
   setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "ftp://bad:4318", 1);
   CHECK(!cms::obs::OtlpExporterConfig::from_env("cms-test").has_value());
+  CHECK(!cms::obs::start_otlp_http_exporter_from_env("cms-test").has_value());
 
   // Protobuf payload encoding sanity.
   const auto trace = cms::obs::generate_trace_context(true);
@@ -1673,6 +1677,11 @@ void test_otlp_exporter() {
         stats.export_failures == 0);
   http_thread.join();
   CHECK(trace_hits.load() == 1 && metric_hits.load() == 1 && saw_protobuf_ct.load());
+  auto started_exporter = cms::obs::start_otlp_http_exporter_from_env("cms-test");
+  CHECK(started_exporter.has_value() && *started_exporter != nullptr);
+  if (started_exporter && *started_exporter) {
+    cms::obs::stop_otlp_http_exporter(*started_exporter);
+  }
   unsetenv("OTEL_EXPORTER_OTLP_ENDPOINT");
 }
 

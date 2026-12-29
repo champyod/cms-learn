@@ -24,6 +24,7 @@
 #include <cms/gateway/api.hpp>
 #include <cms/gateway/csp.hpp>
 #include <cms/gateway/url.hpp>
+#include <cms/obs/observability.hpp>
 
 #include "routes_internal.hpp"
 
@@ -383,6 +384,36 @@ Response make_shutdown_response(const std::string& path) {
                                      "The service is shutting down.");
 }
 
+std::int64_t unix_nanos(std::chrono::system_clock::time_point point) {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(point.time_since_epoch()).count();
+}
+
+void record_http_observation(cms::obs::OtlpHttpExporter* exporter, std::string_view method,
+                             int status, double duration_ms, std::int64_t start_ns,
+                             std::int64_t end_ns, std::string_view traceparent) {
+  if (exporter == nullptr) {
+    return;
+  }
+  const std::string operation =
+      "http." + std::string(method) + "." + std::to_string(status);
+  const bool is_error = status >= 500;
+  exporter->record_request(operation, duration_ms, is_error);
+  cms::obs::SpanRecord span;
+  span.name = operation;
+  span.start_unix_ns = start_ns;
+  span.end_unix_ns = end_ns;
+  span.ok = !is_error;
+  if (auto generated = cms::obs::generate_trace_context(true); generated.has_value()) {
+    span.trace_id = generated->trace_id;
+    span.span_id = generated->span_id;
+    if (auto parent = cms::obs::parse_traceparent(traceparent); parent.has_value()) {
+      span.trace_id = parent->trace_id;
+      span.parent_span_id = parent->span_id;
+    }
+  }
+  static_cast<void>(exporter->record_span(std::move(span)));
+}
+
 class DrogonSseSink : public SseSink {
  public:
   explicit DrogonSseSink(std::shared_ptr<drogon::ResponseStreamPtr> stream)
@@ -430,7 +461,8 @@ DrogonGateway::DrogonGateway(GatewayRouter& router, JudgeStreamHub& hub, std::st
                                            : std::max<std::size_t>(1, options.worker_threads / 2),
           std::chrono::milliseconds(250), options.write_queue_capacity)),
       tick_interval_ms_(options.tick_interval_ms > 0 ? options.tick_interval_ms
-                                                     : DEFAULT_TICK_INTERVAL_MS) {}
+                                                     : DEFAULT_TICK_INTERVAL_MS),
+      exporter_(options.exporter) {}
 
 DrogonGateway::~DrogonGateway() { shutdown(); }
 
@@ -624,6 +656,34 @@ drogon::HttpResponsePtr DrogonGateway::stream_response(const Response& response,
 }
 
 drogon::Task<drogon::HttpResponsePtr> DrogonGateway::handle_http(
+    const drogon::HttpRequestPtr& request) {
+  const auto wall_start = std::chrono::system_clock::now();
+  const auto steady_start = std::chrono::steady_clock::now();
+  const std::string method =
+      request != nullptr ? request->methodString() : std::string("GET");
+  const std::string traceparent =
+      request != nullptr ? std::string(request->getHeader("traceparent")) : std::string();
+  auto finish = [&](int status) {
+    const int64_t end_ns = unix_nanos(std::chrono::system_clock::now());
+    const double duration_ms =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
+                                                  steady_start)
+            .count();
+    record_http_observation(exporter_, method, status, duration_ms, unix_nanos(wall_start),
+                            end_ns, traceparent);
+  };
+  try {
+    auto response = co_await dispatch_http(request);
+    const int status = response != nullptr ? static_cast<int>(response->getStatusCode()) : 500;
+    finish(status);
+    co_return response;
+  } catch (...) {
+    finish(500);
+    throw;
+  }
+}
+
+drogon::Task<drogon::HttpResponsePtr> DrogonGateway::dispatch_http(
     const drogon::HttpRequestPtr& request) {
   const std::string path = request->path();
   try {

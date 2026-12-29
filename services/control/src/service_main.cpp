@@ -29,6 +29,7 @@
 #include "admin_mtls_service.hpp"
 #include "event_mesh.hpp"
 #include "key_material.hpp"
+#include "otlp_runtime.hpp"
 #include "outbox_relay.hpp"
 #include "service_config.hpp"
 
@@ -76,6 +77,7 @@ void handle_termination_signal(int /*signum*/) { g_stop_requested.store(true); }
 
 void relay_loop(cms::bus::OutboxRelay& relay, const cms::bus::OutboxStoreAdapter& adapter,
                 std::int32_t batch_size, std::int32_t poll_interval_ms,
+                const std::shared_ptr<cms::obs::OtlpHttpExporter>& exporter,
                 const std::stop_token& stop) {
   while (!stop.stop_requested()) {
     const auto until =
@@ -86,7 +88,13 @@ void relay_loop(cms::bus::OutboxRelay& relay, const cms::bus::OutboxStoreAdapter
     if (stop.stop_requested()) {
       break;
     }
+    const auto started = cms::control::now_unix_nanos();
     auto report = relay.relay_batch(adapter, batch_size);
+    const auto finished = cms::control::now_unix_nanos();
+    if (exporter && (report ? report->claimed > 0 : true)) {
+      cms::control::record_operation_span(*exporter, "control.outbox_relay", started, finished,
+                                          report.has_value());
+    }
     if (!report) {
       std::fprintf(stderr, "cms_control: outbox relay error: %s\n",
                    report.error().message.c_str());
@@ -111,6 +119,17 @@ int main() {
     std::fprintf(stderr, "cms_control: outbox relay configuration: %s\n",
                  relay_config.error().message.c_str());
     return 1;
+  }
+  auto otlp_result = cms::control::build_otlp_exporter("control");
+  if (!otlp_result.has_value()) {
+    std::fprintf(stderr, "cms_control: OTLP configuration: %s\n",
+                 otlp_result.error().message.c_str());
+    return 1;
+  }
+  const auto& exporter = *otlp_result;
+  if (exporter) {
+    exporter->start();
+    cms::control::record_startup_span(*exporter, "control");
   }
 
   auto ring = cms::control::load_master_key_ring(config->runtime);
@@ -243,6 +262,7 @@ int main() {
   admin_server_config.mtls = mtls;
   admin_server_config.allowed_peer_sans = admin_allowed_sans;
   admin_server_config.key_source = std::make_shared<cms::rpc::StaticKeySource>();
+  admin_server_config.exporter = exporter;
   admin_server_config.extra_exempt_methods = cms::control::admin_uds_exempt_methods();
   admin_server_config.enable_health = false;
   admin_server_config.enable_reflection = false;
@@ -263,6 +283,7 @@ int main() {
   server_config.allowed_peer_sans = {std::string(cms::rpc::CALLER_GATEWAY_SAN),
                                      std::string(cms::rpc::CALLER_GENERATOR_SAN)};
   server_config.key_source = key_source;
+  server_config.exporter = exporter;
   server_config.enable_health = true;
   cms::rpc::RpcServer rpc_server{server_config};
   rpc_server.register_service(&grpc_service);
@@ -306,10 +327,10 @@ int main() {
 
   std::mutex prune_mutex;
   std::condition_variable prune_wakeup;
-  std::jthread relay_thread([&outbox_relay, &outbox_adapter, &relay_config](
+  std::jthread relay_thread([&outbox_relay, &outbox_adapter, &relay_config, exporter](
                                 const std::stop_token& stop) {
     relay_loop(outbox_relay, outbox_adapter, relay_config->batch_size,
-               relay_config->poll_interval_ms, stop);
+               relay_config->poll_interval_ms, exporter, stop);
   });
   std::thread prune_thread{[&]() {
     auto next_run = std::chrono::steady_clock::now();
@@ -351,5 +372,9 @@ int main() {
   nats_client.close();
   uds_server.stop();
   prune_thread.join();
+  if (exporter) {
+    exporter->stop();
+    cms::control::log_otlp_stats(*exporter, "cms_control");
+  }
   return 0;
 }

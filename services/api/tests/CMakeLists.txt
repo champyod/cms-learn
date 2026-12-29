@@ -66,7 +66,7 @@ if(Catch2_FOUND)
   target_link_libraries(cms_api_settings_view_tests PRIVATE cms::api_authority
                                                            Catch2::Catch2WithMain)
   target_compile_definitions(cms_api_settings_view_tests PRIVATE
-    CMS_CATALOGUE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../../deploy/catalogue/settings.json")
+    CMS_CATALOGUE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../../../deploy/catalogue/settings.json")
   cms_apply_warnings(cms_api_settings_view_tests PRIVATE)
   cms_apply_hardening(cms_api_settings_view_tests)
   cms_apply_sanitizers(cms_api_settings_view_tests)
@@ -76,7 +76,7 @@ if(Catch2_FOUND)
   target_link_libraries(cms_api_settings_write_tests PRIVATE cms::api_authority
                                                              Catch2::Catch2WithMain)
   target_compile_definitions(cms_api_settings_write_tests PRIVATE
-    CMS_CATALOGUE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../../deploy/catalogue/settings.json")
+    CMS_CATALOGUE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../../../deploy/catalogue/settings.json")
   cms_apply_warnings(cms_api_settings_write_tests PRIVATE)
   cms_apply_hardening(cms_api_settings_write_tests)
   cms_apply_sanitizers(cms_api_settings_write_tests)
@@ -86,7 +86,7 @@ if(Catch2_FOUND)
   target_link_libraries(cms_api_settings_plan_tests PRIVATE cms::api_authority
                                                             Catch2::Catch2WithMain)
   target_compile_definitions(cms_api_settings_plan_tests PRIVATE
-    CMS_CATALOGUE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../../deploy/catalogue/settings.json")
+    CMS_CATALOGUE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../../../deploy/catalogue/settings.json")
   cms_apply_warnings(cms_api_settings_plan_tests PRIVATE)
   cms_apply_hardening(cms_api_settings_plan_tests)
   cms_apply_sanitizers(cms_api_settings_plan_tests)
@@ -96,7 +96,7 @@ if(Catch2_FOUND)
   target_link_libraries(cms_api_settings_watcher_tests PRIVATE cms::api_authority
                                                                Catch2::Catch2WithMain)
   target_compile_definitions(cms_api_settings_watcher_tests PRIVATE
-    CMS_CATALOGUE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../../deploy/catalogue/settings.json")
+    CMS_CATALOGUE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../../../deploy/catalogue/settings.json")
   cms_apply_warnings(cms_api_settings_watcher_tests PRIVATE)
   cms_apply_hardening(cms_api_settings_watcher_tests)
   cms_apply_sanitizers(cms_api_settings_watcher_tests)
@@ -106,7 +106,7 @@ if(Catch2_FOUND)
   target_link_libraries(cms_api_settings_region_tests PRIVATE cms::api_authority cms::api_web
                                                               Catch2::Catch2WithMain)
   target_compile_definitions(cms_api_settings_region_tests PRIVATE
-    CMS_CATALOGUE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../../deploy/catalogue/settings.json")
+    CMS_CATALOGUE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../../../deploy/catalogue/settings.json")
   cms_apply_warnings(cms_api_settings_region_tests PRIVATE)
   cms_apply_hardening(cms_api_settings_region_tests)
   cms_apply_sanitizers(cms_api_settings_region_tests)
@@ -226,5 +226,5 @@ set_tests_properties(api_model_admin_e2e PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 
 
 add_test(
   NAME api_render_e2e
-  COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/../../tools/check-render.sh" "$<TARGET_FILE:cms_api>")
+  COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/check-render.sh" "$<TARGET_FILE:cms_api>")
 set_tests_properties(api_render_e2e PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 RESOURCE_LOCK e2e)

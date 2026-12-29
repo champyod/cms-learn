@@ -23,6 +23,7 @@
 
 #include <cms/crypto/paseto.hpp>
 #include <cms/error.hpp>
+#include <cms/obs/observability.hpp>
 #include <cms/rpc/assertion.hpp>
 #include <cms/rpc/client.hpp>
 #include <cms/rpc/config.hpp>
@@ -152,6 +153,9 @@ class TestAuthService final : public cms::v1::AuthService::Service {
                                     const cms::v1::VerifyBrowserSessionRequest* /*request*/,
                                     cms::v1::VerifyBrowserSessionResponse* response) override {
     handler_entries.fetch_add(1);
+    if (fail_verify.load()) {
+      return grpc::Status(grpc::StatusCode::INTERNAL, "verify failed");
+    }
     auto call = cms::rpc::require_current_call();
     if (!call) {
       return cms::rpc::to_grpc_status(call.error());
@@ -275,6 +279,7 @@ class TestAuthService final : public cms::v1::AuthService::Service {
   std::atomic<bool> stall_mint{false};
   std::atomic<bool> fail_jwks{false};
   std::atomic<bool> fail_mint{false};
+  std::atomic<bool> fail_verify{false};
   std::atomic<int> jwks_calls{0};
   std::atomic<int> mint_calls{0};
   std::atomic<int> handler_entries{0};
@@ -923,6 +928,86 @@ void test_stalled_auth(const CertFixtures& certs) {
   (*started)->Shutdown();
 }
 
+void test_rpc_telemetry(const CertFixtures& certs) {
+  TestAuthService service;
+  CHECK(service.has_keypair());
+  if (!service.has_keypair()) {
+    return;
+  }
+  auto keys = std::make_shared<cms::rpc::StaticKeySource>();
+  keys->add_keypair("k1", service.keypair());
+  cms::obs::OtlpExporterConfig exporter_config;
+  exporter_config.endpoint = "http://127.0.0.1:4318/";
+  exporter_config.service_name = "auth";
+  exporter_config.queue_capacity = 64;
+  auto exporter = std::make_shared<cms::obs::OtlpHttpExporter>(exporter_config);
+  cms::rpc::RpcServerConfig config;
+  config.listen_addr = "127.0.0.1:0";
+  config.service_name = "auth";
+  config.mtls = certs.tls("srv", "cms-auth");
+  config.key_source = keys;
+  config.allowed_peer_sans = {"cms-gateway"};
+  config.exporter = exporter;
+  cms::rpc::RpcServer server(config);
+  server.register_service(&service);
+  auto started = server.start();
+  CHECK(started.has_value());
+  if (!started) {
+    return;
+  }
+  cms::rpc::ChannelConfig channel_config;
+  channel_config.target = "127.0.0.1:" + std::to_string(server.bound_port());
+  channel_config.mtls = certs.tls("gw", "cms-gateway");
+  channel_config.expected_peer_san = "cms-auth";
+  channel_config.target_service = "auth";
+  auto channel = cms::rpc::make_channel(channel_config);
+  CHECK(channel.has_value());
+  if (!channel) {
+    (*started)->Shutdown();
+    return;
+  }
+  const auto now = static_cast<std::int64_t>(std::time(nullptr));
+  const auto token = mint_token(service.keypair(), "k1", "auth", "cms-gateway", now, now + 60);
+  const std::string traceparent =
+      "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+  CHECK(call_verify(*channel, token, "req-otel-ok", traceparent).ok());
+  service.fail_verify.store(true);
+  const auto failed = call_verify(*channel, token, "req-otel-bad", traceparent);
+  service.fail_verify.store(false);
+  CHECK(failed.error_code() == grpc::StatusCode::INTERNAL);
+
+  const auto spans = exporter->span_queue().drain(64);
+  bool saw_ok = false;
+  bool saw_error = false;
+  for (const auto& span : spans) {
+    if (span.name != "/cms.v1.AuthService/VerifyBrowserSession") {
+      continue;
+    }
+    CHECK(span.trace_id == "4bf92f3577b34da6a3ce929d0e0e4736");
+    CHECK(span.start_unix_ns > 0);
+    CHECK(span.end_unix_ns >= span.start_unix_ns);
+    if (span.ok) {
+      saw_ok = true;
+    } else {
+      saw_error = true;
+    }
+  }
+  CHECK(saw_ok);
+  CHECK(saw_error);
+  bool saw_metric = false;
+  for (const auto& entry : exporter->metrics().snapshot()) {
+    if (entry.operation != "/cms.v1.AuthService/VerifyBrowserSession") {
+      continue;
+    }
+    saw_metric = true;
+    CHECK(entry.requests >= 2);
+    CHECK(entry.errors >= 1);
+    CHECK(entry.duration_sum_ms >= 0.0);
+  }
+  CHECK(saw_metric);
+  (*started)->Shutdown();
+}
+
 void test_bad_server_config(const CertFixtures& certs) {
   cms::rpc::RpcServerConfig config;
   config.listen_addr = "not-an-address";
@@ -963,6 +1048,7 @@ int main() {
   }
   test_transport(certs);
   test_stalled_auth(certs);
+  test_rpc_telemetry(certs);
   test_bad_server_config(certs);
   if (g_failures != 0) {
     std::cerr << g_failures << " check(s) failed\n";

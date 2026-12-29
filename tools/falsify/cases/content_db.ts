@@ -4,11 +4,11 @@ import type { Gate } from "../contract.ts";
 /// the check carries that falsification, so the runner gate runs it with the build it needs.
 export const CONTENT_DB_GATE: Gate = {
   id: "content-db",
-  needs: ["build/safety/bank/cms_seed_content"],
-  stage: ["bank", "content", "deploy", "docs/dependencies.md", "tools"],
+  needs: ["build/safety/services/bank/cms_seed_content"],
+  stage: ["services/bank/legacy", "content", "deploy", "docs/dependencies.md", "tools"],
   command: {
     command: "bash",
-    args: ["tools/check-content-db.sh", "{repo}/build/safety/bank/cms_seed_content"],
+    args: ["tools/check-content-db.sh", "{repo}/build/safety/services/bank/cms_seed_content"],
   },
   cases: [
     {

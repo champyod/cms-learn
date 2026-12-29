@@ -10,7 +10,7 @@
 set -uo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-seeder="${1:-$repo/build/safety/bank/cms_seed_content}"
+seeder="${1:-$repo/build/safety/services/bank/cms_seed_content}"
 
 # shellcheck source=tools/postgres-cluster.sh
 . "$repo/tools/postgres-cluster.sh"

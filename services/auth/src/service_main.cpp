@@ -16,6 +16,7 @@
 #include <cms/rpc/server.hpp>
 
 #include "outbox_relay.hpp"
+#include "otlp_runtime.hpp"
 
 namespace {
 
@@ -84,6 +85,7 @@ void prune_loop(cms::db::PgPool& pool, const std::stop_token& stop) {
 
 void relay_loop(cms::bus::OutboxRelay& relay, const cms::bus::OutboxStoreAdapter& adapter,
                 std::int32_t batch_size, std::int32_t poll_interval_ms,
+                const std::shared_ptr<cms::obs::OtlpHttpExporter>& exporter,
                 const std::stop_token& stop) {
   while (!stop.stop_requested()) {
     const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(poll_interval_ms);
@@ -93,7 +95,13 @@ void relay_loop(cms::bus::OutboxRelay& relay, const cms::bus::OutboxStoreAdapter
     if (stop.stop_requested()) {
       break;
     }
+    const auto started = cms::auth::now_unix_nanos();
     auto report = relay.relay_batch(adapter, batch_size);
+    const auto finished = cms::auth::now_unix_nanos();
+    if (exporter && (report ? report->claimed > 0 : true)) {
+      cms::auth::record_operation_span(*exporter, "auth.outbox_relay", started, finished,
+                                       report.has_value());
+    }
     if (!report) {
       std::cerr << "cms_auth: outbox relay error: " << report.error().message << '\n';
     }
@@ -113,6 +121,15 @@ int main() {
   auto relay_config = cms::auth::load_outbox_relay_config();
   if (!relay_config) {
     return fail("outbox relay configuration error: " + relay_config.error().message);
+  }
+  auto otlp_result = cms::auth::build_otlp_exporter("auth");
+  if (!otlp_result) {
+    return fail("OTLP configuration error: " + otlp_result.error().message);
+  }
+  const auto& exporter = *otlp_result;
+  if (exporter) {
+    exporter->start();
+    cms::auth::record_startup_span(*exporter, "auth");
   }
   auto pool_config = cms::rpc::load_pg_pool_config(config->runtime, false,
                                                    config->db_max_connections, "cms_auth");
@@ -141,6 +158,7 @@ int main() {
   server_config.assertion_issuer = config->flow.assertion_issuer;
   server_config.allowed_peer_sans = config->allowed_peer_sans;
   server_config.key_source = std::make_shared<cms::auth::DbAssertionKeySource>(*pool);
+  server_config.exporter = exporter;
 
   cms::auth::AuthGrpcService service(*config, *pool);
   cms::rpc::RpcServer server(server_config);
@@ -160,10 +178,10 @@ int main() {
             << server.bound_port() << ")\n"
             << std::flush;
   std::jthread prune_thread([&pool](const std::stop_token& stop) { prune_loop(**pool, stop); });
-  std::jthread relay_thread([&outbox_relay, &outbox_adapter, &relay_config](
+  std::jthread relay_thread([&outbox_relay, &outbox_adapter, &relay_config, exporter](
                                 const std::stop_token& stop) {
     relay_loop(outbox_relay, outbox_adapter, relay_config->batch_size,
-               relay_config->poll_interval_ms, stop);
+               relay_config->poll_interval_ms, exporter, stop);
   });
   while (g_stop_requested == 0) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -178,5 +196,9 @@ int main() {
   const auto deadline =
       std::chrono::system_clock::now() + std::chrono::seconds(SHUTDOWN_GRACE_SECONDS);
   (*running)->Shutdown(deadline);
+  if (exporter) {
+    exporter->stop();
+    cms::auth::log_otlp_stats(*exporter, "cms_auth");
+  }
   return 0;
 }

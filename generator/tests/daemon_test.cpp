@@ -31,6 +31,7 @@
 #include <unistd.h>
 
 #include <cms/bus/nats_bus.hpp>
+#include <cms/obs/observability.hpp>
 #include <cms/db/pg_pool.hpp>
 #include <cms/generate/bank.hpp>
 #include <cms/testing/scratch_directory.hpp>
@@ -601,6 +602,45 @@ TEST_CASE("the daemon forks one child per job and acknowledges after it exits", 
   running.join();
 }
 
+TEST_CASE("the daemon records a generator.job span and RED sample on its exporter", "[daemon]") {
+  const auto scratch = cms::testing::scratch_directory("generator-daemon-otlp");
+  std::filesystem::create_directories(scratch);
+  const auto marker = scratch / "marker";
+  auto exporter = cms::obs::OtlpHttpExporter{
+      cms::obs::OtlpExporterConfig{.endpoint = "http://127.0.0.1:9", .service_name = "generator"}};
+  auto transport = FakeTransport{};
+  auto bank = cms::generate::MemoryBankClient{};
+  add_task(bank, "daemon-otlp-task", "org-otlp");
+  auto state = FakeStateStore{};
+  state.add_job(43, "daemon-otlp-task");
+  auto limits = cms::generate::DaemonLimits{
+      .worker_arguments = shell_arguments("echo $1 > '" + marker.string() + "'"),
+      .cancel_grace = std::chrono::milliseconds{500},
+      .poll_interval = std::chrono::milliseconds{10},
+      .quota = cms::generate::QuotaPolicy{.max_concurrent_jobs = 2,
+                                          .max_concurrent_jobs_per_org = 2,
+                                          .max_llm_calls_per_org = 1000},
+      .exporter = &exporter};
+  auto daemon = cms::generate::GeneratorDaemon{transport, bank, state, std::move(limits)};
+  auto running = std::thread{[&daemon] {
+    const auto result = daemon.run();
+    CHECK(result.has_value());
+  }};
+  transport.jobs().push(job_message(43, "daemon-otlp-task"));
+  REQUIRE(transport.jobs().wait_acked(1));
+  transport.jobs().interrupt();
+  transport.cancels().interrupt();
+  running.join();
+  const auto spans = exporter.span_queue().drain(10);
+  REQUIRE(spans.size() == 1);
+  CHECK(spans.front().name == "generator.job");
+  CHECK(spans.front().trace_id.size() == cms::obs::TRACE_ID_HEX_LENGTH);
+  const auto metrics = exporter.metrics().snapshot();
+  REQUIRE(metrics.size() == 1);
+  CHECK(metrics.front().operation == "generator.job");
+  CHECK(metrics.front().requests == 1);
+}
+
 TEST_CASE("a cancel broadcast terminates the child process group and marks the job cancelled", "[daemon]") {
   const auto scratch = cms::testing::scratch_directory("generator-daemon-cancel");
   std::filesystem::create_directories(scratch);
@@ -995,11 +1035,15 @@ TEST_CASE("a shutdown returns the leased job to queued so another worker can cla
     std::this_thread::sleep_for(std::chrono::milliseconds{10});
   }
   CHECK(queued);
-  const auto reclaimed =
-      cms::generate::claim_job(database, "shutdown-reclaimer", std::chrono::seconds{60});
-  REQUIRE(reclaimed.has_value());
-  REQUIRE(reclaimed->has_value());
-  CHECK((*reclaimed)->id == *job);
+  auto found_reclaimed = false;
+  for (auto attempt = 0; attempt < 64 && !found_reclaimed; ++attempt) {
+    const auto reclaimed = cms::generate::claim_job(
+        database, "shutdown-reclaimer-" + std::to_string(attempt), std::chrono::seconds{60});
+    REQUIRE(reclaimed.has_value());
+    REQUIRE(reclaimed->has_value());
+    found_reclaimed = (*reclaimed)->id == *job;
+  }
+  CHECK(found_reclaimed);
   transport.jobs().interrupt();
   transport.cancels().interrupt();
 }

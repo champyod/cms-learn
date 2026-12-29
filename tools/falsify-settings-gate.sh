@@ -16,7 +16,7 @@ ok() { printf '  [ok]   %s\n' "$1"; pass=$((pass + 1)); }
 bad() { printf '  [!!]   %s — %s\n' "$1" "$2"; fail=$((fail + 1)); }
 
 gate="$repo/tools/check-settings.sh"
-template="$repo/api/templates/settings.html"
+template="$repo/services/api/templates/settings.html"
 catalogue="$repo/deploy/catalogue/settings.json"
 
 if bash "$gate" >/dev/null 2>&1; then
@@ -59,7 +59,7 @@ else
   ok "a secret with a default is refused"
 fi
 
-# E2.2: a setting declared in code whose key deploy/schema/settings.sql can never store. The row the
+# E2.2: a setting declared in code whose key db/schema/settings.sql can never store. The row the
 # service reads cannot exist, so the gate has to name the key instead of accepting the declaration. The
 # catalogue copy gains the same key first, so the older "not in the catalogue" rule cannot be the one that
 # fires — the refusal must come from the schema comparison.

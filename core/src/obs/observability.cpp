@@ -21,6 +21,7 @@
 
 #include <curl/curl.h>
 #include <sodium.h>
+#include <spdlog/logger.h>
 #include <spdlog/pattern_formatter.h>
 
 namespace cms::obs {
@@ -372,7 +373,7 @@ void log_json(spdlog::logger& logger, spdlog::level::level_enum level, std::stri
     return;
   }
   const auto line = format_json_log_line(level_to_string(level), message, fields);
-  logger.log(level, "{}", line);
+  logger.log(level, spdlog::string_view_t{line.data(), line.size()});
 }
 
 SpanQueue::SpanQueue(std::size_t capacity) : capacity_(capacity) {
@@ -654,6 +655,26 @@ auto OtlpExporterConfig::from_env(std::string_view service_name)
     return std::unexpected(valid.error());
   }
   return std::optional<OtlpExporterConfig>{std::move(cfg)};
+}
+
+auto start_otlp_http_exporter_from_env(std::string_view service_name)
+    -> Result<std::shared_ptr<OtlpHttpExporter>> {
+  auto config = OtlpExporterConfig::from_env(service_name);
+  if (!config) {
+    return std::unexpected(config.error());
+  }
+  if (!config->has_value()) {
+    return std::shared_ptr<OtlpHttpExporter>{};
+  }
+  auto exporter = std::make_shared<OtlpHttpExporter>(std::move(**config));
+  exporter->start();
+  return exporter;
+}
+
+void stop_otlp_http_exporter(const std::shared_ptr<OtlpHttpExporter>& exporter) noexcept {
+  if (exporter != nullptr) {
+    exporter->stop();
+  }
 }
 
 auto encode_otlp_traces_protobuf(std::string_view service_name,

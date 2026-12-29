@@ -25,6 +25,7 @@
 #include <cms/rpc/endpoint.hpp>
 #include <cms/rpc/mtls.hpp>
 #include <cms/rpc/server.hpp>
+#include <cms/obs/observability.hpp>
 
 namespace {
 
@@ -91,6 +92,23 @@ auto run(const cms::generate::ModelConfig& model_config, const cms::generate::Da
   if (auto removed = cms::generate::remove_ready_marker(config.ready_file); !removed) {
     return fail(removed.error().message);
   }
+  auto otlp = cms::obs::OtlpExporterConfig::from_env("generator");
+  if (!otlp) {
+    return fail(otlp.error().message);
+  }
+  auto exporter = std::shared_ptr<cms::obs::OtlpHttpExporter>{};
+  if (otlp->has_value()) {
+    exporter = std::make_shared<cms::obs::OtlpHttpExporter>(**otlp);
+    exporter->start();
+  }
+  struct StopExporter {
+    std::shared_ptr<cms::obs::OtlpHttpExporter> exporter;
+    ~StopExporter() {
+      if (exporter != nullptr) {
+        exporter->stop();
+      }
+    }
+  } stop_exporter{exporter};
   const auto control = cms::generate::make_control_client(model_config);
   if (!control) {
     return fail(control.error().message);
@@ -125,6 +143,7 @@ auto run(const cms::generate::ModelConfig& model_config, const cms::generate::Da
   server_config.allowed_peer_sans = {std::string{cms::rpc::CALLER_GATEWAY_SAN}};
   server_config.key_source = *key_source;
   server_config.enable_health = true;
+  server_config.exporter = exporter;
   auto rpc_server = cms::rpc::RpcServer{server_config};
   rpc_server.register_service(&grpc_service);
   auto running_server = rpc_server.start();
@@ -147,7 +166,8 @@ auto run(const cms::generate::ModelConfig& model_config, const cms::generate::Da
                                           .max_llm_calls_per_org = config.max_llm_calls_per_org},
       .on_ready = [&config] {
         return cms::generate::write_ready_marker(config.ready_file);
-      }};
+      },
+      .exporter = exporter.get()};
   auto daemon = cms::generate::GeneratorDaemon{**transport, **bank, *state, std::move(limits)};
   auto finished = std::atomic<bool>{false};
   auto watcher = std::thread([&daemon, &finished] {
@@ -164,6 +184,9 @@ auto run(const cms::generate::ModelConfig& model_config, const cms::generate::Da
   domain.stop();
   domain_thread.join();
   (void)(*running_server)->Shutdown(std::chrono::system_clock::now() + RPC_SHUTDOWN_GRACE);
+  if (exporter != nullptr) {
+    exporter->stop();
+  }
   if (!report) {
     return fail(report.error().message);
   }

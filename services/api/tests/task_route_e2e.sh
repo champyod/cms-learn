@@ -10,10 +10,10 @@
 set -uo pipefail
 
 binary="${1:?usage: task_route_e2e.sh <path to cms_api>}"
-repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 principal_value="${2:-$(cd "$(dirname "$binary")/.." && pwd)/bank/cms_principal_value}"
 
-# shellcheck source=../../tools/postgres-cluster.sh
+# shellcheck source=../../../tools/postgres-cluster.sh
 . "$repo/tools/postgres-cluster.sh"
 
 pg_cluster_binaries
@@ -159,7 +159,7 @@ CMSLEARN_BOOTSTRAP_ADMIN=operator@example.org
 CMSLEARN_TLS_MODE=proxy
 CMSLEARN_ADMIN_SOCKET=$work/admin.sock
 CMSLEARN_ADMIN_UID=$(id -u)
-CMSLEARN_TEMPLATE_ROOT=$repo/api/templates
+CMSLEARN_TEMPLATE_ROOT=$repo/services/api/templates
 CMSLEARN_STATIC_ROOT=$repo/web/public
 ENV
 

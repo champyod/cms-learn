@@ -3,7 +3,7 @@
 #
 # The encoded audience values come from cms_principal_value, the one module allowed to compute 2^48, so
 # this gate never writes one by hand. The serving half rebuilds cms_serve_tests from this tree's
-# bank/src/next_task.cpp and runs its live-database cases against the real plan: a task with no
+# services/bank/legacy/src/next_task.cpp and runs its live-database cases against the real plan: a task with no
 # visibility row is hidden, and a task granted to everyone is served. The rebuild is what lets the
 # falsification case plant a defect in the predicate and see this gate go red (about ten seconds).
 #
@@ -11,8 +11,8 @@
 set -uo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-seeder="${1:-$repo/build/safety/bank/cms_seed_content}"
-principal_value="${2:-$repo/build/safety/bank/cms_principal_value}"
+seeder="${1:-$repo/build/safety/services/bank/cms_seed_content}"
+principal_value="${2:-$repo/build/safety/services/bank/cms_principal_value}"
 build="${3:-$repo/build/safety}"
 
 # shellcheck source=tools/postgres-cluster.sh
@@ -31,7 +31,7 @@ if [ -z "$compiler" ]; then
   compiler="$(command -v g++ || true)"
 fi
 if [ -z "$compiler" ] || [ ! -x "$compiler" ]; then
-  refuse "no C++ compiler is available — install g++ (or point CXX at one); this tree's bank/src/next_task.cpp is recompiled by this gate"
+  refuse "no C++ compiler is available — install g++ (or point CXX at one); this tree's services/bank/legacy/src/next_task.cpp is recompiled by this gate"
 fi
 for binary in "$seeder" "$principal_value"; do
   [ -x "$binary" ] \
@@ -43,16 +43,16 @@ refuse() { printf 'visibility gate REFUSED: %s\n' "$*" >&2; exit 2; }
 # The serving half relinks this tree's own bank objects, so a cms_serve_tests copied from another machine
 # cannot stand in for them: the artefacts below are the build this gate reads, and they are declared as the
 # runner's needs too, so a machine without them refuses before any case runs.
-flags_make="$build/bank/CMakeFiles/cms_bank.dir/flags.make"
-bank_archive="$build/bank/libcms_bank.a"
-link_file="$build/bank/tests/CMakeFiles/cms_serve_tests.dir/link.txt"
-rebuild_source="$repo/bank/src/next_task.cpp"
+flags_make="$build/services/bank/CMakeFiles/cms_bank.dir/flags.make"
+bank_archive="$build/services/bank/libcms_bank.a"
+link_file="$build/services/bank/CMakeFiles/cms_serve_tests.dir/link.txt"
+rebuild_source="$repo/services/bank/legacy/src/next_task.cpp"
 missing_artefacts=()
 for file in "$flags_make" "$bank_archive" "$link_file" "$rebuild_source"; do
   [ -f "$file" ] || missing_artefacts+=("$file")
 done
 if [ "${#missing_artefacts[@]}" -gt 0 ]; then
-  refuse "the serve tests cannot be rebuilt from this tree — this gate relinks bank/src/next_task.cpp against this build's bank objects, so a cms_serve_tests copied from another machine cannot be used; missing: ${missing_artefacts[*]}; build them with: cmake --preset safety && cmake --build --preset safety --target cms_serve_tests"
+  refuse "the serve tests cannot be rebuilt from this tree — this gate relinks services/bank/legacy/src/next_task.cpp against this build's bank objects, so a cms_serve_tests copied from another machine cannot be used; missing: ${missing_artefacts[*]}; build them with: cmake --preset safety && cmake --build --preset safety --target cms_serve_tests"
 fi
 
 work="$(mktemp -d)"
@@ -199,11 +199,11 @@ for value in "-1" "1" "$above_max"; do
 done
 
 rebuild_serve_tests() {
-  local flags_make="$build/bank/CMakeFiles/cms_bank.dir/flags.make"
-  local archive="$build/bank/libcms_bank.a"
-  local tests_dir="$build/bank/tests"
+  local flags_make="$build/services/bank/CMakeFiles/cms_bank.dir/flags.make"
+  local archive="$build/services/bank/libcms_bank.a"
+  local tests_dir="$build/services/bank"
   local link_file="$tests_dir/CMakeFiles/cms_serve_tests.dir/link.txt"
-  local source="$repo/bank/src/next_task.cpp"
+  local source="$repo/services/bank/legacy/src/next_task.cpp"
   local file
   for file in "$flags_make" "$archive" "$link_file" "$source"; do
     [ -f "$file" ] || { echo "  [!!] cannot rebuild the serve tests: missing $file" >&2; return 1; }
@@ -219,7 +219,7 @@ rebuild_serve_tests() {
   ar r "$work/relink/libcms_bank.a" "$work/relink/next_task.cpp.o" >/dev/null 2>&1 \
     || { echo "  [!!] cannot replace next_task in the bank archive" >&2; return 1; }
   local link_command
-  link_command="$(sed -e "s|\.\./libcms_bank\.a|\"$work/relink/libcms_bank.a\"|" \
+  link_command="$(sed -e "s|[^[:space:]]*libcms_bank\\.a|\"$work/relink/libcms_bank.a\"|" \
                        -e "s|-o cms_serve_tests|-o \"$work/relink/cms_serve_tests\"|" "$link_file")"
   ( cd "$tests_dir" && eval "$link_command" ) >"$work/relink/link.log" 2>&1 \
     || { echo "  [!!] cannot relink the serve tests"; tail -3 "$work/relink/link.log" >&2; return 1; }

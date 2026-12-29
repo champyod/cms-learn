@@ -10,7 +10,7 @@ set -uo pipefail
 
 binary="${1:-}"
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-[ -n "$binary" ] || binary="$repo/build/safety/api/cms_api"
+[ -n "$binary" ] || binary="$repo/build/safety/services/api/cms_api"
 seeder="${2:-$(cd "$(dirname "$binary")/.." && pwd)/bank/cms_seed_content}"
 
 # shellcheck source=tools/postgres-cluster.sh
@@ -76,7 +76,7 @@ stage_title="$(psql_db 'SELECT title_th FROM track_stages ORDER BY track_id, pos
 
 # The templates are copied so the falsification below removes a page from a tree the service is serving,
 # not from the checkout.
-cp -R "$repo/api/templates" "$work/templates"
+cp -R "$repo/services/api/templates" "$work/templates"
 
 write_host_file() {
   cat >"$1" <<ENV
@@ -125,11 +125,11 @@ cmp -s "$work/app.out" "$repo/web/public/app.css" \
 
 # --path-as-is so the shell and curl do not resolve the traversal before it is sent.
 status="$(curl -s --path-as-is -o "$work/escape.out" -w '%{http_code}' --max-time 5 \
-  "http://127.0.0.1:$listen_port/static/../api/src/main.cpp")"
+  "http://127.0.0.1:$listen_port/static/../services/api/src/main.cpp")"
 if [ "$status" != "200" ] && ! grep -qF 'CMSLEARN_HOST_FILE is not set' "$work/escape.out"; then
-  ok "/static/../api/src/main.cpp returns no source file (HTTP $status)"
+  ok "/static/../services/api/src/main.cpp returns no source file (HTTP $status)"
 else
-  bad "/static/../api/src/main.cpp returns no source file" "HTTP $status: $(head -c 200 "$work/escape.out")"
+  bad "/static/../services/api/src/main.cpp returns no source file" "HTTP $status: $(head -c 200 "$work/escape.out")"
 fi
 
 kill "$api_pid" 2>/dev/null

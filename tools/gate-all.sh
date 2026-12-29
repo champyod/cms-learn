@@ -28,10 +28,8 @@ STAGES=(
   "check:objects|check:objects|gate:cpp"
   "check:objects:falsify|check:objects:falsify|gate:cpp"
   "check:verify|check:verify|gate:cpp"
-  "check:templates|check:templates|"
-  "falsify:templates|falsify:templates|"
-  "check:island|check:island|"
-  "falsify:island|falsify:island|"
+  "check:island|check:island|gate:cpp"
+  "falsify:island|falsify:island|gate:cpp"
   "check:settings|check:settings|"
   "falsify:settings|falsify:settings|"
   "check:catalogue|check:catalogue|"
@@ -54,8 +52,6 @@ STAGES=(
   "check:scaffold|check:scaffold|"
   "check:visibility|check:visibility|gate:cpp"
   "check:visibility:falsify|check:visibility:falsify|gate:cpp"
-  "check:judge|check:judge|gate:cpp"
-  "check:judge:falsify|check:judge:falsify|gate:cpp"
   "check:claim|check:claim|"
   "falsify:claim|falsify:claim|"
   "check:live|check:live|gate:cpp"
@@ -76,14 +72,14 @@ STAGES=(
 # bun run falsify:runner-selfcheck, bun run check:cli, bun run check:cli:falsify, bun run check:db,
 # bun run check:db:falsify, bun run check:content:db, bun run falsify:content-db, bun run check:unseen,
 # bun run falsify:unseen, bun run check:objects, bun run check:objects:falsify, bun run check:verify,
-# bun run check:templates, bun run falsify:templates, bun run check:island, bun run falsify:island,
+# bun run check:island, bun run falsify:island,
 # bun run check:settings, bun run falsify:settings, bun run check:catalogue, bun run check:generator,
 # bun run falsify:generator, bun run check:brief-leak, bun run check:brief-leak:falsify, bun run check:algo-leak,
 # bun run check:algo-leak:falsify, bun run check:publish, bun run falsify:publish, bun run check:pipeline,
 # bun run check:pipeline:falsify, bun run check:isolation, bun run check:isolation:falsify, bun run check:security,
 # bun run check:security:falsify, bun run check:render, bun run falsify:render, bun run check:scaffold,
-# bun run check:visibility, bun run check:visibility:falsify, bun run check:judge, bun run check:judge:falsify,
-# bun run check:claim, bun run falsify:claim, bun run check:live, bun run check:live:falsify,
+# bun run check:visibility, bun run check:visibility:falsify, bun run check:claim, bun run falsify:claim,
+# bun run check:live, bun run check:live:falsify,
 # bun run check:security-matrix, bun run check:security-matrix:falsify, bun run check:e2e,
 # bun run check:e2e:falsify, bun run check:bench, bun run check:bench:falsify, bun run check:supply-chain,
 # bun run check:supply-chain:falsify, bun run check:supply-chain:scan

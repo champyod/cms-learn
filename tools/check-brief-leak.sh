@@ -33,8 +33,13 @@ CPP
 
 compile_rule() {
   local output status missing include_args=()
-  for include_dir in "$repo"/build/vcpkg_installed/*/include "$repo"/vcpkg_installed/*/include; do
-    [ -d "$include_dir" ] && include_args+=("-I$include_dir")
+  local prefixes=()
+  if [ -n "${CMAKE_PREFIX_PATH:-}" ]; then
+    IFS=':' read -r -a prefixes <<<"$CMAKE_PREFIX_PATH"
+  fi
+  prefixes+=(/usr/local /usr)
+  for include_dir in "${prefixes[@]}"; do
+    [ -d "$include_dir/include" ] && include_args+=("-I$include_dir/include")
   done
   output="$("$cxx" -std=c++26 -O1 -Wall -Wextra -Werror \
     -I"$repo/core/include" -I"$repo/db/include" -I"$repo/generator/include" -I"$repo/generator/src" \
@@ -42,7 +47,7 @@ compile_rule() {
   if [ "$status" -eq 0 ]; then return 0; fi
   missing="$(printf '%s\n' "$output" | sed -n 's/.*fatal error: \([^:]*\): No such file or directory.*/\1/p' | head -1)"
   if [ -n "$missing" ]; then
-    printf 'check:brief-leak COULD NOT RUN: the check could not compile because a path it needs is missing — the compiler asked for %s; add the directory that holds it with -I beside the other include paths in tools/check-brief-leak.sh\n' "$missing" >&2
+    printf 'check:brief-leak COULD NOT RUN: the check could not compile because a path it needs is missing — the compiler asked for %s; install the pinned source dependencies with tools/bench/supply-chain/install-source-deps.sh [prefix] and set CMAKE_PREFIX_PATH to that prefix\n' "$missing" >&2
     exit 2
   fi
   printf 'check:brief-leak COULD NOT RUN: the check could not compile the leak rule: %s\n' "$(printf '%s\n' "$output" | head -1)" >&2

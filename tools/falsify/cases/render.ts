@@ -5,14 +5,14 @@ import type { Gate } from "../contract.ts";
 /// the build it needs.
 export const RENDER_GATE: Gate = {
   id: "render",
-  needs: ["build/safety/api/cms_api", "build/safety/bank/cms_seed_content"],
-  stage: ["api/templates", "bank", "content", "deploy", "docs/dependencies.md", "tools", "web"],
+  needs: ["build/safety/services/api/cms_api", "build/safety/services/bank/cms_seed_content"],
+  stage: ["services/api/templates", "content", "deploy", "docs/dependencies.md", "tools", "web"],
   command: {
     command: "bash",
     args: [
       "tools/check-render.sh",
-      "{repo}/build/safety/api/cms_api",
-      "{repo}/build/safety/bank/cms_seed_content",
+      "{repo}/build/safety/services/api/cms_api",
+      "{repo}/build/safety/services/bank/cms_seed_content",
     ],
   },
   cases: [

@@ -78,7 +78,7 @@ else
 fi
 
 # The pipeline's rule, compiled from the same header the differential includes.
-repo="$(cd "${BASH_SOURCE[0]%/*}/../.." && pwd)"
+repo="$(cd "${BASH_SOURCE[0]%/*}/../../../.." && pwd)"
 cat >"$work/probe.cpp" <<'PROBE'
 #include <cms/tokens.hpp>
 

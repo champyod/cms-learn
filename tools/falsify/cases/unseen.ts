@@ -4,11 +4,11 @@ import type { Gate } from "../contract.ts";
 /// when the index is dropped; the check carries that falsification, so the runner gate runs it with the build it needs.
 export const UNSEEN_GATE: Gate = {
   id: "unseen",
-  needs: ["build/safety/bank/cms_seed_content"],
-  stage: ["bank", "content", "deploy", "docs/dependencies.md", "tools"],
+  needs: ["build/safety/services/bank/cms_seed_content"],
+  stage: ["services/bank/legacy", "content", "deploy", "docs/dependencies.md", "tools"],
   command: {
     command: "bash",
-    args: ["tools/check-unseen.sh", "{repo}/build/safety/bank/cms_seed_content"],
+    args: ["tools/check-unseen.sh", "{repo}/build/safety/services/bank/cms_seed_content"],
   },
   cases: [
     {

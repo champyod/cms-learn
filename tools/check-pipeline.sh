@@ -35,7 +35,8 @@ worker="${CMS_GENERATE_BINARY:-$repo/build/safety/generator/cms_generate}"
 # to prove its credential scan.
 vendors='api\.openai\.com|openai\.azure\.com|anthropic\.com|generativelanguage\.googleapis\.com|bedrock-runtime|dashscope|api\.mistral\.ai|api\.groq\.com|openrouter\.ai|api\.together\.(ai|xyz)|fireworks\.ai|sk-[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}'
 hits="$(grep -rlnE "$vendors" \
-  "$repo/api" "$repo/bank" "$repo/core" "$repo/generator" "$repo/judge" "$repo/deploy" "$repo/tools" \
+  "$repo/services/api" "$repo/services/bank/legacy" "$repo/core" "$repo/generator" \
+  "$repo/services/judge/legacy" "$repo/deploy" "$repo/tools" \
   --include='*.cpp' --include='*.hpp' --include='*.ts' --include='*.sh' --include='*.yml' --include='*.yml' \
   --include='*.json' --include='*.example' 2>/dev/null \
   | grep -v "^$repo/tools/check-pipeline.sh$" \
@@ -45,7 +46,7 @@ hits="$(grep -rlnE "$vendors" \
 note "no model vendor, endpoint or key of ours anywhere in the tree"
 
 # ── 2. the boundary: the service cannot hold a model key ───────────────────────────────────────
-if grep -rln "cms/generate/" "$repo/api/src" "$repo/api/include" 2>/dev/null | grep -q .; then
+if grep -rln "cms/generate/" "$repo/services/api/src" "$repo/services/api/include" 2>/dev/null | grep -q .; then
   fail "the service includes the generation client; the api must never hold a model key (ADR 0028)"
 fi
 note "the api does not include the generation client"
@@ -151,9 +152,9 @@ note "the generator role writes its own record"
 # ── 5. the certifier is a role of its own, and a verification needs its certificate ───────────────
 # The generator holds no UPDATE on tasks, and the certifier holds the one column a verification is: the two grants
 # are read out of the reviewed schema, not assumed.
-grep -q "GRANT UPDATE (verification) ON tasks TO cmslearn_certifier" "$repo/deploy/schema/generation.sql" \
+grep -q "GRANT UPDATE (verification) ON tasks TO cmslearn_certifier" "$repo/db/schema/generation.sql" \
   || fail "the schema does not grant cmslearn_certifier UPDATE (verification) on tasks"
-if grep -q "GRANT .*UPDATE.* ON tasks TO cmslearn_generator" "$repo/deploy/schema/generation.sql"; then
+if grep -q "GRANT .*UPDATE.* ON tasks TO cmslearn_generator" "$repo/db/schema/generation.sql"; then
   fail "the generator role is granted an UPDATE on tasks; the barrier is gone"
 fi
 note "the certifier holds UPDATE (verification) on tasks; the generator holds no UPDATE on it"

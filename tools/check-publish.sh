@@ -10,8 +10,8 @@
 set -uo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-generator="${1:-$repo/build/safety/judge/cms_generate_task}"
-promoter="${2:-$repo/build/safety/judge/cms_promote_task}"
+generator="${1:-$repo/build/safety/services/judge/cms_generate_task}"
+promoter="${2:-$repo/build/safety/services/judge/cms_promote_task}"
 reference="${3:-$repo/build/safety/references/ref_range_sum_query_main}"
 
 for tool in "$generator" "$promoter" "$reference"; do

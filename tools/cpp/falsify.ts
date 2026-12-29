@@ -29,7 +29,6 @@ import {
   rmSync,
   statSync,
   statfsSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -127,13 +126,13 @@ int main() {
 
 const CLEAN_EXAMPLES = { input: "3\n", output: "3\n" };
 
-// Everything one configure reads: the presets and the tidy config, the CMake modules, the components the
-// root CMakeLists adds, and the manifest the presets resolve packages from.
+// Everything one configure reads: the presets and the tidy config, the CMake modules, and the components
+// the root CMakeLists adds.
 // The files a configure reads, plus every component the root CMakeLists adds, plus the data directories
 // those components read at run time. All three were hardcoded once and drifted: `bank/` was added to the
 // root CMakeLists and not to this list, so every staged tree died at configure, and `content/` and
 // `deploy/catalogue/` were missing, so thirty-three data-backed tests failed for want of their files.
-const STAGED_CONFIG = ["CMakeLists.txt", "CMakePresets.json", ".clang-tidy", "cmake", "vcpkg-ports"];
+const STAGED_CONFIG = ["CMakeLists.txt", "CMakePresets.json", ".clang-tidy", "cmake"];
 
 /**
  * The data a staged tree carries besides its sources.
@@ -218,7 +217,7 @@ function writeDemo(root: string, source: string, examples?: { input: string; out
  * checkouts never share one. */
 function stagedTreeDigest(repo: string): string {
   const hash = createHash("sha256");
-  hash.update("cms-learn-cpp-falsify-tree-v2\n");
+  hash.update("cms-learn-cpp-falsify-tree-v3\n");
   hash.update(`repo ${repo}\n`);
   const hashPath = (path: string, relative: string): void => {
     if (statSync(path).isDirectory()) {
@@ -233,7 +232,7 @@ function stagedTreeDigest(repo: string): string {
   return hash.digest("hex");
 }
 
-/** Copies the source and configuration a configure reads, and links the installed packages every tree compiles against. */
+/** Copies the source and configuration a configure reads. */
 function stageTree(repo: string, root: string): void {
   for (const entry of stagedEntries(repo)) {
     cpSync(join(repo, entry), join(root, entry), {
@@ -242,19 +241,6 @@ function stageTree(repo: string, root: string): void {
       filter: (path) => !path.includes("/build"),
     });
   }
-
-  linkInstalled(repo, root);
-}
-
-/** Links the installed packages a tree compiles against; re-pointed on reuse so a checkout that moved cannot
- * leave a dangling link. */
-function linkInstalled(repo: string, root: string): void {
-  const installed = join(repo, "build/vcpkg_installed");
-  if (!existsSync(installed)) return;
-  mkdirSync(join(root, "build"), { recursive: true });
-  const link = join(root, "build/vcpkg_installed");
-  rmSync(link, { force: true });
-  symlinkSync(installed, link, "dir");
 }
 
 const STAGED_MARKER = ".staged";
@@ -272,7 +258,6 @@ const STAGED_MARKER = ".staged";
 function stageOrReuse(repo: string, root: string, digest: string): boolean {
   const marker = join(root, STAGED_MARKER);
   if (existsSync(marker) && readFileSync(marker, "utf8").trim() === digest) {
-    linkInstalled(repo, root);
     return false;
   }
   rmSync(root, { recursive: true, force: true });

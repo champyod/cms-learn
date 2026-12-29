@@ -39,6 +39,7 @@
 #include <cms/auth/uuid.hpp>
 #include <cms/auth/webauthn_json.hpp>
 #include "outbox_relay.hpp"
+#include "otlp_runtime.hpp"
 #include <cms/crypto/paseto.hpp>
 #include <cms/db/outbox_store.hpp>
 #include <cms/rpc/assertion.hpp>
@@ -422,6 +423,43 @@ void test_outbox_config() {
   std::filesystem::remove(pass_path, pass_ec);
 }
 
+void test_otlp_runtime() {
+  const char* previous = std::getenv("OTEL_EXPORTER_OTLP_ENDPOINT");
+  const std::optional<std::string> saved =
+      previous == nullptr ? std::nullopt : std::optional<std::string>{previous};
+  unsetenv("OTEL_EXPORTER_OTLP_ENDPOINT");
+  auto off = cms::auth::build_otlp_exporter("auth");
+  expect(off.has_value() && *off == nullptr,
+         "auth OTLP env unset builds no exporter without error");
+  setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318", 1);
+  auto on = cms::auth::build_otlp_exporter("auth");
+  expect(on.has_value() && *on != nullptr, "auth OTLP env set builds an exporter");
+  if (on.has_value() && *on != nullptr) {
+    auto& exporter = **on;
+    cms::auth::record_startup_span(exporter, "auth");
+    cms::auth::record_operation_span(exporter, "auth.outbox_relay", 1000, 2000000, true);
+    const auto spans = exporter.span_queue().drain(10);
+    expect(spans.size() == 2 && spans[0].name == "auth.startup" &&
+               spans[1].name == "auth.outbox_relay" &&
+               spans[0].trace_id.size() == 32 && spans[0].span_id.size() == 16 &&
+               spans[0].ok && spans[1].ok,
+           "auth OTLP runtime records startup and outbox relay spans");
+    const auto stats = exporter.stats();
+    expect(stats.exported_spans == 0 && stats.exported_batches == 0 &&
+               stats.export_failures == 0 && stats.dropped_spans == 0,
+           "auth OTLP exporter stats start at zero");
+  }
+  setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "not-a-url", 1);
+  auto bad = cms::auth::build_otlp_exporter("auth");
+  expect(!bad.has_value() && bad.error().code == cms::ErrorCode::invalid_argument,
+         "auth OTLP endpoint set but invalid fails loudly");
+  if (saved.has_value()) {
+    setenv("OTEL_EXPORTER_OTLP_ENDPOINT", saved->c_str(), 1);
+  } else {
+    unsetenv("OTEL_EXPORTER_OTLP_ENDPOINT");
+  }
+}
+
 auto run_command(const std::string& command) -> bool { return std::system(command.c_str()) == 0; }
 
 struct RsaTestKey {
@@ -677,6 +715,7 @@ int main() {
   test_attestation_format_policy();
   test_seal_decode();
   test_outbox_config();
+  test_otlp_runtime();
   test_oidc_id_token_verify();
   const char* dsn = std::getenv("CMS_AUTH_SERVICE_DSN");
   if (dsn == nullptr || std::string_view(dsn).empty()) {

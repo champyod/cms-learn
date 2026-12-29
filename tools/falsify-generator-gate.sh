@@ -15,7 +15,7 @@ ok() { printf '  [ok]   %s\n' "$1"; pass=$((pass + 1)); }
 bad() { printf '  [!!]   %s — %s\n' "$1" "$2"; fail=$((fail + 1)); }
 
 gate="$repo/tools/check-generator.sh"
-generator="$repo/build/safety/judge/cms_generate_task"
+generator="$repo/build/safety/services/judge/cms_generate_task"
 
 if bash "$gate" "$generator" >/dev/null 2>&1; then
   ok "the real generator passes the gate"

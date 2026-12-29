@@ -900,7 +900,7 @@ auto L1Valkey::get(std::string_view ns, std::string_view key)
   std::lock_guard<std::mutex> lock{mutex_};
   sync_reconnect_locked();
   if (auto local = l1_.get(ns, key); local.has_value()) {
-    return std::optional<std::string>{std::move(local)};
+    return local;
   }
   auto remote = client_.get(*cache_key);
   if (!remote) {
@@ -915,7 +915,7 @@ auto L1Valkey::get(std::string_view ns, std::string_view key)
   if (backfill_ttl.count() > 0) {
     l1_.put(std::string{ns}, std::string{key}, **remote, backfill_ttl);
   }
-  return std::optional<std::string>{std::move(*remote)};
+  return std::move(*remote);
 }
 
 auto L1Valkey::put(std::string_view ns, std::string_view key, std::string_view value,

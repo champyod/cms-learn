@@ -38,6 +38,7 @@
 
 #include "key_material.hpp"
 #include "outbox_relay.hpp"
+#include "otlp_runtime.hpp"
 #include "service_config.hpp"
 #include "time_util.hpp"
 
@@ -370,6 +371,43 @@ void run_outbox_config_tests() {
   bad_scheme["CMS_NATS_URL"] = "http://nats:4222";
   auto bad = cms::control::load_outbox_relay_config(env_map(bad_scheme));
   expect(!bad.has_value(), "malformed NATS URL scheme is rejected");
+}
+
+void run_otlp_runtime_tests() {
+  const char* previous = std::getenv("OTEL_EXPORTER_OTLP_ENDPOINT");
+  const std::optional<std::string> saved =
+      previous == nullptr ? std::nullopt : std::optional<std::string>{previous};
+  unsetenv("OTEL_EXPORTER_OTLP_ENDPOINT");
+  auto off = cms::control::build_otlp_exporter("control");
+  expect(off.has_value() && *off == nullptr,
+         "control OTLP env unset builds no exporter without error");
+  setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318", 1);
+  auto on = cms::control::build_otlp_exporter("control");
+  expect(on.has_value() && *on != nullptr, "control OTLP env set builds an exporter");
+  if (on.has_value() && *on != nullptr) {
+    auto& exporter = **on;
+    cms::control::record_startup_span(exporter, "control");
+    cms::control::record_operation_span(exporter, "control.outbox_relay", 1000, 2000000, true);
+    const auto spans = exporter.span_queue().drain(10);
+    expect(spans.size() == 2 && spans[0].name == "control.startup" &&
+               spans[1].name == "control.outbox_relay" &&
+               spans[0].trace_id.size() == 32 && spans[0].span_id.size() == 16 &&
+               spans[0].ok && spans[1].ok,
+           "control OTLP runtime records startup and outbox relay spans");
+    const auto stats = exporter.stats();
+    expect(stats.exported_spans == 0 && stats.exported_batches == 0 &&
+               stats.export_failures == 0 && stats.dropped_spans == 0,
+           "control OTLP exporter stats start at zero");
+  }
+  setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "not-a-url", 1);
+  auto bad = cms::control::build_otlp_exporter("control");
+  expect(!bad.has_value() && bad.error().code == cms::ErrorCode::invalid_argument,
+         "control OTLP endpoint set but invalid fails loudly");
+  if (saved.has_value()) {
+    setenv("OTEL_EXPORTER_OTLP_ENDPOINT", saved->c_str(), 1);
+  } else {
+    unsetenv("OTEL_EXPORTER_OTLP_ENDPOINT");
+  }
 }
 
 class FakeBusPublisher final : public cms::bus::BusPublisher {
@@ -1916,6 +1954,7 @@ int main() {
   run_service_config_tests();
   run_time_tests();
   run_outbox_config_tests();
+  run_otlp_runtime_tests();
   run_event_mesh_tests();
 
   const char* app_dsn = std::getenv("CMS_WAVE7_CONTROL_APP_DSN");

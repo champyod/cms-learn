@@ -15,9 +15,9 @@ the inventory maps to exactly one of them.
 A tool that needs two of these jobs is two tools.
 
 **Judgement never leaves C++.** A verdict is produced by `testlib` and by nothing above it:
-`judge/checkers/token.cpp` is the token checker, `content/tasks/<slug>/solutions/*.cpp` are the
-reference solutions the examples are generated from, and `judge/src/supervisor.cpp`,
-`judge/src/verdict.cpp` and `judge/src/verify.cpp` run and compare. No TypeScript and no shell
+`services/judge/legacy/checkers/token.cpp` is the token checker, `content/tasks/<slug>/solutions/*.cpp` are the
+reference solutions the examples are generated from, and `services/judge/legacy/src/supervisor.cpp`,
+`services/judge/legacy/src/verdict.cpp` and `services/judge/legacy/src/verify.cpp` run and compare. No TypeScript and no shell
 re-derives a verdict; they may only read one that C++ produced. None of these files live under
 `tools/`, which is why the inventory below has no C++ row.
 
@@ -55,20 +55,18 @@ tool and is not counted.
 | `tools/check-first-run.sh` | shell | 319 | assertion | gate — the first run's order, refusals and idempotence, with stubbed docker and curl |
 | `tools/check-identity.sh` | shell | 230 | assertion | gate — a tracked file names no machine and carries no real address; the documentation ranges and version tokens pass and the plant runs inside the gate |
 | `tools/check-generator.sh` | shell | 72 | assertion | gate — a generated draft is the shape the loader reads, and two runs are identical |
-| `tools/check-island-fallback.sh` | shell | 44 | assertion | gate — the submission form posts without the editor island |
+| `tools/check-island-fallback.sh` | shell | 44 | assertion | gate — the rendered gateway solver page posts without the editor island and loads the current island bundle |
 | `tools/check-isolation.sh` | shell | 65 | assertion | gate — a fork bomb is contained by the sandbox and the box is torn down |
-| `tools/check-judge.sh` | shell | 139 | assertion | gate — a claimed submission is compiled, run, checked and written back as one verdict |
 | `tools/check-live.sh` | shell | 433 | assertion | gate — every `[live]` case and the 12 Wave 7 service suites run against a scratch cluster (generator suites on `cms_generator`'s migrated schema, roles template applied), and a skipped or empty selection fails |
 | `tools/check-pm.sh` | shell | 57 | assertion | gate — exactly one lockfile, and it is `bun.lock` |
 | `tools/check-publish.sh` | shell | 89 | assertion | gate — a draft becomes published only through machine evidence |
 | `tools/check-registry.ts` | typescript | 206 | assertion | gate — every cited path and ADR in FEATURES.md resolves, and its counts line matches the rows |
 | `tools/check-references.sh` | shell | 82 | assertion | gate — every reference builds at `-O2` under `-Werror` and reproduces its examples |
 | `tools/check-render.sh` | shell | 148 | assertion | gate — the front page and an asset render from the shipped bank, and a missing template fails `/` |
-| `tools/check-scaffold.sh` | shell | 138 | assertion | gate — headers compile standalone, manifests match overlay ports, then the defect is planted |
-| `tools/check-schema.sh` | shell | 85 | assertion | gate — `deploy/plan` renders from `deploy/schema/main.sql` and applies to no further change |
+| `tools/check-scaffold.sh` | shell | 138 | assertion | gate — headers compile standalone, the manifest parses, then the defect is planted |
+| `tools/check-schema.sh` | shell | 85 | assertion | gate — `deploy/plan` renders from `db/schema/main.sql` and applies to no further change |
 | `tools/check-settings.sh` | shell | 48 | assertion | gate — a secret setting has no read-back path in template or catalogue |
 | `tools/check-settings.ts` | typescript | 193 | orchestration | answers both settings questions from one parse of the catalogue |
-| `tools/check-templates.sh` | shell | 21 | assertion | gate — `api/templates` is what the design package renders, with no orphan template |
 | `tools/check-unseen-task.sh` | shell | 134 | assertion | gate — the unseen-task query is served by `progress_account_task_idx` |
 | `tools/check-upgrade.sh` | shell | 170 | assertion | gate — deploy order and health gate, with `docker`, `bun`, `curl` and `sleep` stubbed |
 | `tools/check-verify.sh` | shell | 66 | assertion | gate — every task's cases are what its own reference solution produces |
@@ -80,7 +78,6 @@ tool and is not counted.
 | `tools/falsify/cases.ts` | typescript | 46 | orchestration | registry — every migrated gate and its cases as data |
 | `tools/falsify/cases/content.ts` | typescript | 149 | orchestration | the content gate's 14 defects plus the honest baseline bank |
 | `tools/falsify/cases/deploy.ts` | typescript | 1470 | orchestration | the deployment contract's defects plus the control case |
-| `tools/falsify/cases/judge.ts` | typescript | 29 | orchestration | the judge gate's 1 defect: a wrong-answer submission that is accepted |
 | `tools/falsify/cases/live.ts` | typescript | 24 | orchestration | the live gate's 1 defect: the `[live]` tag selects nothing |
 | `tools/falsify/cases/pm.ts` | typescript | 23 | orchestration | the package-manager gate's 2 defects plus the untouched control |
 | `tools/falsify/cases/references.ts` | typescript | 33 | orchestration | the reference gate's 4 defects plus the control |
@@ -89,7 +86,7 @@ tool and is not counted.
 | `tools/falsify/cases/security.ts` | typescript | 62 | orchestration | the scan's 3 planted defects plus the clean control |
 | `tools/falsify/cases/stack.ts` | typescript | 57 | orchestration | the stack gate's 6 defects plus the control |
 | `tools/falsify/cases/upgrade.ts` | typescript | 55 | orchestration | the upgrade gate's 6 defects plus the control |
-| `tools/falsify/cases/visibility.ts` | typescript | 35 | orchestration | the visibility gate's 1 defect: the serving predicate removed in `bank/src/next_task.cpp` |
+| `tools/falsify/cases/visibility.ts` | typescript | 35 | orchestration | the visibility gate's 1 defect: the serving predicate removed in `services/bank/legacy/src/next_task.cpp` |
 | `tools/falsify/contract.ts` | typescript | 43 | orchestration | the case, plant and JSON-pointer types every case file implements |
 | `tools/falsify/plants.ts` | typescript | 184 | orchestration | applies one data plant to the staged tree, naming the file and reason when it cannot |
 | `tools/falsify/report.ts` | typescript | 31 | orchestration | turns a gate's exit status and output into one verdict line |
@@ -102,13 +99,12 @@ tool and is not counted.
 | `tools/falsify-generator-gate.sh` | shell | 69 | assertion | gate — the generator gate goes red on a draft the loader could not read |
 | `tools/falsify-island-gate.sh` | shell | 82 | assertion | gate — the island-fallback gate goes red on a form that cannot post |
 | `tools/falsify-settings-gate.sh` | shell | 88 | assertion | gate — the settings gate goes red on a secret that can be read back |
-| `tools/falsify-templates-gate.sh` | shell | 46 | assertion | gate — the template gate goes red on a stale or orphaned template |
 | `tools/falsify-vocab-gate.sh` | shell | 172 | assertion | gate — the vocabulary gate goes red on an unresolved, ambiguous or looping tag |
 | `tools/first-run.sh` | shell | 302 | driver | takes an empty host to the stack: facts, secrets, roles, plan, CrowdSec, health |
-| `tools/port-templates.ts` | typescript | 59 | orchestration | renders the design package into `api/templates` |
+| `tools/port-templates.ts` | typescript | 59 | orchestration | renders the design package into `services/api/templates` |
 | `tools/render-assets.sh` | shell | 99 | assertion | driver — renders rasters from the SVG masters, with a `--check` comparison |
 | `tools/render-catalogue.ts` | typescript | 94 | orchestration | turns the settings catalogue into the data the form and the service consume |
-| `tools/render-plan.sh` | shell | 61 | assertion | driver — renders `deploy/plan` from `deploy/schema/main.sql` through `pgschema` |
+| `tools/render-plan.sh` | shell | 61 | assertion | driver — renders `deploy/plan` from `db/schema/main.sql` through `pgschema` |
 | `tools/render-stack.ts` | typescript | 223 | orchestration | renders `deploy/docker-compose.yml` from `release.toml` and the stack template |
 | `tools/render-tables.sh` | shell | 188 | assertion | driver — prints `db/include/cms/db/tables.hpp` from `information_schema.columns` |
 | `tools/security-scan.sh` | shell | 52 | assertion | gate — Trivy for secrets and fixable CVEs, plus deployment hardening rules |
@@ -117,9 +113,11 @@ tool and is not counted.
 | `tools/vocab/build.ts` | typescript | 96 | orchestration | rebuilds `seed/vocab/vocabulary.json` from the raw syllabus evidence |
 | `tools/vocab/gate.ts` | typescript | 235 | orchestration | reads the vocabulary as a graph and reports unresolved ids, duplicate meanings and loops |
 
-One script in this list is run by hand and no tier invokes it: `tools/render-assets.sh` renders the committed
-rasters from the SVG masters after a design change (`--check` compares). `tools/check-gate-reach.ts`
-reads this list as its `MANUAL_TOOLS`, so a hand-run script has to say so here or the reach gate names it.
+Four scripts in this list are run by hand and no tier invokes them: `tools/render-assets.sh` renders the committed
+rasters from the SVG masters after a design change (`--check` compares), and `tools/check-live-wave2.sh`,
+`tools/check-live-wave3.sh` and `tools/check-live-wave4.sh` run the Wave 2, 3 and 4 live PostgreSQL join proofs.
+`tools/check-gate-reach.ts` reads this list as its `MANUAL_TOOLS`, so a hand-run script has to say so here or the
+reach gate names it.
 
 | Language | Files | Lines |
 |---|---|---|
@@ -154,9 +152,7 @@ Every `check:` gate except `check:catalogue` and `check:isolation` has a falsifi
 | `check:cpp` | `check:cpp:falsify` — `tools/cpp/falsify.ts`, `bun run tools/cpp/falsify.ts` |
 | `check:pm` | `check:pm:falsify` — `tools/falsify/cases/pm.ts`, `bun run tools/falsify/runner.ts pm` |
 | `check:visibility` | `check:visibility:falsify` — `tools/falsify/cases/visibility.ts`, `bun run tools/falsify/runner.ts visibility` |
-| `check:judge` | `check:judge:falsify` — `tools/falsify/cases/judge.ts`, `bun run tools/falsify/runner.ts judge` |
 | `check:live` | `check:live:falsify` — `tools/falsify/cases/live.ts`, `bun run tools/falsify/runner.ts live` |
-| `check:templates` | `falsify:templates` — `tools/falsify-templates-gate.sh` |
 | `check:island` | `falsify:island` — `tools/falsify-island-gate.sh` |
 | `check:settings` | `falsify:settings` — `tools/falsify-settings-gate.sh` |
 | `check:cli` | `check:cli:falsify` — `tools/falsify-cli-gate.sh` |
@@ -166,8 +162,8 @@ Every `check:` gate except `check:catalogue` and `check:isolation` has a falsifi
 | `check:claim` | `falsify:claim` — `tools/falsify/cases/claim.ts`, `bun run tools/falsify/runner.ts claim` |
 | `vocab:gate` | `vocab:gate:falsify` — `tools/falsify-vocab-gate.sh` |
 
-Three of them break the naming pattern rather than the pairing: `templates`, `island` and `settings`
-name the gate `check:` but the falsifier `falsify:`, because none of the three has a colon-separated
+Two of them break the naming pattern rather than the pairing: `island` and `settings`
+name the gate `check:` but the falsifier `falsify:`, because neither has a colon-separated
 area to nest under.
 
 The eleven runner-backed falsifiers share one skeleton. `tools/falsify/runner.ts` stages the entries a

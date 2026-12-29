@@ -8,8 +8,8 @@
 //
 // It never decides whether C++ is correct; it reads what the toolchain said and refuses to soften it.
 
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative } from "node:path";
 
@@ -217,9 +217,11 @@ export function cppSources(root: string): string[] {
   };
   walk(join(root, "content/tasks"));
   walk(join(root, "core"));
+  walk(join(root, "db"));
+  walk(join(root, "services"));
+  walk(join(root, "generator"));
+  walk(join(root, "cmsctl"));
   walk(join(root, "references"));
-  walk(join(root, "api"));
-  walk(join(root, "judge"));
   return found.sort();
 }
 
@@ -276,8 +278,34 @@ function isLiveDatabaseConfigured(): boolean {
   return (process.env.CMSLEAN_TEST_DSN ?? "") !== "";
 }
 
-/** Components db/CMakeLists.txt adds only when the vcpkg tree supplies sqlpp23 and Drogon. */
-const DATABASE_COMPONENTS = ["cms::db", "cms::db_drogon"];
+/** The local S3 stand-in the object readers case talks to; no docker socket is needed for the proof. */
+function startFakeStore(root: string): { endpoint: string; stop: () => void } | { reason: string } {
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const port = 34800 + Math.floor(Math.random() * 900);
+    const ready = join(tmpdir(), `cms-fake-store-${process.pid}-${port}.ready`);
+    const child = spawn("bun", ["run", join(root, "tools/fake-store.ts"), String(port), ready], {
+      cwd: root,
+      stdio: "ignore",
+    });
+    const deadline = Date.now() + 5000;
+    while (!existsSync(ready) && Date.now() < deadline && child.exitCode === null) {
+      Atomics.wait(wait, 0, 0, 25);
+    }
+    if (existsSync(ready)) {
+      return {
+        endpoint: `http://127.0.0.1:${port}`,
+        stop: () => {
+          child.kill();
+          rmSync(ready, { force: true });
+        },
+      };
+    }
+    child.kill();
+    rmSync(ready, { force: true });
+  }
+  return { reason: "the local store for the object readers did not start" };
+}
 
 // clang-tidy needs a clang++ compile database, which the sanitizer preset does not produce, so static
 // analysis always builds its own tree regardless of the preset the caller gated.
@@ -331,34 +359,6 @@ export function ensureTidyProtoHeaders(tidyBuild: string, units: readonly string
     return `tidy proto generation (${PROTO_TARGET}) left no cms/v1/*.pb.h under build/${TIDY_PRESET}/proto/generated`;
   }
   return null;
-}
-
-interface ComponentAudit {
-  /** Components the configure never added, although the vcpkg tree is present. */
-  missing: string[];
-  /** False when the configure left no trace to read, so the components cannot be confirmed. */
-  traced: boolean;
-}
-
-/** The same tree tools/check-scaffold.sh treats as "dependencies installed". */
-function hasInstalledDependencies(root: string): boolean {
-  return ["build/vcpkg_installed", "vcpkg_installed"].some((prefix) => {
-    const dir = join(root, prefix);
-    if (!existsSync(dir)) return false;
-    return readdirSync(dir, { withFileTypes: true }).some(
-      (entry) => entry.isDirectory() && existsSync(join(dir, entry.name, "include")),
-    );
-  });
-}
-
-function auditDatabaseComponents(root: string, traceFile: string): ComponentAudit {
-  if (!hasInstalledDependencies(root)) return { missing: [], traced: true };
-  if (!existsSync(traceFile)) return { missing: [], traced: false };
-  const trace = readFileSync(traceFile, "utf8");
-  return {
-    missing: DATABASE_COMPONENTS.filter((name) => !trace.includes(`add_library(${name} `)),
-    traced: true,
-  };
 }
 
 /** The output's own explanation when no diagnostic rule matched — kept to one summary line, never "see output". */
@@ -418,27 +418,12 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
   const preset = process.env.CMS_CPP_PRESET ?? "safety";
   const build = join(root, "build", preset);
   mkdirSync(build, { recursive: true });
-  const traceFile = join(build, "configure-trace.txt");
 
   // 1. Configure. Presets, not ad-hoc flags: this is where the sanitizer and warning set come from.
-  //    The trace is how a component that a found dependency should have added is confirmed, so a
-  //    dependency the tree has but the configure dropped cannot hide behind a green build.
-  const configured = run("cmake", ["--preset", preset, `--trace-redirect=${traceFile}`], cpp);
+  const configured = run("cmake", ["--preset", preset], cpp);
   if (configured.status !== 0) {
     report.findings.push(...parseCompilerOutput(configured.output).findings);
     report.reasons.push(`configure failed: ${rulesOf(parseCompilerOutput(configured.output)).join(", ") || unexplainedReason(configured.output)}`);
-    return report;
-  }
-
-  const components = auditDatabaseComponents(root, traceFile);
-  if (!components.traced) {
-    report.reasons.push("the configure wrote no trace, so the database components cannot be confirmed");
-    return report;
-  }
-  if (components.missing.length > 0) {
-    report.reasons.push(
-      `database component(s) missing from the configure although the vcpkg tree is present: ${components.missing.join(", ")}`,
-    );
     return report;
   }
 
@@ -457,11 +442,22 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
   // so the cases that assert that data fail there for a reason no planted defect caused. No preset and no CI
   // job sets it, so a gate run excludes nothing unless its caller asked it to.
   const exclude = process.env.CMS_CTEST_EXCLUDE ?? "";
-  const tested = run(
-    "ctest",
-    exclude === "" ? ["--preset", preset, "--output-on-failure"] : ["--preset", preset, "-E", exclude, "--output-on-failure"],
-    cpp,
-  );
+  const store = startFakeStore(cpp);
+  if ("reason" in store) {
+    report.reasons.push(store.reason);
+    return report;
+  }
+  let tested: RunResult;
+  try {
+    tested = run(
+      "ctest",
+      exclude === "" ? ["--preset", preset, "--output-on-failure"] : ["--preset", preset, "-E", exclude, "--output-on-failure"],
+      cpp,
+      { CMSLEARN_S3_ENDPOINT: store.endpoint },
+    );
+  } finally {
+    store.stop();
+  }
   const outcome = readTestOutcome(tested.output);
   report.cases = Math.max(outcome.total - outcome.notRun.length, 0);
   report.skipped = outcome.notRun.map((entry) => entry.name);

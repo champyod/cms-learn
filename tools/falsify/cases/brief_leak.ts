@@ -53,7 +53,6 @@ const command = (directory: string) => ({
 export const BRIEF_LEAK_GATE: Gate = {
   id: "brief-leak",
   stage: ["content", "core", "db", "docs/dependencies.md", "generator", "tools"],
-  link: ["build/vcpkg_installed"],
   command: { command: "bash", args: ["tools/check-brief-leak.sh"] },
   cases: [
     { name: "self-check", expect: { status: "zero" } },

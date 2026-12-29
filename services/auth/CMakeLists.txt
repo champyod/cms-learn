@@ -99,6 +99,7 @@ if(TARGET cms::rpc)
     src/auth_grpc_sessions.cpp
     src/db_key_source.cpp
     src/grpc_conv.cpp
+    src/otlp_runtime.cpp
     src/outbox_relay.cpp
     src/rate_limit.cpp)
   add_library(cms::auth_service_lib ALIAS cms_auth_service_lib)

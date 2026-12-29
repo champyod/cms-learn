@@ -3,7 +3,7 @@
 #
 # The queue's correctness is not "a worker got a row"; it is that two workers never get the same row, that an
 # empty queue hands out nothing, and that a row whose worker vanished comes back. The statement under test is
-# extracted from judge/src/worker.cpp rather than written again here, because a second copy of the SQL would
+# extracted from services/judge/legacy/src/worker.cpp rather than written again here, because a second copy of the SQL would
 # agree with itself and with nothing else.
 #
 # Needs PostgreSQL server binaries (initdb, pg_ctl) and pgschema; without them there is no cluster to claim
@@ -42,10 +42,10 @@ done
 # The statement and the lease come from the code that runs them: a gate against its own copy of the query
 # would pass while the worker claimed something else.
 claim_sql="$(awk '/R"claim\(/ { capture = 1; next } /\)claim";/ { capture = 0 } capture' \
-  "$repo/judge/src/worker.cpp")"
-[ -n "$claim_sql" ] || die "judge/src/worker.cpp no longer carries the claim statement between its markers"
-lease="$(grep -o 'CLAIM_LEASE{[0-9]\+}' "$repo/judge/include/cms/judge/worker.hpp" | grep -o '[0-9]\+')"
-[ -n "$lease" ] || die "judge/include/cms/judge/worker.hpp no longer declares CLAIM_LEASE"
+  "$repo/services/judge/legacy/src/worker.cpp")"
+[ -n "$claim_sql" ] || die "services/judge/legacy/src/worker.cpp no longer carries the claim statement between its markers"
+lease="$(grep -o 'CLAIM_LEASE{[0-9]\+}' "$repo/services/judge/legacy/include/cms/judge/worker.hpp" | grep -o '[0-9]\+')"
+[ -n "$lease" ] || die "services/judge/legacy/include/cms/judge/worker.hpp no longer declares CLAIM_LEASE"
 backdate=$((lease * 3))
 
 pg_cluster_prepare "$work" || die "the scratch cluster cannot be handed to the postgres user"

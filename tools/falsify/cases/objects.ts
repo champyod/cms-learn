@@ -4,10 +4,10 @@ import type { Gate } from "../contract.ts";
 /// start without a credential. Every case here breaks one of those and expects the gate to say so.
 export const OBJECTS_GATE: Gate = {
   id: "objects",
-  needs: ["build/safety/core/cms_object_get", "build/safety/core/cms_object_put", "build/safety/api/cms_api"],
+  needs: ["build/safety/core/cms_object_get", "build/safety/core/cms_object_put", "build/safety/services/api/cms_api"],
   stage: [
-    "api/tests/object_readers_e2e.sh",
-    "api/templates",
+    "services/api/tests/object_readers_e2e.sh",
+    "services/api/templates",
     "content",
     "core/include/cms/object_store.hpp",
     "core/src/object_store.cpp",
@@ -26,7 +26,7 @@ export const OBJECTS_GATE: Gate = {
     env: {
       CMS_OBJECT_GET: "{repo}/build/safety/core/cms_object_get",
       CMS_OBJECT_PUT: "{repo}/build/safety/core/cms_object_put",
-      CMS_API_BINARY: "{repo}/build/safety/api/cms_api",
+      CMS_API_BINARY: "{repo}/build/safety/services/api/cms_api",
     },
   },
   cases: [
@@ -64,7 +64,7 @@ export const OBJECTS_GATE: Gate = {
       plant: [
         {
           kind: "write",
-          path: "api/src/object_store_copy.cpp",
+          path: "services/api/src/object_store_copy.cpp",
           content: "#include <aws/s3/S3Client.h>\n// a second client, deliberately\n",
         },
       ],
@@ -91,7 +91,7 @@ export const OBJECTS_GATE: Gate = {
       plant: [
         {
           kind: "write",
-          path: "api/tests/object_readers_e2e.sh",
+          path: "services/api/tests/object_readers_e2e.sh",
           content: "#!/usr/bin/env bash\necho \"  skipped: forced by the falsifier\"\nexit 77\n",
         },
       ],

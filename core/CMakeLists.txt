@@ -74,32 +74,27 @@ endif()
 
 # The bytes of a task live in object storage and the row holds only the key (ADR 0023). One client reads
 # them; the api, the seeder and the gate all call this one, and nothing else in the tree may speak S3.
-if(NOT CMS_WAVE1_STANDALONE)
-  find_package(AWSSDK CONFIG QUIET COMPONENTS s3)
-  if(AWSSDK_FOUND)
-    # The digest that makes an artefact content-addressed is a hash, and this tree already carries one hash
-    # implementation: the same sodium the judge and the seeder use.
-    add_library(cms_object_store STATIC src/object_store.cpp)
-    add_library(cms::object_store ALIAS cms_object_store)
-    target_include_directories(cms_object_store PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
-    target_link_libraries(cms_object_store PUBLIC cms::core
-      PRIVATE ${AWSSDK_LINK_LIBRARIES} ${CMS_SODIUM_TARGET})
-    target_compile_features(cms_object_store PUBLIC cxx_std_26)
-    cms_apply_warnings(cms_object_store PUBLIC)
+find_package(AWSSDK CONFIG REQUIRED COMPONENTS s3)
+find_library(CMS_ZSTD_LIBRARY NAMES zstd REQUIRED)
+# The digest that makes an artefact content-addressed is a hash, and this tree already carries one hash
+# implementation: the same sodium the judge and the seeder use.
+add_library(cms_object_store STATIC src/object_store.cpp)
+add_library(cms::object_store ALIAS cms_object_store)
+target_include_directories(cms_object_store PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
+target_link_libraries(cms_object_store PUBLIC cms::core
+  PRIVATE ${AWSSDK_LINK_LIBRARIES} ${CMS_ZSTD_LIBRARY} ${CMS_SODIUM_TARGET})
+target_compile_features(cms_object_store PUBLIC cxx_std_26)
+cms_apply_warnings(cms_object_store PUBLIC)
 
-    # The gate's handles on the client: one object in, its bytes out, and one object written with the digest it
-    # was stored under — the reason on stderr otherwise.
-    add_executable(cms_object_get src/object_get.cpp)
-    target_link_libraries(cms_object_get PRIVATE cms::object_store)
-    cms_apply_warnings(cms_object_get PRIVATE)
+# The gate's handles on the client: one object in, its bytes out, and one object written with the digest it
+# was stored under — the reason on stderr otherwise.
+add_executable(cms_object_get src/object_get.cpp)
+target_link_libraries(cms_object_get PRIVATE cms::object_store)
+cms_apply_warnings(cms_object_get PRIVATE)
 
-    add_executable(cms_object_put src/object_put.cpp)
-    target_link_libraries(cms_object_put PRIVATE cms::object_store)
-    cms_apply_warnings(cms_object_put PRIVATE)
-  else()
-    message(STATUS "AWSSDK not found; cms_object_store targets are skipped")
-  endif()
-endif()
+add_executable(cms_object_put src/object_put.cpp)
+target_link_libraries(cms_object_put PRIVATE cms::object_store)
+cms_apply_warnings(cms_object_put PRIVATE)
 
 # Sealing is the one part of core that needs a translation unit: libsodium's secret box, behind the deployment's key
 # (ADR 0054 §4). Everything else in core is headers, so this is a target of its own rather than a member of cms::core.

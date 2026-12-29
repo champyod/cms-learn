@@ -4,7 +4,16 @@ find_package(Drogon CONFIG REQUIRED)
 include(DrogonCompat)
 cms_learn_align_jsoncpp()
 find_package(PostgreSQL REQUIRED)
-find_package(unofficial-sodium CONFIG REQUIRED)
+find_package(PkgConfig QUIET)
+find_package(unofficial-sodium CONFIG QUIET)
+if(TARGET unofficial-sodium::sodium)
+  set(CMS_API_SODIUM_TARGET unofficial-sodium::sodium)
+elseif(PkgConfig_FOUND)
+  pkg_check_modules(API_SODIUM REQUIRED IMPORTED_TARGET libsodium)
+  set(CMS_API_SODIUM_TARGET PkgConfig::API_SODIUM)
+else()
+  message(FATAL_ERROR "libsodium not found via unofficial-sodium CONFIG or PkgConfig")
+endif()
 find_package(CURL REQUIRED)
 find_package(simdjson CONFIG REQUIRED)
 find_package(inja CONFIG REQUIRED)
@@ -27,7 +36,7 @@ add_library(cms::api_identity ALIAS cms_api_identity)
 target_include_directories(cms_api_identity PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
 
-target_link_libraries(cms_api_identity PUBLIC unofficial-sodium::sodium)
+target_link_libraries(cms_api_identity PUBLIC ${CMS_API_SODIUM_TARGET})
 cms_apply_warnings(cms_api_identity PUBLIC)
 cms_apply_hardening(cms_api_identity)
 cms_apply_sanitizers(cms_api_identity)
@@ -90,7 +99,7 @@ add_executable(cms_api src/admin_page.cpp src/admin_panel_actions.cpp src/admin_
 # not a setting it can honour, so the build names the file it was built from rather than letting a runtime
 # value offer controls nothing honours. A missing file stops the service at startup, naming the path.
 target_compile_definitions(cms_api PRIVATE
-  CMS_CATALOGUE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../deploy/catalogue/settings.json")
+  CMS_CATALOGUE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../../deploy/catalogue/settings.json")
 target_link_libraries(cms_api PRIVATE cms::api_authority cms::api_config cms::api_identity
                                        cms::api_mail cms::api_web cms::db_drogon cms::object_store
                                        Drogon::Drogon PostgreSQL::PostgreSQL)
