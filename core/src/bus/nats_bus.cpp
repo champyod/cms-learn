@@ -395,7 +395,7 @@ auto parse_streams_manifest(std::string_view json_text) -> Result<StreamsManifes
   }
   if (streams_arr->size() != EXPECTED_STREAM_COUNT) {
     return std::unexpected(Error::make(ErrorCode::invalid_argument,
-                                       "streams.json must define exactly 7 streams, found " +
+                                       "streams.json must define exactly 5 streams, found " +
                                            std::to_string(streams_arr->size())));
   }
 
@@ -790,6 +790,12 @@ auto has_crlf_or_nul(std::string_view value) noexcept -> bool {
   return false;
 }
 
+auto is_valid_deliver_policy(std::string_view policy) noexcept -> bool {
+  return policy == "all" || policy == "last" || policy == "new" ||
+         policy == "by_start_sequence" || policy == "by_start_time" ||
+         policy == "last_per_subject";
+}
+
 #if !defined(CMS_HAVE_NATSC) || !CMS_HAVE_NATSC
 auto json_escape(std::string_view value) -> std::string {
   std::string out;
@@ -1178,6 +1184,10 @@ auto NatsJetStreamClient::publish_with_ack(
 }
 
 auto NatsJetStreamClient::ensure_consumer(const PullConsumerOptions& options) -> Result<void> {
+  if (!is_valid_deliver_policy(options.deliver_policy)) {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "invalid JetStream deliver_policy"));
+  }
   std::lock_guard<std::mutex> lock{impl_->mutex};
   if (auto ok = impl_->ensure_connected_locked(); !ok) {
     return std::unexpected(ok.error());
@@ -1189,6 +1199,22 @@ auto NatsJetStreamClient::ensure_consumer(const PullConsumerOptions& options) ->
   cfg.AckPolicy = js_AckExplicit;
   cfg.AckWait = options.ack_wait_ns;
   cfg.MaxDeliver = options.max_deliver;
+  if (options.deliver_policy == "last") {
+    cfg.DeliverPolicy = jsDeliverLast;
+  } else if (options.deliver_policy == "new") {
+    cfg.DeliverPolicy = jsDeliverNew;
+  } else if (options.deliver_policy == "by_start_sequence") {
+    cfg.DeliverPolicy = jsDeliverByStartSequence;
+  } else if (options.deliver_policy == "by_start_time") {
+    cfg.DeliverPolicy = jsDeliverByStartTime;
+  } else if (options.deliver_policy == "last_per_subject") {
+    cfg.DeliverPolicy = jsDeliverLastPerSubject;
+  } else {
+    cfg.DeliverPolicy = jsDeliverAll;
+  }
+  if (options.opt_start_seq > 0) {
+    cfg.OptStartSeq = options.opt_start_seq;
+  }
   jsConsumerInfo* info = nullptr;
   jsErrCode jerr = static_cast<jsErrCode>(0);
   const natsStatus st = js_AddConsumer(&info, impl_->js, options.stream.c_str(), &cfg, nullptr, &jerr);
@@ -2096,6 +2122,10 @@ auto NatsJetStreamClient::ensure_consumer(const PullConsumerOptions& options) ->
     return std::unexpected(
         Error::make(ErrorCode::invalid_argument, "stream and durable names are required"));
   }
+  if (!is_valid_deliver_policy(options.deliver_policy)) {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "invalid JetStream deliver_policy"));
+  }
   std::lock_guard<std::mutex> lock{impl_->mutex};
   if (auto ok = impl_->ensure_connected_locked(); !ok) {
     return std::unexpected(ok.error());
@@ -2109,6 +2139,11 @@ auto NatsJetStreamClient::ensure_consumer(const PullConsumerOptions& options) ->
   if (!options.filter_subject.empty()) {
     body.append(",\"filter_subject\":");
     body.append(json_escape(options.filter_subject));
+  }
+  body.append(",\"deliver_policy\":");
+  body.append(json_escape(options.deliver_policy));
+  if (options.opt_start_seq > 0) {
+    body.append(",\"opt_start_seq\":" + std::to_string(options.opt_start_seq));
   }
   body.append(",\"max_deliver\":" + std::to_string(options.max_deliver) +
               ",\"ack_wait\":" + std::to_string(options.ack_wait_ns) + "}}");

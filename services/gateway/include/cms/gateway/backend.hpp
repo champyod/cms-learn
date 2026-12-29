@@ -2,7 +2,11 @@
 
 #include <coroutine>
 #include <cstdint>
+#include <condition_variable>
 #include <exception>
+#include <functional>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -17,13 +21,21 @@ namespace cms::gateway {
 template <class T>
 class Task {
  public:
+  struct WaitState {
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool finished{false};
+    std::function<void()> on_complete;
+  };
+
   struct promise_type {
     std::optional<T> result;
     std::exception_ptr exception{};
     std::coroutine_handle<> continuation{};
+    std::shared_ptr<WaitState> wait{std::make_shared<WaitState>()};
 
     Task get_return_object() noexcept {
-      return Task{std::coroutine_handle<promise_type>::from_promise(*this)};
+      return Task{std::coroutine_handle<promise_type>::from_promise(*this), wait};
     }
 
     std::suspend_always initial_suspend() noexcept { return {}; }
@@ -31,8 +43,21 @@ class Task {
     struct FinalAwaiter {
       bool await_ready() noexcept { return false; }
       std::coroutine_handle<> await_suspend(std::coroutine_handle<promise_type> handle) noexcept {
-        const auto cont = handle.promise().continuation;
-        return cont ? cont : std::noop_coroutine();
+        auto& promise = handle.promise();
+        auto state = promise.wait;
+        std::coroutine_handle<> continuation{};
+        std::function<void()> callback;
+        {
+          std::lock_guard<std::mutex> lock(state->mutex);
+          continuation = promise.continuation;
+          callback = std::move(state->on_complete);
+          state->finished = true;
+        }
+        state->cv.notify_all();
+        if (callback) {
+          callback();
+        }
+        return continuation ? continuation : std::noop_coroutine();
       }
       void await_resume() noexcept {}
     };
@@ -47,8 +72,10 @@ class Task {
   using handle_type = std::coroutine_handle<promise_type>;
 
   Task() = default;
-  explicit Task(handle_type handle) noexcept : handle_(handle) {}
-  Task(Task&& other) noexcept : handle_(std::exchange(other.handle_, {})) {}
+  explicit Task(handle_type handle, std::shared_ptr<WaitState> wait = nullptr) noexcept
+      : handle_(handle), wait_(std::move(wait)) {}
+  Task(Task&& other) noexcept
+      : handle_(std::exchange(other.handle_, {})), wait_(std::move(other.wait_)) {}
 
   Task& operator=(Task&& other) noexcept {
     if (this != &other) {
@@ -56,6 +83,7 @@ class Task {
         handle_.destroy();
       }
       handle_ = std::exchange(other.handle_, {});
+      wait_ = std::move(other.wait_);
     }
     return *this;
   }
@@ -93,14 +121,37 @@ class Task {
   /// @brief Drives the task to completion on the calling thread.
   T sync_wait() {
     handle_.resume();
+    {
+      std::unique_lock<std::mutex> lock(wait_->mutex);
+      wait_->cv.wait(lock, [this]() { return wait_->finished; });
+    }
     if (handle_.promise().exception) {
       std::rethrow_exception(handle_.promise().exception);
     }
     return std::move(*handle_.promise().result);
   }
 
+  /// @brief Starts the task and invokes @p callback on the thread that completes it.
+  void start(std::function<void()> callback = {}) {
+    {
+      std::lock_guard<std::mutex> lock(wait_->mutex);
+      wait_->on_complete = std::move(callback);
+    }
+    handle_.resume();
+  }
+
+  /// @brief Moves out the result after completion; rethrows a stored exception.
+  T take_result() {
+    auto& promise = handle_.promise();
+    if (promise.exception) {
+      std::rethrow_exception(promise.exception);
+    }
+    return std::move(*promise.result);
+  }
+
  private:
   handle_type handle_{};
+  std::shared_ptr<WaitState> wait_;
 };
 
 /// @brief The browser or API caller class after authentication.
@@ -132,6 +183,8 @@ struct SessionActor {
   std::string csrf_token;
   std::string session_token;
   std::string stable_session_id;
+  std::string session_id;
+  std::string credential_id;
   std::string organization_id;
   std::vector<std::string> capabilities;
   bool has_step_up{false};
@@ -284,7 +337,14 @@ struct SubmissionStatus {
   int score{0};
   int max_score{0};
   std::string stream_topic;
+  std::int64_t last_seq{0};
   std::vector<TestCaseResult> tests;
+};
+
+/// @brief Sanitized Markdown/MathML preview returned by the bank service.
+struct PreviewResult {
+  std::string html;
+  std::vector<std::string> warnings;
 };
 
 /// @brief An account row in the admin control panel.
@@ -326,6 +386,7 @@ struct AdminOverview {
 /// @brief Query filter accepted by the task bank.
 struct TaskQuery {
   std::string locale;
+  std::string locale_tag;
   std::string search;
   std::string track;
   std::string cursor;
@@ -367,6 +428,9 @@ class BankClient {
   virtual Task<Result<TaskPage>> list_tasks(const SessionActor& actor, const TaskQuery& query) = 0;
   virtual Task<Result<TaskDetail>> get_task(const SessionActor& actor, std::string_view slug,
                                             std::string_view locale) = 0;
+  virtual Task<Result<PreviewResult>> preview_statement(const SessionActor& actor,
+                                                        std::string_view markdown_source,
+                                                        std::string_view locale_tag) = 0;
 };
 
 /// @brief Classroom pages and announcement reads.

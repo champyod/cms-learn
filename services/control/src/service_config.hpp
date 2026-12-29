@@ -16,6 +16,9 @@ struct ControlServiceConfig {
   std::string admin_socket_path;
   std::vector<std::uint32_t> admin_allowed_uids;
   std::vector<std::uint32_t> admin_allowed_gids;
+  std::string admin_mtls_listen_addr{"127.0.0.1:8444"};
+  std::vector<std::string> admin_ops_ro_sans;
+  std::vector<std::string> admin_ops_admin_sans;
   std::string audit_database_url;
   std::size_t app_pool_max_connections{10};
   std::size_t audit_pool_max_connections{4};

@@ -49,7 +49,7 @@ class LiveAuthClient final : public AuthClient {
       co_return std::unexpected(Error::make(ErrorCode::permission_denied, "invalid session"));
     }
     cms::v1::VerifyBrowserSessionResponse response;
-    auto status = verify_request(session_token, context, response);
+    auto status = co_await verify_request(session_token, context, response);
     if (!status.ok()) {
       if (is_auth_failure(status)) {
         co_return std::unexpected(Error::make(ErrorCode::permission_denied, "invalid session"));
@@ -87,7 +87,11 @@ class LiveAuthClient final : public AuthClient {
         !stamped) {
       co_return std::unexpected(stamped.error());
     }
-    const auto status = stub_->IntrospectApiCredential(&context, request, &response);
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncIntrospectApiCredential(&context, request, cq);
+        });
     if (!status.ok()) {
       if (is_auth_failure(status)) {
         co_return std::unexpected(
@@ -103,10 +107,11 @@ class LiveAuthClient final : public AuthClient {
                                     : "api:" + response.token_id();
     SessionActor actor =
         actor_from_actor_ref(response.actor(), std::string(bearer_token), stable);
+    actor.credential_id = response.token_id();
     actor.display_name = response.display_name();
     actor.locale = response.preferred_locale() == cms::v1::LOCALE_TH ? "th" : "en";
     actor.has_step_up = false;
-    fill_identity(actor);
+    static_cast<void>(co_await fill_identity(actor));
     co_return actor;
   }
 
@@ -125,7 +130,11 @@ class LiveAuthClient final : public AuthClient {
         !stamped) {
       co_return std::unexpected(stamped.error());
     }
-    const auto status = stub_->CreateBrowserSession(&grpc_context, request, &response);
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncCreateBrowserSession(&grpc_context, request, cq);
+        });
     if (!status.ok()) {
       if (is_auth_failure(status)) {
         co_return failed_outcome("Sign-in failed");
@@ -161,7 +170,11 @@ class LiveAuthClient final : public AuthClient {
         !stamped) {
       co_return std::unexpected(stamped.error());
     }
-    const auto status = stub_->VerifyTotpOrRecovery(&grpc_context, request, &response);
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncVerifyTotpOrRecovery(&grpc_context, request, cq);
+        });
     if (!status.ok()) {
       if (is_auth_failure(status)) {
         co_return failed_outcome("Verification failed");
@@ -191,7 +204,11 @@ class LiveAuthClient final : public AuthClient {
         !stamped) {
       co_return std::unexpected(stamped.error());
     }
-    const auto status = stub_->BeginPasskeyAssertion(&grpc_context, request, &response);
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncBeginPasskeyAssertion(&grpc_context, request, cq);
+        });
     if (!status.ok()) {
       co_return std::unexpected(cms::rpc::from_grpc_status(status));
     }
@@ -218,7 +235,11 @@ class LiveAuthClient final : public AuthClient {
         !stamped) {
       co_return std::unexpected(stamped.error());
     }
-    const auto status = stub_->VerifyPasskeyAssertion(&grpc_context, request, &response);
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncVerifyPasskeyAssertion(&grpc_context, request, cq);
+        });
     if (!status.ok()) {
       if (is_auth_failure(status)) {
         co_return failed_outcome("Passkey verification failed");
@@ -249,7 +270,11 @@ class LiveAuthClient final : public AuthClient {
         !stamped) {
       co_return std::unexpected(stamped.error());
     }
-    const auto status = stub_->BeginOidcAuthorize(&grpc_context, request, &response);
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncBeginOidcAuthorize(&grpc_context, request, cq);
+        });
     if (!status.ok()) {
       co_return std::unexpected(cms::rpc::from_grpc_status(status));
     }
@@ -275,7 +300,11 @@ class LiveAuthClient final : public AuthClient {
         !stamped) {
       co_return std::unexpected(stamped.error());
     }
-    const auto status = stub_->ExchangeOidcCallback(&grpc_context, request, &response);
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncExchangeOidcCallback(&grpc_context, request, cq);
+        });
     if (!status.ok()) {
       if (is_auth_failure(status)) {
         co_return failed_outcome("Single sign-on failed");
@@ -318,7 +347,11 @@ class LiveAuthClient final : public AuthClient {
         !stamped) {
       co_return std::unexpected(stamped.error());
     }
-    const auto status = stub_->ElevateStepUp(&grpc_context, request, &response);
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncElevateStepUp(&grpc_context, request, cq);
+        });
     if (!status.ok()) {
       if (is_auth_failure(status)) {
         co_return std::unexpected(
@@ -344,7 +377,7 @@ class LiveAuthClient final : public AuthClient {
     RequestContext verify_context = context;
     verify_context.is_state_changing = false;
     cms::v1::VerifyBrowserSessionResponse verified;
-    const auto verify_status = verify_request(session_token, verify_context, verified);
+    const auto verify_status = co_await verify_request(session_token, verify_context, verified);
     if (!verify_status.ok() || !verified.valid() ||
         verified.session().session_id().empty()) {
       co_return true;
@@ -363,7 +396,11 @@ class LiveAuthClient final : public AuthClient {
         !stamped) {
       co_return std::unexpected(stamped.error());
     }
-    const auto status = stub_->RevokeBrowserSession(&grpc_context, request, &response);
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncRevokeBrowserSession(&grpc_context, request, cq);
+        });
     if (!status.ok()) {
       co_return std::unexpected(cms::rpc::from_grpc_status(status));
     }
@@ -371,8 +408,9 @@ class LiveAuthClient final : public AuthClient {
   }
 
  private:
-  grpc::Status verify_request(std::string_view session_token, const RequestContext& context,
-                              cms::v1::VerifyBrowserSessionResponse& response) {
+  Task<grpc::Status> verify_request(std::string_view session_token,
+                                    const RequestContext& context,
+                                    cms::v1::VerifyBrowserSessionResponse& response) {
     cms::v1::VerifyBrowserSessionRequest request;
     request.set_opaque_session_token(std::string(session_token));
     request.set_csrf_token(context.csrf_token);
@@ -383,9 +421,14 @@ class LiveAuthClient final : public AuthClient {
     auto& grpc_context = grpc_context_holder.context();
     if (auto stamped = stamp_call(grpc_context, *channels_.assertions, "auth", service_subject());
         !stamped) {
-      return grpc::Status(grpc::StatusCode::INTERNAL, stamped.error().message);
+      co_return grpc::Status(grpc::StatusCode::INTERNAL, stamped.error().message);
     }
-    return stub_->VerifyBrowserSession(&grpc_context, request, &response);
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncVerifyBrowserSession(&grpc_context, request, cq);
+        });
+    co_return status;
   }
 
   Task<Result<SessionActor>> rotate_session(const SessionActor& actor,
@@ -404,7 +447,11 @@ class LiveAuthClient final : public AuthClient {
         !stamped) {
       co_return std::unexpected(stamped.error());
     }
-    const auto status = stub_->RotateBrowserSession(&grpc_context, request, &response);
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncRotateBrowserSession(&grpc_context, request, cq);
+        });
     if (!status.ok()) {
       co_return std::unexpected(cms::rpc::from_grpc_status(status));
     }
@@ -428,9 +475,9 @@ class LiveAuthClient final : public AuthClient {
     co_return rotated;
   }
 
-  void fill_identity(SessionActor& actor) {
+  Task<bool> fill_identity(SessionActor& actor) {
     if (!actor.display_name.empty() || actor.principal_id.empty()) {
-      return;
+      co_return true;
     }
     cms::v1::ResolvePrincipalRequest request;
     request.set_principal_id(actor.principal_id);
@@ -440,15 +487,21 @@ class LiveAuthClient final : public AuthClient {
     if (auto stamped = stamp_call(grpc_context, *channels_.assertions, "auth",
                                   subject_for(actor));
         !stamped) {
-      return;
+      co_return false;
     }
-    if (!stub_->ResolvePrincipal(&grpc_context, request, &response).ok()) {
-      return;
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncResolvePrincipal(&grpc_context, request, cq);
+        });
+    if (!status.ok()) {
+      co_return false;
     }
     if (!response.display_name().empty()) {
       actor.display_name = response.display_name();
     }
     actor.locale = response.preferred_locale() == cms::v1::LOCALE_TH ? "th" : "en";
+    co_return true;
   }
 
   SharedChannels channels_;

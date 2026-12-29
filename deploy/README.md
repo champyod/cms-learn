@@ -97,13 +97,52 @@ The flat `internal` network is replaced by `edge` (`192.0.2.0/28`, `proxy` pinne
 ## Control plane, split keys, and operator mTLS (ADR 0090, ADR 0091)
 
 - `auth_seal_master_key` and `control_seal_master_key` are separate secret files.
+  `auth` reads `CMS_AUTH_SEAL_MASTER_KEY=/run/secrets/auth_seal_master_key`; `control` reads
+  `CMS_CONTROL_SEAL_MASTER_KEY=/run/secrets/control_seal_master_key` (file paths, never key
+  material in env). Optional rotation files are `CMS_AUTH_SEAL_MASTER_KEY_PREVIOUS` /
+  `CMS_CONTROL_SEAL_MASTER_KEY_PREVIOUS` with `CMS_SEAL_MASTER_KEY_PREVIOUS_ID`; the primary key id
+  stays `CMS_SEAL_MASTER_KEY_ID` (`SEAL_MASTER_KEY_ID=seal-mk-1`).
 - `control.pgpass carries both cms_control_app and cms_control_audit_writer lines` (append-only
   audit-writer pool).
 - `control` serves operator RPCs over loopback mTLS (`127.0.0.1:8444`) instead of a container-local
-  Unix socket.
+  Unix socket: `CMS_ADMIN_MTLS_LISTEN_ADDR=0.0.0.0:8444` inside the container, published only as
+  `127.0.0.1:8444:8444`. The explicit operator SAN allowlists are
+  `CMS_ADMIN_MTLS_OPS_RO_SANS` (read-only: WhoAmI/DiffConfig/VerifyAuditChain/GetServiceHealth) and
+  `CMS_ADMIN_MTLS_OPS_ADMIN_SANS` (PlanConfig/ApplyConfig/RollbackConfig/RotateSealKey/
+  CreateAuditCheckpoint); entries are `cms-ops-<name>` and empty lists fail closed. Their role map
+  lives in `deploy/step-ca/claims.json` (`operators`).
+- Operator certificates are short-lived step-ca leaves with SAN `cms-ops-<name>` (e.g.
+  `step ca certificate cms-ops-alice ops.crt ops.key --san cms-ops-alice --ca-url https://step-ca:9000
+  --root root_ca.crt --provisioner cms-services --provisioner-password-file provisioner.pw --not-after 1h`).
+  `cmsctl` reads `CMSCTL_ADMIN_ENDPOINT` (default `127.0.0.1:8444`),
+  `CMSCTL_MTLS_CERT_FILE`/`CMSCTL_MTLS_KEY_FILE`/`CMSCTL_MTLS_CA_FILE`, and `CMSCTL_SERVER_SAN`
+  (default `cms-control`).
+- NATS and Valkey clients share the `x-otel-env` TLS env:
+  `CMS_NATS_CA_FILE`/`CMS_NATS_CERT_FILE`/`CMS_NATS_KEY_FILE`/`CMS_NATS_SERVER_NAME`,
+  `CMS_VALKEY_CA_FILE`/`CMS_VALKEY_CERT_FILE`/`CMS_VALKEY_KEY_FILE`/`CMS_VALKEY_SERVER_NAME`, plus
+  `CMS_VALKEY_URL=rediss://valkey:6379`. `auth`, `control`, `bank`, and `gateway` also mount the
+  `valkey_password` secret at `/run/secrets/valkey_password` and set
+  `CMS_VALKEY_PASSWORD_FILE=/run/secrets/valkey_password` (no plaintext password in env). `nats` and
+  `valkey` join `app-net` alongside `data-net` so `gateway` reaches them while staying off
+  `data-net`.
 - `generator` mounts `/run/secrets/generator_seal_key` (no plaintext `GENERATOR_SEAL_KEY` env var),
   runs internal-only with `HTTPS_PROXY=http://llm-egress-proxy:3128`, and uses unified `CMS_*`
   environment variables (`CMS_GENERATOR_READY_FILE=/run/cmslearn/generator-ready`).
+  `CMS_GENERATOR_EXECUTION_MODE` is `delegate` by default (`GENERATOR_EXECUTION_MODE=delegate`) and
+  `local` is the explicit dev-only mode; untrusted compilation/execution goes to the judge.
+- NATS JetStream declares five streams: `CMS_JUDGE_JOBS`, `CMS_JUDGE_EVENTS`, `CMS_CONTROL_EVENTS`,
+  `CMS_DOMAIN_EVENTS` (including `cms.domain.submission.source_delete`), and `CMS_DLQ`.
+  `CMS_GENERATOR_JOBS` and `CMS_GENERATOR_CANCEL` were retired per ADR 0091 (Postgres `FOR UPDATE
+  SKIP LOCKED` + `LISTEN/NOTIFY`); `stack-init-nats` applies every stream subject from
+  `deploy/nats/streams.json`. Durable consumers are `domain-event-submission`,
+  `domain-event-classroom`, `domain-event-bank`, `domain-event-control`, `domain-event-generator`,
+  `judge-events-submission`, `judge-events-bank`, `judge-events-gateway-<instance>`, and
+  `service-config-watcher-<service>-<instance>`. Per-service NATS ACLs live in the operator-managed
+  `deploy/secrets/nats.auth.conf` (never in argv): judge-broker consumes `CMS_JUDGE_JOBS` and
+  publishes `cms.judge.events.*`; gateway reads only `cms.judge.events.submission.>`; domain
+  consumers read `cms.domain.>` and control fan-out reads `cms.control.>`.
+- Every networked service exports OTLP/HTTP to `OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318`
+  (the thin exporter posts `/v1/traces` and `/v1/metrics`; `judge-runner` is `network_mode: none`).
 - `judge-broker` and `judge-runner` both expose `CMS_JUDGE_READY_FILE=/run/cmslearn/judge-ready`
   and share `judge-work` (`/var/lib/cms-learn/work/handoff`).
 - `stack-init-garage` shares Garage's network namespace so the garage CLI reaches the admin API at

@@ -152,6 +152,10 @@ struct RecommendTasksRequest {
 [[nodiscard]] auto get_mastery_profile(const cms::authz::ActorContext& actor, cms::db::PgPool& pool,
                                        std::string_view principal_id) -> Result<MasteryProfile>;
 
+/// @brief Reports whether @p actor may read the mastery profile of @p principal_id.
+[[nodiscard]] auto can_read_mastery(const cms::authz::ActorContext& actor,
+                                    std::string_view principal_id) -> bool;
+
 /// @brief Updates overall and every task topic's Glicko-2 rating atomically in one transaction.
 /// @param actor Authenticated submission or judge service actor with content_write.
 /// @param pool Bank database pool.

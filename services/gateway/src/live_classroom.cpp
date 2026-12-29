@@ -41,7 +41,11 @@ class LiveClassroomClient final : public ClassroomClient {
         !stamped) {
       co_return std::unexpected(stamped.error());
     }
-    const auto status = stub_->ListClassrooms(&context, request, &response);
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncListClassrooms(&context, request, cq);
+        });
     if (!status.ok()) {
       co_return std::unexpected(cms::rpc::from_grpc_status(status));
     }
@@ -70,7 +74,11 @@ class LiveClassroomClient final : public ClassroomClient {
         !stamped) {
       co_return std::unexpected(stamped.error());
     }
-    const auto status = stub_->GetClassroom(&context, request, &classroom);
+    const auto status = co_await async_unary(
+        *channels_.async, classroom,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncGetClassroom(&context, request, cq);
+        });
     if (!status.ok()) {
       co_return std::unexpected(cms::rpc::from_grpc_status(status));
     }
@@ -85,8 +93,12 @@ class LiveClassroomClient final : public ClassroomClient {
         !stamped) {
       co_return std::unexpected(stamped.error());
     }
-    const auto announcements_status =
-        stub_->ListAnnouncements(&announcements_context, announcements_request, &announcements);
+    const auto announcements_status = co_await async_unary(
+        *channels_.async, announcements,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncListAnnouncements(&announcements_context,
+                                                      announcements_request, cq);
+        });
     if (!announcements_status.ok()) {
       co_return std::unexpected(cms::rpc::from_grpc_status(announcements_status));
     }
@@ -125,7 +137,11 @@ class LiveClassroomClient final : public ClassroomClient {
         !stamped) {
       co_return std::unexpected(stamped.error());
     }
-    const auto status = stub_->ListAssignments(&context, request, &response);
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncListAssignments(&context, request, cq);
+        });
     if (!status.ok()) {
       co_return std::unexpected(cms::rpc::from_grpc_status(status));
     }
@@ -159,7 +175,11 @@ class LiveClassroomClient final : public ClassroomClient {
         !stamped) {
       co_return std::unexpected(stamped.error());
     }
-    const auto status = stub_->ListMembers(&context, request, &response);
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncListMembers(&context, request, cq);
+        });
     if (!status.ok()) {
       co_return std::unexpected(cms::rpc::from_grpc_status(status));
     }
@@ -189,7 +209,11 @@ class LiveClassroomClient final : public ClassroomClient {
         !stamped) {
       co_return std::unexpected(stamped.error());
     }
-    const auto status = stub_->GetGradebook(&context, request, &response);
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncGetGradebook(&context, request, cq);
+        });
     if (!status.ok()) {
       co_return std::unexpected(cms::rpc::from_grpc_status(status));
     }
@@ -232,7 +256,11 @@ class LiveClassroomClient final : public ClassroomClient {
         !stamped) {
       co_return std::unexpected(stamped.error());
     }
-    const auto runs_status = stub_->ListSimilarityRuns(&runs_context, runs_request, &runs);
+    const auto runs_status = co_await async_unary(
+        *channels_.async, runs,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncListSimilarityRuns(&runs_context, runs_request, cq);
+        });
     if (!runs_status.ok()) {
       co_return std::unexpected(cms::rpc::from_grpc_status(runs_status));
     }
@@ -250,7 +278,11 @@ class LiveClassroomClient final : public ClassroomClient {
         !stamped) {
       co_return std::unexpected(stamped.error());
     }
-    const auto run_status = stub_->GetSimilarityRun(&run_context, run_request, &run);
+    const auto run_status = co_await async_unary(
+        *channels_.async, run,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncGetSimilarityRun(&run_context, run_request, cq);
+        });
     if (!run_status.ok()) {
       co_return std::unexpected(cms::rpc::from_grpc_status(run_status));
     }
@@ -293,7 +325,11 @@ class LiveClassroomClient final : public ClassroomClient {
         !stamped) {
       co_return std::unexpected(stamped.error());
     }
-    const auto status = stub_->PostAnnouncement(&context, request, &response);
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return stub_->PrepareAsyncPostAnnouncement(&context, request, cq);
+        });
     if (!status.ok()) {
       co_return std::unexpected(cms::rpc::from_grpc_status(status));
     }

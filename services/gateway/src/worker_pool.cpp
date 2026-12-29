@@ -72,12 +72,17 @@ bool CancelToken::is_cancelled() const {
   return cancelled_;
 }
 
-WorkerPool::WorkerPool(std::size_t workers, std::chrono::milliseconds shutdown_grace)
+WorkerPool::WorkerPool(std::size_t workers, std::chrono::milliseconds shutdown_grace,
+                       std::size_t queue_capacity)
     : state_(std::make_shared<State>()),
       size_(workers),
+      queue_capacity_(queue_capacity),
       shutdown_grace_(shutdown_grace) {
   if (workers == 0 || workers > 256) {
     throw std::invalid_argument("worker pool size must be in [1, 256]");
+  }
+  if (queue_capacity == 0 || queue_capacity > 4096) {
+    throw std::invalid_argument("worker pool queue capacity must be in [1, 4096]");
   }
   state_->running_workers = workers;
   threads_.reserve(workers);
@@ -94,15 +99,24 @@ bool WorkerPool::stopping() const {
   return state_->stopped;
 }
 
-void WorkerPool::submit(std::function<void()> task, std::shared_ptr<CancelToken> token) {
+bool WorkerPool::submit(std::function<void()> task, std::shared_ptr<CancelToken> token) {
   {
     std::lock_guard<std::mutex> lock(state_->mutex);
     if (state_->stopped) {
-      return;
+      return false;
+    }
+    if (state_->queue.size() >= queue_capacity_) {
+      return false;
     }
     state_->queue.push_back(State::Task{std::move(task), std::move(token)});
   }
   state_->cv.notify_one();
+  return true;
+}
+
+std::size_t WorkerPool::queued_tasks() const {
+  std::lock_guard<std::mutex> lock(state_->mutex);
+  return state_->queue.size();
 }
 
 void WorkerPool::stop() {

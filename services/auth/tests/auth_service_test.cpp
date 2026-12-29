@@ -38,7 +38,9 @@
 #include <cms/auth/seal_config.hpp>
 #include <cms/auth/uuid.hpp>
 #include <cms/auth/webauthn_json.hpp>
+#include "outbox_relay.hpp"
 #include <cms/crypto/paseto.hpp>
+#include <cms/db/outbox_store.hpp>
 #include <cms/rpc/assertion.hpp>
 #include <cms/rpc/client.hpp>
 #include <cms/rpc/config.hpp>
@@ -315,6 +317,109 @@ void test_seal_decode() {
       std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(bad.data()), bad.size()),
       "TEST_KEY");
   expect(!rejected.has_value(), "seal decode rejects malformed key");
+
+  const std::filesystem::path key_path =
+      std::filesystem::temp_directory_path() /
+      ("cms-auth-seal-test-" + std::to_string(static_cast<long long>(::getpid())) + ".key");
+  {
+    std::ofstream out{key_path, std::ios::binary};
+    out.write(reinterpret_cast<const char*>(key.data()), static_cast<std::streamsize>(key.size()));
+  }
+  cms::rpc::RuntimeConfig runtime;
+  runtime.seal_master_key_id = "mk-test-1";
+  runtime.seal_master_key_file = "/nonexistent/old_seal_master_key";
+  auto env_lookup = [key_path](std::string_view name) -> std::optional<std::string> {
+    if (name == "CMS_AUTH_SEAL_MASTER_KEY") {
+      return key_path.string();
+    }
+    return std::nullopt;
+  };
+  auto sealer = cms::auth::build_sealer_from_runtime(runtime, env_lookup);
+  expect(sealer.has_value(), "auth seal key loads from CMS_AUTH_SEAL_MASTER_KEY file path");
+  auto missing_env = cms::auth::build_sealer_from_runtime(
+      runtime, [](std::string_view) -> std::optional<std::string> { return std::nullopt; });
+  expect(!missing_env.has_value() &&
+             missing_env.error().message.find("CMS_AUTH_SEAL_MASTER_KEY") != std::string::npos,
+         "missing CMS_AUTH_SEAL_MASTER_KEY fails loudly naming the env var");
+  runtime.seal_master_key_previous_id = "mk-test-0";
+  auto prev_lookup = [key_path](std::string_view name) -> std::optional<std::string> {
+    if (name == "CMS_AUTH_SEAL_MASTER_KEY" || name == "CMS_AUTH_SEAL_MASTER_KEY_PREVIOUS") {
+      return key_path.string();
+    }
+    return std::nullopt;
+  };
+  auto dual = cms::auth::build_sealer_from_runtime(runtime, prev_lookup);
+  expect(dual.has_value(), "auth seal ring loads previous key from CMS_AUTH_SEAL_MASTER_KEY_PREVIOUS");
+  std::error_code ec;
+  std::filesystem::remove(key_path, ec);
+}
+
+void test_outbox_config() {
+  auto lookup = [](std::string_view name) -> std::optional<std::string> {
+    if (name == "CMS_NATS_URL") {
+      return "tls://nats:4222";
+    }
+    if (name == "CMS_MTLS_CA_FILE") {
+      return "/tls/ca.crt";
+    }
+    if (name == "CMS_MTLS_CERT_FILE") {
+      return "/tls/tls.crt";
+    }
+    if (name == "CMS_MTLS_KEY_FILE") {
+      return "/tls/tls.key";
+    }
+    return std::nullopt;
+  };
+  auto loaded = cms::auth::load_outbox_relay_config(lookup);
+  expect(loaded.has_value() && loaded->nats.host == "nats" && loaded->nats.port == 4222 &&
+             loaded->nats.tls_enabled && loaded->nats.tls_ca_file == "/tls/ca.crt" &&
+             loaded->nats.tls_server_name == "nats" &&
+             loaded->nats.client_name == "cms-auth-outbox",
+         "auth outbox relay loads NATS TLS config with CMS_MTLS_* fallback");
+  auto missing = cms::auth::load_outbox_relay_config(
+      [](std::string_view) -> std::optional<std::string> { return std::nullopt; });
+  expect(!missing.has_value() &&
+             missing.error().message.find("CMS_NATS_URL") != std::string::npos,
+         "auth outbox relay names missing CMS_NATS_URL");
+
+  const std::filesystem::path pass_path =
+      std::filesystem::temp_directory_path() /
+      ("cms-auth-valkey-pass-" + std::to_string(static_cast<long long>(::getpid())));
+  {
+    std::ofstream out{pass_path, std::ios::binary};
+    out << "valkey-secret\n";
+  }
+  auto valkey_lookup = [pass_path](std::string_view name) -> std::optional<std::string> {
+    if (name == "CMS_VALKEY_URL") {
+      return "rediss://valkey:6379";
+    }
+    if (name == "CMS_VALKEY_PASSWORD_FILE") {
+      return pass_path.string();
+    }
+    if (name == "CMS_VALKEY_CA_FILE") {
+      return "/valkey/ca.crt";
+    }
+    if (name == "CMS_VALKEY_CERT_FILE") {
+      return "/valkey/tls.crt";
+    }
+    if (name == "CMS_VALKEY_KEY_FILE") {
+      return "/valkey/tls.key";
+    }
+    if (name == "CMS_VALKEY_SERVER_NAME") {
+      return "valkey";
+    }
+    return std::nullopt;
+  };
+  auto rate = cms::auth::load_auth_rate_limit_config(valkey_lookup);
+  expect(rate.has_value() && rate->valkey.host == "valkey" && rate->valkey.port == 6379 &&
+             rate->valkey.tls_enabled && rate->valkey.tls_ca_file == "/valkey/ca.crt" &&
+             rate->valkey.tls_cert_file == "/valkey/tls.crt" &&
+             rate->valkey.tls_key_file == "/valkey/tls.key" &&
+             rate->valkey.tls_server_name == "valkey" &&
+             rate->valkey.password_env_name == "CMS_AUTH_VALKEY_PASSWORD",
+         "auth rate limit config loads CMS_VALKEY_* TLS settings and password file");
+  std::error_code pass_ec;
+  std::filesystem::remove(pass_path, pass_ec);
 }
 
 auto run_command(const std::string& command) -> bool { return std::system(command.c_str()) == 0; }
@@ -571,6 +676,7 @@ int main() {
   test_json_and_webauthn_parse();
   test_attestation_format_policy();
   test_seal_decode();
+  test_outbox_config();
   test_oidc_id_token_verify();
   const char* dsn = std::getenv("CMS_AUTH_SERVICE_DSN");
   if (dsn == nullptr || std::string_view(dsn).empty()) {

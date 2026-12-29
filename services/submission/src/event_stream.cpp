@@ -12,7 +12,6 @@
 #include <utility>
 #include <vector>
 
-#include <cms/submission/nats_wire.hpp>
 
 namespace cms::submission {
 namespace {
@@ -35,6 +34,41 @@ auto event_kind_token(cms::judge::wire::JudgeEventKind kind) noexcept -> std::st
       return {};
   }
   return {};
+}
+
+void append_json_string(std::string& out, std::string_view text) {
+  out.push_back('"');
+  for (const char ch : text) {
+    switch (ch) {
+      case '"':
+        out += "\\\"";
+        break;
+      case '\\':
+        out += "\\\\";
+        break;
+      case '\n':
+        out += "\\n";
+        break;
+      case '\r':
+        out += "\\r";
+        break;
+      case '\t':
+        out += "\\t";
+        break;
+      default:
+        if (static_cast<unsigned char>(ch) < 0x20U) {
+          constexpr std::string_view HEX = "0123456789abcdef";
+          const auto value = static_cast<unsigned>(static_cast<unsigned char>(ch));
+          out += "\\u00";
+          out.push_back(HEX[(value >> 4U) & 0x0FU]);
+          out.push_back(HEX[value & 0x0FU]);
+        } else {
+          out.push_back(ch);
+        }
+        break;
+    }
+  }
+  out.push_back('"');
 }
 
 auto append_double(std::string& out, double value) {

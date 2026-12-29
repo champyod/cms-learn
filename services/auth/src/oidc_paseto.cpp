@@ -127,6 +127,85 @@ auto parse_int64_field(std::string_view text) -> Result<std::int64_t> {
   return value;
 }
 
+struct LiveAssertionBinding {
+  std::int64_t step_up_exp{0};
+  std::string auth_method;
+};
+
+auto validate_session_binding(db::PgTransaction& tx, std::string_view session_id,
+                              std::string_view subject_id) -> Result<LiveAssertionBinding> {
+  if (!is_valid_uuid_text(session_id)) {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "invalid session_id UUID for assertion mint"));
+  }
+  constexpr std::string_view sql =
+      "SELECT s.principal_id::text,"
+      "       COALESCE(EXTRACT(EPOCH FROM s.step_up_expires_at)::bigint, 0)::text,"
+      "       EXTRACT(EPOCH FROM now())::bigint::text, p.status"
+      " FROM browser_sessions s JOIN principals p ON p.id = s.principal_id"
+      " WHERE s.id = $1::uuid AND s.revoked_at IS NULL AND s.expires_at > now()"
+      "   AND (s.rotated_at IS NULL OR (s.grace_until IS NOT NULL AND now() <= s.grace_until))";
+  const std::array<db::PgParam, 1> params{db::PgParam::text(session_id)};
+  auto res = tx.exec_params(sql, params);
+  if (!res) {
+    return std::unexpected(res.error());
+  }
+  if (res->row_count() != 1) {
+    return std::unexpected(
+        Error::make(ErrorCode::permission_denied, "live session not found for assertion mint"));
+  }
+  if (res->text(0, 0) != subject_id) {
+    return std::unexpected(Error::make(
+        ErrorCode::permission_denied, "live session belongs to another principal"));
+  }
+  if (res->text(0, 3) != "active") {
+    return std::unexpected(
+        Error::make(ErrorCode::permission_denied, "session principal is not active"));
+  }
+  auto step_up = parse_int64_field(res->text(0, 1));
+  auto now = parse_int64_field(res->text(0, 2));
+  if (!step_up || !now) {
+    return std::unexpected(step_up.error());
+  }
+  LiveAssertionBinding binding;
+  binding.step_up_exp = *step_up > *now ? *step_up : 0;
+  binding.auth_method = "session:" + std::string(session_id);
+  return binding;
+}
+
+auto validate_credential_binding(db::PgTransaction& tx, std::string_view credential_id,
+                                 std::string_view subject_id) -> Result<LiveAssertionBinding> {
+  if (!is_valid_uuid_text(credential_id)) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                       "invalid credential_id UUID for assertion mint"));
+  }
+  constexpr std::string_view sql =
+      "SELECT t.principal_id::text, p.status"
+      " FROM personal_access_tokens t JOIN principals p ON p.id = t.principal_id"
+      " WHERE t.id = $1::uuid AND t.revoked_at IS NULL AND t.expires_at > now()";
+  const std::array<db::PgParam, 1> params{db::PgParam::text(credential_id)};
+  auto res = tx.exec_params(sql, params);
+  if (!res) {
+    return std::unexpected(res.error());
+  }
+  if (res->row_count() != 1) {
+    return std::unexpected(Error::make(ErrorCode::permission_denied,
+                                       "live credential not found for assertion mint"));
+  }
+  if (res->text(0, 0) != subject_id) {
+    return std::unexpected(Error::make(
+        ErrorCode::permission_denied, "live credential belongs to another principal"));
+  }
+  if (res->text(0, 1) != "active") {
+    return std::unexpected(
+        Error::make(ErrorCode::permission_denied, "credential principal is not active"));
+  }
+  LiveAssertionBinding binding;
+  binding.step_up_exp = 0;
+  binding.auth_method = "credential:" + std::string(credential_id);
+  return binding;
+}
+
 auto extract_email_domain(std::string_view email) -> std::optional<std::string> {
   const auto at_pos = email.find('@');
   if (at_pos == std::string_view::npos || at_pos == 0 || at_pos + 1 >= email.size()) {
@@ -438,6 +517,8 @@ auto mint_service_assertion(const crypto::Ed25519Keypair& keypair, std::string_v
   claims.jti = *jti;
   claims.peer_san = input.caller_peer_san;
   claims.kid = std::string(kid);
+  claims.step_up_exp = input.step_up_exp;
+  claims.auth_method = input.auth_method;
 
   auto token = crypto::mint_assertion(keypair, claims);
   if (!token) {
@@ -462,6 +543,43 @@ auto mint_service_assertion_from_db(db::PgTransaction& tx, const crypto::Envelop
   }
   MintServiceAssertionInput scoped = input;
   scoped.target_service = *target;
+  const bool is_human = scoped.actor_kind == authz::ActorKind::learner ||
+                        scoped.actor_kind == authz::ActorKind::admin ||
+                        scoped.actor_kind == authz::ActorKind::teacher;
+  if (is_human) {
+    if (!scoped.session_id.empty() && !scoped.credential_id.empty()) {
+      return std::unexpected(Error::make(
+          ErrorCode::invalid_argument, "assertion mint accepts only one of session_id or credential_id"));
+    }
+    if (!scoped.session_id.empty()) {
+      auto binding = validate_session_binding(tx, scoped.session_id, scoped.subject_id);
+      if (!binding) {
+        return std::unexpected(binding.error());
+      }
+      scoped.step_up_exp = binding->step_up_exp;
+      scoped.auth_method = std::move(binding->auth_method);
+    } else if (!scoped.credential_id.empty()) {
+      auto binding = validate_credential_binding(tx, scoped.credential_id, scoped.subject_id);
+      if (!binding) {
+        return std::unexpected(binding.error());
+      }
+      scoped.step_up_exp = binding->step_up_exp;
+      scoped.auth_method = std::move(binding->auth_method);
+    } else if (scoped.auth_method.empty()) {
+      return std::unexpected(Error::make(
+          ErrorCode::permission_denied,
+          "human subject assertion mint requires a live session_id or credential_id"));
+    } else if (!scoped.auth_method.starts_with("credential:") &&
+               !scoped.auth_method.starts_with("session:")) {
+      return std::unexpected(Error::make(
+          ErrorCode::invalid_argument, "human assertion auth_method must carry its binding"));
+    }
+  } else {
+    if (scoped.auth_method.empty()) {
+      scoped.auth_method = "service";
+    }
+    scoped.step_up_exp = 0;
+  }
   auto signing_key = load_active_signing_key(tx, sealer);
   if (!signing_key) {
     return std::unexpected(signing_key.error());

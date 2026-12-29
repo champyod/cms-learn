@@ -25,12 +25,16 @@
 #include <sodium.h>
 
 #include <cms/authz/policy.hpp>
+#include <cms/bus/nats_bus.hpp>
 #include <cms/crypto/paseto.hpp>
 #include <cms/gateway/judge_bridge.hpp>
+#include <cms/gateway/task_cache.hpp>
 #include <cms/gateway/live.hpp>
 #include <cms/gateway/routes.hpp>
 #include <cms/gateway/sse.hpp>
 #include <cms/gateway/worker_pool.hpp>
+
+#include "live_common.hpp"
 #include <cms/rpc/assertion.hpp>
 #include <cms/rpc/server.hpp>
 #include <cms/rpc/status.hpp>
@@ -38,6 +42,7 @@
 #include <cms/v1/bank.grpc.pb.h>
 #include <cms/v1/classroom.grpc.pb.h>
 #include <cms/v1/control.grpc.pb.h>
+#include <cms/v1/control.pb.h>
 #include <cms/v1/judge.grpc.pb.h>
 #include <cms/v1/submission.grpc.pb.h>
 
@@ -598,6 +603,10 @@ class StubBankService final : public cms::v1::BankService::Service {
     if (!call) {
       return cms::rpc::to_grpc_status(call.error());
     }
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      ++get_task_calls_;
+    }
     const auto budget_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                                context->deadline() - std::chrono::system_clock::now())
                                .count();
@@ -635,6 +644,32 @@ class StubBankService final : public cms::v1::BankService::Service {
     return grpc::Status::OK;
   }
 
+  grpc::Status PreviewStatement(grpc::ServerContext*,
+                                const cms::v1::PreviewStatementRequest* request,
+                                cms::v1::PreviewStatementResponse* response) override {
+    auto call = cms::rpc::require_current_call();
+    if (!call) {
+      return cms::rpc::to_grpc_status(call.error());
+    }
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      last_preview_source_ = request->markdown_source();
+      last_preview_locale_tag_ = request->locale_tag();
+    }
+    response->set_sanitized_html(
+        "<p>Preview</p><math display=\"block\"><mi>x</mi></math>");
+    response->add_warnings("warning one");
+    return grpc::Status::OK;
+  }
+
+  int get_task_calls() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return get_task_calls_;
+  }
+  std::string last_preview_locale_tag() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return last_preview_locale_tag_;
+  }
   std::string last_subject() {
     std::lock_guard<std::mutex> lock(mutex_);
     return last_subject_;
@@ -672,6 +707,9 @@ class StubBankService final : public cms::v1::BankService::Service {
   std::string last_search_;
   int last_page_size_{0};
   std::int64_t last_deadline_budget_ms_{0};
+  int get_task_calls_{0};
+  std::string last_preview_source_;
+  std::string last_preview_locale_tag_;
 };
 
 class StubClassroomService final : public cms::v1::ClassroomService::Service {
@@ -912,6 +950,7 @@ class StubSubmissionService final : public cms::v1::SubmissionService::Service {
     test_two->set_verdict(cms::v1::VERDICT_OK);
     test_two->set_time_ms(15);
     test_two->set_memory_kb(2048);
+    response->set_last_seq(2);
     return grpc::Status::OK;
   }
 
@@ -1148,6 +1187,155 @@ RunningService start_service(const CertFixtures& certs, const std::string& name,
   return out;
 }
 
+class FakeConsumerTransport final : public cms::bus::ConsumerTransport {
+ public:
+  cms::Result<void> ensure_consumer(const cms::bus::PullConsumerOptions& options) override {
+    std::lock_guard<std::mutex> lock(mutex_);
+    last_options_ = options;
+    ++ensure_calls_;
+    return {};
+  }
+
+  cms::Result<std::vector<cms::bus::NatsMessage>> pull_batch(
+      const cms::bus::PullConsumerOptions&) override {
+    std::vector<cms::bus::NatsMessage> batch;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      batch.swap(queue_);
+    }
+    if (batch.empty()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return batch;
+  }
+
+  cms::Result<void> ack(std::string_view reply_subject) override {
+    std::lock_guard<std::mutex> lock(mutex_);
+    acks_.emplace_back(reply_subject);
+    return {};
+  }
+  cms::Result<void> nak(std::string_view, std::chrono::milliseconds) override { return {}; }
+  cms::Result<void> in_progress(std::string_view) override { return {}; }
+  cms::Result<void> term(std::string_view) override { return {}; }
+
+  void enqueue_judge(const std::string& topic, const std::string& submission_id,
+                     const std::string& run_id, std::int64_t seq,
+                     cms::v1::JudgeEventKind kind, std::int32_t ordinal,
+                     cms::v1::Verdict verdict, const std::string& message = {}) {
+    cms::v1::JudgeEvent event;
+    event.set_job_id(run_id);
+    event.set_submission_id(submission_id);
+    event.set_run_id(run_id);
+    event.set_event_seq(seq);
+    event.set_event_kind(kind);
+    event.set_test_ordinal(ordinal);
+    event.set_verdict(verdict);
+    event.set_time_ms(12);
+    event.set_memory_kb(1024);
+    event.set_message(message);
+    event.set_total_score(100.0);
+    event.set_max_score(100.0);
+    std::string payload;
+    static_cast<void>(event.SerializeToString(&payload));
+    cms::bus::NatsMessage msg;
+    msg.subject = topic;
+    msg.reply_subject = "$JS.ACK.test";
+    msg.payload.assign(payload.begin(), payload.end());
+    std::lock_guard<std::mutex> lock(mutex_);
+    queue_.push_back(std::move(msg));
+  }
+
+  void enqueue_invalidation(const std::string& ns,
+                            const std::vector<std::string>& keys) {
+    cms::v1::CacheInvalidateEvent event;
+    event.set_namespace_(ns);
+    for (const std::string& key : keys) {
+      event.add_keys(key);
+    }
+    std::string payload;
+    static_cast<void>(event.SerializeToString(&payload));
+    cms::bus::NatsMessage msg;
+    msg.subject = "cms.control.cache.invalidate";
+    msg.reply_subject = "$JS.ACK.control";
+    msg.payload.assign(payload.begin(), payload.end());
+    std::lock_guard<std::mutex> lock(mutex_);
+    queue_.push_back(std::move(msg));
+  }
+
+  cms::bus::PullConsumerOptions last_options() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return last_options_;
+  }
+  int ensure_calls() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return ensure_calls_;
+  }
+  std::size_t ack_count() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return acks_.size();
+  }
+
+ private:
+  std::mutex mutex_;
+  std::vector<cms::bus::NatsMessage> queue_;
+  std::vector<std::string> acks_;
+  cms::bus::PullConsumerOptions last_options_;
+  int ensure_calls_{0};
+};
+
+std::shared_ptr<cms::gateway::TaskMetadataCache> make_memory_task_cache() {
+  struct Store {
+    std::mutex mutex;
+    std::map<std::string, std::string> entries;
+  };
+  auto store = std::make_shared<Store>();
+  return std::make_shared<cms::gateway::TaskMetadataCache>(
+      cms::gateway::TaskMetadataCache::Store{
+          .get = [store](std::string_view ns, std::string_view key) {
+            static_cast<void>(ns);
+            std::lock_guard<std::mutex> lock(store->mutex);
+            const auto found = store->entries.find(std::string(key));
+            if (found == store->entries.end()) {
+              return cms::Result<std::optional<std::string>>{std::nullopt};
+            }
+            return cms::Result<std::optional<std::string>>{found->second};
+          },
+          .put = [store](std::string_view ns, std::string_view key, std::string_view value,
+                         std::chrono::seconds ttl) {
+            static_cast<void>(ns);
+            static_cast<void>(ttl);
+            std::lock_guard<std::mutex> lock(store->mutex);
+            store->entries[std::string(key)] = std::string(value);
+            return cms::Result<void>{};
+          },
+          .invalidate = [store](std::string_view ns, std::string_view key) {
+            static_cast<void>(ns);
+            std::lock_guard<std::mutex> lock(store->mutex);
+            return cms::Result<bool>{store->entries.erase(std::string(key)) > 0};
+          },
+          .invalidate_namespace = [store](std::string_view ns) {
+            static_cast<void>(ns);
+            std::lock_guard<std::mutex> lock(store->mutex);
+            const std::size_t removed = store->entries.size();
+            store->entries.clear();
+            return cms::Result<std::size_t>{removed};
+          },
+      });
+}
+
+template <class Predicate>
+bool wait_until(Predicate predicate, int milliseconds) {
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
+  while (std::chrono::steady_clock::now() < deadline) {
+    if (predicate()) {
+      return true;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  return predicate();
+}
+
 struct Fixture {
   CertFixtures certs;
   std::shared_ptr<MintState> mint = std::make_shared<MintState>();
@@ -1162,6 +1350,10 @@ struct Fixture {
   RunningService classroom_srv;
   RunningService submission_srv;
   RunningService control_srv;
+  std::shared_ptr<FakeConsumerTransport> judge_transport = std::make_shared<FakeConsumerTransport>();
+  std::shared_ptr<FakeConsumerTransport> control_transport =
+      std::make_shared<FakeConsumerTransport>();
+  std::shared_ptr<cms::gateway::TaskMetadataCache> task_cache = make_memory_task_cache();
   std::unique_ptr<cms::gateway::LiveBackend> backend;
 
   bool start() {
@@ -1199,6 +1391,10 @@ struct Fixture {
     config.mtls_ca_file = (certs.dir / "ca.crt").string();
     config.identity = "cms-gateway";
     config.assertion_issuer = "cms-auth";
+    config.instance = "test";
+    config.judge_transport = judge_transport;
+    config.control_transport = control_transport;
+    config.task_cache = task_cache;
     auto created = cms::gateway::make_live_backend(config);
     if (!created) {
       std::cerr << "make_live_backend failed: " << created.error().message << '\n';
@@ -1291,8 +1487,13 @@ void test_auth(Fixture& fixture) {
     CHECK(session->display_name == "Test Learner");
     CHECK(session->kind == ActorKind::learner);
     CHECK(session->stable_session_id == "sid-1");
+    CHECK(session->session_id == "sid-1");
     CHECK(session->csrf_token.empty());
     CHECK(session->capabilities.size() == 2);
+    const auto subject = cms::gateway::live_detail::subject_for(*session);
+    CHECK(subject.sub == session->principal_id);
+    CHECK(subject.session_id == "sid-1");
+    CHECK(subject.credential_id.empty());
   }
   if (auto claims = fixture.auth.last_claims(); claims.has_value()) {
     CHECK(claims->aud == "auth");
@@ -1377,8 +1578,14 @@ void test_auth(Fixture& fixture) {
     CHECK(api->locale == "th");
     CHECK(api->kind == ActorKind::learner);
     CHECK(api->stable_session_id == "api:tok-1");
+    CHECK(api->credential_id == "tok-1");
+    CHECK(api->session_id.empty());
     CHECK(api->capabilities.size() == 2);
     CHECK(!api->has_step_up);
+    const auto subject = cms::gateway::live_detail::subject_for(*api);
+    CHECK(subject.sub == api->principal_id);
+    CHECK(subject.session_id.empty());
+    CHECK(subject.credential_id == "tok-1");
   }
   auto api_bad = auth.verify_api_token("wrong").sync_wait();
   CHECK(!api_bad.has_value() && api_bad.error().code == cms::ErrorCode::permission_denied);
@@ -1426,6 +1633,17 @@ void test_bank(Fixture& fixture) {
   }
   auto missing = services.bank->get_task(actor, "missing", "en").sync_wait();
   CHECK(!missing.has_value() && missing.error().code == cms::ErrorCode::not_found);
+
+  auto detail_thai = services.bank->get_task(actor, "two-sum", "th-TH").sync_wait();
+  CHECK(detail_thai.has_value() && detail_thai->title == "Two Sum TH" &&
+        detail_thai->locale == "th");
+  auto preview = services.bank->preview_statement(actor, "x^2", "th").sync_wait();
+  CHECK(preview.has_value());
+  if (preview) {
+    CHECK(preview->html.find("<math display=\"block\">") != std::string::npos);
+    CHECK(preview->warnings.size() == 1 && preview->warnings[0] == "warning one");
+  }
+  CHECK(fixture.bank.last_preview_locale_tag() == "th");
 }
 
 void test_deadline_budget(Fixture& fixture) {
@@ -1508,9 +1726,11 @@ void test_classroom(Fixture& fixture) {
 void test_submission(Fixture& fixture) {
   auto services = fixture.backend->services();
   const SessionActor actor = learner_actor();
+  const int bank_calls_before = fixture.bank.get_task_calls();
   auto accepted =
       services.submission->create_submission(actor, "two-sum", "cpp", "int main(){}", "idem-sub")
           .sync_wait();
+  CHECK(fixture.bank.get_task_calls() == bank_calls_before);
   CHECK(accepted.has_value());
   if (accepted) {
     CHECK(accepted->submission_id == "sub-42");
@@ -1558,6 +1778,7 @@ void test_submission(Fixture& fixture) {
     CHECK(status->verdict == "ok");
     CHECK(status->score == 100 && status->max_score == 100);
     CHECK(status->stream_topic == "cms.judge.events.submission.run-42");
+    CHECK(status->last_seq == 2);
     CHECK(status->tests.size() == 2);
     CHECK(status->tests[0].index == 1 && status->tests[0].verdict == "ok");
   }
@@ -1596,17 +1817,35 @@ bool wait_for_frames(RecordingSink& sink, std::size_t count, int milliseconds) {
 }
 
 void test_judge_stream_bridge(Fixture& fixture) {
-  cms::gateway::JudgeStreamHub hub;
   auto source = fixture.backend->judge_source();
+  CHECK(wait_until([&]() { return fixture.judge_transport->ensure_calls() >= 1; }, 3000));
+  const auto options = fixture.judge_transport->last_options();
+  CHECK(options.stream == "CMS_JUDGE_EVENTS");
+  CHECK(options.durable == "judge-events-gateway-test");
+  CHECK(options.filter_subject == "cms.judge.events.submission.>");
+  CHECK(options.deliver_policy == "new");
+
+  cms::gateway::JudgeStreamHub hub;
   cms::gateway::JudgeEventBridge bridge(hub, source);
-  auto sink = std::make_shared<RecordingSink>();
+  auto student_sink = std::make_shared<RecordingSink>();
+  auto teacher_sink = std::make_shared<RecordingSink>();
   const std::string topic = "cms.judge.events.submission.run-42";
-  auto subscribed = hub.subscribe("session-key", topic, sink, 0);
-  CHECK(subscribed.has_value());
-  bridge.watch(topic, "sub-42", learner_actor());
-  CHECK(wait_for_frames(*sink, 3, 3000));
-  const auto frames = sink->snapshot();
-  CHECK(frames.size() >= 3);
+  auto student_stream = hub.subscribe("student-session", topic, student_sink, 0, 0);
+  auto teacher_stream = hub.subscribe("teacher-session", topic, teacher_sink, 0, 1);
+  CHECK(student_stream.has_value() && teacher_stream.has_value());
+  bridge.watch(topic, "sub-42", learner_actor(), 0);
+  fixture.judge_transport->enqueue_judge(topic, "sub-42", "run-42", 1,
+                                         cms::v1::JUDGE_EVENT_KIND_COMPILING, 0,
+                                         cms::v1::VERDICT_UNSPECIFIED);
+  fixture.judge_transport->enqueue_judge(topic, "sub-42", "run-42", 2,
+                                         cms::v1::JUDGE_EVENT_KIND_TEST_FINISHED, 1,
+                                         cms::v1::VERDICT_OK);
+  fixture.judge_transport->enqueue_judge(topic, "sub-42", "run-42", 3,
+                                         cms::v1::JUDGE_EVENT_KIND_RUN_FINISHED, 0,
+                                         cms::v1::VERDICT_OK);
+  CHECK(wait_for_frames(*student_sink, 3, 3000));
+  CHECK(wait_for_frames(*teacher_sink, 2, 3000));
+  const auto frames = student_sink->snapshot();
   if (frames.size() >= 3) {
     CHECK(frames[0].find("event: compiling") != std::string::npos);
     CHECK(frames[1].find("event: test") != std::string::npos);
@@ -1615,26 +1854,46 @@ void test_judge_stream_bridge(Fixture& fixture) {
     CHECK(frames[2].find("event: run") != std::string::npos);
     CHECK(frames[2].find("\"run_state\":\"finished\"") != std::string::npos);
   }
-  CHECK(fixture.submission.last_stream_submission() == "sub-42");
-  CHECK(fixture.submission.last_stream_run() == "run-42");
-  CHECK(fixture.submission.last_stream_after() == 0);
-  hub.unsubscribe(*subscribed);
+  const auto teacher_frames = teacher_sink->snapshot();
+  CHECK(teacher_frames.size() == 2 &&
+        teacher_frames[0].find("id: run-42:2") != std::string::npos &&
+        teacher_frames[1].find("id: run-42:3") != std::string::npos);
+  CHECK(wait_until([&]() { return fixture.judge_transport->ack_count() >= 3; }, 2000));
+
+  auto rejoin_sink = std::make_shared<RecordingSink>();
+  auto rejoin_stream = hub.subscribe("rejoin-session", topic, rejoin_sink, 0, 1);
+  CHECK(rejoin_stream.has_value());
+  bridge.watch(topic, "sub-42", learner_actor(), 1);
+  CHECK(wait_for_frames(*rejoin_sink, 2, 2000));
+  const auto rejoin_frames = rejoin_sink->snapshot();
+  if (rejoin_frames.size() >= 2) {
+    CHECK(rejoin_frames[0].find("id: run-42:2") != std::string::npos);
+    CHECK(rejoin_frames[1].find("id: run-42:3") != std::string::npos);
+  }
+  hub.unsubscribe(*student_stream);
+  hub.unsubscribe(*teacher_stream);
+  hub.unsubscribe(*rejoin_stream);
   bridge.tick();
   CHECK(hub.active_streams() == 0);
-  auto resumed_sink = std::make_shared<RecordingSink>();
-  auto resumed = hub.subscribe("session-key", topic, resumed_sink, 0);
-  CHECK(resumed.has_value());
-  bridge.watch(topic, "sub-42", learner_actor(), 1);
-  CHECK(wait_for_frames(*resumed_sink, 2, 3000));
-  const auto resumed_frames = resumed_sink->snapshot();
-  CHECK(resumed_frames.size() >= 2);
-  if (resumed_frames.size() >= 2) {
-    CHECK(resumed_frames[0].find("id: run-42:2") != std::string::npos);
-    CHECK(resumed_frames[1].find("id: run-42:3") != std::string::npos);
-  }
-  CHECK(fixture.submission.last_stream_after() == 1);
-  hub.unsubscribe(*resumed);
-  bridge.tick();
+}
+
+void test_control_invalidation(Fixture& fixture) {
+  auto services = fixture.backend->services();
+  const SessionActor actor = learner_actor();
+  CHECK(wait_until([&]() { return fixture.control_transport->ensure_calls() >= 1; }, 3000));
+  const auto options = fixture.control_transport->last_options();
+  CHECK(options.stream == "CMS_CONTROL_EVENTS");
+  CHECK(options.durable == "service-config-watcher-gateway-test");
+  CHECK(options.filter_subject == "cms.control.cache.invalidate");
+  CHECK(fixture.task_cache->find("two-sum").has_value());
+  fixture.control_transport->enqueue_invalidation("bank.task", {"two-sum"});
+  CHECK(wait_until([&]() { return !fixture.task_cache->find("two-sum").has_value(); }, 3000));
+  const int before = fixture.bank.get_task_calls();
+  auto accepted =
+      services.submission->create_submission(actor, "two-sum", "cpp", "int main(){}", "after-inv")
+          .sync_wait();
+  CHECK(accepted.has_value());
+  CHECK(fixture.bank.get_task_calls() == before + 1);
 }
 
 void test_stream_teardown(Fixture& fixture) {
@@ -1646,6 +1905,9 @@ void test_stream_teardown(Fixture& fixture) {
   auto subscribed = hub.subscribe("session-key", topic, sink, 0);
   CHECK(subscribed.has_value());
   bridge.watch(topic, "sub-slow", learner_actor(), 0);
+  fixture.judge_transport->enqueue_judge(topic, "sub-slow", "run-slow", 1,
+                                         cms::v1::JUDGE_EVENT_KIND_TEST_FINISHED, 1,
+                                         cms::v1::VERDICT_OK);
   CHECK(wait_for_frames(*sink, 1, 3000));
   hub.unsubscribe(*subscribed);
   const auto started = std::chrono::steady_clock::now();
@@ -1654,17 +1916,8 @@ void test_stream_teardown(Fixture& fixture) {
                            std::chrono::steady_clock::now() - started)
                            .count();
   CHECK(elapsed < 200);
-  bool cancelled = false;
-  for (int attempt = 0; attempt < 100 && !cancelled; ++attempt) {
-    cancelled = fixture.submission.slow_cancels() >= 1;
-    if (!cancelled) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    }
-  }
-  CHECK(cancelled);
-  const auto before = fixture.submission.stream_calls();
   bridge.tick();
-  CHECK(fixture.submission.stream_calls() == before);
+  CHECK(hub.active_streams() == 0);
 }
 
 void test_teacher_kind(Fixture& fixture) {
@@ -1677,7 +1930,11 @@ void test_teacher_kind(Fixture& fixture) {
     CHECK(session->kind == ActorKind::teacher);
     CHECK(session->principal_id == "01950000-0000-7000-8000-000000000003");
     CHECK(session->stable_session_id == "sid-teacher");
+    CHECK(session->session_id == "sid-teacher");
     CHECK(session->capabilities.size() == 7);
+    const auto subject = cms::gateway::live_detail::subject_for(*session);
+    CHECK(subject.session_id == "sid-teacher");
+    CHECK(subject.credential_id.empty());
     auto classrooms = services.classroom->list_classrooms(*session).sync_wait();
     CHECK(classrooms.has_value());
     const auto claims = fixture.classroom.last_claims();
@@ -1708,14 +1965,14 @@ void test_worker_cancel(Fixture& fixture) {
   std::atomic<bool> finished{false};
   std::atomic<bool> had_value{false};
   cms::gateway::WorkerPool pool(1, std::chrono::milliseconds(400));
-  pool.submit(
+  CHECK(pool.submit(
       [&]() {
         started.store(true);
         auto result = services.bank->get_task(actor, "slow", "en").sync_wait();
         had_value.store(result.has_value());
         finished.store(true);
       },
-      token);
+      token));
   for (int attempt = 0; attempt < 100 && !started.load(); ++attempt) {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
@@ -1812,6 +2069,7 @@ int main() {
   test_submission(fixture);
   test_judge_stream_bridge(fixture);
   test_stream_teardown(fixture);
+  test_control_invalidation(fixture);
   test_teacher_kind(fixture);
   test_admin(fixture);
   test_worker_cancel(fixture);

@@ -14,7 +14,12 @@ constexpr std::string_view USAGE =
     "Usage: cmsctl [global flags] <command>\n"
     "\n"
     "Global flags:\n"
-    "  --socket <path>       Admin Unix socket (default: /run/cmslearn/admin.sock)\n"
+    "  --endpoint <host:port> Admin mTLS endpoint (default: 127.0.0.1:8444)\n"
+    "  --cert <path>         Operator client certificate (overrides CMSCTL_MTLS_CERT_FILE)\n"
+    "  --key <path>          Operator client key (overrides CMSCTL_MTLS_KEY_FILE)\n"
+    "  --ca <path>           step-ca bundle (overrides CMSCTL_MTLS_CA_FILE)\n"
+    "  --server-san <san>    Expected control server SAN (default: cms-control)\n"
+    "  --socket <path>       Legacy admin Unix socket (default: /run/cmslearn/admin.sock)\n"
     "  --json                Emit raw JSON response\n"
     "  --request-id <id>     Propagate correlation request ID\n"
     "  --traceparent <tp>    Propagate W3C traceparent header\n"
@@ -129,6 +134,51 @@ auto parse_cli_args(std::span<const std::string_view> args) -> Result<ParsedComm
         return std::unexpected(val.error());
       }
       cmd.socket_path = std::string{*val};
+      ++i;
+      continue;
+    }
+    if (tok == "--endpoint") {
+      auto val = next_value(args, i, tok);
+      if (!val.has_value()) {
+        return std::unexpected(val.error());
+      }
+      cmd.admin_endpoint = std::string{*val};
+      ++i;
+      continue;
+    }
+    if (tok == "--cert") {
+      auto val = next_value(args, i, tok);
+      if (!val.has_value()) {
+        return std::unexpected(val.error());
+      }
+      cmd.cert_file = std::string{*val};
+      ++i;
+      continue;
+    }
+    if (tok == "--key") {
+      auto val = next_value(args, i, tok);
+      if (!val.has_value()) {
+        return std::unexpected(val.error());
+      }
+      cmd.key_file = std::string{*val};
+      ++i;
+      continue;
+    }
+    if (tok == "--ca") {
+      auto val = next_value(args, i, tok);
+      if (!val.has_value()) {
+        return std::unexpected(val.error());
+      }
+      cmd.ca_file = std::string{*val};
+      ++i;
+      continue;
+    }
+    if (tok == "--server-san") {
+      auto val = next_value(args, i, tok);
+      if (!val.has_value()) {
+        return std::unexpected(val.error());
+      }
+      cmd.server_san = std::string{*val};
       ++i;
       continue;
     }

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <span>
 #include <string>
@@ -14,6 +15,7 @@
 #include <sodium.h>
 
 #include <cms/db/pg_pool.hpp>
+#include <cms/bus/nats_bus.hpp>
 #include <cms/rpc/assertion.hpp>
 #include <cms/rpc/client.hpp>
 #include <cms/rpc/config.hpp>
@@ -22,8 +24,9 @@
 #include <cms/rpc/server.hpp>
 #include <cms/rpc/status.hpp>
 #include <cms/submission/event_stream.hpp>
+#include <cms/submission/domain_events.hpp>
 #include <cms/submission/judge_stream.hpp>
-#include <cms/submission/nats_transport.hpp>
+#include <cms/submission/nats_config.hpp>
 #include <cms/submission/outbox_relay.hpp>
 #include <cms/submission/s3_source_store.hpp>
 #include <cms/submission/service.hpp>
@@ -40,6 +43,7 @@ constexpr int SHUTDOWN_GRACE_MS = 3000;
 constexpr int IDEMPOTENCY_PRUNE_INTERVAL_SECONDS = 3600;
 constexpr std::string_view SUBMISSION_SERVICE_NAME = "submission";
 constexpr std::string_view SUBMISSION_SERVICE_IDENTITY = "cms-submission";
+constexpr std::string_view DEFAULT_INSTANCE = "default";
 
 volatile std::sig_atomic_t g_signal_stop = 0;
 
@@ -118,7 +122,7 @@ auto make_service_channel(const cms::rpc::RuntimeConfig& config, std::string_vie
 struct PartitionedResources {
   std::shared_ptr<cms::db::PgPool> pool;
   std::unique_ptr<cms::submission::S3SourceObjectStore> source_store;
-  std::unique_ptr<cms::submission::NatsBusPublisher> publisher;
+  std::unique_ptr<cms::bus::NatsJetStreamClient> nats_client;
   cms::submission::NatsConfig nats_config;
 };
 
@@ -140,11 +144,15 @@ auto open_storage(const cms::rpc::RuntimeConfig& config) -> cms::Result<Partitio
   if (!nats_config.has_value()) {
     return std::unexpected(nats_config.error());
   }
-  auto publisher = std::make_unique<cms::submission::NatsBusPublisher>(*nats_config);
+  const auto client_config = cms::submission::to_nats_client_config(*nats_config);
+  if (auto valid = cms::bus::validate_nats_client_config(client_config); !valid.has_value()) {
+    return std::unexpected(valid.error());
+  }
+  auto nats_client = std::make_unique<cms::bus::NatsJetStreamClient>(client_config);
   return PartitionedResources{
       .pool = *pool,
       .source_store = std::make_unique<cms::submission::S3SourceObjectStore>(*s3_config),
-      .publisher = std::move(publisher),
+      .nats_client = std::move(nats_client),
       .nats_config = *nats_config,
   };
 }
@@ -161,7 +169,7 @@ auto prune_idempotency(cms::db::PgPool& pool) -> void {
   }
 }
 
-auto relay_loop(cms::db::PgPool& pool, cms::submission::NatsBusPublisher& publisher,
+auto relay_loop(cms::db::PgPool& pool, cms::bus::BusPublisher& publisher,
                 const std::atomic<bool>& stop) -> void {
   auto last_prune = std::chrono::steady_clock::now();
   while (!stop.load()) {
@@ -187,9 +195,9 @@ auto make_consumer_handler(cms::submission::EventIngest& ingest,
                            cms::submission::SubmissionStore& store,
                            cms::submission::JudgeEventStreamHub& hub,
                            const cms::authz::ActorContext& ingest_actor)
-    -> cms::submission::NatsJudgeEventConsumer::Handler {
+    -> cms::bus::DomainEventConsumer::Handler {
   return [&ingest, &store, &hub, ingest_actor](
-             const cms::submission::NatsMessage& message) -> cms::Result<void> {
+             const cms::bus::NatsMessage& message) -> cms::Result<void> {
     const auto payload = std::span<const std::byte>{
         reinterpret_cast<const std::byte*>(message.payload.data()), message.payload.size()};
     auto outcome = ingest.ingest(ingest_actor, message.subject, payload);
@@ -207,6 +215,11 @@ auto make_consumer_handler(cms::submission::EventIngest& ingest,
     hub.publish(outcome->event);
     return {};
   };
+}
+
+auto instance_name() -> std::string {
+  const auto* raw = std::getenv("CMS_INSTANCE_ID");
+  return raw == nullptr || raw[0] == '\0' ? std::string{DEFAULT_INSTANCE} : std::string{raw};
 }
 
 }  // namespace
@@ -272,6 +285,7 @@ int main() {
   auto broker = cms::submission::SseBroker{owner_resolver};
   auto ingest = cms::submission::EventIngest{broker, diagnostics};
   const auto ingest_actor = make_service_actor();
+  const auto event_actor = cms::submission::submission_event_actor();
   auto service =
       cms::submission::SubmissionServiceImpl{store, *resources->source_store, bank_source,
                                              classroom_source, hub};
@@ -302,18 +316,35 @@ int main() {
   auto& running = *started;
 
   std::atomic<bool> stop{false};
-  auto consumer = cms::submission::NatsJudgeEventConsumer{
-      resources->nats_config, cms::submission::NatsJudgeEventConsumer::Options{},
+  auto judge_consumer = cms::bus::DomainEventConsumer{
+      *resources->nats_client, *resources->nats_client,
+      cms::submission::submission_judge_event_consumer_options(),
       make_consumer_handler(ingest, store, hub, ingest_actor)};
-  std::thread consumer_thread([&consumer]() {
-    auto result = consumer.run();
-    if (!result.has_value()) {
-      std::fprintf(stderr, "cms_submission: judge event consumer stopped: %s\n",
-                   result.error().message.c_str());
-    }
+  auto domain_consumer = cms::bus::DomainEventConsumer{
+      *resources->nats_client, *resources->nats_client,
+      cms::submission::submission_domain_consumer_options(),
+      [&store, &resources, event_actor](const cms::bus::NatsMessage& message) {
+        return cms::submission::handle_submission_domain_event(
+            store, *resources->source_store, event_actor, message);
+      }};
+  auto live_config = cms::submission::SubmissionLiveConfig{};
+  auto control_consumer = cms::bus::DomainEventConsumer{
+      *resources->nats_client, *resources->nats_client,
+      cms::submission::submission_control_consumer_options(instance_name()),
+      [&live_config](const cms::bus::NatsMessage& message) {
+        return cms::submission::handle_submission_control_event(live_config, message);
+      }};
+  auto judge_thread = std::thread([&judge_consumer]() {
+    static_cast<void>(judge_consumer.run());
+  });
+  auto domain_thread = std::thread([&domain_consumer]() {
+    static_cast<void>(domain_consumer.run());
+  });
+  auto control_thread = std::thread([&control_consumer]() {
+    static_cast<void>(control_consumer.run());
   });
   std::thread relay_thread([&resources, &stop]() {
-    relay_loop(*resources->pool, *resources->publisher, stop);
+    relay_loop(*resources->pool, *resources->nats_client, stop);
   });
 
   while (!g_signal_stop) {
@@ -321,10 +352,14 @@ int main() {
   }
   stop.store(true);
   hub.close_all();
-  consumer.stop();
+  judge_consumer.stop();
+  domain_consumer.stop();
+  control_consumer.stop();
   running->Shutdown(std::chrono::system_clock::now() +
                     std::chrono::milliseconds(SHUTDOWN_GRACE_MS));
-  consumer_thread.join();
+  judge_thread.join();
+  domain_thread.join();
+  control_thread.join();
   relay_thread.join();
   resources->pool->shutdown();
   return 0;

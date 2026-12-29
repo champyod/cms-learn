@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <fstream>
 #include <optional>
 #include <string>
@@ -139,6 +140,20 @@ auto read_key_file(std::string_view path, std::string_view env_name)
   return std::vector<std::uint8_t>(buffer.begin(), buffer.end());
 }
 
+auto read_env_path(const SealEnvLookup& lookup, std::string_view env_name)
+    -> std::optional<std::string> {
+  const std::string name{env_name};
+  if (lookup) {
+    auto value = lookup(env_name);
+    return (value && !value->empty()) ? value : std::nullopt;
+  }
+  const char* raw = std::getenv(name.c_str());
+  if (raw == nullptr || raw[0] == '\0') {
+    return std::nullopt;
+  }
+  return std::string(raw);
+}
+
 }  // namespace
 
 auto decode_master_key_material(std::span<const std::uint8_t> file_bytes,
@@ -185,22 +200,25 @@ auto load_master_key(std::string_view path, std::string_view key_id, std::string
   return *key;
 }
 
-auto build_sealer_from_runtime(const cms::rpc::RuntimeConfig& runtime)
+auto build_sealer_from_runtime(const cms::rpc::RuntimeConfig& runtime, const SealEnvLookup& lookup)
     -> Result<crypto::EnvelopeSealer> {
-  if (runtime.seal_master_key_file.empty() || runtime.seal_master_key_id.empty()) {
-    return std::unexpected(
-        invalid("CMS_SEAL_MASTER_KEY_FILE and CMS_SEAL_MASTER_KEY_ID are required"));
+  auto primary_file = read_env_path(lookup, SEAL_MASTER_KEY_ENV);
+  if (!primary_file) {
+    return std::unexpected(invalid(std::string(SEAL_MASTER_KEY_ENV) + " is required"));
   }
-  auto primary = load_master_key(runtime.seal_master_key_file, runtime.seal_master_key_id,
-                                 "CMS_SEAL_MASTER_KEY_FILE");
+  if (runtime.seal_master_key_id.empty()) {
+    return std::unexpected(invalid("CMS_SEAL_MASTER_KEY_ID is required"));
+  }
+  auto primary = load_master_key(*primary_file, runtime.seal_master_key_id, SEAL_MASTER_KEY_ENV);
   if (!primary) {
     return std::unexpected(primary.error());
   }
-  const bool has_prev_file = !runtime.seal_master_key_previous_file.empty();
+  auto previous_file = read_env_path(lookup, SEAL_MASTER_KEY_PREVIOUS_ENV);
+  const bool has_prev_file = previous_file.has_value();
   const bool has_prev_id = !runtime.seal_master_key_previous_id.empty();
   if (has_prev_file != has_prev_id) {
-    return std::unexpected(invalid(
-        "CMS_SEAL_MASTER_KEY_PREVIOUS_FILE and CMS_SEAL_MASTER_KEY_PREVIOUS_ID must be set together"));
+    return std::unexpected(invalid(std::string(SEAL_MASTER_KEY_PREVIOUS_ENV) +
+                                   " and CMS_SEAL_MASTER_KEY_PREVIOUS_ID must be set together"));
   }
   if (!has_prev_file) {
     auto ring = crypto::MasterKeyRing::create(std::move(*primary));
@@ -209,9 +227,9 @@ auto build_sealer_from_runtime(const cms::rpc::RuntimeConfig& runtime)
     }
     return crypto::EnvelopeSealer(std::move(*ring));
   }
-  auto previous = load_master_key(runtime.seal_master_key_previous_file,
+  auto previous = load_master_key(*previous_file,
                                   runtime.seal_master_key_previous_id,
-                                  "CMS_SEAL_MASTER_KEY_PREVIOUS_FILE");
+                                  SEAL_MASTER_KEY_PREVIOUS_ENV);
   if (!previous) {
     return std::unexpected(previous.error());
   }

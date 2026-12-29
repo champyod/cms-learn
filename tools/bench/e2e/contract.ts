@@ -22,7 +22,7 @@ interface Manifest {
 
 const SPEC_STREAMS = [
   "CMS_JUDGE_JOBS", "CMS_JUDGE_EVENTS", "CMS_CONTROL_EVENTS", "CMS_DOMAIN_EVENTS",
-  "CMS_GENERATOR_JOBS", "CMS_GENERATOR_CANCEL", "CMS_DLQ",
+  "CMS_DLQ",
 ];
 const SPEC_HEADERS = ["Nats-Msg-Id", "traceparent", "x-request-id", "x-cms-proto-type"];
 const SPEC_NAMESPACES: Record<string, number> = {
@@ -126,7 +126,7 @@ function natsErrors(root: string): string[] {
   const names = streams.map((stream) => stream.name);
   for (const required of SPEC_STREAMS) if (!names.includes(required)) errors.push(`deploy/nats/streams.json defines no stream ${required}`);
   for (const extra of names) if (!SPEC_STREAMS.includes(extra)) errors.push(`deploy/nats/streams.json defines unknown stream ${extra}`);
-  for (const name of ["CMS_JUDGE_JOBS", "CMS_GENERATOR_JOBS"]) {
+  for (const name of ["CMS_JUDGE_JOBS"]) {
     const stream = streams.find((entry) => entry.name === name);
     if (stream !== undefined && (stream.discard !== "new" || stream.retention !== "workqueue")) errors.push(`${name} must be a workqueue with discard new`);
   }
@@ -179,7 +179,7 @@ function main(argv: readonly string[]): number {
     for (const error of errors) console.error(`  - ${error}`);
     return 1;
   }
-  console.log("  contract holds: 6 logical databases with least-privilege roles, 7 NATS JetStream streams, step-ca 24h mTLS with zero docker.sock, Valkey allkeys-lfu with 5 namespaces, Garage S3");
+  console.log("  contract holds: 6 logical databases with least-privilege roles, 5 NATS JetStream streams, step-ca 24h mTLS with zero docker.sock, Valkey allkeys-lfu with 5 namespaces, Garage S3");
   return 0;
 }
 

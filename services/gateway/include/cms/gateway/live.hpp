@@ -4,8 +4,10 @@
 #include <string>
 
 #include <cms/error.hpp>
+#include <cms/bus/nats_bus.hpp>
 #include <cms/gateway/backend.hpp>
 #include <cms/gateway/judge_bridge.hpp>
+#include <cms/gateway/task_cache.hpp>
 
 namespace cms::gateway {
 
@@ -22,6 +24,21 @@ struct LiveConfig {
   std::string mtls_ca_file;
   std::string identity{"cms-gateway"};
   std::string assertion_issuer{"cms-auth"};
+  std::string instance;
+  std::string nats_url;
+  std::string nats_ca_file;
+  std::string nats_cert_file;
+  std::string nats_key_file;
+  std::string nats_server_name;
+  std::string valkey_url;
+  std::string valkey_password_file;
+  std::string valkey_ca_file;
+  std::string valkey_cert_file;
+  std::string valkey_key_file;
+  std::string valkey_server_name;
+  std::shared_ptr<cms::bus::ConsumerTransport> judge_transport;
+  std::shared_ptr<cms::bus::ConsumerTransport> control_transport;
+  std::shared_ptr<TaskMetadataCache> task_cache;
 };
 
 /// @brief Live transport backend implementing every gateway client over mTLS and PASETO.

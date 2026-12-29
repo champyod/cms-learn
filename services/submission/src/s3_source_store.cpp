@@ -928,4 +928,46 @@ auto S3SourceObjectStore::object_size(std::string_view bucket, std::string_view 
   return static_cast<std::int64_t>(size);
 }
 
+auto S3SourceObjectStore::delete_object(std::string_view bucket, std::string_view key)
+    -> Result<void> {
+  if (auto valid = validate_s3_source_store_config(config_); !valid.has_value()) {
+    return std::unexpected(valid.error());
+  }
+  if (auto valid = validate_object_path(bucket, key); !valid.has_value()) {
+    return std::unexpected(valid.error());
+  }
+  auto target = parse_target();
+  if (!target.has_value()) {
+    return std::unexpected(target.error());
+  }
+  const auto path = target->base_path + "/" + encode_segment(bucket, false) + "/" +
+                    encode_segment(key, true);
+  const auto amz_date = utc_stamps().second;
+  const auto empty_digest = sha256_hex_of({});
+  const auto authorization =
+      sign_request("DELETE", path, target->host_header, empty_digest, amz_date, config_.region,
+                   config_.access_key_id, config_.secret_access_key);
+  if (authorization.empty()) {
+    return std::unexpected(Error::make(ErrorCode::internal, "S3 request signing failed"));
+  }
+  const auto headers = std::vector<std::pair<std::string, std::string>>{
+      {"Host", target->host_header},
+      {"x-amz-content-sha256", empty_digest},
+      {"x-amz-date", amz_date},
+      {"Authorization", authorization},
+  };
+  auto response = http_exchange(*target, "DELETE", path, {}, headers,
+                                MAX_CONTROL_RESPONSE_BYTES, config_.deadline_seconds,
+                                config_.ca_file);
+  if (!response.has_value()) {
+    return std::unexpected(response.error());
+  }
+  if (response->status == 204 || response->status == 200 || response->status == 404) {
+    return {};
+  }
+  return std::unexpected(Error::make(ErrorCode::unavailable,
+                                     "S3 DeleteObject refused with status " +
+                                         std::to_string(response->status)));
+}
+
 }  // namespace cms::submission

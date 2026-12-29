@@ -5,6 +5,7 @@
 #include <vector>
 
 #include <cms/auth/principal_flows.hpp>
+#include <cms/auth/rate_limit.hpp>
 #include <cms/auth/session_store.hpp>
 #include <cms/crypto/envelope.hpp>
 #include <cms/error.hpp>
@@ -25,6 +26,7 @@ struct AuthServiceConfig {
   crypto::EnvelopeSealer sealer;
   std::size_t db_max_connections{DEFAULT_AUTH_DB_CONNECTIONS};
   std::vector<std::string> allowed_peer_sans;
+  AuthRateLimitConfig rate_limit{};
 };
 
 /// @brief Loads shared runtime env, seal master key, WebAuthn/OIDC config, and session timings.

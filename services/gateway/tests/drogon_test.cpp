@@ -497,6 +497,12 @@ class SlowBank final : public cms::gateway::BankClient {
     co_return co_await inner_->get_task(actor, slug, locale);
   }
 
+  cms::gateway::Task<cms::Result<cms::gateway::PreviewResult>> preview_statement(
+      const cms::gateway::SessionActor& actor, std::string_view markdown_source,
+      std::string_view locale_tag) override {
+    co_return co_await inner_->preview_statement(actor, markdown_source, locale_tag);
+  }
+
  private:
   void wait() const {
     const int delay = delay_ms_->load();
@@ -637,6 +643,52 @@ void test_tick_under_saturation(int port, const std::string& host, std::atomic<i
          "maintenance ticks keep firing while all request workers are busy");
 }
 
+void test_saturation(int port, const std::string& host, std::atomic<int>& delay_ms) {
+  constexpr int OCCUPIED = 4;
+  constexpr int QUEUED = 8;
+  constexpr int SHED = 2;
+  delay_ms.store(300);
+  std::vector<HttpResult> results(static_cast<std::size_t>(OCCUPIED + QUEUED + SHED));
+  std::vector<std::thread> callers;
+  auto launch = [&](int index) {
+    callers.emplace_back([&, index]() {
+      results[static_cast<std::size_t>(index)] =
+          send_raw(port, request_text("GET", "/api/v1/tasks", host,
+                                      {{"Authorization", "Bearer cmsl_pat_test"}}));
+    });
+  };
+  for (int index = 0; index < OCCUPIED; ++index) {
+    launch(index);
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(120));
+  for (int index = OCCUPIED; index < OCCUPIED + QUEUED; ++index) {
+    launch(index);
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(120));
+  for (int index = OCCUPIED + QUEUED; index < OCCUPIED + QUEUED + SHED; ++index) {
+    results[static_cast<std::size_t>(index)] =
+        send_raw(port, request_text("GET", "/api/v1/tasks", host,
+                                    {{"Authorization", "Bearer cmsl_pat_test"}}));
+  }
+  for (std::thread& caller : callers) {
+    caller.join();
+  }
+  delay_ms.store(0);
+  int ok = 0;
+  int busy = 0;
+  bool retry_after = true;
+  for (const HttpResult& result : results) {
+    if (result.status == 200) {
+      ++ok;
+    } else if (result.status == 503) {
+      ++busy;
+      retry_after = retry_after && header_of(result, "Retry-After") == "1";
+    }
+  }
+  expect(ok == OCCUPIED + QUEUED && busy == SHED && retry_after,
+         "full bounded read queue sheds work with 503 and Retry-After");
+}
+
 void test_shutdown(int port, const std::string& host, std::atomic<int>& delay_ms,
                    std::atomic<int>& active_calls,
                    cms::gateway::server::DrogonGateway& gateway) {
@@ -747,10 +799,13 @@ int main(int argc, char** argv) {
   cms::gateway::JudgeStreamHub hub;
   auto judge_source = std::make_shared<JudgeStubSource>();
   cms::gateway::JudgeEventBridge bridge(hub, judge_source);
-  cms::gateway::server::DrogonGateway gateway(router, hub, config.static_root, &bridge,
-                                              cms::gateway::server::DrogonGatewayOptions{});
-  expect(gateway.worker_threads() == cms::gateway::server::DEFAULT_WORKER_THREADS,
-         "gateway configures a worker pool beyond the io thread count");
+  cms::gateway::server::DrogonGatewayOptions options;
+  options.read_queue_capacity = 8;
+  options.write_queue_capacity = 8;
+  cms::gateway::server::DrogonGateway gateway(router, hub, config.static_root, &bridge, options);
+  expect(gateway.worker_threads() == cms::gateway::server::DEFAULT_WORKER_THREADS &&
+             gateway.read_worker_threads() == 4 && gateway.write_worker_threads() == 4,
+         "gateway splits read and write worker pools beyond the io thread count");
 
   auto& app = drogon::app();
   app.setLogLevel(trantor::Logger::kWarn);
@@ -991,6 +1046,7 @@ int main(int argc, char** argv) {
     }
     test_setup_frame(port, host);
     test_tick_under_saturation(port, host, slow_delay_ms, gateway);
+    test_saturation(port, host, slow_delay_ms);
     test_shutdown(port, host, slow_delay_ms, slow_active_calls, gateway);
   }
 

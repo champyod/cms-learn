@@ -544,11 +544,15 @@ void test_live_postgres(std::string_view dsn) {
 
     cms::authz::CapabilityMask paseto_caps;
     paseto_caps.grant(cms::authz::Capability::content_read);
+    auto mint_session = cms::auth::create_session(*tx, principal_id, "AuthTest/1.0",
+                                                  "192.0.2.13");
+    assert(mint_session.has_value());
     const auto db_mint = cms::auth::mint_service_assertion_from_db(
         *tx, sealer,
         cms::auth::MintServiceAssertionInput{
             "cms-gateway", "bank", "cms-auth", std::string(principal_id),
             cms::authz::ActorKind::admin, paseto_caps, 60, 0,
+            mint_session->session.session_id, "", 0, "",
         });
     expect(db_mint.has_value() && db_mint->kid == "kid-live-1",
            "minted PASETO v4.public from signing_keys");

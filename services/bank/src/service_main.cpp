@@ -2,6 +2,7 @@
 #include <chrono>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <thread>
@@ -9,6 +10,9 @@
 #include <sodium.h>
 
 #include <cms/bank/task_bank.hpp>
+#include <cms/bank/cache.hpp>
+#include <cms/bank/event_mesh.hpp>
+#include <cms/bus/nats_bus.hpp>
 #include <cms/db/pg_pool.hpp>
 #include <cms/rpc/assertion.hpp>
 #include <cms/rpc/client.hpp>
@@ -24,6 +28,8 @@ namespace {
 constexpr std::size_t BANK_POOL_MAX_CONNECTIONS = 20;
 constexpr std::int32_t MTLS_REFRESH_SECONDS = 600;
 constexpr std::int32_t SHUTDOWN_GRACE_SECONDS = 5;
+constexpr int RELAY_INTERVAL_MS = 250;
+constexpr std::int32_t RELAY_BATCH_SIZE = 64;
 
 std::atomic<bool> g_stop_requested{false};
 
@@ -92,8 +98,20 @@ int main() {
   auto key_source = std::make_shared<cms::rpc::JwksKeySource>(
       cms::rpc::JwksKeySource::Options{.auth_channel = *auth_channel});
 
+  auto valkey_config = cms::bank::load_bank_valkey_config_from_env();
+  if (!valkey_config.has_value()) {
+    std::fprintf(stderr, "cms_bank: %s\n", valkey_config.error().message.c_str());
+    return 1;
+  }
+  auto cache = std::make_shared<cms::bank::BankCache>(*valkey_config);
+  auto nats_config = cms::bank::load_bank_nats_config_from_env();
+  if (!nats_config.has_value()) {
+    std::fprintf(stderr, "cms_bank: %s\n", nats_config.error().message.c_str());
+    return 1;
+  }
+  auto nats_client = std::make_shared<cms::bus::NatsJetStreamClient>(*nats_config);
   auto bank = std::make_shared<cms::bank::TaskBankService>(*pool);
-  cms::bank::BankGrpcService service{bank, *pool};
+  cms::bank::BankGrpcService service{bank, *pool, cache};
 
   cms::rpc::RpcServerConfig server_config;
   server_config.listen_addr = runtime->listen_addr;
@@ -118,6 +136,35 @@ int main() {
   std::signal(SIGINT, handle_termination_signal);
   std::signal(SIGTERM, handle_termination_signal);
   std::signal(SIGPIPE, SIG_IGN);
+  auto live_config = cms::bank::BankLiveConfig{};
+  auto domain_consumer = cms::bus::DomainEventConsumer{
+      *nats_client, *nats_client, cms::bank::bank_domain_consumer_options(),
+      [&pool, &cache](const cms::bus::NatsMessage& message) {
+        return cms::bank::handle_bank_domain_event(**pool, cache.get(), message);
+      }};
+  auto control_consumer = cms::bus::DomainEventConsumer{
+      *nats_client, *nats_client,
+      cms::bank::bank_control_consumer_options(cms::bank::bank_instance_name()),
+      [&live_config, &cache](const cms::bus::NatsMessage& message) {
+        return cms::bank::handle_bank_control_event(live_config, cache.get(), message);
+      }};
+  auto domain_thread = std::thread([&domain_consumer]() {
+    static_cast<void>(domain_consumer.run());
+  });
+  auto control_thread = std::thread([&control_consumer]() {
+    static_cast<void>(control_consumer.run());
+  });
+  auto relay_thread = std::thread([&pool, &nats_client]() {
+    while (!g_stop_requested.load()) {
+      const auto report = cms::bank::bank_relay_outbox_once(**pool, *nats_client,
+                                                            RELAY_BATCH_SIZE);
+      if (!report.has_value()) {
+        std::fprintf(stderr, "cms_bank: outbox relay failed: %s\n",
+                     report.error().message.c_str());
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(RELAY_INTERVAL_MS));
+    }
+  });
   std::printf("cms_bank: serving gRPC on %s (port %d)\n", runtime->listen_addr.c_str(),
               rpc_server.bound_port());
   std::fflush(stdout);
@@ -125,7 +172,13 @@ int main() {
   while (!g_stop_requested.load()) {
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
   }
+  domain_consumer.stop();
+  control_consumer.stop();
   (*running_server)->Shutdown(std::chrono::system_clock::now() +
                               std::chrono::seconds(SHUTDOWN_GRACE_SECONDS));
+  domain_thread.join();
+  control_thread.join();
+  relay_thread.join();
+  nats_client->close();
   return 0;
 }

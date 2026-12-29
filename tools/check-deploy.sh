@@ -638,8 +638,8 @@ for name in ("gateway", "judge-broker", "judge-runner"):
     bad += [key for key in env if key.startswith("CMS_DB_") or key.endswith("_DB_PASSWORD")]
     if bad:
         fail(f"{name} holds database credentials")
-if services["gateway"].get("secrets"):
-    fail("gateway must hold zero secrets")
+if secret_sources("gateway") - {"valkey_password"}:
+    fail("gateway must hold only the valkey_password secret")
 note("3-tier Dockerfile, split judge-broker/runner, llm-egress-proxy, and segmented networks verified")
 
 # ── step-ca: rootless issuer, root_ca.crt only, atomic symlink swap ─────────────────────────────
@@ -1240,6 +1240,13 @@ if "control_seal_master_key" not in secret_sources("control") or "auth_seal_mast
     fail("control must mount control_seal_master_key only")
 if "seal_master_key" in (config.get("secrets") or {}):
     fail("shared seal_master_key secret must be split into auth_seal_master_key and control_seal_master_key")
+auth_env = services["auth"].get("environment") or {}
+if auth_env.get("CMS_AUTH_SEAL_MASTER_KEY") != "/run/secrets/auth_seal_master_key":
+    fail("auth does not set CMS_AUTH_SEAL_MASTER_KEY=/run/secrets/auth_seal_master_key")
+if "CMS_SEAL_MASTER_KEY_FILE" in auth_env:
+    fail("auth must not use CMS_SEAL_MASTER_KEY_FILE")
+if auth_env.get("CMS_SEAL_MASTER_KEY_ID") != "seal-mk-1":
+    fail("auth does not set CMS_SEAL_MASTER_KEY_ID=seal-mk-1")
 if "generator_seal_key" not in secret_sources("generator"):
     fail("generator must mount generator_seal_key as a secret file")
 gen_env = services["generator"].get("environment") or {}
@@ -1247,6 +1254,10 @@ if "CMSLEARN_SEAL_KEY" in gen_env or "GENERATOR_SEAL_KEY" in gen_env:
     fail("generator must not receive plaintext seal key via environment variable")
 if gen_env.get("CMS_GENERATOR_SEAL_KEY_FILE") != "/run/secrets/generator_seal_key":
     fail("generator must set CMS_GENERATOR_SEAL_KEY_FILE=/run/secrets/generator_seal_key")
+if gen_env.get("CMS_GENERATOR_EXECUTION_MODE") != "delegate":
+    fail("generator must set CMS_GENERATOR_EXECUTION_MODE=delegate")
+if any(key.startswith("CMSLEARN_") for key in gen_env):
+    fail("generator env uses legacy CMSLEARN_* keys")
 if "CMSLEARN_NSJAIL_PATH" in gen_env:
     fail("generator must not run local nsjail (ADR 0086)")
 control_env = services["control"].get("environment") or {}
@@ -1254,6 +1265,65 @@ if "CMS_ADMIN_SOCKET" in control_env:
     fail("control must replace container-trapped CMS_ADMIN_SOCKET with loopback mTLS 8444")
 if control_env.get("CMS_ADMIN_MTLS_LISTEN_ADDR") != "0.0.0.0:8444":
     fail("control must set CMS_ADMIN_MTLS_LISTEN_ADDR=0.0.0.0:8444")
+if control_env.get("CMS_CONTROL_SEAL_MASTER_KEY") != "/run/secrets/control_seal_master_key":
+    fail("control does not set CMS_CONTROL_SEAL_MASTER_KEY=/run/secrets/control_seal_master_key")
+if "CMS_SEAL_MASTER_KEY_FILE" in control_env:
+    fail("control must not use CMS_SEAL_MASTER_KEY_FILE")
+if control_env.get("CMS_SEAL_MASTER_KEY_ID") != "seal-mk-1":
+    fail("control does not set CMS_SEAL_MASTER_KEY_ID=seal-mk-1")
+for role_key in ("CMS_ADMIN_MTLS_OPS_RO_SANS", "CMS_ADMIN_MTLS_OPS_ADMIN_SANS"):
+    san_value = str(control_env.get(role_key, ""))
+    san_entries = [part.strip() for part in san_value.split(",")] if san_value else []
+    if not san_entries or any(not re.fullmatch(r"cms-ops-[a-z0-9][a-z0-9-]*", entry) for entry in san_entries):
+        fail(f"control {role_key} must be a comma-separated explicit list of cms-ops-<name> SANs")
+operator_claims = claims.get("operators", {})
+if operator_claims.get("san_pattern") != "cms-ops-<name>":
+    fail("step-ca/claims.json does not declare the cms-ops-<name> operator SAN pattern")
+if operator_claims.get("role_env") != {"ops-ro": "CMS_ADMIN_MTLS_OPS_RO_SANS", "ops-admin": "CMS_ADMIN_MTLS_OPS_ADMIN_SANS"}:
+    fail("step-ca/claims.json operator role env names disagree with the control admin SAN allowlists")
+for role_name in ("ops-ro", "ops-admin"):
+    if not operator_claims.get("roles", {}).get(role_name):
+        fail(f"step-ca/claims.json does not declare the operator role {role_name}")
+for name in ("gateway", "auth", "control", "bank", "classroom", "submission", "judge-broker", "generator"):
+    env = services[name].get("environment") or {}
+    for key, value in (
+        ("CMS_VALKEY_CA_FILE", "/var/lib/cms-learn/tls/current/ca.crt"),
+        ("CMS_VALKEY_CERT_FILE", "/var/lib/cms-learn/tls/current/tls.crt"),
+        ("CMS_VALKEY_KEY_FILE", "/var/lib/cms-learn/tls/current/tls.key"),
+        ("CMS_VALKEY_SERVER_NAME", "valkey"),
+        ("CMS_NATS_CA_FILE", "/var/lib/cms-learn/tls/current/ca.crt"),
+        ("CMS_NATS_CERT_FILE", "/var/lib/cms-learn/tls/current/tls.crt"),
+        ("CMS_NATS_KEY_FILE", "/var/lib/cms-learn/tls/current/tls.key"),
+        ("CMS_NATS_SERVER_NAME", "nats"),
+    ):
+        if env.get(key) != value:
+            fail(f"{name} does not set {key}={value}")
+for name in ("auth", "control", "bank", "gateway"):
+    env = services[name].get("environment") or {}
+    if env.get("CMS_VALKEY_PASSWORD_FILE") != "/run/secrets/valkey_password":
+        fail(f"{name} does not set CMS_VALKEY_PASSWORD_FILE=/run/secrets/valkey_password")
+    if "valkey_password" not in secret_sources(name):
+        fail(f"{name} does not mount the valkey_password secret")
+for name in ("nats", "valkey"):
+    nets = set((services[name].get("networks") or {}).keys())
+    if not {"app-net", "data-net"}.issubset(nets):
+        fail(f"{name} must be reachable on app-net and data-net")
+for name in ("gateway", "auth", "control", "bank", "classroom", "submission", "judge-broker", "generator"):
+    env = services[name].get("environment") or {}
+    if env.get("OTEL_EXPORTER_OTLP_ENDPOINT") != "http://otel-collector:4318":
+        fail(f"{name} does not set OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318")
+for collector_path in ("otel/collector-lean.yaml", "otel/collector-apm.yaml"):
+    collector_cfg = read(collector_path)
+    if "http:" not in collector_cfg or "endpoint: 0.0.0.0:4318" not in collector_cfg:
+        fail(f"{collector_path} has no OTLP/HTTP receiver on 4318")
+env_example = read(".env.example")
+for needle, message in [
+    ("CMS_ADMIN_MTLS_OPS_RO_SANS=", "deploy/.env.example must set CMS_ADMIN_MTLS_OPS_RO_SANS"),
+    ("CMS_ADMIN_MTLS_OPS_ADMIN_SANS=", "deploy/.env.example must set CMS_ADMIN_MTLS_OPS_ADMIN_SANS"),
+    ("GENERATOR_EXECUTION_MODE=delegate", "deploy/.env.example must set GENERATOR_EXECUTION_MODE=delegate"),
+]:
+    if needle not in env_example:
+        fail(message)
 control_ports = [
     (p.get("host_ip"), str(p.get("published")), str(p.get("target")))
     for p in (services["control"].get("ports") or [])
@@ -1287,14 +1357,26 @@ for line in garage_toml.splitlines():
 if not any(line.startswith("root_domain") for line in web_lines):
     fail("garage.toml [s3_web] is missing root_domain")
 
-# NATS stream manifest completeness (7 streams)
+# NATS stream manifest completeness (5 streams, ADR 0091)
 stream_names = sorted(stream.get("name") for stream in streams.get("streams", []))
 expected_streams = sorted([
     "CMS_JUDGE_JOBS", "CMS_JUDGE_EVENTS", "CMS_CONTROL_EVENTS", "CMS_DOMAIN_EVENTS",
-    "CMS_GENERATOR_JOBS", "CMS_GENERATOR_CANCEL", "CMS_DLQ",
+    "CMS_DLQ",
 ])
 if stream_names != expected_streams:
-    fail("nats/streams.json does not declare the 7 JetStream streams")
+    fail("nats/streams.json does not declare the 5 JetStream streams")
+domain_stream = next((s for s in streams.get("streams", []) if s.get("name") == "CMS_DOMAIN_EVENTS"), {})
+if "cms.domain.submission.source_delete" not in domain_stream.get("subjects", []):
+    fail("CMS_DOMAIN_EVENTS is missing subject cms.domain.submission.source_delete")
+if "cms.v1.SubmissionSourceDeleteEvent" not in domain_stream.get("payload_proto_types", []):
+    fail("CMS_DOMAIN_EVENTS is missing payload type cms.v1.SubmissionSourceDeleteEvent")
+for durable in ("domain-event-submission", "domain-event-classroom", "domain-event-bank",
+                "domain-event-control", "domain-event-generator"):
+    if durable not in domain_stream.get("consumer_defaults", {}).get("durable_examples", []):
+        fail(f"CMS_DOMAIN_EVENTS does not declare durable consumer {durable}")
+nats_bootstrap = read("stack-init/nats_bootstrap.py")
+if '"subjects": stream["subjects"],' not in nats_bootstrap or "for stream in streams:" not in nats_bootstrap:
+    fail("stack-init/nats_bootstrap.py does not apply every manifest stream subject")
 
 # step-ca volume, STEPPATH, and healthcheck root path
 step_ca_mounts = {v.get("target"): v.get("source", "") for v in (services["step-ca"].get("volumes") or []) if isinstance(v, dict)}
@@ -1526,6 +1608,12 @@ for needle, msg in [
     ("generator_seal_key", "README.md does not document generator_seal_key"),
     ("CMS_GENERATOR_READY_FILE=/run/cmslearn/generator-ready", "README.md does not document the generator ready marker"),
     ("CMS_JUDGE_READY_FILE=/run/cmslearn/judge-ready", "README.md does not document the judge ready marker"),
+    ("CMS_AUTH_SEAL_MASTER_KEY=/run/secrets/auth_seal_master_key", "README.md does not document the auth seal env"),
+    ("CMS_CONTROL_SEAL_MASTER_KEY=/run/secrets/control_seal_master_key", "README.md does not document the control seal env"),
+    ("CMS_ADMIN_MTLS_OPS_RO_SANS", "README.md does not document the operator SAN allowlists"),
+    ("CMS_VALKEY_PASSWORD_FILE=/run/secrets/valkey_password", "README.md does not document the Valkey password env"),
+    ("CMS_GENERATOR_EXECUTION_MODE", "README.md does not document the generator execution mode"),
+    ("OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318", "README.md does not document the OTLP HTTP endpoint"),
 ]:
     if needle not in readme_text:
         fail(msg)

@@ -327,6 +327,10 @@ grpc::Status SubmissionServiceImpl::GetSubmission(grpc::ServerContext*,
   if (!filled.has_value()) {
     return cms::rpc::to_grpc_status(filled.error());
   }
+  if (detail->submission.active_run_id.has_value()) {
+    response->set_last_seq(hub_->last_sequence(detail->submission.id,
+                                               *detail->submission.active_run_id));
+  }
   if (request->include_source()) {
     auto source = reader_->read_source(detail->submission.source_bucket,
                                        detail->submission.source_key,

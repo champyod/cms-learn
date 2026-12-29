@@ -48,8 +48,12 @@ class LiveAdminClient final : public AdminClient {
     if (auto error = prepare(stats_context, actor, "auth"); error.has_value()) {
       co_return std::unexpected(*error);
     }
-    auto stats_status = auth_stub_->GetAccountStats(&stats_context, cms::v1::GetAccountStatsRequest{},
-                                                    &stats);
+    cms::v1::GetAccountStatsRequest stats_request;
+    auto stats_status = co_await async_unary(
+        *channels_.async, stats,
+        [&](grpc::CompletionQueue* cq) {
+          return auth_stub_->PrepareAsyncGetAccountStats(&stats_context, stats_request, cq);
+        });
     if (!stats_status.ok()) {
       co_return std::unexpected(cms::rpc::from_grpc_status(stats_status));
     }
@@ -59,8 +63,13 @@ class LiveAdminClient final : public AdminClient {
     if (auto error = prepare(snapshot_context, actor, "control"); error.has_value()) {
       co_return std::unexpected(*error);
     }
-    auto snapshot_status = control_stub_->GetActiveSnapshot(
-        &snapshot_context, cms::v1::GetActiveSnapshotRequest{}, &snapshot);
+    cms::v1::GetActiveSnapshotRequest snapshot_request;
+    auto snapshot_status = co_await async_unary(
+        *channels_.async, snapshot,
+        [&](grpc::CompletionQueue* cq) {
+          return control_stub_->PrepareAsyncGetActiveSnapshot(&snapshot_context, snapshot_request,
+                                                              cq);
+        });
     if (!snapshot_status.ok()) {
       co_return std::unexpected(cms::rpc::from_grpc_status(snapshot_status));
     }
@@ -72,7 +81,11 @@ class LiveAdminClient final : public AdminClient {
     }
     cms::v1::ListAuditEntriesRequest audit_request;
     audit_request.mutable_page()->set_page_size(1);
-    auto audit_status = control_stub_->ListAuditEntries(&audit_context, audit_request, &audit);
+    auto audit_status = co_await async_unary(
+        *channels_.async, audit,
+        [&](grpc::CompletionQueue* cq) {
+          return control_stub_->PrepareAsyncListAuditEntries(&audit_context, audit_request, cq);
+        });
     if (!audit_status.ok()) {
       co_return std::unexpected(cms::rpc::from_grpc_status(audit_status));
     }
@@ -81,7 +94,7 @@ class LiveAdminClient final : public AdminClient {
     mapped.active_accounts = stats.active_count();
     mapped.config_version = snapshot.active_version();
     mapped.audit_rows = audit.total();
-    mapped.services = collect_health(actor);
+    mapped.services = co_await collect_health(actor);
     co_return mapped;
   }
 
@@ -104,7 +117,11 @@ class LiveAdminClient final : public AdminClient {
       if (auto error = prepare(context, actor, "auth"); error.has_value()) {
         co_return std::unexpected(*error);
       }
-      const auto status = auth_stub_->ListAccounts(&context, request, &response);
+      const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return auth_stub_->PrepareAsyncListAccounts(&context, request, cq);
+        });
       if (!status.ok()) {
         co_return std::unexpected(cms::rpc::from_grpc_status(status));
       }
@@ -142,7 +159,11 @@ class LiveAdminClient final : public AdminClient {
     }
     cms::v1::GetActiveSnapshotRequest request;
     request.set_known_version(0);
-    const auto status = control_stub_->GetActiveSnapshot(&context, request, &snapshot);
+    const auto status = co_await async_unary(
+        *channels_.async, snapshot,
+        [&](grpc::CompletionQueue* cq) {
+          return control_stub_->PrepareAsyncGetActiveSnapshot(&context, request, cq);
+        });
     if (!status.ok()) {
       co_return std::unexpected(cms::rpc::from_grpc_status(status));
     }
@@ -171,7 +192,11 @@ class LiveAdminClient final : public AdminClient {
     if (auto error = prepare(context, actor, "control"); error.has_value()) {
       co_return std::unexpected(*error);
     }
-    const auto status = control_stub_->ListAuditEntries(&context, request, &response);
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return control_stub_->PrepareAsyncListAuditEntries(&context, request, cq);
+        });
     if (!status.ok()) {
       co_return std::unexpected(cms::rpc::from_grpc_status(status));
     }
@@ -206,62 +231,82 @@ class LiveAdminClient final : public AdminClient {
     return std::nullopt;
   }
 
-  template <class Call>
-  bool probe(const SessionActor& actor, std::string_view target, Call&& call) {
-    CallContext context_holder;
-    auto& context = context_holder.context();
-    if (prepare(context, actor, target).has_value()) {
-      return false;
-    }
-    context.set_deadline(std::chrono::system_clock::now() +
-                         std::chrono::milliseconds(HEALTH_DEADLINE_MILLISECONDS));
-    const auto status = call(context);
-    const auto code = status.error_code();
-    return code != grpc::StatusCode::UNAVAILABLE &&
-           code != grpc::StatusCode::DEADLINE_EXCEEDED;
-  }
-
-  bool probe_bank(const SessionActor& actor) {
+  Task<bool> probe_bank(const SessionActor& actor) {
     cms::v1::ListTasksRequest request;
     request.mutable_page()->set_page_size(1);
     cms::v1::ListTasksResponse response;
-    return probe(actor, "bank", [&](grpc::ClientContext& context) {
-      return bank_stub_->ListTasks(&context, request, &response);
-    });
+    CallContext context_holder;
+    auto& context = context_holder.context();
+    if (prepare(context, actor, "bank").has_value()) {
+      co_return false;
+    }
+    context.set_deadline(std::chrono::system_clock::now() +
+                         std::chrono::milliseconds(HEALTH_DEADLINE_MILLISECONDS));
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return bank_stub_->PrepareAsyncListTasks(&context, request, cq);
+        });
+    const auto code = status.error_code();
+    co_return code != grpc::StatusCode::UNAVAILABLE &&
+              code != grpc::StatusCode::DEADLINE_EXCEEDED;
   }
 
-  bool probe_classroom(const SessionActor& actor) {
+  Task<bool> probe_classroom(const SessionActor& actor) {
     cms::v1::ListClassroomsRequest request;
     request.mutable_page()->set_page_size(1);
     cms::v1::ListClassroomsResponse response;
-    return probe(actor, "classroom", [&](grpc::ClientContext& context) {
-      return classroom_stub_->ListClassrooms(&context, request, &response);
-    });
+    CallContext context_holder;
+    auto& context = context_holder.context();
+    if (prepare(context, actor, "classroom").has_value()) {
+      co_return false;
+    }
+    context.set_deadline(std::chrono::system_clock::now() +
+                         std::chrono::milliseconds(HEALTH_DEADLINE_MILLISECONDS));
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return classroom_stub_->PrepareAsyncListClassrooms(&context, request, cq);
+        });
+    const auto code = status.error_code();
+    co_return code != grpc::StatusCode::UNAVAILABLE &&
+              code != grpc::StatusCode::DEADLINE_EXCEEDED;
   }
 
-  bool probe_submission(const SessionActor& actor) {
+  Task<bool> probe_submission(const SessionActor& actor) {
     cms::v1::ListSubmissionsRequest request;
     request.set_principal_id(actor.principal_id);
     request.mutable_page()->set_page_size(1);
     cms::v1::ListSubmissionsResponse response;
-    return probe(actor, "submission", [&](grpc::ClientContext& context) {
-      return submission_stub_->ListSubmissions(&context, request, &response);
-    });
+    CallContext context_holder;
+    auto& context = context_holder.context();
+    if (prepare(context, actor, "submission").has_value()) {
+      co_return false;
+    }
+    context.set_deadline(std::chrono::system_clock::now() +
+                         std::chrono::milliseconds(HEALTH_DEADLINE_MILLISECONDS));
+    const auto status = co_await async_unary(
+        *channels_.async, response,
+        [&](grpc::CompletionQueue* cq) {
+          return submission_stub_->PrepareAsyncListSubmissions(&context, request, cq);
+        });
+    const auto code = status.error_code();
+    co_return code != grpc::StatusCode::UNAVAILABLE &&
+              code != grpc::StatusCode::DEADLINE_EXCEEDED;
   }
 
-  std::vector<std::pair<std::string, std::string>> collect_health(const SessionActor& actor) {
-    auto bank = std::async(std::launch::async, [this, actor]() { return probe_bank(actor); });
-    auto classroom =
-        std::async(std::launch::async, [this, actor]() { return probe_classroom(actor); });
-    auto submission =
-        std::async(std::launch::async, [this, actor]() { return probe_submission(actor); });
+  Task<std::vector<std::pair<std::string, std::string>>> collect_health(
+      const SessionActor& actor) {
+    const bool bank = co_await probe_bank(actor);
+    const bool classroom = co_await probe_classroom(actor);
+    const bool submission = co_await probe_submission(actor);
     std::vector<std::pair<std::string, std::string>> services;
     services.emplace_back("auth", "ok");
-    services.emplace_back("bank", probe_state(bank.get()));
-    services.emplace_back("classroom", probe_state(classroom.get()));
-    services.emplace_back("submission", probe_state(submission.get()));
+    services.emplace_back("bank", probe_state(bank));
+    services.emplace_back("classroom", probe_state(classroom));
+    services.emplace_back("submission", probe_state(submission));
     services.emplace_back("control", "ok");
-    return services;
+    co_return services;
   }
 
   SharedChannels channels_;

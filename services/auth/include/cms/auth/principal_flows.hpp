@@ -220,6 +220,7 @@ struct ApiIntrospectionOutcome {
     db::PgTransaction& tx, const crypto::EnvelopeSealer& sealer, const AuthFlowConfig& config,
     std::string_view caller_peer_san, std::string_view target_service,
     std::string_view subject_id, authz::ActorKind actor_kind, authz::CapabilityMask caps,
-    std::int32_t ttl_seconds) -> Result<MintedAssertion>;
+    std::int32_t ttl_seconds, std::string_view session_id = "",
+    std::string_view credential_id = "") -> Result<MintedAssertion>;
 
 }  // namespace cms::auth

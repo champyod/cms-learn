@@ -16,6 +16,7 @@
 #include <cms/control/idempotency.hpp>
 #include <cms/control/secret_store.hpp>
 #include <cms/control/uds_server.hpp>
+#include <cms/bus/nats_bus.hpp>
 #include <cms/db/pg_pool.hpp>
 #include <cms/rpc/assertion.hpp>
 #include <cms/rpc/client.hpp>
@@ -25,7 +26,10 @@
 #include <cms/rpc/server.hpp>
 
 #include "grpc_service.hpp"
+#include "admin_mtls_service.hpp"
+#include "event_mesh.hpp"
 #include "key_material.hpp"
+#include "outbox_relay.hpp"
 #include "service_config.hpp"
 
 namespace {
@@ -70,6 +74,26 @@ void handle_termination_signal(int /*signum*/) { g_stop_requested.store(true); }
   };
 }
 
+void relay_loop(cms::bus::OutboxRelay& relay, const cms::bus::OutboxStoreAdapter& adapter,
+                std::int32_t batch_size, std::int32_t poll_interval_ms,
+                const std::stop_token& stop) {
+  while (!stop.stop_requested()) {
+    const auto until =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(poll_interval_ms);
+    while (!stop.stop_requested() && std::chrono::steady_clock::now() < until) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    if (stop.stop_requested()) {
+      break;
+    }
+    auto report = relay.relay_batch(adapter, batch_size);
+    if (!report) {
+      std::fprintf(stderr, "cms_control: outbox relay error: %s\n",
+                   report.error().message.c_str());
+    }
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -80,6 +104,12 @@ int main() {
   auto config = cms::control::load_control_service_config();
   if (!config.has_value()) {
     std::fprintf(stderr, "cms_control: %s\n", config.error().message.c_str());
+    return 1;
+  }
+  auto relay_config = cms::control::load_outbox_relay_config();
+  if (!relay_config.has_value()) {
+    std::fprintf(stderr, "cms_control: outbox relay configuration: %s\n",
+                 relay_config.error().message.c_str());
     return 1;
   }
 
@@ -202,12 +232,36 @@ int main() {
     return 1;
   }
 
+  std::vector<std::string> admin_allowed_sans = config->admin_ops_ro_sans;
+  admin_allowed_sans.insert(admin_allowed_sans.end(), config->admin_ops_admin_sans.begin(),
+                            config->admin_ops_admin_sans.end());
+  cms::control::AdminMtlsService admin_service{config->admin_ops_ro_sans,
+                                               config->admin_ops_admin_sans, uds_handlers};
+  cms::rpc::RpcServerConfig admin_server_config;
+  admin_server_config.listen_addr = config->admin_mtls_listen_addr;
+  admin_server_config.service_name = "admin_uds";
+  admin_server_config.mtls = mtls;
+  admin_server_config.allowed_peer_sans = admin_allowed_sans;
+  admin_server_config.key_source = std::make_shared<cms::rpc::StaticKeySource>();
+  admin_server_config.extra_exempt_methods = cms::control::admin_uds_exempt_methods();
+  admin_server_config.enable_health = false;
+  admin_server_config.enable_reflection = false;
+  cms::rpc::RpcServer admin_rpc_server{admin_server_config};
+  admin_rpc_server.register_service(&admin_service);
+  auto admin_running = admin_rpc_server.start();
+  if (!admin_running.has_value()) {
+    std::fprintf(stderr, "cms_control: admin mTLS server: %s\n",
+                 admin_running.error().message.c_str());
+    return 1;
+  }
+
   cms::rpc::RpcServerConfig server_config;
   server_config.listen_addr = config->runtime.listen_addr;
   server_config.service_name = "control";
   server_config.mtls = mtls;
   server_config.assertion_issuer = config->runtime.assertion_issuer;
-  server_config.allowed_peer_sans = {std::string(cms::rpc::CALLER_GATEWAY_SAN)};
+  server_config.allowed_peer_sans = {std::string(cms::rpc::CALLER_GATEWAY_SAN),
+                                     std::string(cms::rpc::CALLER_GENERATOR_SAN)};
   server_config.key_source = key_source;
   server_config.enable_health = true;
   cms::rpc::RpcServer rpc_server{server_config};
@@ -217,18 +271,46 @@ int main() {
     std::fprintf(stderr, "cms_control: %s\n", running_server.error().message.c_str());
     return 1;
   }
+  cms::bus::NatsJetStreamClient nats_client{relay_config->nats};
+  cms::bus::OutboxRelay outbox_relay{nats_client, relay_config->policy};
+  auto outbox_adapter = cms::control::make_outbox_store_adapter(
+      *app_pool, cms::control::CONTROL_OUTBOX_STREAM);
+  cms::control::ControlLiveConfig live_config;
+  auto domain_consumer = cms::bus::DomainEventConsumer{
+      nats_client, nats_client, cms::control::control_domain_consumer_options(),
+      [](const cms::bus::NatsMessage& message) {
+        return cms::control::handle_control_domain_event(message);
+      }};
+  auto control_consumer = cms::bus::DomainEventConsumer{
+      nats_client, nats_client,
+      cms::control::control_control_consumer_options(cms::control::control_instance_name()),
+      [&live_config](const cms::bus::NatsMessage& message) {
+        return cms::control::handle_control_control_event(live_config, message);
+      }};
+  std::thread domain_thread{[&domain_consumer]() {
+    static_cast<void>(domain_consumer.run());
+  }};
+  std::thread control_thread{[&control_consumer]() {
+    static_cast<void>(control_consumer.run());
+  }};
 
   std::signal(SIGINT, handle_termination_signal);
   std::signal(SIGTERM, handle_termination_signal);
   std::signal(SIGPIPE, SIG_IGN);
 
-  std::printf("cms_control: serving gRPC on %s (port %d) and UDS %s\n",
+  std::printf("cms_control: serving gRPC on %s (port %d), admin mTLS on %s, and UDS %s\n",
               config->runtime.listen_addr.c_str(), rpc_server.bound_port(),
+              config->admin_mtls_listen_addr.c_str(),
               config->admin_socket_path.c_str());
   std::fflush(stdout);
 
   std::mutex prune_mutex;
   std::condition_variable prune_wakeup;
+  std::jthread relay_thread([&outbox_relay, &outbox_adapter, &relay_config](
+                                const std::stop_token& stop) {
+    relay_loop(outbox_relay, outbox_adapter, relay_config->batch_size,
+               relay_config->poll_interval_ms, stop);
+  });
   std::thread prune_thread{[&]() {
     auto next_run = std::chrono::steady_clock::now();
     while (true) {
@@ -258,7 +340,15 @@ int main() {
     std::lock_guard lock{prune_mutex};
     prune_wakeup.notify_all();
   }
+  domain_consumer.stop();
+  control_consumer.stop();
   (*running_server)->Shutdown(std::chrono::system_clock::now() + std::chrono::seconds(10));
+  (*admin_running)->Shutdown(std::chrono::system_clock::now() + std::chrono::seconds(10));
+  relay_thread.request_stop();
+  relay_thread.join();
+  domain_thread.join();
+  control_thread.join();
+  nats_client.close();
   uds_server.stop();
   prune_thread.join();
   return 0;

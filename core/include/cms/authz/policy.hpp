@@ -244,7 +244,7 @@ struct ClassroomResource {
 
 /// @brief Evaluates whether an actor may record task certification evidence.
 /// @param actor Authenticated actor context.
-/// @return True strictly for judge or generator service actors holding content:publish.
+/// @return True strictly for judge holding content:publish or generator holding generation:write.
 [[nodiscard]] auto can_certify_task(const ActorContext& actor) noexcept -> bool;
 
 }  // namespace cms::authz

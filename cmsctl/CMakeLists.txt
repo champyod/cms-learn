@@ -1,4 +1,5 @@
 add_library(cmsctl_lib STATIC
+  src/admin_client.cpp
   src/cli.cpp
   src/uds_client.cpp)
 add_library(cms::ctl_lib ALIAS cmsctl_lib)
@@ -8,6 +9,9 @@ target_include_directories(cmsctl_lib PUBLIC
   "$<INSTALL_INTERFACE:include>")
 
 target_link_libraries(cmsctl_lib PUBLIC cms::wave1_core)
+if(TARGET cms::rpc)
+  target_link_libraries(cmsctl_lib PUBLIC cms::rpc)
+endif()
 target_compile_features(cmsctl_lib PUBLIC cxx_std_26)
 cms_apply_warnings(cmsctl_lib PRIVATE)
 cms_apply_hardening(cmsctl_lib)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string_view>
+#include <vector>
 
 #include <cms/error.hpp>
 #include <cms/generate/bank.hpp>
@@ -33,5 +34,8 @@ inline constexpr std::string_view CONTROL_MODEL_RECORD_GAP =
 
 /// @brief Maps a BankService CertificationOutcome enum back to the generator's outcome word.
 [[nodiscard]] auto certification_outcome_name(cms::v1::CertificationOutcome outcome) -> std::string_view;
+
+/// @brief Capabilities the generator requests when minting its BankService assertion (ADR 0086).
+[[nodiscard]] auto bank_caller_caps() -> std::vector<std::string>;
 
 }  // namespace cms::generate

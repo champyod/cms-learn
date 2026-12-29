@@ -22,7 +22,7 @@ inline constexpr std::string_view HEADER_REQUEST_ID = "x-request-id";
 inline constexpr std::string_view HEADER_PROTO_TYPE = "x-cms-proto-type";
 inline constexpr std::string_view DLQ_SUBJECT_PREFIX = "cms.dlq.";
 inline constexpr std::string_view DLQ_PROTO_TYPE = "cms.v1.DeadLetterEnvelope";
-inline constexpr std::size_t EXPECTED_STREAM_COUNT = 7;
+inline constexpr std::size_t EXPECTED_STREAM_COUNT = 5;
 
 /// @brief Consumer default policy read from deploy/nats/streams.json.
 struct ConsumerDefaults {
@@ -137,6 +137,8 @@ struct PullConsumerOptions {
   std::string durable;
   std::string filter_subject;
   std::string dlq_subject;
+  std::string deliver_policy{"all"};
+  std::uint64_t opt_start_seq{0};
   std::int32_t max_deliver{3};
   std::int64_t ack_wait_ns{30'000'000'000LL};
   std::int32_t batch_size{16};

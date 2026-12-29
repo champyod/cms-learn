@@ -18,7 +18,7 @@ class TrustedProxies {
   /// @return Parsed allowlist or invalid_argument naming the bad entry.
   [[nodiscard]] static Result<TrustedProxies> parse(std::string_view text);
 
-  /// @brief Loopback and private-network ranges used when no override is configured.
+  /// @brief Loopback ranges used when no explicit proxy override is configured.
   [[nodiscard]] static TrustedProxies defaults();
 
   /// @brief Returns true when @p ip is a valid address covered by the allowlist.

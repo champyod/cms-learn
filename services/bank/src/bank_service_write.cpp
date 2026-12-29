@@ -128,6 +128,9 @@ grpc::Status BankGrpcService::ImportGitTask(grpc::ServerContext* context,
   response->mutable_ref()->set_task_id(result->task_id);
   response->mutable_ref()->set_task_version(result->task_version);
   response->set_unchanged(result->unchanged);
+  if (cache_ != nullptr) {
+    cache_->invalidate_bank_namespace();
+  }
   return grpc::Status::OK;
 }
 
@@ -203,6 +206,9 @@ grpc::Status BankGrpcService::UpsertDraftRevision(
   }
   response->mutable_ref()->set_task_id(revision->task_id);
   response->mutable_ref()->set_task_version(revision->task_version);
+  if (cache_ != nullptr) {
+    cache_->invalidate_bank_namespace();
+  }
   return grpc::Status::OK;
 }
 
@@ -240,6 +246,9 @@ grpc::Status BankGrpcService::RecordCertification(
   response->set_outcome(result->outcome == "verified"
                             ? cms::v1::CERTIFICATION_OUTCOME_VERIFIED
                             : cms::v1::CERTIFICATION_OUTCOME_FAILED);
+  if (cache_ != nullptr) {
+    cache_->invalidate_bank_namespace();
+  }
   return grpc::Status::OK;
 }
 
@@ -266,6 +275,9 @@ grpc::Status BankGrpcService::ApproveTask(grpc::ServerContext* context,
     return std_error(approved_at.error());
   }
   *response->mutable_approved_at() = *approved_at;
+  if (cache_ != nullptr) {
+    cache_->invalidate_bank_namespace();
+  }
   return grpc::Status::OK;
 }
 
@@ -293,6 +305,9 @@ grpc::Status BankGrpcService::PublishTask(grpc::ServerContext* context,
     return std_error(published_at.error());
   }
   *response->mutable_published_at() = *published_at;
+  if (cache_ != nullptr) {
+    cache_->invalidate_bank_namespace();
+  }
   return grpc::Status::OK;
 }
 
@@ -323,6 +338,9 @@ grpc::Status BankGrpcService::SetVisibilityGrant(
     return std_error(result.error());
   }
   response->set_grant_id(*result);
+  if (cache_ != nullptr) {
+    cache_->invalidate_bank_namespace();
+  }
   return grpc::Status::OK;
 }
 
@@ -357,6 +375,9 @@ grpc::Status BankGrpcService::RecordOutcomeForMastery(
     auto* item = response->add_updated_topics();
     item->set_topic_id(topic.topic_id);
     fill_glicko_rating(topic.rating, item->mutable_rating());
+  }
+  if (cache_ != nullptr) {
+    cache_->invalidate_mastery(input.principal_id);
   }
   return grpc::Status::OK;
 }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <ctime>
 #include <initializer_list>
 #include <optional>
 #include <string>
@@ -190,6 +191,23 @@ grpc::Status AuthGrpcService::IntrospectApiCredential(
       grpc_detail::fill_actor(response->mutable_actor(), outcome->principal_id,
                               outcome->actor_kind, outcome->effective_caps);
       grpc_detail::fill_caps(outcome->effective_caps, response->mutable_scopes());
+      if (!request->target_service().empty()) {
+        MintServiceAssertionInput input;
+        input.caller_peer_san = call->peer_san;
+        input.target_service = request->target_service();
+        input.issuer = config_.flow.assertion_issuer;
+        input.subject_id = outcome->principal_id;
+        input.actor_kind = outcome->actor_kind;
+        input.caps = outcome->effective_caps;
+        input.ttl_seconds = static_cast<std::int32_t>(DEFAULT_ASSERTION_TTL_SECONDS);
+        input.step_up_exp = 0;
+        input.auth_method = "credential:" + outcome->token_id;
+        auto minted = mint_service_assertion_from_db(tx, config_.sealer, input);
+        if (!minted) {
+          return std::unexpected(minted.error());
+        }
+        response->set_paseto_assertion(minted->paseto_assertion);
+      }
     }
     return *outcome;
   });
@@ -289,7 +307,8 @@ grpc::Status AuthGrpcService::MintServiceAssertion(
   auto result = run_tx<MintedAssertion>([&](db::PgTransaction& tx) -> Result<MintedAssertion> {
     auto minted = mint_assertion_for_caller(
         tx, config_.sealer, config_.flow, call->peer_san, request->target_service(),
-        request->subject().id(), subject_kind, *caps, request->ttl_seconds());
+        request->subject().id(), subject_kind, *caps, request->ttl_seconds(),
+        request->session_id(), request->credential_id());
     if (!minted) {
       return std::unexpected(minted.error());
     }
@@ -424,12 +443,13 @@ grpc::Status AuthGrpcService::CloseAccount(grpc::ServerContext* /*context*/,
         Error::make(ErrorCode::invalid_argument, "invalid principal_id UUID"));
   }
   const bool is_self = call->claims.sub == request->principal_id();
-  // user:write is an elevated capability: the gateway strips it from a minted assertion unless
-  // the administrator session currently holds an active step-up, so carrying it proves step-up.
-  if (!is_self && !grpc_detail::claim_has_capability(*call, "user:write")) {
+  const auto now = static_cast<std::int64_t>(std::time(nullptr));
+  const bool live_step_up = cms::crypto::has_valid_step_up(call->claims, now) &&
+                            !call->claims.auth_method.empty();
+  if (!is_self && (!grpc_detail::claim_has_capability(*call, "user:write") || !live_step_up)) {
     return cms::rpc::to_grpc_status(Error::make(
         ErrorCode::permission_denied,
-        "closing another account requires user:write with step-up"));
+        "closing another account requires user:write and live step_up_exp"));
   }
   const std::string digest = request_digest({request->principal_id(), request->reason()});
   auto result = run_tx<bool>([&](db::PgTransaction& tx) -> Result<bool> {

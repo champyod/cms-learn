@@ -1,6 +1,7 @@
 #include "key_material.hpp"
 
 #include <cctype>
+#include <cstdlib>
 #include <fstream>
 #include <optional>
 #include <span>
@@ -112,6 +113,20 @@ constexpr std::size_t MAX_KEY_FILE_BYTES = 8192;
       std::string{env_var} + " must contain a key as raw bytes, hex, or base64 of the expected length");
 }
 
+[[nodiscard]] auto env_path(const cms::rpc::EnvLookup& lookup, std::string_view env_var)
+    -> std::optional<std::string> {
+  if (lookup) {
+    auto value = lookup(env_var);
+    return (value && !value->empty()) ? value : std::nullopt;
+  }
+  const std::string key{env_var};
+  const char* raw = std::getenv(key.c_str());
+  if (raw == nullptr || raw[0] == '\0') {
+    return std::nullopt;
+  }
+  return std::string(raw);
+}
+
 }  // namespace
 
 auto decode_master_key_material(std::string_view contents, std::string_view env_var)
@@ -177,21 +192,23 @@ auto decode_ed25519_key_material(std::string_view contents, std::string_view env
   return keypair;
 }
 
-auto load_master_key_ring(const cms::rpc::RuntimeConfig& runtime)
+auto load_master_key_ring(const cms::rpc::RuntimeConfig& runtime,
+                          const cms::rpc::EnvLookup& lookup)
     -> Result<cms::crypto::MasterKeyRing> {
-  if (runtime.seal_master_key_file.empty()) {
-    return std::unexpected(
-        Error::make(ErrorCode::invalid_argument, "CMS_SEAL_MASTER_KEY_FILE is missing"));
+  auto primary_file = env_path(lookup, CONTROL_SEAL_MASTER_KEY_ENV);
+  if (!primary_file) {
+    return std::unexpected(Error::make(
+        ErrorCode::invalid_argument, std::string{CONTROL_SEAL_MASTER_KEY_ENV} + " is missing"));
   }
   if (runtime.seal_master_key_id.empty()) {
     return std::unexpected(
         Error::make(ErrorCode::invalid_argument, "CMS_SEAL_MASTER_KEY_ID is missing"));
   }
-  auto primary_contents = read_key_file(runtime.seal_master_key_file, "CMS_SEAL_MASTER_KEY_FILE");
+  auto primary_contents = read_key_file(*primary_file, CONTROL_SEAL_MASTER_KEY_ENV);
   if (!primary_contents.has_value()) {
     return std::unexpected(primary_contents.error());
   }
-  auto primary_bytes = decode_master_key_material(*primary_contents, "CMS_SEAL_MASTER_KEY_FILE");
+  auto primary_bytes = decode_master_key_material(*primary_contents, CONTROL_SEAL_MASTER_KEY_ENV);
   sodium_memzero(primary_contents->data(), primary_contents->size());
   if (!primary_bytes.has_value()) {
     return std::unexpected(primary_bytes.error());
@@ -202,26 +219,28 @@ auto load_master_key_ring(const cms::rpc::RuntimeConfig& runtime)
     return std::unexpected(primary.error());
   }
 
-  const bool has_previous_file = !runtime.seal_master_key_previous_file.empty();
+  auto previous_file = env_path(lookup, CONTROL_SEAL_MASTER_KEY_PREVIOUS_ENV);
+  const bool has_previous_file = previous_file.has_value();
   const bool has_previous_id = !runtime.seal_master_key_previous_id.empty();
   if (!has_previous_file && !has_previous_id) {
     return cms::crypto::MasterKeyRing::create(std::move(*primary));
   }
   if (!has_previous_file) {
-    return std::unexpected(Error::make(
-        ErrorCode::invalid_argument, "CMS_SEAL_MASTER_KEY_PREVIOUS_FILE is missing"));
+    return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                       std::string{CONTROL_SEAL_MASTER_KEY_PREVIOUS_ENV} +
+                                           " is missing"));
   }
   if (!has_previous_id) {
     return std::unexpected(Error::make(
         ErrorCode::invalid_argument, "CMS_SEAL_MASTER_KEY_PREVIOUS_ID is missing"));
   }
-  auto previous_contents = read_key_file(runtime.seal_master_key_previous_file,
-                                        "CMS_SEAL_MASTER_KEY_PREVIOUS_FILE");
+  auto previous_contents =
+      read_key_file(*previous_file, CONTROL_SEAL_MASTER_KEY_PREVIOUS_ENV);
   if (!previous_contents.has_value()) {
     return std::unexpected(previous_contents.error());
   }
   auto previous_bytes = decode_master_key_material(*previous_contents,
-                                                   "CMS_SEAL_MASTER_KEY_PREVIOUS_FILE");
+                                                   CONTROL_SEAL_MASTER_KEY_PREVIOUS_ENV);
   sodium_memzero(previous_contents->data(), previous_contents->size());
   if (!previous_bytes.has_value()) {
     return std::unexpected(previous_bytes.error());

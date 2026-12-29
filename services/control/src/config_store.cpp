@@ -305,6 +305,28 @@ void append_proto_bool(std::vector<std::byte>& out, std::uint32_t field_number, 
   return keys;
 }
 
+[[nodiscard]] auto enqueue_cache_invalidation_events(cms::db::PgTransaction& tx,
+                                                     std::string_view aggregate_id,
+                                                     std::string_view request_id,
+                                                     std::string_view traceparent)
+    -> Result<void> {
+  constexpr std::array<std::string_view, 2> CACHE_NAMESPACES{"bank", "bank.task"};
+  for (const auto cache_namespace : CACHE_NAMESPACES) {
+    cms::db::OutboxRecord event;
+    event.aggregate_type = "config_version";
+    event.aggregate_id = std::string{aggregate_id};
+    event.subject = std::string{CACHE_INVALIDATE_SUBJECT};
+    event.payload_proto_type = std::string{CACHE_INVALIDATE_PROTO_TYPE};
+    event.payload_bytes = encode_cache_invalidate_event(cache_namespace, {});
+    event.request_id = std::string{request_id};
+    event.traceparent = std::string{traceparent};
+    if (auto enqueued = cms::db::OutboxStore::enqueue(tx, event); !enqueued.has_value()) {
+      return std::unexpected(enqueued.error());
+    }
+  }
+  return {};
+}
+
 }  // namespace
 
 auto default_setting_registry() -> const std::vector<SettingSpec>& {
@@ -574,6 +596,16 @@ auto encode_control_snapshot_event(std::int64_t active_version,
     append_proto_string(out, 3, key);
   }
   append_proto_bool(out, 4, rollback);
+  return out;
+}
+
+auto encode_cache_invalidate_event(std::string_view cache_namespace,
+                                   std::span<const std::string> keys) -> std::vector<std::byte> {
+  std::vector<std::byte> out;
+  append_proto_string(out, 1, cache_namespace);
+  for (const auto& key : keys) {
+    append_proto_string(out, 2, key);
+  }
   return out;
 }
 
@@ -991,6 +1023,12 @@ auto ConfigStore::apply_config(const cms::authz::ActorContext& actor, std::strin
   if (auto enqueued = cms::db::OutboxStore::enqueue(*tx, event); !enqueued.has_value()) {
     return std::unexpected(enqueued.error());
   }
+  if (auto invalidated = enqueue_cache_invalidation_events(*tx, std::to_string(next_version),
+                                                            context.request_id,
+                                                            context.traceparent);
+      !invalidated.has_value()) {
+    return std::unexpected(invalidated.error());
+  }
 
   if (auto saved = detail::store_idempotency_response(*tx, caller, "ApplyConfig", context.idempotency_key,
                                          std::to_string(next_version));
@@ -1144,6 +1182,12 @@ auto ConfigStore::rollback_config(const cms::authz::ActorContext& actor,
   event.traceparent = context.traceparent;
   if (auto enqueued = cms::db::OutboxStore::enqueue(*tx, event); !enqueued.has_value()) {
     return std::unexpected(enqueued.error());
+  }
+  if (auto invalidated = enqueue_cache_invalidation_events(*tx, std::to_string(next_version),
+                                                            context.request_id,
+                                                            context.traceparent);
+      !invalidated.has_value()) {
+    return std::unexpected(invalidated.error());
   }
 
   if (auto saved = detail::store_idempotency_response(*tx, caller, "RollbackConfig", context.idempotency_key,

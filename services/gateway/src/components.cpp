@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include <cms/gateway/messages.hpp>
 #include <cms/gateway/url.hpp>
 
 namespace cms::gateway::ui {
@@ -137,50 +138,51 @@ std::string language_switch_href(std::string_view query, std::string_view other_
   return href;
 }
 
-std::string verdict_label(std::string_view verdict) {
+std::string verdict_label(std::string_view verdict, std::string_view locale) {
+  const auto& text = strings(locale);
   if (verdict == "ok") {
-    return "Accepted";
+    return std::string(text.verdict_ok);
   }
   if (verdict == "wrong_answer") {
-    return "Wrong answer";
+    return std::string(text.verdict_wrong_answer);
   }
   if (verdict == "wrong_format") {
-    return "Wrong output format";
+    return std::string(text.verdict_wrong_format);
   }
   if (verdict == "partially_correct") {
-    return "Partially correct";
+    return std::string(text.verdict_partially_correct);
   }
   if (verdict == "failed") {
-    return "Failed";
+    return std::string(text.verdict_failed);
   }
   if (verdict == "check_failed") {
-    return "Checker failed";
+    return std::string(text.verdict_check_failed);
   }
   if (verdict == "time_limit_exceeded") {
-    return "Time limit exceeded";
+    return std::string(text.verdict_time_limit);
   }
   if (verdict == "memory_limit_exceeded") {
-    return "Memory limit exceeded";
+    return std::string(text.verdict_memory_limit);
   }
   if (verdict == "runtime_error") {
-    return "Runtime error";
+    return std::string(text.verdict_runtime_error);
   }
   if (verdict == "compilation_error") {
-    return "Compilation error";
+    return std::string(text.verdict_compilation_error);
   }
   if (verdict == "output_limit_exceeded") {
-    return "Output limit exceeded";
+    return std::string(text.verdict_output_limit);
   }
   if (verdict == "security_violation") {
-    return "Security violation";
+    return std::string(text.verdict_security_violation);
   }
   if (verdict == "system_failed") {
-    return "System failed";
+    return std::string(text.verdict_system_failed);
   }
   if (verdict == "pending") {
-    return "Waiting for judge";
+    return std::string(text.verdict_pending);
   }
-  return "Unknown result";
+  return std::string(text.verdict_unknown);
 }
 
 std::string language_label(std::string_view language) {
@@ -220,17 +222,18 @@ std::string language_label(std::string_view language) {
   return "Other language";
 }
 
-std::string difficulty_label(std::string_view difficulty) {
+std::string difficulty_label(std::string_view difficulty, std::string_view locale) {
+  const auto& text = strings(locale);
   if (difficulty == "easy") {
-    return "Easy";
+    return std::string(text.difficulty_easy);
   }
   if (difficulty == "medium") {
-    return "Medium";
+    return std::string(text.difficulty_medium);
   }
   if (difficulty == "hard") {
-    return "Hard";
+    return std::string(text.difficulty_hard);
   }
-  return "Unrated";
+  return std::string(text.difficulty_unrated);
 }
 
 std::string normalized_content_language(std::string_view declared) {
@@ -238,33 +241,37 @@ std::string normalized_content_language(std::string_view declared) {
 }
 
 Html page_shell(const PageShellOptions& options, const Html& body) {
+  const auto& text = strings(options.locale);
   Html skip = element("a",
                       {attr("class", "sr-only focus:not-sr-only focus:absolute focus:left-2 "
                                      "focus:top-2 focus:z-50 focus:rounded focus:bg-base-200 focus:p-3"),
                        attr("href", "#main")},
-                      {text_node("Skip to content")});
+                      {text_node(text.skip_to_content)});
   Html nav = top_nav(options);
   Html main = element(
       "main",
       {attr("id", "main"), attr("class", "mx-auto max-w-5xl px-4 py-8"), attr("tabindex", "-1")},
       {body});
   Html footer = element("footer", {attr("class", "mx-auto max-w-5xl px-4 py-8 text-sm")},
-                        {text_node("CMS Learn")});
+                        {text_node(text.footer_brand)});
   Html body_tag =
       element("body",
               {attr("class", "min-h-dvh bg-base-100 text-base-content font-mono text-base leading-normal")},
               {skip, nav, main, footer});
   Html document = html::document_type();
-  document += element("html", {attr("lang", "en"), attr("data-theme", "cms")},
+  document += element("html",
+                      {attr("lang", std::string(catalog_locale(options.locale))),
+                       attr("data-theme", "cms")},
                       {head_section(options), body_tag});
   return document;
 }
 
 Html top_nav(const PageShellOptions& options) {
+  const auto& text = strings(options.locale);
   Html brand = element(
       "a", {attr("href", localized_href("/", options.locale)),
             attr("class", "font-semibold tracking-tight")},
-      {text_node("CMS Learn")});
+      {text_node(text.footer_brand)});
   auto nav_link = [&options](std::string_view path, std::string_view label,
                              std::string_view key) {
     std::vector<html::Attribute> attrs{attr("href", localized_href(path, options.locale)),
@@ -276,10 +283,10 @@ Html top_nav(const PageShellOptions& options) {
   };
   std::vector<Html> nav_children;
   if (options.is_signed_in) {
-    nav_children.push_back(nav_link("/tasks", "Tasks", "tasks"));
-    nav_children.push_back(nav_link("/classrooms", "Classrooms", "classrooms"));
+    nav_children.push_back(nav_link("/tasks", text.nav_tasks, "tasks"));
+    nav_children.push_back(nav_link("/classrooms", text.nav_classrooms, "classrooms"));
     if (options.is_admin) {
-      nav_children.push_back(nav_link("/admin", "Admin", "admin"));
+      nav_children.push_back(nav_link("/admin", text.nav_admin, "admin"));
     }
   }
   const std::string other_locale = options.locale == "th" ? "en" : "th";
@@ -299,7 +306,7 @@ Html top_nav(const PageShellOptions& options) {
         {void_element("input", {attr("type", "hidden"), attr("name", "csrf_token"),
                                 attr("value", options.csrf_token)}),
          element("button", {attr("type", "submit"), attr("class", "btn btn-ghost btn-sm")},
-                 {text_node("Sign out")})});
+                 {text_node(text.sign_out)})});
     Html name = element("span", {attr("class", "nav-user text-sm")},
                         {text_node(options.display_name)});
     nav_children.push_back(
@@ -309,10 +316,10 @@ Html top_nav(const PageShellOptions& options) {
         "a",
         {attr("href", localized_href("/auth/sign-in", options.locale)),
          attr("class", "btn btn-primary btn-sm")},
-        {text_node("Sign in")}));
+        {text_node(text.sign_in)}));
   }
   Html nav = element("nav",
-                     {attr("aria-label", "Primary"),
+                     {attr("aria-label", std::string(text.primary_nav)),
                       attr("class", "ms-auto flex flex-wrap items-center gap-3 text-sm")},
                      nav_children);
   return element("header",
@@ -531,32 +538,37 @@ Html editor_island(std::string_view field_id) {
                  {});
 }
 
-Html verdict_panel(std::string_view stream_url, const std::vector<TestCaseResult>& tests) {
+Html verdict_panel(std::string_view stream_url, const std::vector<TestCaseResult>& tests,
+                   std::string_view locale) {
+  const auto& text = strings(locale);
   std::vector<Html> children{
-      element("h2", {attr("class", "text-lg")}, {text_node("Verdict")}),
+      element("h2", {attr("class", "text-lg")}, {text_node(text.verdict)}),
   };
   if (tests.empty()) {
     const bool has_stream = !stream_url.empty();
     children.push_back(element("p", {attr("class", "opacity-70"), attr("data-verdict-status", "true")},
-                               {text_node(has_stream ? "Waiting for judge results."
-                                                     : "Submit your solution to see judge results.")}));
+                               {text_node(has_stream ? text.waiting_judge : text.submit_to_see)}));
   } else {
     TableModel model;
-    model.caption = "Verdict tests";
-    model.headers = {"Test", "Verdict", "Time (ms)", "Memory (KB)"};
-  for (const TestCaseResult& test : tests) {
-    model.rows.push_back({"Test " + std::to_string(test.index), verdict_label(test.verdict),
-                          std::to_string(test.time_ms), std::to_string(test.memory_kb)});
+    model.caption = std::string(text.verdict_tests);
+    model.headers = {std::string(text.column_test), std::string(text.column_verdict),
+                     std::string(text.column_time), std::string(text.column_memory)};
+    for (const TestCaseResult& test : tests) {
+      model.rows.push_back({std::string(text.test_prefix) + std::to_string(test.index),
+                            verdict_label(test.verdict, locale),
+                            std::to_string(test.time_ms), std::to_string(test.memory_kb)});
     }
     children.push_back(table(model));
   }
   return element("section",
                  {attr("id", "verdict-panel"), attr("class", "mt-6"), attr("aria-live", "polite"),
-                  attr("data-stream", std::string(stream_url))},
+                  attr("data-stream", std::string(stream_url)),
+                  attr("data-locale", std::string(catalog_locale(locale)))},
                  children);
 }
 
 Html submission_form(const SubmissionFormModel& model) {
+  const auto& text = strings(model.locale);
   std::vector<std::pair<std::string, std::string>> language_options;
   for (const std::string& language : model.languages) {
     language_options.emplace_back(language, language_label(language));
@@ -564,18 +576,18 @@ Html submission_form(const SubmissionFormModel& model) {
   SelectModel language_select;
   language_select.id = "language";
   language_select.name = "language";
-  language_select.label = "Language";
+  language_select.label = std::string(text.language);
   language_select.options = std::move(language_options);
   language_select.selected = model.language;
 
   TextareaModel source_field;
   source_field.id = "source";
   source_field.name = "source";
-  source_field.label = "Source code";
+  source_field.label = std::string(text.source_code);
   source_field.value = model.starter_source;
   source_field.rows = 16;
   source_field.is_code = true;
-  source_field.help = "Write or paste your solution here, then submit the form.";
+  source_field.help = std::string(text.source_help);
 
   std::vector<Html> children;
   if (!model.error.empty()) {
@@ -591,7 +603,7 @@ Html submission_form(const SubmissionFormModel& model) {
   children.push_back(textarea_field(source_field));
   children.push_back(editor_island("source"));
   children.push_back(element("button", {attr("type", "submit"), attr("class", "btn btn-primary mt-3")},
-                            {text_node("Submit")}));
+                            {text_node(text.submit)}));
   return element("form",
                  {attr("id", "submission-form"), attr("method", "post"),
                   attr("action", localized_href("/submissions", model.locale)),
@@ -602,19 +614,22 @@ Html submission_form(const SubmissionFormModel& model) {
 }
 
 Html task_card(const TaskSummary& task, std::string_view locale) {
+  const auto& text = strings(locale);
   const std::string href =
       localized_href("/tasks/" + url_encode(task.slug), locale);
   const std::string title_lang = task.language.empty() ? std::string(locale) : task.language;
   Html title = element("a", {attr("href", href), attr("class", "link link-hover"),
                              attr("lang", title_lang)},
                        {text_node(task.title)});
-  std::vector<Html> meta{badge("Difficulty: " + difficulty_label(task.difficulty), "neutral"),
-                         badge("Rating " + std::to_string(task.rating), "neutral")};
+  std::vector<Html> meta{
+      badge(std::string(text.difficulty_prefix) + difficulty_label(task.difficulty, locale),
+            "neutral"),
+      badge(std::string(text.rating_prefix) + std::to_string(task.rating), "neutral")};
   if (task.is_solved) {
-    meta.push_back(badge("Solved", "ok"));
+    meta.push_back(badge(text.solved, "ok"));
   }
   for (const std::string& tag : task.tags) {
-    meta.push_back(badge("Tag: " + tag, "neutral"));
+    meta.push_back(badge(std::string(text.tag_prefix) + tag, "neutral"));
   }
   return element("article", {attr("class", "card rounded border border-base-300 p-4")},
                  {element("h2", {attr("class", "text-base")}, {title}),
@@ -623,10 +638,14 @@ Html task_card(const TaskSummary& task, std::string_view locale) {
 
 Html classroom_tabs(std::string_view classroom_id, std::string_view active,
                     std::string_view locale) {
+  const auto& text = strings(locale);
   const std::string base = "/classrooms/" + url_encode(classroom_id) + "/";
   const std::vector<std::pair<std::string, std::string>> tabs = {
-      {"stream", "Stream"}, {"assignments", "Assignments"}, {"people", "People"},
-      {"grades", "Grades"}, {"similarity", "Similarity"}};
+      {"stream", std::string(text.tab_stream)},
+      {"assignments", std::string(text.tab_assignments)},
+      {"people", std::string(text.tab_people)},
+      {"grades", std::string(text.tab_grades)},
+      {"similarity", std::string(text.tab_similarity)}};
   std::vector<Html> links;
   for (const auto& [key, label] : tabs) {
     std::vector<html::Attribute> attrs{attr("href", localized_href(base + key, locale)),
@@ -636,7 +655,9 @@ Html classroom_tabs(std::string_view classroom_id, std::string_view active,
     }
     links.push_back(element("a", attrs, {text_node(label)}));
   }
-  return element("nav", {attr("aria-label", "Classroom sections"), attr("class", "tabs mb-6")},
+  return element("nav",
+                 {attr("aria-label", std::string(text.classroom_sections)),
+                  attr("class", "tabs mb-6")},
                  links);
 }
 

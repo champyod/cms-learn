@@ -77,4 +77,8 @@ auto certification_outcome_name(cms::v1::CertificationOutcome outcome) -> std::s
   return {};
 }
 
+auto bank_caller_caps() -> std::vector<std::string> {
+  return {"content:read", "content:write", "generation:write"};
+}
+
 }  // namespace cms::generate

@@ -79,6 +79,11 @@ class JobStateStore {
   virtual ~JobStateStore() = default;
   [[nodiscard]] virtual auto cancel_job(std::int64_t job_id) -> Result<bool> = 0;
   [[nodiscard]] virtual auto fail_job(std::int64_t job_id) -> Result<bool> = 0;
+  [[nodiscard]] virtual auto release_job(std::int64_t job_id, std::string_view worker)
+      -> Result<bool> {
+    (void)worker;
+    return fail_job(job_id);
+  }
   [[nodiscard]] virtual auto job_task(std::int64_t job_id) -> Result<std::optional<JobTaskIdentity>> = 0;
   [[nodiscard]] virtual auto job_state(std::int64_t job_id) -> Result<std::optional<std::string>> = 0;
   [[nodiscard]] virtual auto org_llm_calls(std::string_view organization_id) -> Result<std::size_t> = 0;
@@ -103,12 +108,14 @@ class SqlJobStateStore final : public JobStateStore {
 
   [[nodiscard]] auto cancel_job(std::int64_t job_id) -> Result<bool> override;
   [[nodiscard]] auto fail_job(std::int64_t job_id) -> Result<bool> override;
+  [[nodiscard]] auto release_job(std::int64_t job_id, std::string_view worker) -> Result<bool> override;
   [[nodiscard]] auto job_task(std::int64_t job_id) -> Result<std::optional<JobTaskIdentity>> override;
   [[nodiscard]] auto job_state(std::int64_t job_id) -> Result<std::optional<std::string>> override;
   [[nodiscard]] auto org_llm_calls(std::string_view organization_id) -> Result<std::size_t> override;
 
   /// @brief The bounded pool this store owns, for health and capacity inspection.
   [[nodiscard]] auto pool() const noexcept -> const cms::db::PgPool&;
+  [[nodiscard]] auto pool() noexcept -> cms::db::PgPool& { return *pool_; }
 
  private:
   explicit SqlJobStateStore(std::shared_ptr<cms::db::PgPool> pool);
@@ -118,9 +125,11 @@ class SqlJobStateStore final : public JobStateStore {
 /// @brief Runtime limits the daemon enforces around each forked generation child.
 struct DaemonLimits {
   std::vector<std::string> worker_arguments;
+  std::string worker_name{};
   std::chrono::milliseconds cancel_grace{DEFAULT_CANCEL_GRACE};
   std::chrono::milliseconds poll_interval{50};
   std::chrono::milliseconds heartbeat_interval{120000};
+  std::chrono::milliseconds cancel_check_interval{250};
   std::chrono::milliseconds cancel_retry_delay{50};
   std::size_t cancel_persist_attempts{3};
   QuotaPolicy quota{};

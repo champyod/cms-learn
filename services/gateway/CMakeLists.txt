@@ -18,6 +18,7 @@ add_library(cms_gateway_components STATIC
   src/html.cpp
   src/judge_bridge.cpp
   src/json.cpp
+  src/messages.cpp
   src/pages_admin.cpp
   src/pages_auth.cpp
   src/pages_classroom.cpp
@@ -27,6 +28,7 @@ add_library(cms_gateway_components STATIC
   src/routes_auth.cpp
   src/routes_pages.cpp
   src/sse.cpp
+  src/task_cache.cpp
   src/unavailable.cpp
   src/url.cpp
   src/worker_pool.cpp)
@@ -56,13 +58,16 @@ endif()
 # Live gRPC backend: built when the shared proto/rpc foundation is available.
 if(TARGET cms::proto AND TARGET cms::rpc)
   add_library(cms_gateway_live STATIC
+    src/grpc_async.cpp
     src/live.cpp
     src/live_common.cpp
     src/live_auth.cpp
     src/live_bank.cpp
     src/live_classroom.cpp
     src/live_submission.cpp
-    src/live_admin.cpp)
+    src/live_admin.cpp
+    src/live_judge.cpp
+    src/live_control.cpp)
   add_library(cms::gateway_live ALIAS cms_gateway_live)
   target_include_directories(cms_gateway_live PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")

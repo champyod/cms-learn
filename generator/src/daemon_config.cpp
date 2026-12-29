@@ -26,19 +26,7 @@ auto parse_size(std::string_view name, std::string_view text, std::size_t& into)
 
 auto ready_file_from(const std::function<std::string(std::string_view)>& lookup) -> std::string {
   auto configured = lookup("CMS_GENERATOR_READY_FILE");
-  if (configured.empty()) {
-    configured = lookup("CMSLEARN_GENERATOR_READY_FILE");
-  }
   return configured.empty() ? std::string{DEFAULT_READY_FILE} : configured;
-}
-
-auto pick(const std::function<std::string(std::string_view)>& lookup, std::string_view variable,
-          std::string_view legacy) -> std::string {
-  auto value = lookup(variable);
-  if (value.empty() && !legacy.empty()) {
-    value = lookup(legacy);
-  }
-  return value;
 }
 
 }  // namespace
@@ -74,14 +62,12 @@ auto read_daemon_config(const std::function<std::string(std::string_view)>& look
     }
     missing += name;
   };
-  config.worker_path = pick(lookup, "CMS_GENERATOR_WORKER", "CMSLEARN_GENERATOR_WORKER");
+  config.worker_path = lookup("CMS_GENERATOR_WORKER");
   if (config.worker_path.empty()) {
     add_missing("CMS_GENERATOR_WORKER");
   }
-  const auto max_concurrent =
-      pick(lookup, "CMS_GENERATOR_MAX_CONCURRENT_JOBS", "CMSLEARN_GENERATOR_MAX_CONCURRENT_JOBS");
-  const auto max_org =
-      pick(lookup, "CMS_GENERATOR_MAX_CONCURRENT_PER_ORG", "CMSLEARN_GENERATOR_MAX_CONCURRENT_PER_ORG");
+  const auto max_concurrent = lookup("CMS_GENERATOR_MAX_CONCURRENT_JOBS");
+  const auto max_org = lookup("CMS_GENERATOR_MAX_CONCURRENT_PER_ORG");
   if (max_concurrent.empty()) {
     add_missing("CMS_GENERATOR_MAX_CONCURRENT_JOBS");
   }
@@ -113,7 +99,7 @@ auto read_daemon_config(const std::function<std::string(std::string_view)>& look
     return std::unexpected(db_max.error());
   }
   config.db_max_connections = *db_max;
-  const auto grace = pick(lookup, "CMS_GENERATOR_CANCEL_GRACE_MS", "CMSLEARN_GENERATOR_CANCEL_GRACE_MS");
+  const auto grace = lookup("CMS_GENERATOR_CANCEL_GRACE_MS");
   if (!grace.empty()) {
     auto value = std::size_t{0};
     if (!parse_size("CMS_GENERATOR_CANCEL_GRACE_MS", grace, value)) {

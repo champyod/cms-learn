@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,6 +18,8 @@ namespace cms::control {
 
 inline constexpr std::string_view SNAPSHOT_UPDATED_SUBJECT = "cms.control.snapshot.updated";
 inline constexpr std::string_view CONTROL_SNAPSHOT_PROTO_TYPE = "cms.v1.ControlSnapshotEvent";
+inline constexpr std::string_view CACHE_INVALIDATE_SUBJECT = "cms.control.cache.invalidate";
+inline constexpr std::string_view CACHE_INVALIDATE_PROTO_TYPE = "cms.v1.CacheInvalidateEvent";
 inline constexpr std::int64_t DEFAULT_IDEMPOTENCY_TTL_HOURS = IDEMPOTENCY_TTL_HOURS;
 
 /// @brief Tier classification for a registered runtime configuration key.
@@ -167,6 +170,14 @@ struct ValidatedConfigSnapshot {
                                                  std::string_view snapshot_digest_sha256,
                                                  const std::vector<std::string>& changed_keys,
                                                  bool rollback) -> std::vector<std::byte>;
+
+/// @brief Encodes a `cms.v1.CacheInvalidateEvent` protobuf wire payload for the outbox table.
+/// @param cache_namespace Cache namespace to invalidate (for example "bank" or "bank.task").
+/// @param keys Keys to invalidate; empty means flush the namespace.
+/// @return Serialized proto3 bytes.
+[[nodiscard]] auto encode_cache_invalidate_event(std::string_view cache_namespace,
+                                                 std::span<const std::string> keys)
+    -> std::vector<std::byte>;
 
 /// @brief Schema-validated desired-state Plan -> Diff -> Apply -> Rollback store over `cms_control`.
 class ConfigStore {

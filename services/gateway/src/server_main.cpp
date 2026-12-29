@@ -349,9 +349,14 @@ int main() {
       }
     }
   }
-  if (const auto nats = environment("CMS_GATEWAY_NATS_URL");
-      nats.has_value() && !validate_nats_url(*nats)) {
-    invalid.emplace_back("CMS_GATEWAY_NATS_URL");
+  std::optional<std::string> nats_url = environment("CMS_GATEWAY_NATS_URL");
+  const char* nats_key = "CMS_GATEWAY_NATS_URL";
+  if (!nats_url.has_value()) {
+    nats_url = environment("CMS_NATS_URL");
+    nats_key = "CMS_NATS_URL";
+  }
+  if (nats_url.has_value() && !validate_nats_url(*nats_url)) {
+    invalid.emplace_back(nats_key);
   }
   std::size_t io_threads = DEFAULT_IO_THREADS;
   if (const auto value = environment("CMS_GATEWAY_IO_THREADS"); value.has_value()) {
@@ -414,6 +419,21 @@ int main() {
     live_config.identity = environment_or("CMS_MTLS_IDENTITY", DEFAULT_IDENTITY);
     live_config.assertion_issuer =
         environment_or("CMS_ASSERTION_ISSUER", DEFAULT_ASSERTION_ISSUER);
+    live_config.instance = environment_or("CMS_GATEWAY_INSTANCE", "");
+    live_config.nats_url = nats_url.value_or("");
+    live_config.nats_ca_file = environment_or(
+        "CMS_NATS_CA_FILE", environment_or("CMS_MTLS_CA_FILE", DEFAULT_MTLS_CA));
+    live_config.nats_cert_file = environment_or(
+        "CMS_NATS_CERT_FILE", environment_or("CMS_MTLS_CERT_FILE", DEFAULT_MTLS_CERT));
+    live_config.nats_key_file = environment_or(
+        "CMS_NATS_KEY_FILE", environment_or("CMS_MTLS_KEY_FILE", DEFAULT_MTLS_KEY));
+    live_config.nats_server_name = environment_or("CMS_NATS_SERVER_NAME", "");
+    live_config.valkey_url = environment_or("CMS_VALKEY_URL", "");
+    live_config.valkey_password_file = environment_or("CMS_VALKEY_PASSWORD_FILE", "");
+    live_config.valkey_ca_file = environment_or("CMS_VALKEY_CA_FILE", "");
+    live_config.valkey_cert_file = environment_or("CMS_VALKEY_CERT_FILE", "");
+    live_config.valkey_key_file = environment_or("CMS_VALKEY_KEY_FILE", "");
+    live_config.valkey_server_name = environment_or("CMS_VALKEY_SERVER_NAME", "");
     auto backend = cms::gateway::make_live_backend(live_config);
     if (!backend) {
       std::cerr << "gateway live backend refused: " << backend.error().message << '\n';

@@ -1,18 +1,22 @@
 #include <cms/generate/daemon_config.hpp>
+#include <cms/generate/executor.hpp>
 #include <cms/generate/grpc_mapping.hpp>
 #include <cms/generate/nats_wire.hpp>
 #include <cms/generate/seal_key.hpp>
+#include <cms/generate/specification.hpp>
 #include <cms/generate/transport.hpp>
 #include <cms/seal.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -354,17 +358,102 @@ TEST_CASE("the generator transports refuse missing configuration and parse a NAT
 
   const auto no_nats = cms::generate::make_generator_transport(cms::generate::ModelConfig{});
   REQUIRE(!no_nats.has_value());
-  CHECK(no_nats.error().message.find("CMS_NATS_URL") != std::string::npos);
+  CHECK(no_nats.error().message.find("DATABASE_URL") != std::string::npos);
 
   auto bad_url = cms::generate::ModelConfig{};
+  bad_url.database_url = "postgres://x";
   bad_url.nats_url = "http://nats:4222";
   const auto refused = cms::generate::make_generator_transport(bad_url);
   REQUIRE(!refused.has_value());
   CHECK(refused.error().message.find("nats://") != std::string::npos);
 
   auto with_nats = cms::generate::ModelConfig{};
+  with_nats.database_url = "postgres://x";
   with_nats.nats_url = "nats://nats:4222";
   const auto transport = cms::generate::make_generator_transport(with_nats);
   REQUIRE(transport.has_value());
   CHECK(*transport != nullptr);
+}
+
+TEST_CASE("the execution mode selects delegate by default and local only when named", "[generate]") {
+  CHECK(cms::generate::parse_execution_mode("").value() == cms::generate::ExecutionMode::delegate);
+  CHECK(cms::generate::parse_execution_mode("delegate").value() ==
+        cms::generate::ExecutionMode::delegate);
+  CHECK(cms::generate::parse_execution_mode("local").value() == cms::generate::ExecutionMode::local);
+  const auto refused = cms::generate::parse_execution_mode("external");
+  REQUIRE(!refused.has_value());
+  CHECK(refused.error().message.find("CMS_GENERATOR_EXECUTION_MODE") != std::string::npos);
+  CHECK(refused.error().message.find("delegate") != std::string::npos);
+  CHECK(refused.error().message.find("local") != std::string::npos);
+  CHECK(cms::generate::execution_mode_name(cms::generate::ExecutionMode::delegate) == "delegate");
+  CHECK(cms::generate::execution_mode_name(cms::generate::ExecutionMode::local) == "local");
+}
+
+namespace {
+
+class CountingBackend final : public cms::generate::ProgramBackend {
+ public:
+  auto run_program(std::string_view, std::string_view, std::int64_t) -> cms::Result<std::string> override {
+    ++calls;
+    return std::string{"42\n"};
+  }
+  auto run_program_over(std::string_view, const std::vector<std::string>& inputs, std::int64_t)
+      -> cms::Result<std::vector<cms::generate::ProgramRun>> override {
+    ++calls;
+    auto runs = std::vector<cms::generate::ProgramRun>{};
+    for (const auto& input : inputs) {
+      runs.push_back(cms::generate::ProgramRun{.is_ok = true, .output = input});
+    }
+    return runs;
+  }
+  auto measure_program(std::string_view, std::string_view, std::int64_t)
+      -> cms::Result<cms::generate::ProgramMeasurement> override {
+    ++calls;
+    return cms::generate::ProgramMeasurement{.time_ms = 3, .peak_memory_kb = 4, .peak_reserved_kb = 5};
+  }
+  auto check_oracle(std::string_view, std::string_view input, std::int64_t)
+      -> cms::Result<cms::generate::OracleCheck> override {
+    ++calls;
+    return cms::generate::OracleCheck{.smallest_input = std::string{input}, .answer = "ok\n"};
+  }
+  auto check_answer(std::string_view, std::string_view, std::string_view, std::int64_t)
+      -> cms::Result<std::string> override {
+    ++calls;
+    return std::string{"ok"};
+  }
+  auto check_proof(std::string_view) -> cms::Result<void> override {
+    ++calls;
+    return {};
+  }
+  std::size_t calls{0};
+};
+
+}  // namespace
+
+TEST_CASE("the delegate mode routes every program check through the judge backend", "[generate]") {
+  auto backend = std::make_shared<CountingBackend>();
+  cms::generate::install_program_backend(backend);
+  const auto ran = cms::generate::run_program("int main(){}", "in", 1000);
+  REQUIRE(ran.has_value());
+  CHECK(*ran == "42\n");
+  const auto oracle = cms::generate::check_oracle("src", "in", 1000);
+  REQUIRE(oracle.has_value());
+  CHECK(oracle->answer == "ok\n");
+  const auto over = cms::generate::run_program_over("src", {"a", "b"}, 1000);
+  REQUIRE(over.has_value());
+  REQUIRE(over->size() == 2);
+  CHECK(over->front().output == "a");
+  const auto measured = cms::generate::measure_program("src", "in", 1000);
+  REQUIRE(measured.has_value());
+  CHECK(measured->time_ms == 3);
+  CHECK(backend->calls == 4);
+  cms::generate::install_program_backend(nullptr);
+  CHECK(cms::generate::active_program_backend() == nullptr);
+}
+
+TEST_CASE("the generator bank assertion requests the ADR 0086 ceiling without content:publish",
+          "[proto]") {
+  const auto caps = cms::generate::bank_caller_caps();
+  CHECK(caps == std::vector<std::string>{"content:read", "content:write", "generation:write"});
+  CHECK(std::find(caps.begin(), caps.end(), "content:publish") == caps.end());
 }

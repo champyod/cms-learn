@@ -5,6 +5,8 @@
 #include <utility>
 #include <vector>
 
+#include <cms/gateway/messages.hpp>
+
 namespace cms::gateway::pages {
 namespace {
 
@@ -41,17 +43,18 @@ std::string selected_language(const std::vector<std::string>& languages,
   return languages.front();
 }
 
-Html examples_section(const std::vector<ExampleCase>& examples) {
+Html examples_section(const std::vector<ExampleCase>& examples, std::string_view locale) {
   if (examples.empty()) {
     return Html();
   }
-  std::vector<Html> blocks{detail::section_heading("Examples")};
+  const auto& text = ui::strings(locale);
+  std::vector<Html> blocks{detail::section_heading(text.examples)};
   for (const ExampleCase& example : examples) {
     std::vector<Html> children{
-        element("h3", {attr("class", "mt-4 text-base")}, {Html("Example")}),
-        element("p", {attr("class", "text-sm")}, {Html("Input")}),
+        element("h3", {attr("class", "mt-4 text-base")}, {Html(text.example)}),
+        element("p", {attr("class", "text-sm")}, {Html(text.input)}),
         ui::preformatted(example.input),
-        element("p", {attr("class", "mt-2 text-sm")}, {Html("Output")}),
+        element("p", {attr("class", "mt-2 text-sm")}, {Html(text.output)}),
         ui::preformatted(example.output),
     };
     blocks.push_back(element("div", {}, children));
@@ -75,13 +78,15 @@ std::string task_next_href(const TaskQuery& query, const TaskPage& page,
 
 Html task_bank(const SessionActor& actor, std::string_view locale, const TaskPage& page,
                const TaskQuery& query, std::string_view raw_query) {
+  const auto& text = ui::strings(locale);
   ui::InputModel search;
   search.id = "q";
   search.name = "q";
-  search.label = "Search tasks";
+  search.label = std::string(text.search_tasks);
   search.type = "search";
   search.value = query.search;
-  std::vector<Html> form_children{ui::form_input(search), ui::button("Search", "submit", "ghost")};
+  std::vector<Html> form_children{ui::form_input(search),
+                                  ui::button(text.search, "submit", "ghost")};
   if (!query.track.empty()) {
     form_children.push_back(void_element("input", {attr("type", "hidden"), attr("name", "track"),
                                                    attr("value", query.track)}));
@@ -95,10 +100,10 @@ Html task_bank(const SessionActor& actor, std::string_view locale, const TaskPag
       {attr("method", "get"), attr("action", ui::localized_href("/tasks", locale)),
        attr("class", "mt-4")},
       form_children);
-  Html body = heading("Task bank");
+  Html body = heading(text.task_bank);
   body += search_form;
   if (page.items.empty()) {
-    std::string message = "No tasks are available yet.";
+    std::string message = std::string(text.no_tasks_empty);
     if (!query.search.empty() || !query.track.empty()) {
       message = "No task matches";
       if (!query.search.empty()) {
@@ -111,7 +116,7 @@ Html task_bank(const SessionActor& actor, std::string_view locale, const TaskPag
       message.push_back('.');
     }
     body += element("div", {attr("class", "mt-6")},
-                    {ui::empty_state("No tasks found", message)});
+                    {ui::empty_state(text.no_tasks_title, message)});
   } else {
     std::vector<Html> cards;
     for (const TaskSummary& task : page.items) {
@@ -121,24 +126,24 @@ Html task_bank(const SessionActor& actor, std::string_view locale, const TaskPag
   }
   if (!page.next_cursor.empty()) {
     body += element("p", {attr("class", "mt-4")},
-                    {ui::link(task_next_href(query, page, locale), "Next page")});
+                    {ui::link(task_next_href(query, page, locale), text.next_page)});
   }
-  return page_with_shell(actor, locale, "Task bank", "tasks", body, {}, raw_query);
+  return page_with_shell(actor, locale, text.task_bank, "tasks", body, {}, raw_query);
 }
 
 Html problem_solver(const SessionActor& actor, std::string_view locale, const TaskDetail& task,
                     std::string_view language, std::string_view error,
                     std::string_view content_language,
                     std::string_view raw_query) {
-  static_cast<void>(locale);
+  const auto& text = ui::strings(locale);
   const std::string content_lang = ui::normalized_content_language(content_language);
-  const std::string& page_locale = content_lang;
   Html body = heading(task.title, content_lang);
-  std::string meta = "Time limit " + std::to_string(task.time_limit_ms) + " ms";
-  meta += " · Memory limit " + std::to_string(task.memory_limit_kb / 1024) + " MB";
-  meta += " · Rating " + std::to_string(task.rating);
+  std::string meta = std::string(text.time_limit) + std::to_string(task.time_limit_ms) + " ms";
+  meta += " · " + std::string(text.memory_limit) +
+          std::to_string(task.memory_limit_kb / 1024) + " MB";
+  meta += " · " + std::string(text.rating_prefix) + std::to_string(task.rating);
   if (!task.difficulty.empty()) {
-    meta += " · Difficulty " + ui::difficulty_label(task.difficulty);
+    meta += " · " + std::string(text.difficulty) + ui::difficulty_label(task.difficulty, locale);
   }
   body += ui::paragraph(meta);
   const auto statement =
@@ -147,9 +152,9 @@ Html problem_solver(const SessionActor& actor, std::string_view locale, const Ta
     body += ui::statement_block(*statement, content_lang);
   } else {
     body += ui::alert(AlertTone::error,
-                      "The task statement could not be rendered safely and was withheld.");
+                      text.statement_unavailable);
   }
-  body += examples_section(task.examples);
+  body += examples_section(task.examples, locale);
   const std::vector<std::string> languages = normalized_languages(task.languages);
   ui::SubmissionFormModel form;
   form.task_slug = task.slug;
@@ -158,43 +163,46 @@ Html problem_solver(const SessionActor& actor, std::string_view locale, const Ta
   form.language = selected_language(languages, language);
   form.languages = languages;
   form.error = std::string(error);
-  form.locale = page_locale;
+  form.locale = std::string(locale);
   body += ui::submission_form(form);
-  body += ui::verdict_panel("", {});
-  return page_with_shell(actor, page_locale, task.title, "tasks", body,
+  body += ui::verdict_panel("", {}, locale);
+  return page_with_shell(actor, locale, task.title, "tasks", body,
                          {"/static/island.js", "/static/verdict.js", "/static/forms.js"},
                          raw_query);
 }
 
 Html submission_status(const SessionActor& actor, std::string_view locale,
                        const SubmissionStatus& status, std::string_view raw_query) {
-  Html body = heading("Submission");
-  body += ui::paragraph("Status: " + state_label(status.state));
+  const auto& text = ui::strings(locale);
+  Html body = heading(text.submission);
+  body += ui::paragraph(std::string(text.status_prefix) + state_label(status.state, locale));
   if (status.state == "finished" && status.max_score > 0) {
-    body += ui::paragraph("Verdict: " + ui::verdict_label(status.verdict) + ". Score: " +
-                          std::to_string(status.score) + " / " +
+    body += ui::paragraph(std::string(text.verdict_prefix) + ui::verdict_label(status.verdict, locale) +
+                          ". Score: " + std::to_string(status.score) + " / " +
                           std::to_string(status.max_score) + ".");
   } else {
-    body += ui::paragraph("The judge has not returned a score yet.");
+    body += ui::paragraph(text.not_scored);
   }
   body += element("p", {attr("class", "mt-4")},
-                  {ui::link(ui::localized_href("/tasks", locale), "Back to the task bank")});
+                  {ui::link(ui::localized_href("/tasks", locale), text.back_to_bank)});
   body += ui::verdict_panel("/submissions/" + url_encode(status.submission_id) + "/stream",
-                            status.tests);
-  return page_with_shell(actor, locale, "Submission", "tasks", body, {"/static/verdict.js"},
+                            status.tests, locale);
+  return page_with_shell(actor, locale, text.submission, "tasks", body, {"/static/verdict.js"},
                          raw_query);
 }
 
 Html error_page(int status, std::string_view locale, std::string_view title,
                 std::string_view message, const SessionActor& actor,
                 std::string_view raw_query) {
+  const auto& text = ui::strings(locale);
   Html body = heading(title);
-  body += ui::paragraph("Error " + std::to_string(status));
+  body += ui::paragraph(std::string(text.error_prefix) + std::to_string(status));
   body += ui::paragraph(message);
   const std::string destination =
       actor.principal_id.empty() ? "/auth/sign-in" : "/tasks";
   const std::string label =
-      actor.principal_id.empty() ? "Return to sign in" : "Return to the task bank";
+      actor.principal_id.empty() ? std::string(text.return_sign_in)
+                                 : std::string(text.return_task_bank);
   body += element("p", {attr("class", "mt-6")},
                   {ui::link(ui::localized_href(destination, locale), label)});
   return page_with_shell(actor, locale, title, "", body, {}, raw_query);

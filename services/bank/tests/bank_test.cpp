@@ -1,15 +1,21 @@
 #include <cms/bank/glicko2.hpp>
+#include <cms/bank/cache.hpp>
 #include <cms/bank/mathml_sanitizer.hpp>
 #include <cms/bank/task_bank.hpp>
 #include <cms/bank/task_manifest.hpp>
+#include <cms/bank/event_mesh.hpp>
 
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include <unistd.h>
 
 #include <sodium.h>
 
@@ -25,6 +31,76 @@ void expect(bool condition, std::string_view label) {
     std::cerr << "FAIL: " << label << '\n';
     ++g_failures;
   }
+}
+
+class ScopedEnvValue {
+ public:
+  ScopedEnvValue(std::string name, const std::string& value) : name_(std::move(name)) {
+    if (const auto* prior = std::getenv(name_.c_str()); prior != nullptr) {
+      had_prior_ = true;
+      prior_ = prior;
+    }
+    ::setenv(name_.c_str(), value.c_str(), 1);
+  }
+  ScopedEnvValue(const ScopedEnvValue&) = delete;
+  auto operator=(const ScopedEnvValue&) -> ScopedEnvValue& = delete;
+  ~ScopedEnvValue() {
+    if (had_prior_) {
+      ::setenv(name_.c_str(), prior_.c_str(), 1);
+    } else {
+      ::unsetenv(name_.c_str());
+    }
+  }
+
+ private:
+  std::string name_;
+  std::string prior_;
+  bool had_prior_{false};
+};
+
+void test_cache_config_env() {
+  auto dir = std::filesystem::temp_directory_path() /
+             ("cms_bank_cache_cfg_" + std::to_string(static_cast<long long>(::getpid())));
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  {
+    std::ofstream password_file{dir / "valkey_password"};
+    password_file << "secret-value\n";
+  }
+  const auto url = ScopedEnvValue{"CMS_VALKEY_URL", "rediss://valkey:6379"};
+  const auto password = ScopedEnvValue{"CMS_VALKEY_PASSWORD_FILE",
+                                       (dir / "valkey_password").string()};
+  const auto ca = ScopedEnvValue{"CMS_VALKEY_CA_FILE", "/cfg/valkey-ca.crt"};
+  const auto cert = ScopedEnvValue{"CMS_VALKEY_CERT_FILE", "/cfg/valkey.crt"};
+  const auto key = ScopedEnvValue{"CMS_VALKEY_KEY_FILE", "/cfg/valkey.key"};
+  const auto server_name = ScopedEnvValue{"CMS_VALKEY_SERVER_NAME", "valkey"};
+  auto config = cms::bank::load_bank_valkey_config_from_env();
+  expect(config.has_value() && config->host == "valkey" && config->port == 6379 &&
+             config->tls_enabled && config->tls_ca_file == "/cfg/valkey-ca.crt" &&
+             config->tls_cert_file == "/cfg/valkey.crt" &&
+             config->tls_key_file == "/cfg/valkey.key" &&
+             config->tls_server_name == "valkey" &&
+             config->password_env_name == "CMS_VALKEY_PASSWORD" &&
+             config->default_ttl_seconds == 300 && config->max_entries == 2048,
+         "bank cache loads TLS Valkey settings from the shared env contract");
+  std::filesystem::remove_all(dir, ec);
+}
+
+void test_event_mesh_contract() {
+  const auto domain = cms::bank::bank_domain_consumer_options();
+  expect(domain.stream == "CMS_DOMAIN_EVENTS" && domain.durable == "domain-event-bank" &&
+             domain.filter_subject == "cms.domain.>" &&
+             domain.dlq_subject == "cms.dlq.domain.events" && domain.max_deliver == 10 &&
+             domain.ack_wait_ns == 30'000'000'000LL,
+         "bank domain consumer uses ADR 0088 durable and retry options");
+  const auto control = cms::bank::bank_control_consumer_options("node-1");
+  expect(control.stream == "CMS_CONTROL_EVENTS" &&
+             control.durable == "service-config-watcher-bank-node-1" &&
+             control.filter_subject == "cms.control.>",
+         "bank control watcher uses per-instance durable name");
+  expect(cms::bank::BANK_DOMAIN_DURABLE == "domain-event-bank" &&
+             cms::bank::BANK_CONFIG_WATCHER_PREFIX == "service-config-watcher-bank-",
+         "bank durable constants match ADR 0088");
 }
 
 void test_mathml_sanitizer() {
@@ -707,6 +783,8 @@ int main() {
     std::cerr << "FAIL: sodium_init failed\n";
     return 1;
   }
+  test_cache_config_env();
+  test_event_mesh_contract();
   test_mathml_sanitizer();
   test_manifest_parser_and_helpers();
   test_glicko2_reference_vector();

@@ -99,7 +99,8 @@ TEST_CASE("the worker's configuration names every missing key and no value", "[g
   CHECK(partial.error().message.find("secret-that-must-not-appear") == std::string::npos);
 
   const auto complete = cms::generate::read_model_config(
-      lookup_from({{"DATABASE_URL", "postgres://x?sslmode=verify-full&sslrootcert=/var/lib/cms-learn/tls/current/ca.crt"},
+      lookup_from({{"CMS_SERVICE", "generator"},
+                   {"DATABASE_URL", "postgres://x?sslmode=verify-full&sslrootcert=/var/lib/cms-learn/tls/current/ca.crt"},
                    {"CMS_BANK_ENDPOINT", "https://bank.example.invalid"},
                    {"CMS_CONTROL_ENDPOINT", "https://control.example.invalid"},
                    {"CMS_AUTH_ENDPOINT", "https://auth.example.invalid"},
@@ -127,6 +128,7 @@ TEST_CASE("the worker's configuration names every missing key and no value", "[g
   CHECK(complete->llm_budget_per_org == 64);
 
   auto missing_budget = std::map<std::string, std::string>{
+      {"CMS_SERVICE", "generator"},
       {"DATABASE_URL", "postgres://x"},
       {"CMS_S3_ENDPOINT", "https://store.example.invalid"},
       {"CMS_S3_REGION", "us-east-1"},
@@ -135,6 +137,7 @@ TEST_CASE("the worker's configuration names every missing key and no value", "[g
       {"AWS_SECRET_ACCESS_KEY", "s"},
       {"CMS_CONTENT_ROOT", "/content"},
       {"CMS_GENERATOR_COMMIT", "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"},
+      {"CMS_NATS_URL", "tls://nats:4222"},
       {"CMS_GENERATOR_SEAL_KEY_FILE", seal_path}};
   const auto missing_cap = cms::generate::read_model_config(lookup_from(missing_budget));
   REQUIRE(!missing_cap.has_value());
@@ -146,12 +149,29 @@ TEST_CASE("the worker's configuration names every missing key and no value", "[g
   CHECK(zero_cap.error().message.find("positive") != std::string::npos);
 
   auto legacy = missing_budget;
-  legacy.erase("DATABASE_URL");
   legacy["CMSLEARN_DATABASE_URL"] = "postgres://legacy";
+  legacy["CMSLEARN_SEAL_KEY"] = "0123456789abcdef0123456789abcdef";
   legacy["CMS_GENERATOR_MAX_LLM_CALLS_PER_ORG"] = "1";
   const auto legacy_config = cms::generate::read_model_config(lookup_from(legacy));
   REQUIRE(legacy_config.has_value());
-  CHECK(legacy_config->database_url == "postgres://legacy");
+  CHECK(legacy_config->database_url == "postgres://x");
+  CHECK(legacy_config->execution_mode == cms::generate::ExecutionMode::delegate);
+  CHECK(legacy_config->seal_key.size() == 32);
+
+  auto local_mode = missing_budget;
+  local_mode["CMS_GENERATOR_EXECUTION_MODE"] = "local";
+  local_mode["CMS_GENERATOR_MAX_LLM_CALLS_PER_ORG"] = "1";
+  const auto configured_local = cms::generate::read_model_config(lookup_from(local_mode));
+  REQUIRE(configured_local.has_value());
+  CHECK(configured_local->execution_mode == cms::generate::ExecutionMode::local);
+
+  auto no_seal_file = missing_budget;
+  no_seal_file.erase("CMS_GENERATOR_SEAL_KEY_FILE");
+  no_seal_file["CMS_GENERATOR_MAX_LLM_CALLS_PER_ORG"] = "1";
+  no_seal_file["CMSLEARN_SEAL_KEY"] = "0123456789abcdef0123456789abcdef";
+  const auto missing_seal = cms::generate::read_model_config(lookup_from(no_seal_file));
+  REQUIRE(!missing_seal.has_value());
+  CHECK(missing_seal.error().message.find("CMS_GENERATOR_SEAL_KEY_FILE") != std::string::npos);
 }
 
 TEST_CASE("the effective model record comes through the control boundary", "[generate]") {

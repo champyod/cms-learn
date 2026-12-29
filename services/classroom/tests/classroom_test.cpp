@@ -1,6 +1,7 @@
 #include <cms/classroom/gradebook_timer.hpp>
 #include <cms/classroom/lms_store.hpp>
 #include <cms/classroom/similarity_engine.hpp>
+#include <cms/classroom/event_mesh.hpp>
 
 #include <cstdlib>
 #include <chrono>
@@ -66,6 +67,25 @@ auto make_erasure_service(std::string_view id) -> cms::authz::ActorContext {
   actor.service_name = "auth";
   actor.effective_caps.grant(cms::authz::Capability::user_write);
   return actor;
+}
+
+void test_event_mesh_contract() {
+  const auto domain = cms::classroom::classroom_domain_consumer_options();
+  expect(domain.stream == "CMS_DOMAIN_EVENTS" &&
+             domain.durable == "domain-event-classroom" &&
+             domain.filter_subject == "cms.domain.>" &&
+             domain.dlq_subject == "cms.dlq.domain.events" && domain.max_deliver == 10 &&
+             domain.ack_wait_ns == 30'000'000'000LL,
+         "classroom domain consumer uses ADR 0088 durable and retry options");
+  const auto control = cms::classroom::classroom_control_consumer_options("node-1");
+  expect(control.stream == "CMS_CONTROL_EVENTS" &&
+             control.durable == "service-config-watcher-classroom-node-1" &&
+             control.filter_subject == "cms.control.>",
+         "classroom control watcher uses per-instance durable name");
+  expect(cms::classroom::CLASSROOM_DOMAIN_DURABLE == "domain-event-classroom" &&
+             cms::classroom::CLASSROOM_CONFIG_WATCHER_PREFIX ==
+                 "service-config-watcher-classroom-",
+         "classroom durable constants match ADR 0088");
 }
 
 void test_csv_caps_and_formula_neutralization() {
@@ -1187,6 +1207,7 @@ void test_live_postgres(std::string_view dsn) {
 }  // namespace
 
 int main() {
+  test_event_mesh_contract();
   test_csv_caps_and_formula_neutralization();
   test_announcement_sanitizer();
   test_timer_and_late_policy();

@@ -45,7 +45,7 @@ ADR 0092:
   `deploy/nats/streams.json` and wires the DLQ advisory bridge. Active post-Wave-3 streams cover
   `CMS_JUDGE_JOBS`, `CMS_JUDGE_EVENTS`, `CMS_CONTROL_EVENTS`, `CMS_DOMAIN_EVENTS` (including
   `cms.domain.submission.source_delete`), and `CMS_DLQ`; `CMS_GENERATOR_JOBS` and
-  `CMS_GENERATOR_CANCEL` are deprecated by ADR 0091 in favor of Postgres `FOR UPDATE SKIP LOCKED` +
+  `CMS_GENERATOR_CANCEL` were retired by ADR 0091 in favor of Postgres `FOR UPDATE SKIP LOCKED` +
   `LISTEN/NOTIFY`.
 - **Data-Plane TLS & Network Segmentation (ADR 0087)**: PostgreSQL (`ssl=on`, `hostssl`,
   `sslmode=verify-full`), NATS, Valkey, and Garage (via internal TLS proxy) all require TLS and
@@ -54,9 +54,9 @@ ADR 0092:
 - **Local Operator Plane (ADR 0090)**: C++26 `cmsctl` connects to `control` over loopback mTLS
   `127.0.0.1:8444` (`proto/cms/v1/admin_uds.proto`) using short-lived per-operator `step-ca` client
   certificates (`cms-ops-<name>`, distinct read-only vs admin/rotate SAN roles), replacing the
-  container-trapped `/run/cmslearn/admin.sock` UDS path. `auth_seal_master_key` and
-  `control_seal_master_key` are separate secrets, and `audit_checkpoint_signing_key` is isolated
-  from `control` via a separate signer or offsite WORM anchor.
+  container-trapped `/run/cmslearn/admin.sock` UDS path. `CMS_AUTH_SEAL_MASTER_KEY` and
+  `CMS_CONTROL_SEAL_MASTER_KEY` name the separate secret files, and `audit_checkpoint_signing_key`
+  is isolated from `control` via a separate signer or offsite WORM anchor.
 
 ## 2. Data Stores and Migration Discipline
 
@@ -286,8 +286,9 @@ sequenceDiagram
   signed checkpoints.
 - **`generator`**: Existing 7-step pipeline preserved in `cms_generator` (4 legacy triggers restored;
   `CANCELLED` state added; `generation_approvals` isolates ADR `0073` gate; zero cross-DB FK to
-  `bank.tasks`). NATS daemon spawns one fresh fork/exec child (`setpgid`, `PR_SET_PDEATHSIG`, `waitpid`)
-  per job; `CMS_GENERATOR_CANCEL` broadcasts cancellation independently of workqueue load.
+  `bank.tasks`). The daemon claims jobs from the Postgres `FOR UPDATE SKIP LOCKED` lease queue
+  (`LISTEN/NOTIFY generator_wake`), serves `GeneratorService` on `:8443`, and runs
+  `CMS_GENERATOR_EXECUTION_MODE=delegate` by default.
 
 ## 8. Observability, Backups, Licensing, and Proof Bar
 
@@ -301,7 +302,7 @@ sequenceDiagram
   - Compiled EN/TH UI chrome message catalog and server-side HTMX Markdown/LaTeX -> sanitized
     Native MathML `PreviewStatement` endpoint.
 - **Observability (ADR 0092)**: Thin `core/` OTLP/HTTP protobuf exporter reusing `libcurl` +
-  `protobuf` (draining `SpanQueue` + RED metrics/logs to `otel-collector:4317`). `COMPOSE_PROFILES`
+  `protobuf` (draining `SpanQueue` + RED metrics/logs to `otel-collector:4318`). `COMPOSE_PROFILES`
   guard accepts `obs-lean` (core Compose) and ignores `bootstrap`; `obs-apm` (SigNoz + ClickHouse,
   ~6.8 GiB) lives in opt-in `deploy/docker-compose.apm.yml`.
 - **Backups & PITR (ADR 0090)**: Air-gapped `database` writes `WAL-G` PGP-encrypted segments to a
@@ -327,6 +328,6 @@ sequenceDiagram
   through `0092` and `0094` (`0093` reserved by `wave-scheduler`)
 - Protobuf v1 contracts: `proto/cms/v1/*.proto` (9 files); Wave 7 additive amendments are
   documented in `docs/architecture/wave7-proto-deltas.md`
-- NATS JetStream topology: `deploy/nats/streams.json` (7 streams)
+- NATS JetStream topology: `deploy/nats/streams.json` (5 streams)
 - PostgreSQL bootstrap roles: `deploy/postgres/roles.sql`
 - Initial `dbmate` migrations: `services/{auth,control,bank,classroom,submission,generator}/migrations/0001_init.sql`

@@ -5,6 +5,7 @@
 #include <memory>
 
 #include <cms/bank/task_bank.hpp>
+#include <cms/bank/cache.hpp>
 #include <cms/db/pg_pool.hpp>
 #include <cms/v1/bank.grpc.pb.h>
 
@@ -14,7 +15,8 @@ namespace cms::bank {
 class BankGrpcService final : public cms::v1::BankService::Service {
  public:
   /// @brief Binds the service to the task bank facade and shared pool.
-  BankGrpcService(std::shared_ptr<TaskBankService> bank, std::shared_ptr<cms::db::PgPool> pool);
+  BankGrpcService(std::shared_ptr<TaskBankService> bank, std::shared_ptr<cms::db::PgPool> pool,
+                  std::shared_ptr<BankCache> cache = nullptr);
 
   grpc::Status GetTask(grpc::ServerContext* context, const cms::v1::GetTaskRequest* request,
                        cms::v1::GetTaskResponse* response) override;
@@ -59,6 +61,7 @@ class BankGrpcService final : public cms::v1::BankService::Service {
  private:
   std::shared_ptr<TaskBankService> bank_;
   std::shared_ptr<cms::db::PgPool> pool_;
+  std::shared_ptr<BankCache> cache_;
 };
 
 }  // namespace cms::bank

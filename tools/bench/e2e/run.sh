@@ -12,7 +12,7 @@
 #     deployment's valkey.conf (test PKI + scratch ACL) and checks ACL AUTH, maxmemory-policy and every
 #     namespace TTL over RESP with a client certificate.
 #   - nats:     nats-live.sh runs an ephemeral NATS JetStream container with the deployment's nats.conf
-#     (test PKI) and creates all 7 streams from deploy/nats/streams.json through the JetStream API over
+#     (test PKI) and creates all 5 streams from deploy/nats/streams.json through the JetStream API over
 #     TLS with a client certificate, publishing a header-carrying message to each.
 #   - garage:   garage-live.sh runs an ephemeral Garage container from the compose-pinned image with the
 #     deployment's garage.toml and performs a SigV4 PUT/GET SHA-256 round-trip on a scratch bucket.

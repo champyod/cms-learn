@@ -84,8 +84,7 @@ auto authorize_service_caller_mint(std::string_view caller_san, std::string_view
       return deny_mint(caller_san, target, "subject must be the generator service identity");
     }
     if (target == "bank") {
-      return is_subset_of(caps, mask_of({"content:read", "content:write", "content:publish",
-                                         "generation:write"}))
+      return is_subset_of(caps, mask_of({"content:read", "content:write", "generation:write"}))
                  ? Result<void>{}
                  : deny_mint(caller_san, target, "capability outside the allowed ceiling");
     }

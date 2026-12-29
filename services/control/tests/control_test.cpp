@@ -14,7 +14,9 @@
 #include <cstring>
 #include <filesystem>
 #include <iostream>
+#include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -111,6 +113,42 @@ void expect(bool condition, std::string_view label) {
   return out;
 }
 
+struct DecodedCacheInvalidate {
+  std::string cache_namespace;
+  std::vector<std::string> keys;
+};
+
+[[nodiscard]] auto decode_cache_invalidate_bytes(std::span<const std::uint8_t> bytes)
+    -> DecodedCacheInvalidate {
+  DecodedCacheInvalidate out;
+  std::size_t pos = 0;
+  while (pos < bytes.size()) {
+    const auto tag = bytes[pos++];
+    std::uint64_t length = 0;
+    unsigned shift = 0;
+    while (pos < bytes.size() && shift <= 63U) {
+      const auto byte = bytes[pos++];
+      length |= (static_cast<std::uint64_t>(byte & 0x7FU)) << shift;
+      if ((byte & 0x80U) == 0U) {
+        break;
+      }
+      shift += 7U;
+    }
+    if (length > bytes.size() - pos) {
+      return out;
+    }
+    std::string text{reinterpret_cast<const char*>(bytes.data() + pos),
+                     static_cast<std::size_t>(length)};
+    pos += static_cast<std::size_t>(length);
+    if (tag == 0x0AU) {
+      out.cache_namespace = std::move(text);
+    } else if (tag == 0x12U) {
+      out.keys.push_back(std::move(text));
+    }
+  }
+  return out;
+}
+
 void run_unit_tests() {
   const auto valid_a = cms::control::validate_config_snapshot(
       R"({"site.default_locale":"en","api.rate_limit_rpm":120,"api.maintenance_mode":false})");
@@ -199,6 +237,24 @@ void run_unit_tests() {
   const auto event_bytes = cms::control::encode_control_snapshot_event(
       3, valid_a->digest_sha256, {"api.rate_limit_rpm"}, true);
   expect(!event_bytes.empty(), "ControlSnapshotEvent encodes non-empty protobuf bytes");
+  const auto empty_invalidate =
+      cms::control::encode_cache_invalidate_event("bank", {});
+  const std::vector<std::uint8_t> empty_invalidate_bytes(
+      reinterpret_cast<const std::uint8_t*>(empty_invalidate.data()),
+      reinterpret_cast<const std::uint8_t*>(empty_invalidate.data()) + empty_invalidate.size());
+  const auto decoded_empty = decode_cache_invalidate_bytes(empty_invalidate_bytes);
+  expect(decoded_empty.cache_namespace == "bank" && decoded_empty.keys.empty(),
+         "CacheInvalidateEvent encodes namespace with zero keys for namespace flush");
+  const std::array<std::string, 2> keyed_keys{"slug-1", "slug-2"};
+  const auto keyed_invalidate =
+      cms::control::encode_cache_invalidate_event("bank.task", keyed_keys);
+  const std::vector<std::uint8_t> keyed_bytes(
+      reinterpret_cast<const std::uint8_t*>(keyed_invalidate.data()),
+      reinterpret_cast<const std::uint8_t*>(keyed_invalidate.data()) + keyed_invalidate.size());
+  const auto decoded_keyed = decode_cache_invalidate_bytes(keyed_bytes);
+  expect(decoded_keyed.cache_namespace == "bank.task" &&
+             decoded_keyed.keys == std::vector<std::string>({"slug-1", "slug-2"}),
+         "CacheInvalidateEvent encodes namespace and explicit keys");
 
   expect(cms::control::validate_secret_key("db.app_key-1").has_value(), "valid secret key accepted");
   expect(!cms::control::validate_secret_key("").has_value(), "empty secret key rejected");
@@ -447,6 +503,38 @@ void run_live_tests(std::string_view app_dsn, std::string_view audit_dsn) {
           {});
       expect(outbox.has_value() && outbox->row_count() == 1 && outbox->text(0, 0) == "2",
              "apply and rollback each enqueued one ControlSnapshotEvent outbox row");
+      auto invalidations = conn->exec_params(
+          "SELECT aggregate_id, request_id, payload_bytes FROM outbox_events"
+          " WHERE subject = 'cms.control.cache.invalidate'"
+          "   AND payload_proto_type = 'cms.v1.CacheInvalidateEvent'",
+          {});
+      std::map<std::string, std::string> namespaces_by_request;
+      bool empty_keys = true;
+      if (invalidations.has_value()) {
+        for (int row = 0; row < invalidations->row_count(); ++row) {
+          const auto payload = invalidations->bytea(row, 2);
+          if (!payload.has_value()) {
+            empty_keys = false;
+            continue;
+          }
+          const std::vector<std::uint8_t> bytes(
+              reinterpret_cast<const std::uint8_t*>(payload->data()),
+              reinterpret_cast<const std::uint8_t*>(payload->data()) + payload->size());
+          const auto decoded = decode_cache_invalidate_bytes(bytes);
+          namespaces_by_request[std::string{invalidations->text(row, 1)} + ":" +
+                                decoded.cache_namespace] =
+              std::string{invalidations->text(row, 0)};
+          empty_keys = empty_keys && decoded.keys.empty();
+        }
+      }
+      expect(invalidations.has_value() && invalidations->row_count() == 4 && empty_keys &&
+                 namespaces_by_request.contains("req-apply-1:bank") &&
+                 namespaces_by_request.contains("req-apply-1:bank.task") &&
+                 namespaces_by_request.contains("req-rb-1:bank") &&
+                 namespaces_by_request.contains("req-rb-1:bank.task") &&
+                 namespaces_by_request["req-apply-1:bank"] == "2" &&
+                 namespaces_by_request["req-rb-1:bank"] == "3",
+             "apply and rollback enqueue bank and bank.task CacheInvalidateEvent outbox rows");
     }
   }
 

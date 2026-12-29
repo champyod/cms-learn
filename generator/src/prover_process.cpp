@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include <cms/error.hpp>
+#include <cms/generate/executor.hpp>
 #include <cms/generate/sandbox.hpp>
 
 namespace cms::generate {
@@ -116,6 +117,9 @@ class ProcessProver final : public Prover {
   explicit ProcessProver(std::string command) : command_(std::move(command)) {}
 
   [[nodiscard]] auto check(std::string_view source) -> Result<void> override {
+    if (auto backend = active_program_backend(); backend != nullptr) {
+      return backend->check_proof(source);
+    }
     const auto directory = std::filesystem::temp_directory_path() / ("cmslearn-proof-" + std::to_string(getpid()));
     auto cleanup = std::error_code{};
     std::filesystem::create_directories(directory, cleanup);

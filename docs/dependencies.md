@@ -190,7 +190,7 @@ inside the isolated judge toolchain only, never a build-time dependency of the p
 | `smallstep/step-ca` | 0.29.0 | Apache-2.0 | internal PKI, 24h mTLS leaf certificates |
 | `dxflrs/garage` | v2.1.0 | AGPL-3.0 | unmodified S3-compatible object store on 3900 |
 | `valkey/valkey` | 9.0.3 | BSD-3-Clause | shared read cache, `allkeys-lfu` |
-| `nats` | 2.12.2-alpine | Apache-2.0 | JetStream over the 7 streams in `deploy/nats/streams.json` |
+| `nats` | 2.12.2-alpine | Apache-2.0 | JetStream over the 5 streams in `deploy/nats/streams.json` |
 | `otel/opentelemetry-collector-contrib` | 0.141.0 | Apache-2.0 | OTLP 4317/4318 receiver; one collector per profile (`otel-collector-lean`, `otel-collector-apm`, 4317) |
 | `victoriametrics/victoria-metrics` | v1.130.0 | Apache-2.0 | obs-lean metrics (30d retention) |
 | `victoriametrics/victoria-logs` | v1.35.0 | Apache-2.0 | obs-lean logs (14d retention) |

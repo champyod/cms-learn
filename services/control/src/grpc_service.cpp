@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <ctime>
 #include <string>
 #include <string_view>
 
@@ -218,9 +219,10 @@ auto ControlServiceImpl::resolve_actor(const VerifiedCall& call) const
   actor.principal_id = call.claims.sub;
   actor.kind = *kind;
   actor.effective_caps = *caps;
-  // The assertion carries the authoritative scoped capability set; gateway only grants write
-  // capabilities to elevated admin sessions, so an admin assertion is treated as step-up elevated.
-  actor.step_up_elevated = (actor.kind == cms::authz::ActorKind::admin);
+  const auto now = static_cast<std::int64_t>(std::time(nullptr));
+  actor.step_up_elevated = actor.kind == cms::authz::ActorKind::admin &&
+                           cms::crypto::has_valid_step_up(call.claims, now) &&
+                           !call.claims.auth_method.empty();
   actor.service_name = call.caller_service;
   return actor;
 }
@@ -616,7 +618,6 @@ grpc::Status ControlServiceImpl::AppendAuditEntry(grpc::ServerContext* /*context
     return cms::rpc::to_grpc_status(outcome.error());
   }
   cms::authz::ActorContext actor = *verified_actor;
-  actor.step_up_elevated = request->actor().step_up_elevated();
   actor.service_name = call->caller_service;
   const std::string request_id =
       request->request_id().empty() ? call->request_id : request->request_id();

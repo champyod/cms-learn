@@ -229,7 +229,7 @@ class GrpcBankClient final : public BankClient {
 
  private:
   static auto bank_caps() -> std::vector<std::string> {
-    return {"content:read", "content:write", "content:publish"};
+    return bank_caller_caps();
   }
 
   auto fetch_detail(std::string task_id, std::int32_t task_version)

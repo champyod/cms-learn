@@ -325,6 +325,10 @@ auto cache_key_for(const OutgoingCallOptions& options) -> std::string {
   key.push_back('\n');
   key.append(options.subject.actor_kind);
   key.push_back('\n');
+  key.append(options.subject.session_id);
+  key.push_back('\n');
+  key.append(options.subject.credential_id);
+  key.push_back('\n');
   for (const auto& cap : options.subject.caps) {
     key.append(cap);
     key.push_back(',');
@@ -863,6 +867,12 @@ auto AuthAssertionProvider::acquire(const OutgoingCallOptions& options) -> Resul
   cms::v1::MintServiceAssertionRequest request;
   request.set_target_service(options.target_service);
   request.set_ttl_seconds(static_cast<std::int32_t>(options_.ttl_seconds));
+  if (!options.subject.session_id.empty()) {
+    request.set_session_id(options.subject.session_id);
+  }
+  if (!options.subject.credential_id.empty()) {
+    request.set_credential_id(options.subject.credential_id);
+  }
   auto* subject = request.mutable_subject();
   subject->set_kind(*actor_kind);
   subject->set_id(options.subject.sub);

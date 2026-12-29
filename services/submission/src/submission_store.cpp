@@ -19,6 +19,7 @@
 #include <cms/bus/nats_bus.hpp>
 #include <cms/db/outbox_store.hpp>
 #include <cms/judge/archive.hpp>
+#include <cms/submission/domain_events.hpp>
 
 namespace cms::submission {
 namespace {
@@ -673,14 +674,20 @@ auto enqueue_judge_job(db::PgTransaction& tx, const cms::judge::wire::JudgeJob& 
 }
 
 auto enqueue_source_delete(db::PgTransaction& tx, std::string_view submission_id,
-                           const cms::judge::wire::ObjectRef& ref, std::string_view request_id,
-                           std::string_view traceparent) -> Result<std::string> {
+                           std::string_view principal_id, const cms::judge::wire::ObjectRef& ref,
+                           std::string_view request_id, std::string_view traceparent)
+    -> Result<std::string> {
+  auto payload = encode_submission_source_delete_event(submission_id, principal_id, ref,
+                                                       request_id);
+  if (!payload.has_value()) {
+    return std::unexpected(payload.error());
+  }
   db::OutboxRecord record;
   record.aggregate_type = "submission_source";
   record.aggregate_id = std::string{submission_id};
   record.subject = std::string{SOURCE_DELETE_SUBJECT};
-  record.payload_proto_type = std::string{OBJECT_REF_PROTO_TYPE};
-  record.payload_bytes = cms::judge::wire::encode_object_ref(ref);
+  record.payload_proto_type = "cms.v1.SubmissionSourceDeleteEvent";
+  record.payload_bytes = *payload;
   record.request_id = std::string{request_id};
   record.traceparent = std::string{traceparent};
   return db::OutboxStore::enqueue(tx, record);
@@ -2042,8 +2049,8 @@ auto SubmissionStore::erase_principal(const cms::authz::ActorContext& actor,
     return std::unexpected(detached.error());
   }
   for (const auto& [submission_id, ref] : refs) {
-    auto enqueued =
-        enqueue_source_delete(*tx, submission_id, ref, effective_request, effective_trace);
+    auto enqueued = enqueue_source_delete(*tx, submission_id, principal_id, ref, effective_request,
+                                          effective_trace);
     if (!enqueued.has_value()) {
       return std::unexpected(enqueued.error());
     }

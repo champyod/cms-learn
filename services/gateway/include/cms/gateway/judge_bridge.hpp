@@ -1,5 +1,6 @@
 #pragma once
 
+#include <deque>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -70,15 +71,13 @@ class JudgeEventBridge {
  private:
   struct Active {
     std::uint64_t subscription_id{0};
-    std::int64_t last_seq{0};
-    std::uint64_t generation{0};
+    std::deque<JudgeStreamEvent> recent;
   };
 
   struct State {
     std::mutex mutex;
     bool stopped{false};
     JudgeStreamHub* hub{nullptr};
-    std::uint64_t next_generation{1};
     std::unordered_map<std::string, Active> active;
   };
 

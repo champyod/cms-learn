@@ -11,13 +11,10 @@
 namespace cms::gateway {
 namespace {
 
-// Loopback and private ranges are built from octets so no literal machine address lives in a tracked file.
+// Direct-edge deployments trust loopback only; explicit proxy CIDRs arrive through configuration.
 auto default_trusted_proxies() -> std::string {
-  constexpr std::array<std::array<int, 5>, 4> kRanges{{
+  constexpr std::array<std::array<int, 5>, 1> kRanges{{
       {127, 0, 0, 0, 8},
-      {10, 0, 0, 0, 8},
-      {172, 16, 0, 0, 12},
-      {192, 168, 0, 0, 16},
   }};
   std::string text;
   for (const auto& range : kRanges) {
@@ -34,7 +31,7 @@ auto default_trusted_proxies() -> std::string {
     text.push_back('/');
     text += std::to_string(range[4]);
   }
-  text += ",::1/128,fc00::/7";
+  text += ",::1/128";
   return text;
 }
 

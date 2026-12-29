@@ -9,8 +9,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <netinet/in.h>
+#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -430,6 +432,19 @@ void test_authz_policy() {
   gateway_svc.service_name = "gateway";
   CHECK(cms::authz::can_certify_task(judge_svc));
   CHECK(!cms::authz::can_certify_task(gateway_svc));
+  CapabilityMask generator_caps;
+  generator_caps.grant(Capability::content_read);
+  generator_caps.grant(Capability::content_write);
+  generator_caps.grant(Capability::generation_write);
+  ActorContext generator_svc = judge_svc;
+  generator_svc.service_name = "generator";
+  generator_svc.effective_caps = generator_caps;
+  CHECK(cms::authz::can_certify_task(generator_svc));
+  CapabilityMask generator_publish_only;
+  generator_publish_only.grant(Capability::content_publish);
+  ActorContext generator_with_publish = generator_svc;
+  generator_with_publish.effective_caps = generator_publish_only;
+  CHECK(!cms::authz::can_certify_task(generator_with_publish));
 
   // Wave 7 teacher: human staff, never the machine service bypass.
   CapabilityMask teacher_caps;
@@ -666,7 +681,7 @@ void test_nats_bus(const char* argv0) {
   if (manifest_path.has_value()) {
     const auto manifest = cms::bus::load_streams_manifest(manifest_path->string());
     CHECK(manifest.has_value());
-    CHECK(manifest->streams.size() == 7);
+    CHECK(manifest->streams.size() == 5);
     for (const auto& stream : manifest->streams) {
       CHECK(!stream.allow_rollup_hdrs);
       if (stream.retention == "workqueue") {
@@ -1352,6 +1367,186 @@ void test_valkey_tls_and_ratelimit(const LoopbackCerts& certs) {
   unsetenv("CMS_TEST_VALKEY_PW");
 }
 
+void test_l1_valkey_facade(const LoopbackCerts& certs) {
+  if (!certs.ok) {
+    return;
+  }
+  std::uint16_t port = 0;
+  const int listen_fd = listen_loopback(port);
+  CHECK(listen_fd >= 0);
+  if (listen_fd < 0) {
+    return;
+  }
+  setenv("CMS_TEST_L1VK_PW", "test-acl-secret", 1);
+  std::mutex store_mu;
+  std::map<std::string, std::string> store;
+  std::atomic<int> gets{0};
+  std::atomic<bool> accepted{false};
+  std::atomic<bool> saw_auth{false};
+  std::thread server_thread([listen_fd, &certs, &store_mu, &store, &gets, &accepted, &saw_auth]() {
+    SSL_CTX* ctx = certs.make_server_ctx();
+    if (ctx == nullptr) {
+      ::close(listen_fd);
+      return;
+    }
+    const int cfd = ::accept(listen_fd, nullptr, nullptr);
+    if (cfd >= 0) {
+      accepted.store(true);
+      SSL* ssl = SSL_new(ctx);
+      SSL_set_fd(ssl, cfd);
+      if (SSL_accept(ssl) == 1) {
+        std::string buf;
+        std::array<char, 4096> chunk{};
+        auto read_line = [&]() -> std::optional<std::string> {
+          while (true) {
+            const auto pos = buf.find("\r\n");
+            if (pos != std::string::npos) {
+              std::string line = buf.substr(0, pos);
+              buf.erase(0, pos + 2);
+              return line;
+            }
+            const int n = SSL_read(ssl, chunk.data(), static_cast<int>(chunk.size()));
+            if (n <= 0) {
+              return std::nullopt;
+            }
+            buf.append(chunk.data(), static_cast<std::size_t>(n));
+          }
+        };
+        auto bulk = [](const std::string& value) {
+          return "$" + std::to_string(value.size()) + "\r\n" + value + "\r\n";
+        };
+        while (auto head = read_line()) {
+          if (head->empty() || (*head)[0] != '*') {
+            break;
+          }
+          const int argc = std::stoi(head->substr(1));
+          std::vector<std::string> args;
+          for (int i = 0; i < argc; ++i) {
+            auto len_line = read_line();
+            if (!len_line || (*len_line)[0] != '$') {
+              break;
+            }
+            const std::size_t len = static_cast<std::size_t>(std::stoi(len_line->substr(1)));
+            while (buf.size() < len + 2) {
+              const int n = SSL_read(ssl, chunk.data(), static_cast<int>(chunk.size()));
+              if (n <= 0) {
+                break;
+              }
+              buf.append(chunk.data(), static_cast<std::size_t>(n));
+            }
+            args.push_back(buf.substr(0, len));
+            buf.erase(0, len + 2);
+          }
+          if (args.empty()) {
+            break;
+          }
+          std::string resp = "+OK\r\n";
+          if (args[0] == "AUTH") {
+            if (args.size() == 3 && args[1] == "cms-auth" && args[2] == "test-acl-secret") {
+              saw_auth.store(true);
+              resp = "+OK\r\n";
+            } else {
+              resp = "-WRONGPASS invalid\r\n";
+            }
+          } else if (args[0] == "PING") {
+            resp = "+PONG\r\n";
+          } else if (args[0] == "SET" && args.size() >= 3) {
+            std::lock_guard<std::mutex> lock{store_mu};
+            store[args[1]] = args[2];
+            resp = "+OK\r\n";
+          } else if (args[0] == "GET" && args.size() == 2) {
+            gets.fetch_add(1);
+            std::lock_guard<std::mutex> lock{store_mu};
+            const auto it = store.find(args[1]);
+            resp = it == store.end() ? "$-1\r\n" : bulk(it->second);
+          } else if (args[0] == "DEL" && args.size() == 2) {
+            std::lock_guard<std::mutex> lock{store_mu};
+            const std::size_t removed = store.erase(args[1]);
+            resp = ":" + std::to_string(removed) + "\r\n";
+          } else if (args[0] == "SCAN" && args.size() >= 4) {
+            std::vector<std::string> matches;
+            {
+              std::lock_guard<std::mutex> lock{store_mu};
+              const std::string& pattern = args[3];
+              const std::string prefix =
+                  pattern.empty() ? std::string{} : pattern.substr(0, pattern.size() - 1);
+              for (const auto& [key, value] : store) {
+                if (key.starts_with(prefix)) {
+                  matches.push_back(key);
+                }
+              }
+            }
+            resp = "*2\r\n" + bulk("0") + "*" + std::to_string(matches.size()) + "\r\n";
+            for (const auto& key : matches) {
+              resp += bulk(key);
+            }
+          } else {
+            resp = "-ERR unsupported\r\n";
+          }
+          static_cast<void>(SSL_write(ssl, resp.data(), static_cast<int>(resp.size())));
+        }
+      }
+      SSL_shutdown(ssl);
+      SSL_free(ssl);
+      ::close(cfd);
+    }
+    SSL_CTX_free(ctx);
+    ::close(listen_fd);
+  });
+
+  cms::cache::ValkeyConfig cfg;
+  cfg.host = "127.0.0.1";
+  cfg.port = port;
+  cfg.username = "cms-auth";
+  cfg.password_env_name = "CMS_TEST_L1VK_PW";
+  cfg.default_ttl_seconds = 60;
+  cfg.max_entries = 8;
+  cfg.tls_enabled = true;
+  cfg.tls_ca_file = (certs.dir / "ca.crt").string();
+  cfg.tls_server_name = "localhost";
+  cms::cache::L1Valkey cache{cfg, 2};
+  CHECK(cache.l1_capacity() == 2);
+  CHECK(!accepted.load());
+
+  CHECK(cache.put("bank.task", "a", "v1", std::chrono::seconds{60}).has_value());
+  CHECK(saw_auth.load());
+  auto stored = [&store_mu, &store](std::string_view key) -> std::optional<std::string> {
+    std::lock_guard<std::mutex> lock{store_mu};
+    const auto it = store.find(std::string{key});
+    return it == store.end() ? std::nullopt : std::optional<std::string>{it->second};
+  };
+  CHECK(stored("cms:bank.task:a") == "v1");
+  const auto l1_hit = cache.get("bank.task", "a");
+  CHECK(l1_hit.has_value() && l1_hit->has_value() && **l1_hit == "v1");
+  CHECK(gets.load() == 0);
+  cache.flush_all();
+  const auto reloaded = cache.get("bank.task", "a");
+  CHECK(reloaded.has_value() && reloaded->has_value() && **reloaded == "v1");
+  CHECK(gets.load() == 1);
+  const auto l1_hit_again = cache.get("bank.task", "a");
+  CHECK(l1_hit_again.has_value() && l1_hit_again->has_value() && **l1_hit_again == "v1");
+  CHECK(gets.load() == 1);
+
+  CHECK(cache.put("classroom.meta", "m", "v2", std::chrono::seconds{60}).has_value());
+  const auto ns_removed = cache.invalidate_namespace("bank.task");
+  CHECK(ns_removed.has_value() && *ns_removed >= 2);
+  CHECK(!stored("cms:bank.task:a").has_value());
+  CHECK(stored("cms:classroom.meta:m") == "v2");
+  const auto class_hit = cache.get("classroom.meta", "m");
+  CHECK(class_hit.has_value() && class_hit->has_value() && **class_hit == "v2");
+  const auto miss = cache.get("bank.task", "a");
+  CHECK(miss.has_value() && !miss->has_value());
+  const auto invalidated = cache.invalidate("classroom.meta", "m");
+  CHECK(invalidated.has_value() && *invalidated);
+  CHECK(!stored("cms:classroom.meta:m").has_value());
+  CHECK(cache.put("bad:ns", "k", "v", std::chrono::seconds{60}).has_value() == false);
+  CHECK(cache.put("bank.task", "k", "v", std::chrono::seconds{0}).has_value() == false);
+  CHECK(cache.ping().has_value());
+  cache.close();
+  server_thread.join();
+  unsetenv("CMS_TEST_L1VK_PW");
+}
+
 void test_otlp_exporter() {
   // Drop-oldest queue semantics.
   auto make_span = [](std::string name) {
@@ -1497,6 +1692,7 @@ auto main(int argc, char** argv) -> int {
   CHECK(certs.generate("tls"));
   test_nats_tls_and_consumers(certs);
   test_valkey_tls_and_ratelimit(certs);
+  test_l1_valkey_facade(certs);
   test_otlp_exporter();
 
   if (g_failures > 0) {

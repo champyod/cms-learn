@@ -13,8 +13,7 @@
     "nats_msg_id_sources": {
       "outbox_events": "outbox_events.id (UUIDv7); the submission outbox relay stamps record.id for every outbox message it publishes, including cms.v1.JudgeJob commands on cms.judge.jobs.*",
       "judge_events": "<job_id>:<event_seq>",
-      "judge_jobs": "outbox_events.id (UUIDv7) of the submission outbox event carrying the cms.v1.JudgeJob",
-      "generator_cancel": "cancel:<job_id>:<idempotency_key>"
+      "judge_jobs": "outbox_events.id (UUIDv7) of the submission outbox event carrying the cms.v1.JudgeJob"
     }
   },
   "dlq_routing": {
@@ -168,66 +167,6 @@
         "max_ack_pending": 256,
         "filter_subject": "cms.domain.>",
         "dlq_subject": "cms.dlq.domain.events"
-      }
-    },
-    {
-      "name": "CMS_GENERATOR_JOBS",
-      "description": "Deprecated by ADR 0091 (superseded by cms_generator FOR UPDATE SKIP LOCKED + LISTEN/NOTIFY). Workqueue of 7-step task generation run commands kept until runtime cutover.",
-      "subjects": [
-        "cms.generator.jobs.run"
-      ],
-      "retention": "workqueue",
-      "storage": "file",
-      "num_replicas": 1,
-      "max_msgs": 100000,
-      "max_bytes": 268435456,
-      "max_age_ns": 604800000000000,
-      "duplicate_window_ns": 300000000000,
-      "discard": "new",
-      "allow_rollup_hdrs": false,
-      "allow_direct": false,
-      "payload_proto_types": [
-        "cms.v1.GeneratorJobCommand"
-      ],
-      "consumer_defaults": {
-        "durable_name": "generator-daemon",
-        "ack_policy": "explicit",
-        "ack_wait_ns": 600000000000,
-        "in_progress_heartbeat_ns": 120000000000,
-        "max_deliver": 2,
-        "max_ack_pending": 8,
-        "filter_subject": "cms.generator.jobs.run",
-        "dlq_subject": "cms.dlq.generator.jobs"
-      }
-    },
-    {
-      "name": "CMS_GENERATOR_CANCEL",
-      "description": "Deprecated by ADR 0091 (superseded by synchronous DB cancellation in cms_generator). Broadcast cancellation stream kept until runtime cutover.",
-      "subjects": [
-        "cms.generator.cancel.*"
-      ],
-      "retention": "limits",
-      "storage": "file",
-      "num_replicas": 1,
-      "max_msgs": 100000,
-      "max_bytes": 134217728,
-      "max_age_ns": 86400000000000,
-      "duplicate_window_ns": 300000000000,
-      "discard": "old",
-      "allow_rollup_hdrs": false,
-      "allow_direct": true,
-      "payload_proto_types": [
-        "cms.v1.GeneratorCancelCommand"
-      ],
-      "consumer_defaults": {
-        "durable_name_template": "generator-cancel-<replica>",
-        "deliver_policy": "new",
-        "ack_policy": "explicit",
-        "ack_wait_ns": 10000000000,
-        "max_deliver": 5,
-        "max_ack_pending": 64,
-        "filter_subject": "cms.generator.cancel.*",
-        "dlq_subject": "cms.dlq.generator.cancel"
       }
     },
     {

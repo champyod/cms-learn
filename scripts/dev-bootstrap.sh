@@ -126,6 +126,9 @@ if [ ! -e "${deploy_dir}/.env" ] || [ "$force" -eq 1 ]; then
     -e "s|^CROWDSEC_API_KEY=.*|CROWDSEC_API_KEY=${crowdsec_key}|" \
     -e "s|^GRAFANA_PASSWORD=.*|GRAFANA_PASSWORD=${grafana_pw}|" \
     -e "s|^CLICKHOUSE_PASSWORD=.*|CLICKHOUSE_PASSWORD=${clickhouse_pw}|" \
+    -e "s|^CMS_ADMIN_MTLS_OPS_RO_SANS=.*|CMS_ADMIN_MTLS_OPS_RO_SANS=cms-ops-dev-ro|" \
+    -e "s|^CMS_ADMIN_MTLS_OPS_ADMIN_SANS=.*|CMS_ADMIN_MTLS_OPS_ADMIN_SANS=cms-ops-dev-admin|" \
+    -e "s|^GENERATOR_EXECUTION_MODE=.*|GENERATOR_EXECUTION_MODE=delegate|" \
     "${deploy_dir}/.env.example" > "${deploy_dir}/.env"
   chmod 0600 "${deploy_dir}/.env"
 fi

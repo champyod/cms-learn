@@ -77,8 +77,9 @@ auto parse_status_filter(cms::v1::TaskStatus status) -> std::string {
 }  // namespace
 
 BankGrpcService::BankGrpcService(std::shared_ptr<TaskBankService> bank,
-                                 std::shared_ptr<cms::db::PgPool> pool)
-    : bank_(std::move(bank)), pool_(std::move(pool)) {}
+                                 std::shared_ptr<cms::db::PgPool> pool,
+                                 std::shared_ptr<BankCache> cache)
+    : bank_(std::move(bank)), pool_(std::move(pool)), cache_(std::move(cache)) {}
 
 grpc::Status BankGrpcService::GetTask(grpc::ServerContext* context,
                                       const cms::v1::GetTaskRequest* request,
@@ -101,11 +102,38 @@ grpc::Status BankGrpcService::GetTask(grpc::ServerContext* context,
   if (!request->locale_tag().empty() && !is_valid_locale_tag(request->locale_tag())) {
     return std_error(Error::make(ErrorCode::invalid_argument, "invalid BCP-47 locale_tag"));
   }
+  const bool preview = actor->effective_caps.has(cms::authz::Capability::content_write);
+  const auto requested_version = request->ref().task_version();
+  const auto locale_key = std::to_string(static_cast<int>(request->locale()));
+  if (cache_ != nullptr && requested_version > 0 && !preview) {
+    auto access = bank_->check_task_access(*actor, task_id, {});
+    if (!access.has_value()) {
+      return std_error(access.error());
+    }
+    if (!access->allowed) {
+      return std_error(Error::make(ErrorCode::permission_denied, access->reason));
+    }
+    if (auto cached = cache_->get_task(task_id, requested_version, locale_key,
+                                       request->locale_tag(), preview);
+        cached.has_value()) {
+      if (response->ParseFromString(*cached)) {
+        return grpc::Status::OK;
+      }
+    }
+  }
   auto revision = bank_->get_task(*actor, task_id, request->ref().task_version());
   if (!revision.has_value()) {
     return std_error(revision.error());
   }
   fill_task_detail(*revision, request->locale(), request->locale_tag(), response->mutable_task());
+  if (cache_ != nullptr && requested_version > 0 && !preview &&
+      revision->status == "published" && revision->certification_outcome == "verified") {
+    auto serialized = std::string{};
+    if (response->SerializeToString(&serialized)) {
+      cache_->put_task(task_id, requested_version, locale_key, request->locale_tag(), preview,
+                       serialized);
+    }
+  }
   return grpc::Status::OK;
 }
 
@@ -248,6 +276,13 @@ grpc::Status BankGrpcService::GetMasteryProfile(grpc::ServerContext* context,
   if (pool_ == nullptr) {
     return std_error(Error::make(ErrorCode::unavailable, "bank pool is null"));
   }
+  if (cache_ != nullptr && can_read_mastery(*actor, request->principal_id())) {
+    if (auto cached = cache_->get_mastery(request->principal_id()); cached.has_value()) {
+      if (response->ParseFromString(*cached)) {
+        return grpc::Status::OK;
+      }
+    }
+  }
   auto profile = get_mastery_profile(*actor, *pool_, request->principal_id());
   if (!profile.has_value()) {
     return std_error(profile.error());
@@ -257,6 +292,12 @@ grpc::Status BankGrpcService::GetMasteryProfile(grpc::ServerContext* context,
     auto* item = response->add_topics();
     item->set_topic_id(topic.topic_id);
     fill_glicko_rating(topic.rating, item->mutable_rating());
+  }
+  if (cache_ != nullptr) {
+    auto serialized = std::string{};
+    if (response->SerializeToString(&serialized)) {
+      cache_->put_mastery(request->principal_id(), serialized);
+    }
   }
   return grpc::Status::OK;
 }

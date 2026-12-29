@@ -134,6 +134,14 @@ auto SqlJobStateStore::fail_job(std::int64_t job_id) -> Result<bool> {
   return cms::generate::fail_job(*connection, job_id);
 }
 
+auto SqlJobStateStore::release_job(std::int64_t job_id, std::string_view worker) -> Result<bool> {
+  auto connection = leased(*pool_);
+  if (!connection) {
+    return std::unexpected(connection.error());
+  }
+  return cms::generate::release_claim(*connection, job_id, worker);
+}
+
 auto SqlJobStateStore::job_task(std::int64_t job_id) -> Result<std::optional<JobTaskIdentity>> {
   auto connection = leased(*pool_);
   if (!connection) {
@@ -512,6 +520,10 @@ void GeneratorDaemon::dispatch_job(WireMessage message) {
   auto arguments = limits_.worker_arguments;
   arguments.push_back("--job");
   arguments.push_back(std::to_string(command.job_id));
+  if (!limits_.worker_name.empty()) {
+    arguments.push_back("--worker");
+    arguments.push_back(limits_.worker_name);
+  }
   auto child = ChildProcess::spawn(arguments);
   if (!child) {
     {
@@ -554,9 +566,19 @@ void GeneratorDaemon::supervise(ChildProcess child, const std::shared_ptr<Active
   auto shutdown_failed = false;
   auto heartbeat_failed = false;
   auto last_heartbeat = std::chrono::steady_clock::now();
+  auto last_cancel_check = std::chrono::steady_clock::now();
   while (true) {
     const auto now = std::chrono::steady_clock::now();
     auto should_terminate = active->cancel_requested.load();
+    if (!should_terminate &&
+        std::chrono::steady_clock::now() - last_cancel_check >= limits_.cancel_check_interval) {
+      last_cancel_check = std::chrono::steady_clock::now();
+      const auto state = state_.job_state(active->job_id);
+      if (state && state->has_value() && **state == "cancelled") {
+        active->cancel_requested.store(true);
+        should_terminate = true;
+      }
+    }
     auto is_deadline = false;
     if (!should_terminate && deadline.has_value() && now >= *deadline) {
       should_terminate = true;
@@ -569,7 +591,7 @@ void GeneratorDaemon::supervise(ChildProcess child, const std::shared_ptr<Active
     if (should_terminate && !term_started.has_value()) {
       (void)child.send_group(SIGTERM);
       term_started = now;
-      if ((is_deadline || shutdown_failed) && !active->cancel_requested.load() && !deadline_failed) {
+      if (is_deadline && !active->cancel_requested.load() && !deadline_failed) {
         (void)state_.fail_job(active->job_id);
         deadline_failed = true;
       }
@@ -599,7 +621,7 @@ void GeneratorDaemon::supervise(ChildProcess child, const std::shared_ptr<Active
   }
   auto should_ack = false;
   if (shutdown_failed) {
-    (void)settle_after_exit(active->job_id, "shutdown");
+    (void)state_.release_job(active->job_id, limits_.worker_name);
     should_ack = false;
   } else {
     const auto settled = settle_after_exit(active->job_id, "child exit");

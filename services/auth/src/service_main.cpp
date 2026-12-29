@@ -11,8 +11,11 @@
 #include <cms/auth/auth_grpc_service.hpp>
 #include <cms/auth/challenge_store.hpp>
 #include <cms/auth/oidc_client.hpp>
+#include <cms/bus/nats_bus.hpp>
 #include <cms/rpc/config.hpp>
 #include <cms/rpc/server.hpp>
+
+#include "outbox_relay.hpp"
 
 namespace {
 
@@ -79,6 +82,24 @@ void prune_loop(cms::db::PgPool& pool, const std::stop_token& stop) {
   }
 }
 
+void relay_loop(cms::bus::OutboxRelay& relay, const cms::bus::OutboxStoreAdapter& adapter,
+                std::int32_t batch_size, std::int32_t poll_interval_ms,
+                const std::stop_token& stop) {
+  while (!stop.stop_requested()) {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(poll_interval_ms);
+    while (!stop.stop_requested() && std::chrono::steady_clock::now() < until) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    if (stop.stop_requested()) {
+      break;
+    }
+    auto report = relay.relay_batch(adapter, batch_size);
+    if (!report) {
+      std::cerr << "cms_auth: outbox relay error: " << report.error().message << '\n';
+    }
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -88,6 +109,10 @@ int main() {
   auto config = cms::auth::load_auth_service_config();
   if (!config) {
     return fail("configuration error: " + config.error().message);
+  }
+  auto relay_config = cms::auth::load_outbox_relay_config();
+  if (!relay_config) {
+    return fail("outbox relay configuration error: " + relay_config.error().message);
   }
   auto pool_config = cms::rpc::load_pg_pool_config(config->runtime, false,
                                                    config->db_max_connections, "cms_auth");
@@ -124,6 +149,10 @@ int main() {
   if (!running) {
     return fail("gRPC server error: " + running.error().message);
   }
+  cms::bus::NatsJetStreamClient nats_client{relay_config->nats};
+  cms::bus::OutboxRelay outbox_relay{nats_client, relay_config->policy};
+  auto outbox_adapter =
+      cms::auth::make_outbox_store_adapter(*pool, cms::auth::AUTH_OUTBOX_STREAM);
 
   std::signal(SIGINT, handle_signal);
   std::signal(SIGTERM, handle_signal);
@@ -131,6 +160,11 @@ int main() {
             << server.bound_port() << ")\n"
             << std::flush;
   std::jthread prune_thread([&pool](const std::stop_token& stop) { prune_loop(**pool, stop); });
+  std::jthread relay_thread([&outbox_relay, &outbox_adapter, &relay_config](
+                                const std::stop_token& stop) {
+    relay_loop(outbox_relay, outbox_adapter, relay_config->batch_size,
+               relay_config->poll_interval_ms, stop);
+  });
   while (g_stop_requested == 0) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
@@ -139,6 +173,8 @@ int main() {
   cms::auth::request_oidc_shutdown();
   prune_thread.request_stop();
   prune_thread.join();
+  relay_thread.request_stop();
+  relay_thread.join();
   const auto deadline =
       std::chrono::system_clock::now() + std::chrono::seconds(SHUTDOWN_GRACE_SECONDS);
   (*running)->Shutdown(deadline);

@@ -238,7 +238,8 @@ auto mint_assertion_for_caller(db::PgTransaction& tx, const crypto::EnvelopeSeal
                                const AuthFlowConfig& config, std::string_view caller_peer_san,
                                std::string_view target_service, std::string_view subject_id,
                                authz::ActorKind actor_kind, authz::CapabilityMask caps,
-                               std::int32_t ttl_seconds) -> Result<MintedAssertion> {
+                               std::int32_t ttl_seconds, std::string_view session_id,
+                               std::string_view credential_id) -> Result<MintedAssertion> {
   if (!is_allowed_assertion_caller(caller_peer_san)) {
     return std::unexpected(
         Error::make(ErrorCode::permission_denied, "caller is not allowed to mint assertions"));
@@ -253,9 +254,16 @@ auto mint_assertion_for_caller(db::PgTransaction& tx, const crypto::EnvelopeSeal
   if (ttl_seconds < 0) {
     return std::unexpected(invalid("ttl_seconds must be non-negative"));
   }
-  const MintServiceAssertionInput input{std::string(caller_peer_san), *target,
-                                        config.assertion_issuer, std::string(subject_id),
-                                        actor_kind, caps, ttl_seconds, 0};
+  MintServiceAssertionInput input;
+  input.caller_peer_san = std::string(caller_peer_san);
+  input.target_service = *target;
+  input.issuer = config.assertion_issuer;
+  input.subject_id = std::string(subject_id);
+  input.actor_kind = actor_kind;
+  input.caps = caps;
+  input.ttl_seconds = ttl_seconds;
+  input.session_id = std::string(session_id);
+  input.credential_id = std::string(credential_id);
   return mint_service_assertion_from_db(tx, sealer, input);
 }
 

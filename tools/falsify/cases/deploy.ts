@@ -543,7 +543,7 @@ export const DEPLOY_GATE: Gate = {
     {
       name: "nats-stream-renamed",
       plant: [{ kind: "patch", path: "deploy/nats/streams.json", find: '"name": "CMS_DLQ"', replace: '"name": "CMS_DLQ_REMOVED"' }],
-      expect: red("nats/streams.json does not declare the 7 JetStream streams"),
+      expect: red("nats/streams.json does not declare the 5 JetStream streams"),
     },
     {
       name: "walg-private-key-in-environment",
@@ -984,7 +984,7 @@ export const DEPLOY_GATE: Gate = {
     },
     {
       name: "w17-control-endpoint-not-canonical-https",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_ADMIN_MTLS_LISTEN_ADDR: 0.0.0.0:8444\n      CMS_AUTH_ENDPOINT: https://auth:8443\n", replace: "      CMS_ADMIN_MTLS_LISTEN_ADDR: 0.0.0.0:8444\n      CMS_AUTH_ENDPOINT: auth:8443\n" }],
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_ADMIN_MTLS_LISTEN_ADDR: 0.0.0.0:8444\n      CMS_ADMIN_MTLS_OPS_RO_SANS: ${CMS_ADMIN_MTLS_OPS_RO_SANS:-cms-ops-ro}\n      CMS_ADMIN_MTLS_OPS_ADMIN_SANS: ${CMS_ADMIN_MTLS_OPS_ADMIN_SANS:-cms-ops-admin}\n      CMS_AUTH_ENDPOINT: https://auth:8443\n", replace: "      CMS_ADMIN_MTLS_LISTEN_ADDR: 0.0.0.0:8444\n      CMS_ADMIN_MTLS_OPS_RO_SANS: ${CMS_ADMIN_MTLS_OPS_RO_SANS:-cms-ops-ro}\n      CMS_ADMIN_MTLS_OPS_ADMIN_SANS: ${CMS_ADMIN_MTLS_OPS_ADMIN_SANS:-cms-ops-admin}\n      CMS_AUTH_ENDPOINT: auth:8443\n" }],
       expect: red("control does not set CMS_AUTH_ENDPOINT to https://auth:8443"),
     },
     {
@@ -999,7 +999,7 @@ export const DEPLOY_GATE: Gate = {
     },
     {
       name: "w17-shared-env-valkey-missing",
-      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "  CMS_NATS_URL: tls://nats:4222\n  CMS_VALKEY_URL: rediss://valkey:6379\n", replace: "  CMS_NATS_URL: tls://nats:4222\n" }],
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "  CMS_VALKEY_URL: rediss://valkey:6379\n", replace: "" }],
       expect: red("does not use rediss://valkey:6379"),
     },
     {
@@ -1359,6 +1359,112 @@ export const DEPLOY_GATE: Gate = {
       name: "database-healthcheck-grace-too-short",
       plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U ${POSTGRES_USER:-cmslearn} -d postgres\"]\n      interval: 10s\n      timeout: 5s\n      retries: 12\n      start_period: 60s\n", replace: "    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U ${POSTGRES_USER:-cmslearn} -d postgres\"]\n      interval: 10s\n      timeout: 5s\n      retries: 6\n      start_period: 30s\n" }],
       expect: red("database healthcheck retries is below 12 for fresh initdb"),
+    },
+    // ── Wave 1B: split seal env, admin SANs, Valkey/NATS TLS env, OTLP 4318, 5 streams ────────
+    {
+      name: "auth-seal-env-name-changed",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_AUTH_SEAL_MASTER_KEY: /run/secrets/auth_seal_master_key\n", replace: "      CMS_SEAL_MASTER_KEY_FILE: /run/secrets/auth_seal_master_key\n" }],
+      expect: red("auth does not set CMS_AUTH_SEAL_MASTER_KEY=/run/secrets/auth_seal_master_key"),
+    },
+    {
+      name: "auth-readmits-generic-seal-file",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_AUTH_SEAL_MASTER_KEY: /run/secrets/auth_seal_master_key\n", replace: "      CMS_AUTH_SEAL_MASTER_KEY: /run/secrets/auth_seal_master_key\n      CMS_SEAL_MASTER_KEY_FILE: /run/secrets/auth_seal_master_key\n" }],
+      expect: red("auth must not use CMS_SEAL_MASTER_KEY_FILE"),
+    },
+    {
+      name: "auth-seal-key-id-dropped",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_AUTH_SEAL_MASTER_KEY: /run/secrets/auth_seal_master_key\n      CMS_SEAL_MASTER_KEY_ID: ${SEAL_MASTER_KEY_ID:-seal-mk-1}\n", replace: "      CMS_AUTH_SEAL_MASTER_KEY: /run/secrets/auth_seal_master_key\n" }],
+      expect: red("auth does not set CMS_SEAL_MASTER_KEY_ID=seal-mk-1"),
+    },
+    {
+      name: "control-seal-env-name-changed",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_CONTROL_SEAL_MASTER_KEY: /run/secrets/control_seal_master_key\n", replace: "      CMS_SEAL_MASTER_KEY_FILE: /run/secrets/control_seal_master_key\n" }],
+      expect: red("control does not set CMS_CONTROL_SEAL_MASTER_KEY=/run/secrets/control_seal_master_key"),
+    },
+    {
+      name: "control-readmits-generic-seal-file",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_CONTROL_SEAL_MASTER_KEY: /run/secrets/control_seal_master_key\n", replace: "      CMS_CONTROL_SEAL_MASTER_KEY: /run/secrets/control_seal_master_key\n      CMS_SEAL_MASTER_KEY_FILE: /run/secrets/control_seal_master_key\n" }],
+      expect: red("control must not use CMS_SEAL_MASTER_KEY_FILE"),
+    },
+    {
+      name: "control-seal-key-id-dropped",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_AUTH_ENDPOINT: https://auth:8443\n      CMS_CONTROL_SEAL_MASTER_KEY: /run/secrets/control_seal_master_key\n      CMS_SEAL_MASTER_KEY_ID: ${SEAL_MASTER_KEY_ID:-seal-mk-1}\n", replace: "      CMS_AUTH_ENDPOINT: https://auth:8443\n      CMS_CONTROL_SEAL_MASTER_KEY: /run/secrets/control_seal_master_key\n" }],
+      expect: red("control does not set CMS_SEAL_MASTER_KEY_ID=seal-mk-1"),
+    },
+    {
+      name: "control-operator-san-wildcard",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_ADMIN_MTLS_OPS_RO_SANS: ${CMS_ADMIN_MTLS_OPS_RO_SANS:-cms-ops-ro}\n", replace: "      CMS_ADMIN_MTLS_OPS_RO_SANS: \"*\"\n" }],
+      expect: red("control CMS_ADMIN_MTLS_OPS_RO_SANS must be a comma-separated explicit list of cms-ops-<name> SANs"),
+    },
+    {
+      name: "control-operator-role-env-drifts",
+      plant: [{ kind: "patch", path: "deploy/step-ca/claims.json", find: '"ops-admin": "CMS_ADMIN_MTLS_OPS_ADMIN_SANS"', replace: '"ops-admin": "CMS_ADMIN_MTLS_OPS_ALL_SANS"' }],
+      expect: red("step-ca/claims.json operator role env names disagree with the control admin SAN allowlists"),
+    },
+    {
+      name: "auth-valkey-password-file-missing",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_AUTH_SEAL_MASTER_KEY: /run/secrets/auth_seal_master_key\n      CMS_SEAL_MASTER_KEY_ID: ${SEAL_MASTER_KEY_ID:-seal-mk-1}\n      CMS_VALKEY_PASSWORD_FILE: /run/secrets/valkey_password\n", replace: "      CMS_AUTH_SEAL_MASTER_KEY: /run/secrets/auth_seal_master_key\n      CMS_SEAL_MASTER_KEY_ID: ${SEAL_MASTER_KEY_ID:-seal-mk-1}\n" }],
+      expect: red("auth does not set CMS_VALKEY_PASSWORD_FILE=/run/secrets/valkey_password"),
+    },
+    {
+      name: "auth-valkey-secret-unmounted",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - { source: auth_seal_master_key, target: auth_seal_master_key }\n      - valkey_password\n", replace: "      - { source: auth_seal_master_key, target: auth_seal_master_key }\n" }],
+      expect: red("auth does not mount the valkey_password secret"),
+    },
+    {
+      name: "gateway-valkey-secret-unmounted",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "    secrets:\n      - valkey_password\n    volumes:\n      - step-ca-cert-gateway:/var/lib/cms-learn/tls:ro\n", replace: "    volumes:\n      - step-ca-cert-gateway:/var/lib/cms-learn/tls:ro\n" }],
+      expect: red("gateway does not mount the valkey_password secret"),
+    },
+    {
+      name: "valkey-not-reachable-on-app-net",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      - valkey_acl\n    expose: [\"6379\"]\n    networks: [app-net, data-net]\n", replace: "      - valkey_acl\n    expose: [\"6379\"]\n    networks: [data-net]\n" }],
+      expect: red("valkey must be reachable on app-net and data-net"),
+    },
+    {
+      name: "nats-tls-env-missing-on-bank",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "  CMS_NATS_CA_FILE: /var/lib/cms-learn/tls/current/ca.crt\n", replace: "" }],
+      expect: red("gateway does not set CMS_NATS_CA_FILE=/var/lib/cms-learn/tls/current/ca.crt"),
+    },
+    {
+      name: "otlp-endpoint-not-http-4318",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318\n", replace: "  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317\n" }],
+      expect: red("gateway does not set OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318"),
+    },
+    {
+      name: "otlp-env-removed-from-auth",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      <<: *otel-env\n      CMS_SERVICE: auth\n", replace: "      <<: *otel-env\n      CMS_SERVICE: auth\n      OTEL_EXPORTER_OTLP_ENDPOINT: \"\"\n" }],
+      expect: red("auth does not set OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318"),
+    },
+    {
+      name: "generator-execution-mode-local",
+      plant: [{ kind: "patch", path: "deploy/docker-compose.yml", find: "      CMS_GENERATOR_EXECUTION_MODE: ${GENERATOR_EXECUTION_MODE:-delegate}\n", replace: "      CMS_GENERATOR_EXECUTION_MODE: local\n" }],
+      expect: red("generator must set CMS_GENERATOR_EXECUTION_MODE=delegate"),
+    },
+    {
+      name: "env-example-generator-execution-mode-missing",
+      plant: [{ kind: "patch", path: "deploy/.env.example", find: "GENERATOR_EXECUTION_MODE=delegate\n", replace: "" }],
+      expect: red("deploy/.env.example must set GENERATOR_EXECUTION_MODE=delegate"),
+    },
+    {
+      name: "env-example-operator-san-missing",
+      plant: [{ kind: "patch", path: "deploy/.env.example", find: "CMS_ADMIN_MTLS_OPS_RO_SANS=cms-ops-ro\n", replace: "" }],
+      expect: red("deploy/.env.example must set CMS_ADMIN_MTLS_OPS_RO_SANS"),
+    },
+    {
+      name: "domain-event-source-delete-subject-missing",
+      plant: [{ kind: "patch", path: "deploy/nats/streams.json", find: "        \"cms.domain.submission.graded\",\n        \"cms.domain.submission.source_delete\"\n", replace: "        \"cms.domain.submission.graded\"\n" }],
+      expect: red("CMS_DOMAIN_EVENTS is missing subject cms.domain.submission.source_delete"),
+    },
+    {
+      name: "domain-event-durable-consumer-missing",
+      plant: [{ kind: "patch", path: "deploy/nats/streams.json", find: "\"domain-event-generator\"", replace: "\"domain-event-other\"" }],
+      expect: red("CMS_DOMAIN_EVENTS does not declare durable consumer domain-event-generator"),
+    },
+    {
+      name: "nats-bootstrap-drops-stream-subjects",
+      plant: [{ kind: "patch", path: "deploy/stack-init/nats_bootstrap.py", find: "        \"subjects\": stream[\"subjects\"],\n", replace: "        \"subjects\": stream[\"subjects\"][:1],\n" }],
+      expect: red("stack-init/nats_bootstrap.py does not apply every manifest stream subject"),
     },
   ],
 };

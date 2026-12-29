@@ -386,3 +386,71 @@ TEST_CASE("a lease renewal extends the running claim and refuses a lost claim", 
   REQUIRE(lost.has_value());
   CHECK_FALSE(*lost);
 }
+
+TEST_CASE("a graceful release returns a running lease to queued and resume reads it", "[claim][live]") {
+  if (!cms::generate::test::has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  auto database = cms::generate::test::live_database();
+  const auto job = fresh_job(database, "claim-probe-release");
+  REQUIRE(cms::generate::claim_job(database, WORKER).has_value());
+
+  auto pool = cms::db::PgPool::create(cms::db::PoolConfig{
+      .dsn = *cms::generate::test::captured_live_dsn(),
+      .min_connections = 1,
+      .max_connections = 1,
+      .acquire_timeout_ms = 5000,
+      .statement_timeout_ms = 5000,
+      .application_name = std::string{"claim-release-test"}});
+  REQUIRE(pool.has_value());
+  auto connection = (*pool)->acquire();
+  REQUIRE(connection.has_value());
+  const auto held = cms::generate::resume_claim(*connection, WORKER, job);
+  REQUIRE(held.has_value());
+  REQUIRE(held->has_value());
+  CHECK((*held)->id == job);
+  CHECK((*held)->worker == WORKER);
+
+  const auto released = cms::generate::release_claim(*connection, job, WORKER);
+  REQUIRE(released.has_value());
+  CHECK(*released);
+  const auto row = job_row(database, job);
+  CHECK(row.state == "queued");
+  CHECK_FALSE(row.claimed_by.has_value());
+  CHECK_FALSE(row.lease_expires_at.has_value());
+  const auto again = cms::generate::release_claim(*connection, job, WORKER);
+  REQUIRE(again.has_value());
+  CHECK_FALSE(*again);
+
+  const auto reclaimed = cms::generate::claim_job(database, OTHER_WORKER);
+  REQUIRE(reclaimed.has_value());
+  REQUIRE(reclaimed->has_value());
+  CHECK((*reclaimed)->id == job);
+  CHECK((*reclaimed)->attempts == 2);
+}
+
+TEST_CASE("a claim skipping deferred ids takes the next queued job", "[claim][live]") {
+  if (!cms::generate::test::has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  auto database = cms::generate::test::live_database();
+  database.execute_text("DELETE FROM generation_jobs", {});
+  const auto first = cms::generate::test::prepare_job(database, "claim-probe-skip-first");
+  const auto second = cms::generate::test::prepare_job(database, "claim-probe-skip-second");
+  auto pool = cms::db::PgPool::create(cms::db::PoolConfig{
+      .dsn = *cms::generate::test::captured_live_dsn(),
+      .min_connections = 1,
+      .max_connections = 1,
+      .acquire_timeout_ms = 5000,
+      .statement_timeout_ms = 5000,
+      .application_name = std::string{"claim-skip-test"}});
+  REQUIRE(pool.has_value());
+  auto connection = (*pool)->acquire();
+  REQUIRE(connection.has_value());
+  const auto claimed = cms::generate::claim_job_excluding(*connection, WORKER,
+                                                          std::chrono::seconds{60}, {first});
+  REQUIRE(claimed.has_value());
+  REQUIRE(claimed->has_value());
+  CHECK((*claimed)->id == second);
+  CHECK(job_row(database, first).state == "queued");
+}

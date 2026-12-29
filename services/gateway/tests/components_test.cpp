@@ -7,6 +7,8 @@
 #include <cms/gateway/html.hpp>
 #include <cms/gateway/judge_bridge.hpp>
 #include <cms/gateway/json.hpp>
+#include <cms/gateway/messages.hpp>
+#include <cms/gateway/task_cache.hpp>
 #include <cms/gateway/pages.hpp>
 #include <cms/gateway/routes.hpp>
 #include <cms/gateway/sse.hpp>
@@ -645,7 +647,7 @@ void test_sse() {
   }
   expect(threw, "invalid sse event name refused");
 
-  JudgeStreamHub hub(2, 3, 1000, 100, 1048576);
+  JudgeStreamHub hub(2, 4, 1000, 100, 1048576);
   auto first = std::make_shared<RecordingSink>();
   auto second = std::make_shared<RecordingSink>();
   auto third = std::make_shared<RecordingSink>();
@@ -655,28 +657,62 @@ void test_sse() {
   expect(s1.has_value() && s2.has_value(), "sse subscribe under cap");
   expect(!hub.subscribe("session-a", "topic-1", third, 100).has_value(),
          "sse per-session cap refuses extra stream");
-  expect(!hub.subscribe("session-b", "topic-1", third, 100).has_value(),
-         "sse topic ownership refuses another session");
-  expect(!hub.check_subscription("session-b", "topic-1", 100).has_value(),
-         "sse precheck refuses topic owned by another session");
-  auto s3 = hub.subscribe("session-b", "topic-2", third, 100);
-  expect(s3.has_value(), "sse second session different topic accepted");
-  expect(!hub.subscribe("session-c", "topic-3", fourth, 100).has_value(),
+  auto shared = hub.subscribe("session-b", "topic-1", third, 100);
+  expect(shared.has_value(), "sse second session watches the same topic");
+  expect(hub.check_subscription("session-b", "topic-1", 100).has_value(),
+         "sse precheck allows shared topic viewers");
+  auto s3 = hub.subscribe("session-c", "topic-2", fourth, 100);
+  expect(s3.has_value(), "sse third session different topic accepted");
+  auto fifth = std::make_shared<RecordingSink>();
+  expect(!hub.subscribe("session-d", "topic-3", fifth, 100).has_value(),
          "sse global cap refuses extra stream");
-  expect(hub.active_streams() == 3 && hub.session_streams("session-a") == 2,
+  expect(hub.active_streams() == 4 && hub.session_streams("session-a") == 2 &&
+             hub.topic_streams("topic-1") == 3,
          "sse active and session counts");
   hub.publish("topic-1", SseEvent{"test", "{\"x\":1}", ""});
-  expect(first->frames.size() == 1 && second->frames.size() == 1 && third->frames.empty(),
-         "sse publish reaches only topic subscribers");
+  expect(first->frames.size() == 1 && second->frames.size() == 1 &&
+             third->frames.size() == 1 && fourth->frames.empty(),
+         "sse publish reaches every viewer of the topic");
   hub.tick(250);
   expect(contains(first->frames.back(), ": keep-alive\n\n"), "sse heartbeat comment emitted");
   hub.tick(2000);
-  expect(first->closes == 1 && second->closes == 1 && third->closes == 1,
+  expect(first->closes == 1 && second->closes == 1 && third->closes == 1 &&
+             fourth->closes == 1,
          "sse tick closes expired streams");
   expect(hub.active_streams() == 0, "sse expired streams removed");
 
   auto owner_after = hub.subscribe("session-b", "topic-1", std::make_shared<RecordingSink>(), 3000);
-  expect(owner_after.has_value(), "sse topic ownership releases after unsubscribe");
+  expect(owner_after.has_value(), "sse topic accepts viewers after streams close");
+
+  JudgeStreamHub cursor_hub(4, 8, 100000, 100000, 1048576);
+  auto viewer_a = std::make_shared<RecordingSink>();
+  auto viewer_b = std::make_shared<RecordingSink>();
+  auto stream_a = cursor_hub.subscribe("viewer-a", "shared-topic", viewer_a, 0, 0);
+  auto stream_b = cursor_hub.subscribe("viewer-b", "shared-topic", viewer_b, 0, 2);
+  expect(stream_a.has_value() && stream_b.has_value(),
+         "sse independent per-viewer cursors subscribe");
+  cursor_hub.publish("shared-topic", SseEvent{"test", "{}", "run-1:1", 1});
+  cursor_hub.publish("shared-topic", SseEvent{"test", "{}", "run-1:2", 2});
+  cursor_hub.publish("shared-topic", SseEvent{"test", "{}", "run-1:3", 3});
+  expect(viewer_a->frames.size() == 3 && viewer_b->frames.size() == 1 &&
+             contains(viewer_b->frames.front(), "id: run-1:3"),
+         "sse viewer cursor filters already-delivered sequence numbers");
+  cursor_hub.publish("shared-topic", SseEvent{"test", "{}", "run-1:3", 3});
+  expect(viewer_a->frames.size() == 3 && viewer_b->frames.size() == 1,
+         "sse duplicate sequence is not delivered twice");
+
+  JudgeStreamHub snapshot_hub(2, 4, 100000, 100000, 1048576);
+  auto snapshot_sink = std::make_shared<RecordingSink>();
+  auto snapshot_reservation = snapshot_hub.reserve("viewer-s", "snapshot-topic", 0, 1);
+  expect(snapshot_reservation.has_value(), "sse snapshot reservation");
+  snapshot_hub.publish("snapshot-topic", SseEvent{"test", "{\"x\":2}", "run-1:2", 2});
+  snapshot_hub.publish("snapshot-topic", SseEvent{"test", "{\"x\":1}", "run-1:1", 1});
+  auto snapshot_attach = snapshot_hub.attach(*snapshot_reservation, snapshot_sink, 0,
+                                             "event: snapshot\ndata: {}\n\n");
+  expect(snapshot_attach.has_value() && snapshot_sink->frames.size() == 2 &&
+             contains(snapshot_sink->frames[0], "event: snapshot") &&
+             contains(snapshot_sink->frames[1], "id: run-1:2"),
+         "sse snapshot frame precedes buffered live events");
 
   JudgeStreamHub fail_hub(1, 1, 100000, 100, 1048576);
   auto failing = std::make_shared<RecordingSink>();
@@ -1055,12 +1091,13 @@ void test_task_and_submission_routes() {
          "task bank markup constraints");
 
   auto thai = send(*router, "GET", "/tasks?lang=th", {cookie(), Header{"Accept-Language", "en"}});
-  expect(thai.status == 200 && contains(thai.body, "<html lang=\"en\"") &&
+  expect(thai.status == 200 && contains(thai.body, "<html lang=\"th\"") &&
              contains(thai.body, "?lang=th") &&
              contains(thai.body, "name=\"lang\" value=\"th\"") &&
              contains(thai.body, "lang=\"en\">Two Sum</a>") &&
+             contains(thai.body, "คลังโจทย์") &&
              header_of(thai, "Content-Language") == "th",
-         "content locale th keeps chrome lang en, marks content and matches Content-Language");
+         "locale th renders Thai chrome, keeps content language and matches Content-Language");
   auto unauth_thai = send(*router, "GET", "/tasks?lang=th");
   expect(unauth_thai.status == 303 &&
              header_of(unauth_thai, "Location") ==
@@ -1349,8 +1386,10 @@ void test_task_and_submission_routes() {
              contains(stream.content_type, "text/event-stream") &&
              contains(header_of(stream, "Cache-Control"), "no-cache") &&
              stream.sse_topic == "cms.judge.events.submission.run-1" &&
-             stream.sse_session == "session:test-session" && stream.sse_after_seq == 0,
-         "submission SSE route binds credential session key");
+             stream.sse_session == "session:test-session" && stream.sse_after_seq == 0 &&
+             contains(stream.sse_snapshot, "\"tests\":[") &&
+             contains(stream.sse_snapshot, "\"state\":\"finished\""),
+         "submission SSE route binds credential session key and snapshot bootstrap");
   auto resumed = send(*router, "GET", "/submissions/sub-1/stream",
                       {cookie(), Header{"Last-Event-ID", "run-1:4"}});
   expect(resumed.status == 200 && resumed.is_sse && resumed.sse_after_seq == 4,
@@ -1523,6 +1562,23 @@ void test_api_routes() {
   expect(api_resumed.status == 200 && api_resumed.is_sse &&
              api_resumed.sse_after_seq == 9,
          "API SSE stream honors Last-Event-ID cursor");
+  auto preview = send(*router, "POST", "/api/v1/tasks/two-sum/statement/preview",
+                      {cookie(), origin(), csrf()},
+                      "markdown_source=x%5E2%2By&locale_tag=th");
+  expect(preview.status == 200 &&
+             contains(preview.body, "<div class=\"statement mt-6\"") &&
+             contains(preview.body, "<math display=\"block\">") &&
+             contains(preview.body, "lang=\"th\"") &&
+             no_inline_style(preview.body) && !contains(preview.body, "<html") &&
+             contains(header_of(preview, "Content-Security-Policy"), "style-src 'self'") &&
+             header_of(preview, "Content-Language") == "th",
+         "preview route returns CSP-safe sanitized MathML fragment with locale_tag");
+  auto preview_get = send(*router, "GET", "/api/v1/tasks/two-sum/statement/preview", {cookie()});
+  expect(preview_get.status == 405 && header_of(preview_get, "Allow") == "POST",
+         "preview route refuses non-POST");
+  auto preview_empty = send(*router, "POST", "/api/v1/tasks/two-sum/statement/preview",
+                            {cookie(), origin(), csrf()}, "markdown_source=");
+  expect(preview_empty.status == 400, "preview route requires statement source");
   for (const std::string_view tab : {"assignments", "people", "grades", "similarity"}) {
     auto response = send(*router, "GET",
                          "/api/v1/classrooms/class-1/" + std::string(tab), {bearer()});
@@ -1768,7 +1824,7 @@ void test_tokens_and_assets() {
   const std::string verdict_js = read_file(web_root + "/public/verdict.js");
   expect(contains(verdict_js, "htmx:afterSwap") && contains(verdict_js, "htmx:beforeSwap") &&
              contains(verdict_js, "shouldSwap = true") && contains(verdict_js, "textContent") &&
-             contains(verdict_js, "wrong_format") && contains(verdict_js, "VERDICT_LABELS") &&
+             contains(verdict_js, "wrong_format") && contains(verdict_js, "I18N") &&
              contains(verdict_js, "Connecting to the judge stream") &&
              contains(verdict_js, "addEventListener(\"open\""),
          "verdict.js rebinds after swap and maps verdict labels");
@@ -1965,63 +2021,39 @@ void test_judge_bridge() {
   bridge.stop();
   expect(source->unsubscribes == 2, "bridge stop is idempotent after tick");
 
-  JudgeStreamHub replay_hub;
-  auto replay_source = std::make_shared<StubJudgeEventSource>();
-  JudgeEventBridge replay_bridge(replay_hub, replay_source);
-  auto replay_sink = std::make_shared<RecordingSink>();
-  auto replay_stream = replay_hub.subscribe("session-a", topic, replay_sink, 0);
-  expect(replay_stream.has_value(), "bridge replay hub subscribe");
-  replay_bridge.watch(topic, "sub-1", actor, 3);
-  expect(replay_source->after_seqs_[topic] == 3,
-         "bridge watch forwards reconnect cursor as after_event_seq");
-  replay_source->emit(JudgeStreamEvent{topic, "run-1", "sub-1", "run-1", 3, "test_finished", 1,
+  JudgeStreamHub shared_hub;
+  auto shared_source = std::make_shared<StubJudgeEventSource>();
+  JudgeEventBridge shared_bridge(shared_hub, shared_source);
+  auto student_sink = std::make_shared<RecordingSink>();
+  auto teacher_sink = std::make_shared<RecordingSink>();
+  auto student_stream = shared_hub.subscribe("student", topic, student_sink, 0, 0);
+  auto teacher_stream = shared_hub.subscribe("teacher", topic, teacher_sink, 0, 2);
+  expect(student_stream.has_value() && teacher_stream.has_value(),
+         "bridge serves student and teacher viewers of one topic");
+  shared_bridge.watch(topic, "sub-1", actor, 1);
+  expect(shared_source->after_seqs_[topic] == 1,
+         "bridge forwards the first viewer cursor to the source");
+  shared_source->emit(JudgeStreamEvent{topic, "run-1", "sub-1", "run-1", 1, "test_finished", 1,
                                        "ok", 1, 1, "", 0.0, 0.0});
-  expect(replay_sink->frames.empty(), "bridge drops replayed event at the cursor");
-  replay_source->emit(JudgeStreamEvent{topic, "run-1", "sub-1", "run-1", 4, "test_finished", 2,
+  shared_source->emit(JudgeStreamEvent{topic, "run-1", "sub-1", "run-1", 2, "test_finished", 2,
                                        "ok", 1, 1, "", 0.0, 0.0});
-  expect(replay_sink->frames.size() == 1 &&
-             contains(replay_sink->frames.back(), "id: run-1:4\n"),
-         "bridge emits the event after the reconnect cursor");
-  replay_hub.unsubscribe(*replay_stream);
-  replay_bridge.tick();
-  expect(replay_source->unsubscribes == 1, "bridge replay tick unsubscribes ended topic");
+  shared_source->emit(JudgeStreamEvent{topic, "run-1", "sub-1", "run-1", 3, "test_finished", 3,
+                                       "ok", 1, 1, "", 0.0, 0.0});
+  expect(student_sink->frames.size() == 3 && teacher_sink->frames.size() == 1 &&
+             contains(teacher_sink->frames.front(), "id: run-1:3"),
+         "bridge respects each viewer cursor while sharing one source subscription");
 
-  JudgeStreamHub restart_hub;
-  auto restart_source = std::make_shared<StubJudgeEventSource>();
-  JudgeEventBridge restart_bridge(restart_hub, restart_source);
-  auto restart_sink = std::make_shared<RecordingSink>();
-  auto restart_stream = restart_hub.subscribe("session-a", topic, restart_sink, 0);
-  expect(restart_stream.has_value(), "bridge restart hub subscribe");
-  restart_bridge.watch(topic, "sub-1", actor, 0);
-  const std::uint64_t first_subscription = restart_source->next_id_ - 1;
-  restart_source->emit(JudgeStreamEvent{topic, "run-1", "sub-1", "run-1", 1, "test_finished", 1,
-                                       "ok", 1, 1, "", 0.0, 0.0});
-  restart_source->emit(JudgeStreamEvent{topic, "run-1", "sub-1", "run-1", 2, "test_finished", 2,
-                                       "ok", 1, 1, "", 0.0, 0.0});
-  expect(restart_sink->frames.size() == 2, "bridge restart initial events delivered");
-  restart_bridge.watch(topic, "sub-1", actor, 1);
-  expect(restart_source->subscribes == 2 && restart_source->after_seqs_[topic] == 1 &&
-             restart_source->unsubscribes == 1,
-         "bridge resubscribes an active topic from a lower reconnect cursor");
-  const std::uint64_t second_subscription = restart_source->next_id_ - 1;
-  restart_source->emit_subscription(first_subscription,
-                                    JudgeStreamEvent{topic, "run-1", "sub-1", "run-1", 3,
-                                                     "test_finished", 3, "ok", 1, 1, "", 0.0,
-                                                     0.0});
-  expect(restart_sink->frames.size() == 2,
-         "bridge ignores events from a superseded subscription");
-  restart_source->emit_subscription(second_subscription,
-                                    JudgeStreamEvent{topic, "run-1", "sub-1", "run-1", 2,
-                                                     "test_finished", 2, "ok", 1, 1, "", 0.0,
-                                                     0.0});
-  expect(restart_sink->frames.size() == 3 &&
-             contains(restart_sink->frames.back(), "id: run-1:2\n"),
-         "bridge replays missed event from the reconnected cursor");
-  restart_bridge.watch(topic, "sub-1", actor, 0);
-  expect(restart_source->subscribes == 2, "bridge ignores a new stream without a cursor on an active topic");
-  restart_hub.unsubscribe(*restart_stream);
-  restart_bridge.tick();
-  expect(restart_source->unsubscribes == 2, "bridge restart tick unsubscribes ended topic");
+  auto rejoined_sink = std::make_shared<RecordingSink>();
+  auto rejoined = shared_hub.subscribe("rejoined", topic, rejoined_sink, 0, 1);
+  expect(rejoined.has_value(), "bridge rejoin viewer subscribes");
+  shared_bridge.watch(topic, "sub-1", actor, 1);
+  expect(shared_source->subscribes == 1 && rejoined_sink->frames.size() == 2,
+         "bridge replays recent cached events to a reconnecting viewer");
+  shared_hub.unsubscribe(*student_stream);
+  shared_hub.unsubscribe(*teacher_stream);
+  shared_hub.unsubscribe(*rejoined);
+  shared_bridge.tick();
+  expect(shared_source->unsubscribes == 1, "bridge tick unsubscribes shared topic");
 }
 
 void test_client_ip() {
@@ -2034,37 +2066,48 @@ void test_client_ip() {
   const std::string private_a = ip(172, 18, 0, 2);
   const std::string private_b = ip(10, 1, 2, 3);
   const std::string private_c = ip(192, 168, 1, 9);
-  const std::string private_d = ip(172, 18, 0, 5);
-  const std::string private_e = ip(10, 0, 0, 1);
   const std::string public_a = ip(203, 0, 113, 9);
   const std::string public_b = ip(198, 51, 100, 7);
   const std::string public_c = ip(198, 51, 100, 20);
+  const std::string forged = ip(192, 0, 2, 10);
   const TrustedProxies defaults = TrustedProxies::defaults();
-  expect(defaults.contains(loopback) && defaults.contains(private_a) &&
-             defaults.contains(private_b) && defaults.contains(private_c) &&
-             defaults.contains("::1") && defaults.contains("fd00::1"),
-         "default trusted proxies cover loopback and private networks");
+  expect(defaults.contains(loopback) && defaults.contains("::1") &&
+             !defaults.contains(private_a) && !defaults.contains(private_b) &&
+             !defaults.contains(private_c) && !defaults.contains("fd00::1"),
+         "default trusted proxies cover loopback only");
   expect(!defaults.contains(public_a) && !defaults.contains(public_c) &&
              !defaults.contains("not-an-ip"),
          "default trusted proxies reject public and invalid addresses");
   expect(cms::gateway::resolve_client_ip(public_a, public_b, defaults) == public_a,
          "untrusted peer keeps the peer address");
-  expect(cms::gateway::resolve_client_ip(private_a, public_b, defaults) == public_b,
-         "trusted peer forwards the client address");
-  expect(cms::gateway::resolve_client_ip(private_a, public_b + ", " + private_d, defaults) ==
+  expect(cms::gateway::resolve_client_ip(loopback, public_b, defaults) == public_b,
+         "trusted loopback peer forwards the client address");
+  expect(cms::gateway::resolve_client_ip(public_a, forged, defaults) == public_a,
+         "forged X-Forwarded-For from a public peer is ignored");
+  expect(cms::gateway::resolve_client_ip(private_a, forged, defaults) == private_a,
+         "forged X-Forwarded-For from an untrusted private peer is ignored");
+  expect(cms::gateway::resolve_client_ip(loopback, forged + ", " + loopback, defaults) == forged,
+         "trusted loopback chain returns the first untrusted client hop");
+  expect(cms::gateway::resolve_client_ip(loopback, public_b + ", " + loopback, defaults) ==
              public_b,
-         "trusted proxy chain skips trusted hops");
-  expect(cms::gateway::resolve_client_ip(private_a, "evil.example, " + public_b, defaults) ==
-             private_a,
+         "forwarded chain skips only trusted hops");
+  expect(cms::gateway::resolve_client_ip(loopback, "evil.example, " + public_b, defaults) ==
+             loopback,
          "malformed forwarded entry falls back to the peer");
-  expect(cms::gateway::resolve_client_ip(private_a, private_e, defaults) == private_e,
+  expect(cms::gateway::resolve_client_ip(loopback, loopback, defaults) == loopback,
          "all-trusted forwarded chain uses the leftmost client");
-  expect(cms::gateway::resolve_client_ip(private_a, "", defaults) == private_a,
+  expect(cms::gateway::resolve_client_ip(loopback, "", defaults) == loopback,
          "absent forwarded header keeps the peer");
   auto custom = TrustedProxies::parse("192.0.2.0/24, 2001:db8::/32");
   expect(custom.has_value() && custom->contains("192.0.2.55") && custom->contains("2001:db8::1") &&
              !custom->contains("203.0.113.1") && !custom->contains("127.0.0.1"),
          "custom trusted proxy ranges are exact");
+  expect(custom.has_value() &&
+             cms::gateway::resolve_client_ip("192.0.2.10", forged, *custom) == forged,
+         "configured proxy CIDR trusts the forwarded client address");
+  expect(custom.has_value() &&
+             cms::gateway::resolve_client_ip(loopback, forged, *custom) == loopback,
+         "configured proxy list replaces the loopback default");
   expect(!TrustedProxies::parse("not-an-ip").has_value() &&
              !TrustedProxies::parse("192.0.2.0/33").has_value(),
          "invalid trusted proxy entries are refused");
@@ -2080,7 +2123,7 @@ void test_worker_pool() {
   std::atomic<int> peak{0};
   std::atomic<int> finished{0};
   for (int index = 0; index < 6; ++index) {
-    pool.submit([&]() {
+    expect(pool.submit([&]() {
       const int now = running.fetch_add(1) + 1;
       int previous = peak.load();
       while (previous < now && !peak.compare_exchange_weak(previous, now)) {
@@ -2088,13 +2131,33 @@ void test_worker_pool() {
       std::this_thread::sleep_for(std::chrono::milliseconds(60));
       running.fetch_sub(1);
       finished.fetch_add(1);
-    });
+    }),
+           "worker pool accepts queue entry under capacity");
   }
   for (int attempt = 0; attempt < 100 && finished.load() < 6; ++attempt) {
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
   expect(finished.load() == 6 && pool.size() == 3 && peak.load() >= 2 && peak.load() <= 3,
          "worker pool runs blocking tasks across worker threads");
+
+  cms::gateway::WorkerPool bounded(1, std::chrono::milliseconds(400), 1);
+  std::atomic<bool> release{false};
+  std::atomic<bool> started{false};
+  expect(bounded.submit([&]() {
+           started.store(true);
+           while (!release.load()) {
+             std::this_thread::sleep_for(std::chrono::milliseconds(5));
+           }
+         }),
+         "bounded pool accepts the running task");
+  for (int attempt = 0; attempt < 100 && !started.load(); ++attempt) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  expect(bounded.submit([]() {}), "bounded pool accepts one queued task");
+  expect(!bounded.submit([]() {}), "bounded pool refuses work when the queue is full");
+  expect(bounded.queued_tasks() == 1 && bounded.queue_capacity() == 1,
+         "bounded pool tracks queued work and capacity");
+  release.store(true);
 }
 
 void test_worker_pool_shutdown() {
@@ -2115,16 +2178,17 @@ void test_worker_pool_shutdown() {
     expect(hook_id != 0 && !token->is_cancelled(), "cancel token registers hook");
     const auto queued = std::make_shared<std::atomic<int>>(0);
     cms::gateway::WorkerPool pool(1, std::chrono::milliseconds(400));
-    pool.submit(
+    expect(pool.submit(
         [&]() {
           started.store(true);
           std::unique_lock<std::mutex> lock(mutex);
           cv.wait_for(lock, std::chrono::seconds(5), [&]() { return cancelled.load(); });
           finished.store(true);
         },
-        token);
+        token), "pool accepts cancelled task");
     for (int index = 0; index < 3; ++index) {
-      pool.submit([queued]() { queued->fetch_add(1); });
+      expect(pool.submit([queued]() { queued->fetch_add(1); }),
+             "pool accepts queued task for shutdown drop");
     }
     for (int attempt = 0; attempt < 100 && !started.load(); ++attempt) {
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -2148,12 +2212,13 @@ void test_worker_pool_shutdown() {
     {
       cms::gateway::WorkerPool pool(2, std::chrono::milliseconds(100));
       for (int index = 0; index < 2; ++index) {
-        pool.submit([slow]() {
+        expect(pool.submit([slow]() {
           std::this_thread::sleep_for(std::chrono::milliseconds(1200));
           slow->fetch_add(1);
-        });
+        }), "pool accepts slow task");
       }
-      pool.submit([queued]() { queued->fetch_add(1); });
+      expect(pool.submit([queued]() { queued->fetch_add(1); }),
+             "pool accepts queued task before bounded stop");
       std::this_thread::sleep_for(std::chrono::milliseconds(60));
     }
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -2173,6 +2238,64 @@ void test_worker_pool_shutdown() {
            "already-cancelled token runs new hooks immediately");
   }
 }
+void test_messages_and_task_cache() {
+  using cms::gateway::TaskMetadataCache;
+  using cms::gateway::TaskMetadata;
+  expect(cms::gateway::ui::strings("en").task_bank == "Task bank" &&
+             cms::gateway::ui::strings("th").task_bank == "คลังโจทย์" &&
+             cms::gateway::ui::strings("th-TH").task_bank == "คลังโจทย์" &&
+             cms::gateway::ui::strings("fr").task_bank == "Task bank",
+         "compiled EN/TH chrome catalog resolves locale tags");
+  expect(cms::gateway::ui::verdict_label("ok", "th") == "ผ่าน" &&
+             cms::gateway::ui::verdict_label("ok", "en") == "Accepted" &&
+             cms::gateway::ui::difficulty_label("hard", "th") == "ยาก",
+         "verdict and difficulty labels use the catalog");
+  std::map<std::string, std::string> entries;
+  TaskMetadataCache cache(
+      TaskMetadataCache::Store{
+          .get = [&entries](std::string_view ns, std::string_view key) {
+            static_cast<void>(ns);
+            auto found = entries.find(std::string(key));
+            if (found == entries.end()) {
+              return cms::Result<std::optional<std::string>>{std::nullopt};
+            }
+            return cms::Result<std::optional<std::string>>{found->second};
+          },
+          .put = [&entries](std::string_view ns, std::string_view key, std::string_view value,
+                            std::chrono::seconds ttl) {
+            static_cast<void>(ns);
+            static_cast<void>(ttl);
+            entries[std::string(key)] = std::string(value);
+            return cms::Result<void>{};
+          },
+          .invalidate = [&entries](std::string_view ns, std::string_view key) {
+            static_cast<void>(ns);
+            return cms::Result<bool>{entries.erase(std::string(key)) > 0};
+          },
+          .invalidate_namespace = [&entries](std::string_view ns) {
+            static_cast<void>(ns);
+            const std::size_t removed = entries.size();
+            entries.clear();
+            return cms::Result<std::size_t>{removed};
+          },
+      });
+  expect(!cache.find("two-sum").has_value(), "task cache misses before remember");
+  cache.remember("two-sum", TaskMetadata{"task-uuid", 3});
+  const auto hit = cache.find("two-sum");
+  expect(hit.has_value() && hit->task_id == "task-uuid" && hit->task_version == 3,
+         "task cache round-trips immutable task metadata");
+  expect(!TaskMetadataCache::decode("bad").has_value() &&
+             !TaskMetadataCache::decode("task|0").has_value(),
+         "task cache decode rejects malformed values");
+  cache.invalidate("two-sum");
+  expect(!cache.find("two-sum").has_value(), "task cache invalidates one slug");
+  cache.remember("a", TaskMetadata{"a-uuid", 1});
+  cache.remember("b", TaskMetadata{"b-uuid", 2});
+  cache.invalidate_all();
+  expect(!cache.find("a").has_value() && !cache.find("b").has_value(),
+         "task cache invalidates the bank.task namespace");
+}
+
 int main() {
   test_html_types();
   test_labels_and_url_helpers();
@@ -2189,6 +2312,7 @@ int main() {
   test_api_routes();
   test_classroom_and_admin_routes();
   test_tokens_and_assets();
+  test_messages_and_task_cache();
   if (g_failures != 0) {
     std::cerr << g_failures << " gateway component assertion(s) failed\n";
     return 1;

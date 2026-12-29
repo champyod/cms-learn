@@ -49,13 +49,17 @@ struct ApiAuth {
                                           const std::vector<Header>& extra = {});
 [[nodiscard]] Response sse_response(std::string topic, std::string session,
                                     const SessionActor& actor, std::string submission_id,
-                                    std::int64_t after_seq = 0);
+                                    std::int64_t after_seq = 0,
+                                    const SubmissionStatus* snapshot = nullptr);
 [[nodiscard]] std::int64_t parse_stream_cursor(const Request& request, std::string_view job_id);
 [[nodiscard]] Response error_from_backend(const Error& error, std::string_view locale,
                                           const SessionActor* actor = nullptr);
 [[nodiscard]] std::string public_error_message(const Error& error);
 [[nodiscard]] std::string locale_of(const Request& request, const SessionActor* actor,
                                     const GatewayConfig& config);
+[[nodiscard]] std::string locale_tag_of(const Request& request, const SessionActor* actor,
+                                        const GatewayConfig& config,
+                                        std::string_view explicit_tag = {});
 [[nodiscard]] std::vector<std::string> path_segments(std::string_view path);
 [[nodiscard]] int status_for(ErrorCode code);
 [[nodiscard]] std::string code_for(ErrorCode code);

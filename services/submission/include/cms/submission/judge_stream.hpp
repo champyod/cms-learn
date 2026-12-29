@@ -67,6 +67,10 @@ class JudgeEventStreamHub {
   /// @brief Total events currently retained in replay history.
   [[nodiscard]] auto history_event_count() const -> std::size_t;
 
+  /// @brief Highest retained event sequence for a submission run, or 0 when unavailable.
+  [[nodiscard]] auto last_sequence(std::string_view submission_id,
+                                   std::string_view run_id) const -> std::int64_t;
+
  private:
   struct Subscriber {
     std::string submission_id;

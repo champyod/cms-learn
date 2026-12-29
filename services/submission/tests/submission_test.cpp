@@ -543,6 +543,92 @@ class FakeSourceStore : public cms::submission::SourceObjectStore {
   }
 };
 
+auto read_test_varint(std::span<const std::byte> data, std::size_t& pos)
+    -> std::optional<std::uint64_t> {
+  std::uint64_t value = 0;
+  unsigned shift = 0;
+  while (pos < data.size() && shift <= 63U) {
+    const auto byte = static_cast<unsigned char>(data[pos++]);
+    value |= static_cast<std::uint64_t>(byte & 0x7FU) << shift;
+    if ((byte & 0x80U) == 0U) {
+      return value;
+    }
+    shift += 7U;
+  }
+  return std::nullopt;
+}
+
+auto decode_source_delete_ref(std::span<const std::byte> payload)
+    -> std::optional<cms::judge::wire::ObjectRef> {
+  auto pos = std::size_t{0};
+  auto object_bytes = std::span<const std::byte>{};
+  while (pos < payload.size()) {
+    auto tag = read_test_varint(payload, pos);
+    if (!tag.has_value()) {
+      return std::nullopt;
+    }
+    const auto field = static_cast<std::uint32_t>(*tag >> 3U);
+    const auto wire = static_cast<unsigned>(*tag & 7U);
+    if (wire == 2U) {
+      auto len = read_test_varint(payload, pos);
+      if (!len.has_value() || pos + *len > payload.size()) {
+        return std::nullopt;
+      }
+      if (field == 3U) {
+        object_bytes = payload.subspan(pos, static_cast<std::size_t>(*len));
+      }
+      pos += static_cast<std::size_t>(*len);
+    } else if (wire == 0U) {
+      if (!read_test_varint(payload, pos).has_value()) {
+        return std::nullopt;
+      }
+    } else {
+      return std::nullopt;
+    }
+  }
+  if (object_bytes.empty()) {
+    return std::nullopt;
+  }
+  auto ref = cms::judge::wire::ObjectRef{};
+  auto inner_pos = std::size_t{0};
+  while (inner_pos < object_bytes.size()) {
+    auto tag = read_test_varint(object_bytes, inner_pos);
+    if (!tag.has_value()) {
+      return std::nullopt;
+    }
+    const auto field = static_cast<std::uint32_t>(*tag >> 3U);
+    const auto wire = static_cast<unsigned>(*tag & 7U);
+    if (wire == 2U) {
+      auto len = read_test_varint(object_bytes, inner_pos);
+      if (!len.has_value() || inner_pos + *len > object_bytes.size()) {
+        return std::nullopt;
+      }
+      auto text = std::string{
+          reinterpret_cast<const char*>(object_bytes.data() + inner_pos),
+          static_cast<std::size_t>(*len)};
+      if (field == 1U) {
+        ref.bucket = std::move(text);
+      } else if (field == 2U) {
+        ref.key = std::move(text);
+      } else if (field == 3U) {
+        ref.sha256_hex = std::move(text);
+      }
+      inner_pos += static_cast<std::size_t>(*len);
+    } else if (wire == 0U) {
+      auto value = read_test_varint(object_bytes, inner_pos);
+      if (!value.has_value()) {
+        return std::nullopt;
+      }
+      if (field == 4U) {
+        ref.size_bytes = static_cast<std::int64_t>(*value);
+      }
+    } else {
+      return std::nullopt;
+    }
+  }
+  return ref;
+}
+
 class FakeBusPublisher : public cms::bus::BusPublisher {
  public:
   struct Published {
@@ -1381,7 +1467,7 @@ void test_live_postgres(std::string_view dsn) {
       for (int row = 0; row < deletes->row_count(); ++row) {
         auto bytes = deletes->bytea(row, 0);
         if (bytes.has_value()) {
-          auto ref = decode_object_ref(*bytes);
+          auto ref = decode_source_delete_ref(*bytes);
           if (ref.has_value()) {
             found_refs.push_back(*ref);
           }

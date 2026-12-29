@@ -32,13 +32,21 @@ x-app-build: &app-build
   dockerfile: deploy/services/Dockerfile
 
 x-otel-env: &otel-env
-  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
   CMS_MTLS_CERT_FILE: /var/lib/cms-learn/tls/current/tls.crt
   CMS_MTLS_KEY_FILE: /var/lib/cms-learn/tls/current/tls.key
   CMS_MTLS_CA_FILE: /var/lib/cms-learn/tls/current/ca.crt
   CMS_ASSERTION_ISSUER: cms-auth
   CMS_NATS_URL: tls://nats:4222
+  CMS_NATS_CA_FILE: /var/lib/cms-learn/tls/current/ca.crt
+  CMS_NATS_CERT_FILE: /var/lib/cms-learn/tls/current/tls.crt
+  CMS_NATS_KEY_FILE: /var/lib/cms-learn/tls/current/tls.key
+  CMS_NATS_SERVER_NAME: nats
   CMS_VALKEY_URL: rediss://valkey:6379
+  CMS_VALKEY_CA_FILE: /var/lib/cms-learn/tls/current/ca.crt
+  CMS_VALKEY_CERT_FILE: /var/lib/cms-learn/tls/current/tls.crt
+  CMS_VALKEY_KEY_FILE: /var/lib/cms-learn/tls/current/tls.key
+  CMS_VALKEY_SERVER_NAME: valkey
 
 x-guard-dep: &guard-dep
   obs-guard: { condition: service_completed_successfully }
@@ -360,7 +368,7 @@ services:
       - valkey_password
       - valkey_acl
     expose: ["6379"]
-    networks: [data-net]
+    networks: [app-net, data-net]
     healthcheck:
       test:
         - CMD-SHELL
@@ -396,7 +404,7 @@ services:
     secrets:
       - nats_auth_conf
     expose: ["4222"]
-    networks: [data-net]
+    networks: [app-net, data-net]
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8222/healthz | grep -q ok"]
       interval: 15s
@@ -930,6 +938,9 @@ services:
       CMS_GATEWAY_ADMIN_ENDPOINT: https://control:8443
       CMS_GATEWAY_IO_THREADS: "2"
       CMS_GATEWAY_WORKERS: "8"
+      CMS_VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
+    secrets:
+      - valkey_password
     volumes:
       - step-ca-cert-gateway:/var/lib/cms-learn/tls:ro
     tmpfs:
@@ -967,11 +978,13 @@ services:
       CMS_AUTH_SIGNING_KID: ${AUTH_SIGNING_KID:-cms-auth-k1}
       CMS_AUTH_WEBAUTHN_ORIGIN: https://${DOMAIN:?set DOMAIN in .env}
       CMS_AUTH_DB_MAX_CONNECTIONS: ${AUTH_DB_MAX_CONNECTIONS:-20}
-      CMS_SEAL_MASTER_KEY_FILE: /run/secrets/auth_seal_master_key
+      CMS_AUTH_SEAL_MASTER_KEY: /run/secrets/auth_seal_master_key
       CMS_SEAL_MASTER_KEY_ID: ${SEAL_MASTER_KEY_ID:-seal-mk-1}
+      CMS_VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
     secrets:
       - { source: auth_db_password, target: db_password }
       - { source: auth_seal_master_key, target: auth_seal_master_key }
+      - valkey_password
     volumes:
       - step-ca-cert-auth:/var/lib/cms-learn/tls:ro
     tmpfs:
@@ -1010,15 +1023,19 @@ services:
       PGPASSFILE: /run/cmslearn/db.pgpass
       CMS_GRPC_LISTEN_ADDR: 0.0.0.0:8443
       CMS_ADMIN_MTLS_LISTEN_ADDR: 0.0.0.0:8444
+      CMS_ADMIN_MTLS_OPS_RO_SANS: ${CMS_ADMIN_MTLS_OPS_RO_SANS:-cms-ops-ro}
+      CMS_ADMIN_MTLS_OPS_ADMIN_SANS: ${CMS_ADMIN_MTLS_OPS_ADMIN_SANS:-cms-ops-admin}
       CMS_AUTH_ENDPOINT: https://auth:8443
-      CMS_SEAL_MASTER_KEY_FILE: /run/secrets/control_seal_master_key
+      CMS_CONTROL_SEAL_MASTER_KEY: /run/secrets/control_seal_master_key
       CMS_SEAL_MASTER_KEY_ID: ${SEAL_MASTER_KEY_ID:-seal-mk-1}
       CMS_AUDIT_CHECKPOINT_SIGNING_KEY_FILE: /run/secrets/audit_checkpoint_signing_key
       CMS_AUDIT_CHECKPOINT_SIGNING_KEY_ID: ${AUDIT_CHECKPOINT_SIGNING_KEY_ID:-audit-cp-k1}
+      CMS_VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
     secrets:
       - { source: control_db_password, target: db_password }
       - { source: control_seal_master_key, target: control_seal_master_key }
       - { source: audit_checkpoint_signing_key, target: audit_checkpoint_signing_key }
+      - valkey_password
     volumes:
       - step-ca-cert-control:/var/lib/cms-learn/tls:ro
     tmpfs:
@@ -1062,10 +1079,12 @@ services:
       CMS_S3_ENDPOINT: https://garage-tls:3900
       CMS_S3_CA_FILE: /var/lib/cms-learn/tls/current/ca.crt
       CMS_S3_BUCKET: ${GARAGE_BUCKET:-cms-learn}
+      CMS_VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
     secrets:
       - { source: bank_db_password, target: db_password }
       - { source: bank_rw_s3_access_key_id, target: s3_access_key_id }
       - { source: bank_rw_s3_secret_access_key, target: s3_secret_access_key }
+      - valkey_password
     volumes:
       - step-ca-cert-bank:/var/lib/cms-learn/tls:ro
     tmpfs:
@@ -1315,6 +1334,7 @@ services:
       CMS_CONTENT_ROOT: /usr/local/share/cms-learn/content
       CMS_GENERATOR_COMMIT: ${GENERATOR_COMMIT:?set GENERATOR_COMMIT in .env}
       CMS_GENERATOR_SEAL_KEY_FILE: /run/secrets/generator_seal_key
+      CMS_GENERATOR_EXECUTION_MODE: ${GENERATOR_EXECUTION_MODE:-delegate}
       CMS_GENERATOR_WORKER: /usr/local/bin/cms_generate
       CMS_GENERATOR_MAX_CONCURRENT_JOBS: ${GENERATOR_MAX_CONCURRENT_JOBS:-2}
       CMS_GENERATOR_MAX_CONCURRENT_PER_ORG: ${GENERATOR_MAX_CONCURRENT_PER_ORG:-1}

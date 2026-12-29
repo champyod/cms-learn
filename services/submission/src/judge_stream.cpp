@@ -180,4 +180,21 @@ auto JudgeEventStreamHub::history_event_count() const -> std::size_t {
   return total;
 }
 
+auto JudgeEventStreamHub::last_sequence(std::string_view submission_id,
+                                        std::string_view run_id) const -> std::int64_t {
+  auto lock = std::lock_guard{mutex_};
+  const auto found = history_.find(std::string{run_id});
+  if (found == history_.end()) {
+    return 0;
+  }
+  const auto now = std::chrono::steady_clock::now();
+  for (auto it = found->second.events.rbegin(); it != found->second.events.rend(); ++it) {
+    if (now - found->second.last_used < history_ttl_ && it->submission_id == submission_id &&
+        it->event_seq > 0) {
+      return it->event_seq;
+    }
+  }
+  return 0;
+}
+
 }  // namespace cms::submission

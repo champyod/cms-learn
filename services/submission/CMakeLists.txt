@@ -33,10 +33,9 @@ add_library(cms_submission_lib STATIC
   src/scoring.cpp
   src/submission_store.cpp
   src/s3_source_store.cpp
-  src/nats_wire.cpp
-  src/nats_socket.cpp
-  src/nats_transport.cpp
-  src/judge_stream.cpp)
+  src/nats_config.cpp
+  src/judge_stream.cpp
+  src/domain_events.cpp)
 add_library(cms::submission_lib ALIAS cms_submission_lib)
 
 target_include_directories(cms_submission_lib PUBLIC

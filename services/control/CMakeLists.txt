@@ -34,8 +34,11 @@ cms_apply_sanitizers(cms_control_lib)
 
 if(TARGET cms::rpc)
   add_library(cms_control_service_lib STATIC
+    src/admin_mtls_service.cpp
+    src/event_mesh.cpp
     src/grpc_service.cpp
     src/key_material.cpp
+    src/outbox_relay.cpp
     src/service_config.cpp
     src/time_util.cpp)
   target_include_directories(cms_control_service_lib PUBLIC

@@ -39,6 +39,7 @@ SessionActor make_actor(std::string principal_id, ActorKind kind, const std::str
   actor.csrf_token = "csrf-test-token";
   actor.session_token = session_token;
   actor.stable_session_id = "session:" + session_token;
+  actor.session_id = "session:" + session_token;
   actor.has_step_up = false;
   return actor;
 }
@@ -171,6 +172,7 @@ class FakeBackend::Auth : public AuthClient {
     SessionActor actor = it->second;
     actor.session_token = std::string(bearer_token);
     actor.stable_session_id = "api:" + std::string(bearer_token);
+    actor.credential_id = std::string(bearer_token);
     actor.has_step_up = false;
     return ready(actor);
   }
@@ -379,6 +381,18 @@ class FakeBackend::Bank : public BankClient {
       }
     }
     return failed<TaskDetail>(ErrorCode::not_found, "task not found");
+  }
+
+  Task<Result<PreviewResult>> preview_statement(const SessionActor&,
+                                                std::string_view markdown_source,
+                                                std::string_view) override {
+    if (markdown_source.empty()) {
+      return failed<PreviewResult>(ErrorCode::invalid_argument, "statement source is empty");
+    }
+    PreviewResult result;
+    result.html = "<p>" + html::escape_html(markdown_source) +
+                  "</p><math display=\"block\"><mi>x</mi></math>";
+    return ready(std::move(result));
   }
 
  private:

@@ -48,14 +48,14 @@ gateway) or a loopback-bound operator port; the judge has **no egress at all**.
 | `pki-init` | `busybox:1.37.0` | no | 0.05 / 32m | one-shot (exit 0 required) | chowns fresh PKI, Garage, and wal-spool volumes before the rootless PKI and Garage start |
 | `garage` | `dxflrs/garage:v2.1.0` | no | 0.5 / 512m | `garage status` (exec, no shell) | S3 object store on 3900 (data + meta) |
 | `valkey` | `valkey/valkey:9.0.3` (uid 10001, TLS 1.3) | no | 0.25 / 512m | `valkey-cli ping` | shared cache, `allkeys-lfu`, ACL file, mTLS clients |
-| `nats` | `nats:2.12.2-alpine` | no | 0.5 / 768m | `/healthz` | JetStream, 7 streams (`deploy/nats/streams.json`) |
+| `nats` | `nats:2.12.2-alpine` | no | 0.5 / 768m | `/healthz` | JetStream, 5 streams (`deploy/nats/streams.json`) |
 | `database` | built `deploy/postgres` (PostgreSQL 18.6 + WAL-G 3.0.10) | loopback 5432 | 1.0 / 1536m | `pg_isready` | 6 logical databases, TLS 1.3, postgres-owned TLS key copy + SIGHUP refresh, continuous WAL archiving |
 | `db-bootstrap` | built `deploy/postgres`, profile `bootstrap` | no | 0.25 / 256m | one-shot | applies `roles.sql` + `migrate:up` per service |
 | `obs-guard` | `busybox:1.37.0` | no | 0.05 / 32m | one-shot (exit 0 required) | fail-loud `COMPOSE_PROFILES` guard |
 | `backup` | built `deploy/backup` (WAL-G + restic 0.18.0 + garage CLI) | no | 0.3 / 256m | marker/failure probe | Garage data+meta snapshot, WAL-G base backup |
 | `gateway` | built `deploy/services` (`SERVICE=gateway`) | via proxy | 1.0 / 512m | TCP 8080 | Drogon BFF, zero DB credentials |
 | `judge` | built `deploy/services` (`SERVICE=judge`) | no | 2.0 / 2048m | ready file `/run/cmslearn/judge-ready` | nsjail worker (NATS mode), zero DB credentials, internal only |
-| `generator` | built `deploy/services` (`SERVICE=generator`) | no | 0.5 / 512m | ready file `/run/cmslearn/generator-ready` | NATS generator daemon + `cms_generate` worker |
+| `generator` | built `deploy/services` (`SERVICE=generator`) | no | 0.5 / 512m | ready file `/run/cmslearn/generator-ready` | `GeneratorService` gRPC :8443 + Postgres leased queue + `cms_generate` worker |
 | `auth`, `control`, `bank`, `classroom`, `submission` | built `deploy/services` (`SERVICE=<name>`) | no | 0.5 / 384–512m | TCP 8443 | gRPC services over mTLS: auth (sessions, TOTP, passkeys, OIDC, PAT), control (config, sealed secrets, audit ledger and checkpoints), bank (task bank, Glicko-2), classroom (LMS-lite, eligibility, similarity), submission (submission store, judge-event stream) |
 | obs-lean | VictoriaMetrics v1.130.0, VictoriaLogs v1.35.0, VictoriaTraces v0.9.0, Grafana 13.3.0, `otel-collector-lean` | loopback Grafana | 1.7 / 2080 MiB (incl. shared guard <= 2.5 GiB) | wget health | metrics 30d, logs/traces 14d, separate signal pipelines |
 | obs-apm | SigNoz v0.144.0, ClickHouse 25.8, `signoz-otel-collector` v0.144.0, `signoz-schema-migrator` v0.144.0, `signoz-retention`, `otel-collector-apm` | loopback SigNoz | 4.15 / 6816 MiB (incl. shared guard <= 8 GiB) | wget/ping/tcp | 14d logs/traces, 30d metrics; ClickHouse tables via migrator, TTL verified in `system.tables` |
@@ -92,7 +92,10 @@ has a 64 MiB `/tmp` tmpfs for restic temporary packs.
 The five gRPC services (auth, control, bank, classroom, submission), the gateway, the judge, and the
 generator share the compose `x-otel-env` anchor: mTLS certificate paths
 `/var/lib/cms-learn/tls/{tls.crt,tls.key,ca.crt}`, `CMS_ASSERTION_ISSUER=cms-auth`, the per-service
-`cms-<service>` identity from `step-ca/claims.json`, and the OTLP/NATS/Valkey endpoints. Every gRPC
+`cms-<service>` identity from `step-ca/claims.json`, `OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318`,
+`CMS_NATS_CA_FILE`/`CMS_NATS_CERT_FILE`/`CMS_NATS_KEY_FILE`/`CMS_NATS_SERVER_NAME=nats`, and
+`CMS_VALKEY_CA_FILE`/`CMS_VALKEY_CERT_FILE`/`CMS_VALKEY_KEY_FILE`/`CMS_VALKEY_SERVER_NAME=valkey`
+with `CMS_VALKEY_URL=rediss://valkey:6379`. Every gRPC
 service verifies `PASETO v4.public` subject assertions through `CMS_ASSERTION_ISSUER` and the Auth
 JWKS, and every assertion audience is the bare target service name. Every `*_ENDPOINT` in compose is
 canonical `https://<service>:8443`; services resolve it to a gRPC channel target with the shared
@@ -100,18 +103,18 @@ canonical `https://<service>:8443`; services resolve it to a gRPC channel target
 
 | Service | Outbound endpoints (compose value) | Key material and secrets | Persistence and inputs |
 |---|---|---|---|
-| `auth` | none (serves JWKS and mint) | `seal_master_key`; `CMS_AUTH_SIGNING_KID` (`AUTH_SIGNING_KID`), `CMS_AUTH_WEBAUTHN_ORIGIN` (https `DOMAIN`), `CMS_AUTH_DB_MAX_CONNECTIONS` (`AUTH_DB_MAX_CONNECTIONS=20`) | `cms_auth` as `cms_auth_app` (`auth.pgpass`); optional `CMS_AUTH_OIDC_PROVIDERS_FILE`, `CMS_AUTH_DEFAULT_LEARNER_CAPS`, `CMS_AUTH_SESSION_TTL_SECONDS`, `CMS_AUTH_OAUTH_AUDIENCE` (default `cms-api`, expected OAuth token audience), `CMS_AUTH_WEBAUTHN_RP_ID` (default the `CMS_AUTH_WEBAUTHN_ORIGIN` host; empty or containing `/` or a space is rejected) |
-| `control` | `CMS_AUTH_ENDPOINT=https://auth:8443` | `seal_master_key`; `audit_checkpoint_signing_key`; `CMS_SEAL_MASTER_KEY_ID`, `CMS_AUDIT_CHECKPOINT_SIGNING_KEY_ID` | `cms_control` as `cms_control_app`; audit writer pool `CMS_CONTROL_AUDIT_DATABASE_URL` as `cms_control_audit_writer` (second `control.pgpass` line); `CMS_ADMIN_SOCKET` UDS |
-| `bank` | `CMS_AUTH_ENDPOINT=https://auth:8443` | none | `cms_bank` as `cms_bank_app` (`bank.pgpass`); Garage S3 bucket `GARAGE_BUCKET` |
+| `auth` | none (serves JWKS and mint) | `auth_seal_master_key` via `CMS_AUTH_SEAL_MASTER_KEY=/run/secrets/auth_seal_master_key`; `valkey_password` secret via `CMS_VALKEY_PASSWORD_FILE=/run/secrets/valkey_password`; `CMS_AUTH_SIGNING_KID` (`AUTH_SIGNING_KID`), `CMS_AUTH_WEBAUTHN_ORIGIN` (https `DOMAIN`), `CMS_AUTH_DB_MAX_CONNECTIONS` (`AUTH_DB_MAX_CONNECTIONS=20`) | `cms_auth` as `cms_auth_app` (`auth.pgpass`); TLS Valkey login/step-up rate limiters; optional `CMS_AUTH_OIDC_PROVIDERS_FILE`, `CMS_AUTH_DEFAULT_LEARNER_CAPS`, `CMS_AUTH_SESSION_TTL_SECONDS`, `CMS_AUTH_OAUTH_AUDIENCE` (default `cms-api`, expected OAuth token audience), `CMS_AUTH_WEBAUTHN_RP_ID` (default the `CMS_AUTH_WEBAUTHN_ORIGIN` host; empty or containing `/` or a space is rejected) |
+| `control` | `CMS_AUTH_ENDPOINT=https://auth:8443` | `control_seal_master_key` via `CMS_CONTROL_SEAL_MASTER_KEY=/run/secrets/control_seal_master_key`; `valkey_password` secret; `audit_checkpoint_signing_key`; `CMS_SEAL_MASTER_KEY_ID`, `CMS_AUDIT_CHECKPOINT_SIGNING_KEY_ID` | `cms_control` as `cms_control_app`; audit writer pool `CMS_CONTROL_AUDIT_DATABASE_URL` as `cms_control_audit_writer` (second `control.pgpass` line); loopback mTLS admin `127.0.0.1:8444` with `CMS_ADMIN_MTLS_OPS_RO_SANS` / `CMS_ADMIN_MTLS_OPS_ADMIN_SANS` explicit `cms-ops-<name>` allowlists |
+| `bank` | `CMS_AUTH_ENDPOINT=https://auth:8443` | `valkey_password` secret via `CMS_VALKEY_PASSWORD_FILE` | `cms_bank` as `cms_bank_app` (`bank.pgpass`); Garage S3 bucket `GARAGE_BUCKET`; `L1Valkey` task cache |
 | `classroom` | `CMS_AUTH_ENDPOINT=https://auth:8443`, `CMS_SUBMISSION_ENDPOINT=https://submission:8443` | none | `cms_classroom` as `cms_classroom_app` (`classroom.pgpass`); reads cohort sources from submission with a `cms-classroom` service assertion |
 | `submission` | `CMS_AUTH_ENDPOINT=https://auth:8443`, `CMS_BANK_ENDPOINT=https://bank:8443`, `CMS_CLASSROOM_ENDPOINT=https://classroom:8443` | none | `cms_submission` as `cms_submission_app` (`submission.pgpass`); `CMS_NATS_URL=nats://nats:4222` for `CMS_JUDGE_EVENTS` (`cms.judge.events.submission.<job_id>`); Garage S3 bucket `submissions` with `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` (`CMS_S3_BUCKET=submissions`) |
-| `generator` | `CMS_AUTH_ENDPOINT=https://auth:8443`, `CMSLEARN_BANK_ENDPOINT=https://bank:8443`, `CMSLEARN_CONTROL_ENDPOINT=https://control:8443` | none (`CMSLEARN_SEAL_KEY` from `GENERATOR_SEAL_KEY`, exactly 32 raw bytes; 64-hex is rejected) | `cms_generator` as `cms_generator_app` (`generator.pgpass`, `DATABASE_URL` equal to `CMSLEARN_DATABASE_URL`); `CMS_GENERATOR_DB_MAX_CONNECTIONS` (default `8`, range `1..64`); `CMSLEARN_S3_*` env for Garage bucket `GARAGE_BUCKET`; `CMSLEARN_NATS_URL=nats://nats:4222`; `CMSLEARN_GENERATOR_WORKER=/usr/local/bin/cms_generate`; `CMSLEARN_CONTENT_ROOT=/usr/local/share/cms-learn/content`; `CMSLEARN_NSJAIL_PATH=/usr/sbin/nsjail`; `CMSLEARN_GENERATOR_READY_FILE=/run/cmslearn/generator-ready`; `CMSLEARN_COMMIT` from `GENERATOR_COMMIT`; `CMSLEARN_GENERATOR_MAX_*` worker caps |
+| `generator` | `CMS_AUTH_ENDPOINT=https://auth:8443`, `CMS_BANK_ENDPOINT=https://bank:8443`, `CMS_CONTROL_ENDPOINT=https://control:8443` | `generator_seal_key` via `CMS_GENERATOR_SEAL_KEY_FILE=/run/secrets/generator_seal_key` (32 raw/64 hex/base64; no plaintext env) | `cms_generator` as `cms_generator_app` (`generator.pgpass`); `CMS_GENERATOR_DB_MAX_CONNECTIONS` (default `8`); `CMS_S3_*` for Garage bucket `GARAGE_BUCKET`; `CMS_NATS_URL=tls://nats:4222`; `CMS_GENERATOR_EXECUTION_MODE=delegate` (`local` dev only); `CMS_BANK_ENDPOINT`/`CMS_CONTROL_ENDPOINT`/`CMS_AUTH_ENDPOINT`; `CMS_CONTENT_ROOT=/usr/local/share/cms-learn/content`; `CMS_GENERATOR_WORKER=/usr/local/bin/cms_generate`; `CMS_GENERATOR_READY_FILE=/run/cmslearn/generator-ready`; `CMS_GENERATOR_COMMIT`; Postgres `FOR UPDATE SKIP LOCKED` queue + `LISTEN/NOTIFY generator_wake` + `GeneratorService` gRPC :8443 |
 | `judge` | none (NATS only) | none | zero PostgreSQL credentials; `CMS_NATS_URL=nats://nats:4222`; `CMS_JUDGE_JOBS` durable `judge-workers` consumer and `CMS_JUDGE_EVENTS` publisher; `CMS_S3_ENDPOINT=http://garage:3900`, `CMS_S3_REGION=us-east-1`, `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`; `CMS_JUDGE_NSJAIL_CONFIG=/etc/cms-learn/nsjail`, `CMS_JUDGE_NSJAIL_PATH=/usr/sbin/nsjail`, `CMS_JUDGE_CGROUP_ROOT=/sys/fs/cgroup`, `CMS_JUDGE_SCRATCH_ROOT=/var/lib/cms-learn/work`, `CMS_JUDGE_ACK_WAIT_MS=180000`, `CMS_JUDGE_READY_FILE=/run/cmslearn/judge-ready`; `--mode nats`; `cgroup: host`, `user: "0:0"` for cgroup writes, `/tmp` 64 MiB tmpfs |
-| `gateway` | `CMS_GATEWAY_AUTH_ENDPOINT`, `CMS_GATEWAY_BANK_ENDPOINT`, `CMS_GATEWAY_CLASSROOM_ENDPOINT`, `CMS_GATEWAY_SUBMISSION_ENDPOINT`, `CMS_GATEWAY_ADMIN_ENDPOINT` (all `https://<service>:8443`) | own mTLS leaf only | zero PostgreSQL credentials; judge events arrive over the submission `StreamJudgeEvents` gRPC stream (the gateway has no direct NATS client) |
+| `gateway` | `CMS_GATEWAY_AUTH_ENDPOINT`, `CMS_GATEWAY_BANK_ENDPOINT`, `CMS_GATEWAY_CLASSROOM_ENDPOINT`, `CMS_GATEWAY_SUBMISSION_ENDPOINT`, `CMS_GATEWAY_ADMIN_ENDPOINT` (all `https://<service>:8443`) | own mTLS leaf + `valkey_password` secret via `CMS_VALKEY_PASSWORD_FILE` | zero PostgreSQL credentials; multiplexed read-only NATS SSE consumer on `cms.judge.events.submission.>`; `L1Valkey` task cache; `nats`/`valkey` reachable on `app-net` |
 
 Every endpoint value is canonical `https://<service>:8443`: gateway `CMS_GATEWAY_*_ENDPOINT`,
 control/bank/classroom `CMS_AUTH_ENDPOINT` (plus classroom `CMS_SUBMISSION_ENDPOINT`), submission's
-three endpoints, and generator's `CMSLEARN_BANK_ENDPOINT`, `CMSLEARN_CONTROL_ENDPOINT`, and
+three endpoints, and generator's `CMS_BANK_ENDPOINT`, `CMS_CONTROL_ENDPOINT`, and
 `CMS_AUTH_ENDPOINT`. Services convert the URL with `cms::rpc::endpoint_to_target`, which accepts
 `https://host:port`, `http://host:port`, a trailing `/`, or bare `host:port` and rejects other
 schemes; the gateway keeps its `https://` requirement. `submission` requires all three of its
@@ -121,9 +124,13 @@ allowlist is `cms-gateway`, `cms-control`, `cms-generator`, `cms-submission`, an
 Operator-provisioned inputs carried by Wave 7 (documented in `deploy/README.md` and
 `deploy/.env.example`):
 
-- `deploy/secrets/seal_master_key`: 32 raw bytes, 64 hex characters, or base64 of 32 bytes, shared by
-  `auth` and `control`; the key id is `SEAL_MASTER_KEY_ID` (`seal-mk-1` by default). Previous-key
-  rotation uses `CMS_SEAL_MASTER_KEY_PREVIOUS_FILE`/`_ID` when configured.
+- `deploy/secrets/auth_seal_master_key` and `deploy/secrets/control_seal_master_key`: 32 raw bytes,
+  64 hex characters, or base64 of 32 bytes, read by `auth` through
+  `CMS_AUTH_SEAL_MASTER_KEY=/run/secrets/auth_seal_master_key` and by `control` through
+  `CMS_CONTROL_SEAL_MASTER_KEY=/run/secrets/control_seal_master_key`; the key id is
+  `SEAL_MASTER_KEY_ID` (`seal-mk-1` by default). Previous-key rotation uses
+  `CMS_AUTH_SEAL_MASTER_KEY_PREVIOUS` / `CMS_CONTROL_SEAL_MASTER_KEY_PREVIOUS` with
+  `CMS_SEAL_MASTER_KEY_PREVIOUS_ID`.
 - `deploy/secrets/audit_checkpoint_signing_key`: 32-byte Ed25519 seed or 64-byte secret key for
   `control` audit checkpoint signatures; key id `AUDIT_CHECKPOINT_SIGNING_KEY_ID` (`audit-cp-k1`).
 - `deploy/secrets/control.pgpass`: two libpq lines, one for `cms_control_app` and one for
@@ -132,11 +139,12 @@ Operator-provisioned inputs carried by Wave 7 (documented in `deploy/README.md` 
   writes every file under `deploy/secrets/` (including `garage.rpc`/`garage.admin`, read by Garage uid 1001
   and backup uid 999) as 0644 with directories 0755; `.env` stays 0600. The provisioner password is
   `step_ca_provisioner_password` (underscore), matching compose and step-ca.
-- `deploy/.env`: generator keys `GENERATOR_COMMIT=local`, `GENERATOR_SEAL_KEY=` (exactly 32 raw bytes; 64-hex is rejected),
+- `deploy/.env`: generator keys `GENERATOR_COMMIT=local`, `GENERATOR_EXECUTION_MODE=delegate`,
   `GENERATOR_MAX_CONCURRENT_JOBS=2`, `GENERATOR_MAX_CONCURRENT_PER_ORG=1`,
   `GENERATOR_MAX_LLM_CALLS_PER_ORG=100`, `GENERATOR_DB_MAX_CONNECTIONS=8`; optional
-  `CMSLEARN_GENERATOR_CANCEL_GRACE_MS`. The compose generator env is the `CMSLEARN_*` set listed in
-  the table above.
+  admin allowlists `CMS_ADMIN_MTLS_OPS_RO_SANS=cms-ops-ro` and
+  `CMS_ADMIN_MTLS_OPS_ADMIN_SANS=cms-ops-admin`. The compose generator env is the unified `CMS_*`
+  set listed in the table above (plaintext `CMSLEARN_SEAL_KEY` is no longer read).
 - Garage buckets: `cms-learn` (or `GARAGE_BUCKET`) for WAL-G archives, task archives, judge and
   generator objects, plus `submissions` for submission source objects at `submissions/<id>/source`.
   The Garage access key in `GARAGE_ACCESS_KEY_ID`/`GARAGE_SECRET_ACCESS_KEY` must be allowed
@@ -144,16 +152,17 @@ Operator-provisioned inputs carried by Wave 7 (documented in `deploy/README.md` 
 - Auth OIDC: `CMS_AUTH_OIDC_PROVIDERS_FILE` (mounted JSON file) is optional; without it the OIDC
   provider list is empty and local password/passkey/TOTP sign-in still works. The auth
   `CMS_AUTH_WEBAUTHN_ORIGIN` must equal the browser origin the gateway serves (`https://$DOMAIN`).
-- NATS: the submission service consumes judge events from the `CMS_JUDGE_EVENTS` stream
-  (`deploy/nats/streams.json`, subject prefix `cms.judge.events.`) and relays its outbox to NATS;
-  the seven streams must exist in the NATS deployment. Compose does not create them: provision them
-  from `deploy/nats/streams.json` against the running NATS (the W17 stack proof under
-  `tools/bench/stack/` does this on the compose network). NATS auth defaults to the empty anonymous
-  `deploy/secrets/nats.auth.conf`; if users are defined there, the NATS URLs must be
-  `nats://user:pass@nats:4222` (URL userinfo, never argv).
+- NATS: `deploy/nats/streams.json` declares five streams (`CMS_JUDGE_JOBS`, `CMS_JUDGE_EVENTS`,
+  `CMS_CONTROL_EVENTS`, `CMS_DOMAIN_EVENTS` including `cms.domain.submission.source_delete`, and
+  `CMS_DLQ`); `stack-init-nats` provisions every stream and subject idempotently through the
+  JetStream API. Durable consumers: `domain-event-{submission,classroom,bank,control,generator}`,
+  `judge-events-submission`, `judge-events-bank`, `judge-events-gateway-<instance>`, and
+  `service-config-watcher-<service>-<instance>`. NATS auth defaults to the empty anonymous
+  `deploy/secrets/nats.auth.conf`; if users are defined there, the NATS URLs must carry URL userinfo
+  (never argv).
 - Ready markers: judge and generator write `/run/cmslearn/judge-ready` and
   `/run/cmslearn/generator-ready` (env override `CMS_JUDGE_READY_FILE`,
-  `CMSLEARN_GENERATOR_READY_FILE`) after their runtime checks pass; compose healthchecks probe the
+  `CMS_GENERATOR_READY_FILE`) after their runtime checks pass; compose healthchecks probe the
   files and remove-before-write happens at startup.
 
 The observability-APM chain is end to end: `otel-collector-apm` -> `signoz-otel-collector:4317`
@@ -187,7 +196,8 @@ empty value in production abort startup. Budgets and retention values are assert
 | `obs-lean` | VictoriaMetrics/VictoriaLogs/VictoriaTraces CE + Grafana OSS + `otel-collector-lean` | <= 2.5 GiB | logs/traces 14d, metrics 30d |
 | `obs-apm` | SigNoz + ClickHouse + `signoz-otel-collector` + `signoz-retention` + `otel-collector-apm` | <= 8 GiB | logs/traces 14d, metrics 30d |
 
-Every service exports OTLP to `otel-collector:4317` with a bounded non-blocking queue that drops the
+Every networked service exports OTLP/HTTP to `otel-collector:4318` (`OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318`)
+with a bounded non-blocking queue that drops the
 oldest spans and increments a drop counter when the collector is unreachable. The `otel-collector`
 network alias resolves to the active profile's collector: `otel-collector-lean` routes metrics,
 logs, and traces to separate Victoria backends, and `otel-collector-apm` routes all three to

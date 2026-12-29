@@ -1,11 +1,46 @@
 #include <atomic>
 #include <chrono>
+#include <deque>
+#include <mutex>
 #include <thread>
+#include <unordered_map>
 
 namespace {
 
+class FakeAuthRateLimitBackend final : public cms::auth::AuthRateLimitBackend {
+ public:
+  auto check(std::string_view bucket_key, std::int64_t max_requests,
+             std::chrono::milliseconds window) -> cms::Result<cms::cache::RateLimitResult> override {
+    const auto now = std::chrono::steady_clock::now();
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto& hits = hits_[std::string{bucket_key}];
+    while (!hits.empty() && now - hits.front() >= window) {
+      hits.pop_front();
+    }
+    hits.push_back(now);
+    const auto count = static_cast<std::int64_t>(hits.size());
+    std::int64_t retry_ms = 0;
+    if (count > max_requests) {
+      const auto waited = std::chrono::duration_cast<std::chrono::milliseconds>(now - hits.front());
+      retry_ms = std::max<std::int64_t>(1, window.count() - waited.count());
+    }
+    return cms::cache::RateLimitResult{
+        .allowed = count <= max_requests,
+        .current_count = count,
+        .limit = max_requests,
+        .retry_after_ms = retry_ms,
+    };
+  }
+
+ private:
+  std::mutex mutex_;
+  std::unordered_map<std::string, std::deque<std::chrono::steady_clock::time_point>> hits_;
+};
+
 auto mint_assertion_with(const cms::auth::UnsealedSigningKey& key, const std::string& subject_id,
-                         std::string_view actor_kind, std::initializer_list<std::string_view> caps)
+                         std::string_view actor_kind, std::initializer_list<std::string_view> caps,
+                         std::int64_t step_up_exp = -1,
+                         std::string_view auth_method = "auto")
     -> std::string {
   const std::int64_t now = static_cast<std::int64_t>(std::time(nullptr));
   auto jti = cms::auth::generate_uuid_v7();
@@ -23,6 +58,13 @@ auto mint_assertion_with(const cms::auth::UnsealedSigningKey& key, const std::st
   claims.jti = *jti;
   claims.peer_san = "cms-gateway";
   claims.kid = key.kid;
+  claims.step_up_exp =
+      step_up_exp < 0 ? (actor_kind == "admin" ? now + 120 : 0) : step_up_exp;
+  if (auth_method == "auto") {
+    claims.auth_method = actor_kind == "admin" ? "session:test" : "";
+  } else {
+    claims.auth_method = std::string(auth_method);
+  }
   auto token = cms::crypto::mint_assertion(key.keypair, claims);
   assert(token.has_value());
   return *token;
@@ -72,7 +114,8 @@ void run_grpc_tests(const std::shared_ptr<cms::db::PgPool>& pool,
   server_rpc_config.assertion_issuer = "cms-auth";
   server_rpc_config.allowed_peer_sans = server_config.allowed_peer_sans;
   server_rpc_config.key_source = std::make_shared<cms::auth::DbAssertionKeySource>(pool);
-  cms::auth::AuthGrpcService service(server_config, pool);
+  auto rate_limit_backend = std::make_shared<FakeAuthRateLimitBackend>();
+  cms::auth::AuthGrpcService service(server_config, pool, nullptr, rate_limit_backend);
   cms::rpc::RpcServer server(server_rpc_config);
   server.register_service(&service);
   auto running = server.start();
@@ -188,14 +231,27 @@ void run_grpc_tests(const std::shared_ptr<cms::db::PgPool>& pool,
     request.set_csrf_token(csrf_token);
     request.set_sec_fetch_site("same-origin");
     request.set_is_state_changing(true);
+    request.set_target_service("bank");
     cms::v1::VerifyBrowserSessionResponse response;
     const grpc::Status status = stub->VerifyBrowserSession(&context, request, &response);
     if (!status.ok()) {
       std::cerr << "VerifyBrowserSession gRPC error: " << static_cast<int>(status.error_code())
                 << " " << status.error_message() << '\n';
     }
-    expect(status.ok() && response.valid() && response.display_name() == "Test Learner",
-           "gRPC VerifyBrowserSession validates issued session");
+    expect(status.ok() && response.valid() && response.display_name() == "Test Learner" &&
+               !response.paseto_assertion().empty(),
+           "gRPC VerifyBrowserSession validates issued session and mints session-bound assertion");
+    if (status.ok() && !response.paseto_assertion().empty()) {
+      cms::crypto::VerifyAssertionOptions options{"bank", "cms-gateway", "cms-auth", 0, 5, 300, ""};
+      options.now_epoch_seconds = static_cast<std::int64_t>(std::time(nullptr));
+      auto verified = cms::crypto::verify_assertion(key->keypair.public_key(),
+                                                    response.paseto_assertion(), options);
+      expect(verified.has_value() && verified->sub == grpc_principal &&
+                 verified->step_up_exp == 0 &&
+                 verified->auth_method == "session:" + session_id &&
+                 verified->actor_kind == "learner",
+             "VerifyBrowserSession assertion binds session id and zero step-up");
+    }
   }
   {
     grpc::ClientContext context;
@@ -204,10 +260,15 @@ void run_grpc_tests(const std::shared_ptr<cms::db::PgPool>& pool,
     request.set_target_service("bank");
     request.set_ttl_seconds(60);
     request.mutable_subject()->set_kind(cms::v1::ACTOR_KIND_LEARNER);
-    request.mutable_subject()->set_id(principal_id);
+    request.mutable_subject()->set_id(grpc_principal);
     request.mutable_subject()->add_capabilities(cms::v1::CAPABILITY_CONTENT_READ);
+    request.set_session_id(session_id);
     cms::v1::MintServiceAssertionResponse response;
     const grpc::Status status = stub->MintServiceAssertion(&context, request, &response);
+    if (!status.ok()) {
+      std::cerr << "MintServiceAssertion gRPC error: " << static_cast<int>(status.error_code())
+                << " " << status.error_message() << '\n';
+    }
     expect(status.ok() && !response.paseto_assertion().empty(),
            "gRPC MintServiceAssertion issues assertion for cms-gateway caller");
     if (status.ok()) {
@@ -217,9 +278,25 @@ void run_grpc_tests(const std::shared_ptr<cms::db::PgPool>& pool,
                                                     response.paseto_assertion(), options);
       expect(verified.has_value() && verified->aud == "bank" &&
                  verified->peer_san == "cms-gateway" &&
-                 verified->sub == principal_id,
-             "gRPC MintServiceAssertion result verifies with raw SAN and bare aud");
+                 verified->sub == grpc_principal &&
+                 verified->auth_method == "session:" + session_id &&
+                 verified->step_up_exp == 0,
+             "gRPC MintServiceAssertion result is session-bound with raw SAN and bare aud");
     }
+  }
+  {
+    grpc::ClientContext context;
+    attach_metadata(context, assertion);
+    cms::v1::MintServiceAssertionRequest request;
+    request.set_target_service("bank");
+    request.mutable_subject()->set_kind(cms::v1::ACTOR_KIND_LEARNER);
+    request.mutable_subject()->set_id(principal_id);
+    request.mutable_subject()->add_capabilities(cms::v1::CAPABILITY_CONTENT_READ);
+    cms::v1::MintServiceAssertionResponse response;
+    const grpc::Status status = stub->MintServiceAssertion(&context, request, &response);
+    expect(status.error_code() == grpc::StatusCode::PERMISSION_DENIED &&
+               status.error_message().find("session_id") != std::string::npos,
+           "gRPC MintServiceAssertion rejects a human subject without live session or credential");
   }
   {
     grpc::ClientContext context;
@@ -240,13 +317,26 @@ void run_grpc_tests(const std::shared_ptr<cms::db::PgPool>& pool,
       attach_metadata(introspect_context, assertion);
       cms::v1::IntrospectApiCredentialRequest introspect_request;
       introspect_request.set_bearer_token(response.plaintext_token());
+      introspect_request.set_target_service("bank");
       cms::v1::IntrospectApiCredentialResponse introspect_response;
       const grpc::Status introspect_status =
           stub->IntrospectApiCredential(&introspect_context, introspect_request,
                                         &introspect_response);
       expect(introspect_status.ok() && introspect_response.active() &&
-                 introspect_response.actor().id() == principal_id,
-             "gRPC IntrospectApiCredential validates issued PAT");
+                 introspect_response.actor().id() == principal_id &&
+                 !introspect_response.paseto_assertion().empty(),
+             "gRPC IntrospectApiCredential validates issued PAT and mints credential assertion");
+      if (introspect_status.ok() && !introspect_response.paseto_assertion().empty()) {
+        cms::crypto::VerifyAssertionOptions options{"bank", "cms-gateway", "cms-auth", 0, 5, 300,
+                                                    ""};
+        options.now_epoch_seconds = static_cast<std::int64_t>(std::time(nullptr));
+        auto verified = cms::crypto::verify_assertion(key->keypair.public_key(),
+                                                      introspect_response.paseto_assertion(),
+                                                      options);
+        expect(verified.has_value() && verified->step_up_exp == 0 &&
+                   verified->auth_method == "credential:" + response.token_id(),
+               "IntrospectApiCredential assertion binds credential id and zero step-up");
+      }
     }
   }
   {
@@ -336,6 +426,37 @@ void run_grpc_tests(const std::shared_ptr<cms::db::PgPool>& pool,
     }
     const std::string writer =
         mint_assertion_with(*key, grpc_principal, "admin", {"user:write", "content:read"});
+    const std::string writer_expired = mint_assertion_with(
+        *key, grpc_principal, "admin", {"user:write", "content:read"},
+        static_cast<std::int64_t>(std::time(nullptr)) - 5, "session:test");
+    const std::string writer_missing = mint_assertion_with(
+        *key, grpc_principal, "admin", {"user:write", "content:read"}, 0, "session:test");
+    {
+      auto exp_suffix = cms::auth::generate_uuid_v7();
+      assert(exp_suffix.has_value());
+      const std::string exp_id =
+          insert_principal(*pool, "exp-" + *exp_suffix + "@school.ac.th", "correct-horse-battery");
+      grpc::ClientContext exp_context;
+      attach_metadata(exp_context, writer_expired);
+      cms::v1::CloseAccountRequest exp_request;
+      exp_request.set_principal_id(exp_id);
+      exp_request.set_reason("expired step-up");
+      exp_request.set_idempotency_key("close-expired-" + exp_id);
+      cms::v1::CloseAccountResponse exp_response;
+      const grpc::Status exp_status =
+          stub->CloseAccount(&exp_context, exp_request, &exp_response);
+      expect(exp_status.error_code() == grpc::StatusCode::PERMISSION_DENIED &&
+                 exp_status.error_message().find("step_up_exp") != std::string::npos,
+             "gRPC CloseAccount rejects expired step_up_exp");
+      grpc::ClientContext miss_context;
+      attach_metadata(miss_context, writer_missing);
+      exp_request.set_idempotency_key("close-missing-" + exp_id);
+      cms::v1::CloseAccountResponse miss_response;
+      const grpc::Status miss_status =
+          stub->CloseAccount(&miss_context, exp_request, &miss_response);
+      expect(miss_status.error_code() == grpc::StatusCode::PERMISSION_DENIED,
+             "gRPC CloseAccount rejects missing step_up_exp");
+    }
     std::int64_t first_closed_at = 0;
     {
       grpc::ClientContext context;
@@ -795,6 +916,7 @@ void run_grpc_tests(const std::shared_ptr<cms::db::PgPool>& pool,
     mint_request.mutable_subject()->set_kind(cms::v1::ACTOR_KIND_TEACHER);
     mint_request.mutable_subject()->set_id(teacher_id);
     mint_request.mutable_subject()->add_capabilities(cms::v1::CAPABILITY_CLASSROOM_READ);
+    mint_request.set_session_id(login_response.session().session_id());
     cms::v1::MintServiceAssertionResponse mint_response;
     const grpc::Status mint_status =
         stub->MintServiceAssertion(&mint_context, mint_request, &mint_response);

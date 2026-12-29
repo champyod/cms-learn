@@ -50,6 +50,32 @@ auto has_forbidden_segment_char(std::string_view value, bool forbid_colon) noexc
   return false;
 }
 
+auto format_namespace_prefix(std::string_view ns) -> Result<std::string> {
+  if (ns.empty() || has_forbidden_segment_char(ns, true)) {
+    return std::unexpected(Error::make(
+        ErrorCode::invalid_argument,
+        "cache namespace must be non-empty without colons, whitespace, or control characters"));
+  }
+  std::string prefix;
+  prefix.reserve(4 + ns.size() + 1);
+  prefix.append("cms:");
+  prefix.append(ns);
+  prefix.push_back(':');
+  return prefix;
+}
+
+auto escape_glob(std::string_view pattern) -> std::string {
+  std::string out;
+  out.reserve(pattern.size());
+  for (const char ch : pattern) {
+    if (ch == '*' || ch == '?' || ch == '[' || ch == ']' || ch == '\\') {
+      out.push_back('\\');
+    }
+    out.push_back(ch);
+  }
+  return out;
+}
+
 }  // namespace
 
 auto validate_valkey_config(const ValkeyConfig& config) -> Result<void> {
@@ -89,23 +115,17 @@ auto validate_valkey_config(const ValkeyConfig& config) -> Result<void> {
 }
 
 auto format_cache_key(std::string_view ns, std::string_view key) -> Result<std::string> {
-  if (ns.empty() || has_forbidden_segment_char(ns, true)) {
-    return std::unexpected(Error::make(
-        ErrorCode::invalid_argument,
-        "cache namespace must be non-empty without colons, whitespace, or control characters"));
+  auto prefix = format_namespace_prefix(ns);
+  if (!prefix) {
+    return std::unexpected(prefix.error());
   }
   if (key.empty() || has_forbidden_segment_char(key, false)) {
     return std::unexpected(Error::make(
         ErrorCode::invalid_argument,
         "cache key must be non-empty without whitespace or control characters"));
   }
-  std::string out;
-  out.reserve(4 + ns.size() + 1 + key.size());
-  out.append("cms:");
-  out.append(ns);
-  out.push_back(':');
-  out.append(key);
-  return out;
+  prefix->append(key);
+  return std::move(*prefix);
 }
 
 auto L1Cache::EntryKeyHash::operator()(const EntryKey& value) const noexcept -> std::size_t {
@@ -653,6 +673,7 @@ struct ValkeyClient::Impl {
       return std::unexpected(Error::make(ErrorCode::permission_denied, "Valkey ACL AUTH failed"));
     }
     authenticated = true;
+    connection_generation.fetch_add(1, std::memory_order_relaxed);
     return {};
   }
 
@@ -664,6 +685,7 @@ struct ValkeyClient::Impl {
   std::string read_buf;
   bool authenticated{false};
   std::atomic<std::uint64_t> member_seq{0};
+  std::atomic<std::uint64_t> connection_generation{0};
 };
 
 ValkeyClient::ValkeyClient(ValkeyConfig config) : impl_(std::make_unique<Impl>(std::move(config))) {}
@@ -673,6 +695,61 @@ ValkeyClient::~ValkeyClient() { close(); }
 void ValkeyClient::close() noexcept {
   std::lock_guard<std::mutex> lock{impl_->mutex};
   impl_->close_locked();
+}
+
+auto ValkeyClient::connection_generation() const noexcept -> std::uint64_t {
+  return impl_->connection_generation.load(std::memory_order_relaxed);
+}
+
+auto ValkeyClient::del_prefix(std::string_view prefix) -> Result<std::size_t> {
+  if (prefix.empty() || has_forbidden_segment_char(prefix, false)) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument, "invalid Valkey key prefix"));
+  }
+  const std::string pattern = escape_glob(prefix) + "*";
+  std::lock_guard<std::mutex> lock{impl_->mutex};
+  if (auto ok = impl_->ensure_connected_locked(); !ok) {
+    return std::unexpected(ok.error());
+  }
+  std::string cursor = "0";
+  std::size_t removed = 0;
+  while (true) {
+    const std::array<std::string_view, 6> scan_args{"SCAN", cursor, "MATCH", pattern, "COUNT",
+                                                    "256"};
+    auto reply = impl_->command_locked(scan_args);
+    if (!reply) {
+      return std::unexpected(reply.error());
+    }
+    const auto* tuple = std::get_if<RespValue::Array>(&reply->data);
+    if (tuple == nullptr || tuple->size() != 2) {
+      return std::unexpected(
+          Error::make(ErrorCode::unavailable, "malformed Valkey SCAN reply"));
+    }
+    const auto* next_cursor = std::get_if<std::string>(&(*tuple)[0].data);
+    const auto* keys = std::get_if<RespValue::Array>(&(*tuple)[1].data);
+    if (next_cursor == nullptr || keys == nullptr) {
+      return std::unexpected(
+          Error::make(ErrorCode::unavailable, "malformed Valkey SCAN tuple"));
+    }
+    for (const auto& item : *keys) {
+      const auto* key = std::get_if<std::string>(&item.data);
+      if (key == nullptr) {
+        continue;
+      }
+      const std::array<std::string_view, 2> del_args{"DEL", *key};
+      auto del_reply = impl_->command_locked(del_args);
+      if (!del_reply) {
+        return std::unexpected(del_reply.error());
+      }
+      if (const auto* count = std::get_if<std::int64_t>(&del_reply->data); count != nullptr) {
+        removed += static_cast<std::size_t>(*count);
+      }
+    }
+    cursor = *next_cursor;
+    if (cursor == "0") {
+      break;
+    }
+  }
+  return removed;
 }
 
 auto ValkeyClient::ping() -> Result<void> {
@@ -802,5 +879,122 @@ auto ValkeyClient::check_rate_limit(std::string_view bucket_key,
       .retry_after_ms = *retry_after,
   };
 }
+
+L1Valkey::L1Valkey(ValkeyConfig config, std::size_t capacity)
+    : config_(std::move(config)), l1_(capacity), client_(config_) {}
+
+void L1Valkey::sync_reconnect_locked() {
+  const auto generation = client_.connection_generation();
+  if (generation != observed_generation_) {
+    l1_.flush_all();
+    observed_generation_ = generation;
+  }
+}
+
+auto L1Valkey::get(std::string_view ns, std::string_view key)
+    -> Result<std::optional<std::string>> {
+  auto cache_key = format_cache_key(ns, key);
+  if (!cache_key) {
+    return std::unexpected(cache_key.error());
+  }
+  std::lock_guard<std::mutex> lock{mutex_};
+  sync_reconnect_locked();
+  if (auto local = l1_.get(ns, key); local.has_value()) {
+    return std::optional<std::string>{std::move(local)};
+  }
+  auto remote = client_.get(*cache_key);
+  if (!remote) {
+    l1_.flush_all();
+    return std::unexpected(remote.error());
+  }
+  sync_reconnect_locked();
+  if (!remote->has_value()) {
+    return std::optional<std::string>{std::nullopt};
+  }
+  const auto backfill_ttl = std::chrono::seconds{config_.default_ttl_seconds};
+  if (backfill_ttl.count() > 0) {
+    l1_.put(std::string{ns}, std::string{key}, **remote, backfill_ttl);
+  }
+  return std::optional<std::string>{std::move(*remote)};
+}
+
+auto L1Valkey::put(std::string_view ns, std::string_view key, std::string_view value,
+                   std::chrono::seconds ttl) -> Result<void> {
+  auto cache_key = format_cache_key(ns, key);
+  if (!cache_key) {
+    return std::unexpected(cache_key.error());
+  }
+  if (ttl.count() <= 0) {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "cache ttl must be >= 1 second"));
+  }
+  std::lock_guard<std::mutex> lock{mutex_};
+  sync_reconnect_locked();
+  auto stored = client_.set(*cache_key, value, ttl);
+  if (!stored) {
+    l1_.flush_all();
+    return std::unexpected(stored.error());
+  }
+  sync_reconnect_locked();
+  l1_.put(std::string{ns}, std::string{key}, std::string{value}, ttl);
+  return {};
+}
+
+auto L1Valkey::invalidate(std::string_view ns, std::string_view key) -> Result<bool> {
+  auto cache_key = format_cache_key(ns, key);
+  if (!cache_key) {
+    return std::unexpected(cache_key.error());
+  }
+  std::lock_guard<std::mutex> lock{mutex_};
+  sync_reconnect_locked();
+  const bool local_removed = l1_.invalidate(ns, key);
+  auto remote_removed = client_.del(*cache_key);
+  if (!remote_removed) {
+    l1_.flush_all();
+    return std::unexpected(remote_removed.error());
+  }
+  sync_reconnect_locked();
+  return local_removed || *remote_removed;
+}
+
+auto L1Valkey::invalidate_namespace(std::string_view ns) -> Result<std::size_t> {
+  auto prefix = format_namespace_prefix(ns);
+  if (!prefix) {
+    return std::unexpected(prefix.error());
+  }
+  std::lock_guard<std::mutex> lock{mutex_};
+  sync_reconnect_locked();
+  const auto local_removed = l1_.invalidate_namespace(ns);
+  auto remote_removed = client_.del_prefix(*prefix);
+  if (!remote_removed) {
+    l1_.flush_all();
+    return std::unexpected(remote_removed.error());
+  }
+  sync_reconnect_locked();
+  return local_removed + *remote_removed;
+}
+
+void L1Valkey::flush_all() noexcept {
+  std::lock_guard<std::mutex> lock{mutex_};
+  l1_.flush_all();
+}
+
+auto L1Valkey::ping() -> Result<void> {
+  std::lock_guard<std::mutex> lock{mutex_};
+  auto ok = client_.ping();
+  if (!ok) {
+    l1_.flush_all();
+    return std::unexpected(ok.error());
+  }
+  sync_reconnect_locked();
+  return {};
+}
+
+void L1Valkey::close() noexcept {
+  std::lock_guard<std::mutex> lock{mutex_};
+  client_.close();
+}
+
+auto L1Valkey::l1_capacity() const noexcept -> std::size_t { return l1_.capacity(); }
 
 }  // namespace cms::cache

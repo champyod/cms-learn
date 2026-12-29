@@ -165,9 +165,67 @@ class ValkeyClient {
   /// @brief Closes the underlying TCP/TLS socket.
   void close() noexcept;
 
+  /// @brief Monotonic counter incremented after each successful (re)connect.
+  [[nodiscard]] auto connection_generation() const noexcept -> std::uint64_t;
+
+  /// @brief Deletes every key beginning with @p prefix and returns the number removed.
+  [[nodiscard]] auto del_prefix(std::string_view prefix) -> Result<std::size_t>;
+
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;
+};
+
+/// @brief Tiered cache: in-process L1Cache in front of shared TLS Valkey.
+///
+/// Reads check L1 first and populate it from Valkey on a miss; writes go through to
+/// Valkey and then update L1. Connection is established lazily on the first Valkey
+/// command and a reconnect clears L1 so stale local entries are never served.
+class L1Valkey {
+ public:
+  /// @brief Constructs the tiered cache; @p capacity bounds the local L1 LRU entries.
+  L1Valkey(ValkeyConfig config, std::size_t capacity);
+  ~L1Valkey() = default;
+
+  L1Valkey(const L1Valkey&) = delete;
+  auto operator=(const L1Valkey&) -> L1Valkey& = delete;
+  L1Valkey(L1Valkey&&) = delete;
+  auto operator=(L1Valkey&&) -> L1Valkey& = delete;
+
+  /// @brief Returns the cached value from L1 or Valkey, populating L1 on a Valkey hit.
+  [[nodiscard]] auto get(std::string_view ns, std::string_view key)
+      -> Result<std::optional<std::string>>;
+
+  /// @brief Writes @p value to Valkey with @p ttl and then stores it in L1.
+  [[nodiscard]] auto put(std::string_view ns, std::string_view key, std::string_view value,
+                         std::chrono::seconds ttl) -> Result<void>;
+
+  /// @brief Removes one (namespace, key) entry from L1 and Valkey.
+  [[nodiscard]] auto invalidate(std::string_view ns, std::string_view key) -> Result<bool>;
+
+  /// @brief Removes every entry in @p ns from L1 and Valkey.
+  [[nodiscard]] auto invalidate_namespace(std::string_view ns) -> Result<std::size_t>;
+
+  /// @brief Clears only the local L1 tier; Valkey entries are untouched.
+  void flush_all() noexcept;
+
+  /// @brief Health probe: lazily connects if needed, authenticates, and sends PING.
+  [[nodiscard]] auto ping() -> Result<void>;
+
+  /// @brief Closes the Valkey socket; the next command reconnects lazily.
+  void close() noexcept;
+
+  /// @brief Configured local L1 capacity.
+  [[nodiscard]] auto l1_capacity() const noexcept -> std::size_t;
+
+ private:
+  void sync_reconnect_locked();
+
+  ValkeyConfig config_;
+  L1Cache l1_;
+  ValkeyClient client_;
+  mutable std::mutex mutex_;
+  std::uint64_t observed_generation_{0};
 };
 
 }  // namespace cms::cache

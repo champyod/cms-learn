@@ -11,6 +11,8 @@
 #include <sodium.h>
 
 #include <cms/db/pg_pool.hpp>
+#include <cms/bus/nats_bus.hpp>
+#include <cms/classroom/event_mesh.hpp>
 #include <cms/rpc/assertion.hpp>
 #include <cms/rpc/client.hpp>
 #include <cms/rpc/config.hpp>
@@ -32,6 +34,8 @@ constexpr const char* SIMILARITY_DEADLINE_ENV = "CMS_CLASSROOM_SIMILARITY_DEADLI
 constexpr std::int64_t DEFAULT_SIMILARITY_DEADLINE_MS = 60000;
 constexpr std::int64_t MAX_SIMILARITY_DEADLINE_MS = 600000;
 constexpr std::int32_t SHUTDOWN_GRACE_SECONDS = 5;
+constexpr int RELAY_INTERVAL_MS = 250;
+constexpr std::int32_t RELAY_BATCH_SIZE = 64;
 
 std::atomic<bool> g_stop_requested{false};
 
@@ -166,6 +170,12 @@ int main() {
   auto submission_gateway = std::make_shared<cms::classroom::GrpcSubmissionGateway>(
       *submission_channel, assertion_provider, submission_call, *submission_rpc_deadline);
 
+  auto nats_config = cms::classroom::load_classroom_nats_config_from_env();
+  if (!nats_config.has_value()) {
+    std::fprintf(stderr, "cms_classroom: %s\n", nats_config.error().message.c_str());
+    return 1;
+  }
+  auto nats_client = std::make_shared<cms::bus::NatsJetStreamClient>(*nats_config);
   cms::classroom::ClassroomGrpcService service{*pool, submission_gateway, *similarity_deadline};
 
   cms::rpc::RpcServerConfig server_config;
@@ -187,6 +197,36 @@ int main() {
   std::signal(SIGINT, handle_termination_signal);
   std::signal(SIGTERM, handle_termination_signal);
   std::signal(SIGPIPE, SIG_IGN);
+  auto live_config = cms::classroom::ClassroomLiveConfig{};
+  auto domain_consumer = cms::bus::DomainEventConsumer{
+      *nats_client, *nats_client, cms::classroom::classroom_domain_consumer_options(),
+      [&pool](const cms::bus::NatsMessage& message) {
+        return cms::classroom::handle_classroom_domain_event(**pool, message);
+      }};
+  auto control_consumer = cms::bus::DomainEventConsumer{
+      *nats_client, *nats_client,
+      cms::classroom::classroom_control_consumer_options(
+          cms::classroom::classroom_instance_name()),
+      [&live_config](const cms::bus::NatsMessage& message) {
+        return cms::classroom::handle_classroom_control_event(live_config, message);
+      }};
+  auto domain_thread = std::thread([&domain_consumer]() {
+    static_cast<void>(domain_consumer.run());
+  });
+  auto control_thread = std::thread([&control_consumer]() {
+    static_cast<void>(control_consumer.run());
+  });
+  auto relay_thread = std::thread([&pool, &nats_client]() {
+    while (!g_stop_requested.load()) {
+      const auto report = cms::classroom::classroom_relay_outbox_once(
+          **pool, *nats_client, RELAY_BATCH_SIZE);
+      if (!report.has_value()) {
+        std::fprintf(stderr, "cms_classroom: outbox relay failed: %s\n",
+                     report.error().message.c_str());
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(RELAY_INTERVAL_MS));
+    }
+  });
   std::printf("cms_classroom: serving gRPC on %s (port %d)\n", runtime->listen_addr.c_str(),
               rpc_server.bound_port());
   std::fflush(stdout);
@@ -194,7 +234,13 @@ int main() {
   while (!g_stop_requested.load()) {
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
   }
+  domain_consumer.stop();
+  control_consumer.stop();
   (*running_server)->Shutdown(std::chrono::system_clock::now() +
                               std::chrono::seconds(SHUTDOWN_GRACE_SECONDS));
+  domain_thread.join();
+  control_thread.join();
+  relay_thread.join();
+  nats_client->close();
   return 0;
 }

@@ -65,6 +65,10 @@ struct MintServiceAssertionInput {
   authz::CapabilityMask caps;
   std::int64_t ttl_seconds{0};
   std::int64_t now_epoch_seconds{0};
+  std::string session_id{};
+  std::string credential_id{};
+  std::int64_t step_up_exp{0};
+  std::string auth_method{};
 };
 
 /// @brief Minted PASETO v4.public assertion token and expiration timestamp.

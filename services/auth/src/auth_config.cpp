@@ -230,12 +230,16 @@ auto load_auth_service_config() -> Result<AuthServiceConfig> {
   if (!max_conns) {
     return std::unexpected(max_conns.error());
   }
+  auto rate_limit = load_auth_rate_limit_config();
+  if (!rate_limit) {
+    return std::unexpected(rate_limit.error());
+  }
   // Every peer service that verifies assertions or fetches JWKS from auth. The mint caller
   // allowlist stays narrow in oidc_paseto.hpp; being a JWKS peer does not grant minting.
   std::vector<std::string> callers{"cms-gateway", "cms-control", "cms-generator", "cms-submission",
                                   "cms-classroom", "cms-bank"};
   return AuthServiceConfig{std::move(*runtime), std::move(*flow), session, std::move(*sealer),
-                           *max_conns, std::move(callers)};
+                           *max_conns, std::move(callers), std::move(*rate_limit)};
 }
 
 }  // namespace cms::auth

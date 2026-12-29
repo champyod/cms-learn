@@ -13,8 +13,10 @@ add_library(cms_generate_model STATIC src/artefact.cpp src/bank.cpp src/brief.cp
                                    src/grpc_clients.cpp src/grpc_mapping.cpp
                                    src/job_request.cpp src/judge.cpp src/judge_client.cpp src/limits.cpp
                                    src/model.cpp src/model_http.cpp src/oracle.cpp src/pipeline.cpp src/planner.cpp src/recorded.cpp src/sampler.cpp src/solution.cpp
-                                   src/nats_socket.cpp src/nats_transport.cpp src/nats_wire.cpp
+                                   src/nats_wire.cpp
                                    src/process_supervisor.cpp src/quota.cpp src/seal_key.cpp src/solution_proof.cpp src/solution_sink.cpp
+                                   src/queue_transport.cpp src/service.cpp
+                                   src/executor.cpp src/domain_events.cpp
                                    src/sandbox.cpp
                                    src/specification.cpp
                                    src/specification_sink.cpp

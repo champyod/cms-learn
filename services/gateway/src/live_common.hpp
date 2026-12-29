@@ -10,13 +10,17 @@
 
 #include <cms/gateway/backend.hpp>
 #include <cms/gateway/judge_bridge.hpp>
+#include <cms/gateway/task_cache.hpp>
 #include <cms/gateway/worker_pool.hpp>
+#include <cms/bus/nats_bus.hpp>
 #include <cms/rpc/assertion.hpp>
 #include <cms/v1/auth.grpc.pb.h>
 #include <cms/v1/classroom.grpc.pb.h>
 #include <cms/v1/control.grpc.pb.h>
 #include <cms/v1/judge.grpc.pb.h>
 #include <cms/v1/submission.grpc.pb.h>
+
+#include "grpc_async.hpp"
 
 namespace cms::gateway::live_detail {
 
@@ -46,6 +50,7 @@ struct SharedChannels {
   std::shared_ptr<grpc::Channel> submission;
   std::shared_ptr<grpc::Channel> control;
   std::shared_ptr<cms::rpc::AssertionProvider> assertions;
+  std::shared_ptr<GrpcCompletionQueue> async;
 };
 
 [[nodiscard]] std::string rfc3339_from_timestamp(const google::protobuf::Timestamp& timestamp);
@@ -82,13 +87,29 @@ struct SharedChannels {
 
 [[nodiscard]] std::unique_ptr<AuthClient> make_live_auth_client(
     const SharedChannels& channels, std::string public_origin);
-[[nodiscard]] std::unique_ptr<BankClient> make_live_bank_client(const SharedChannels& channels);
+[[nodiscard]] std::unique_ptr<BankClient> make_live_bank_client(const SharedChannels& channels,
+                                                                TaskMetadataCache* cache);
 [[nodiscard]] std::unique_ptr<ClassroomClient> make_live_classroom_client(
     const SharedChannels& channels);
 [[nodiscard]] std::unique_ptr<SubmissionClient> make_live_submission_client(
-    const SharedChannels& channels, BankClient& bank);
+    const SharedChannels& channels, BankClient& bank, TaskMetadataCache* cache);
 [[nodiscard]] std::unique_ptr<AdminClient> make_live_admin_client(const SharedChannels& channels);
-[[nodiscard]] std::shared_ptr<JudgeEventSource> make_live_judge_source(
-    const SharedChannels& channels);
+[[nodiscard]] std::shared_ptr<JudgeEventSource> make_nats_judge_source(
+    std::shared_ptr<cms::bus::ConsumerTransport> transport, std::string durable);
+
+/// @brief Watches control cache invalidation events and invalidates the task metadata cache.
+class ControlInvalidationWatcher {
+ public:
+  ControlInvalidationWatcher(std::shared_ptr<cms::bus::ConsumerTransport> transport,
+                             std::string durable,
+                             std::shared_ptr<TaskMetadataCache> cache);
+  ~ControlInvalidationWatcher();
+  ControlInvalidationWatcher(const ControlInvalidationWatcher&) = delete;
+  ControlInvalidationWatcher& operator=(const ControlInvalidationWatcher&) = delete;
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
 
 }  // namespace cms::gateway::live_detail

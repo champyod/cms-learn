@@ -5,9 +5,14 @@ The Wave 5 Web/BFF gateway. It serves server-rendered HTML, HTMX partials, SSE s
 
 The live backend (`cms_gateway_live`) calls Auth, Bank, Classroom, Submission, and Control over
 mTLS gRPC with short-lived PASETO v4.public assertions minted through
-`AuthService.MintServiceAssertion`. Judge progress for SSE streams is read from
-`SubmissionService.StreamJudgeEvents` and fanned out through `JudgeEventBridge` into
-`JudgeStreamHub` (topic `cms.judge.events.submission.<run_id>`, job id equals run id).
+`AuthService.MintServiceAssertion`. Unary calls use async gRPC completion-queue callbacks that
+resume the Drogon coroutine without pinning a worker thread. Judge progress for SSE streams is read
+from one multiplexed, read-only `core::NatsJetStreamClient` pull consumer on
+`cms.judge.events.submission.>` (durable `judge-events-gateway-<instance>`,
+`deliver_policy=new`); each SSE open performs a short unary `GetSubmission` snapshot bootstrap
+(authz, persisted tests, stream topic, `last_seq`), pushes the snapshot frame, then fans out from
+`JudgeEventBridge` into `JudgeStreamHub` with independent per-viewer cursors and a bounded recent
+event replay buffer. The blocking thread-per-stream `StreamJudgeEvents` proxy is retired.
 
 ## Build modes
 
@@ -52,8 +57,13 @@ process exits non-zero. Live mode also requires the East-West transport keys
 names `CMS_AUTH_ENDPOINT`, `CMS_BANK_ENDPOINT`, `CMS_CLASSROOM_ENDPOINT`,
 `CMS_SUBMISSION_ENDPOINT`, and `CMS_CONTROL_ENDPOINT` are accepted as fallbacks. Endpoint URLs must
 be `https://host[:port]` with no path (a bare `/` is accepted), query, fragment, whitespace or
-control characters. `CMS_GATEWAY_NATS_URL`, when present, must be `nats://host[:port]` or
-`tls://host[:port]`; SSE uses the gRPC judge event stream, so the key is optional.
+control characters. `CMS_GATEWAY_NATS_URL` (or `CMS_NATS_URL`) must be `nats://host[:port]` or
+`tls://host[:port]` in live mode; NATS TLS reads `CMS_NATS_CA_FILE`/`CMS_NATS_CERT_FILE`/
+`CMS_NATS_KEY_FILE`/`CMS_NATS_SERVER_NAME` with `CMS_MTLS_*` fallbacks. The task metadata cache
+uses `CMS_VALKEY_URL` plus `CMS_VALKEY_PASSWORD_FILE`, `CMS_VALKEY_CA_FILE`, `CMS_VALKEY_CERT_FILE`,
+`CMS_VALKEY_KEY_FILE`, and `CMS_VALKEY_SERVER_NAME`; `CMS_GATEWAY_INSTANCE` overrides the hostname
+used in durable consumer names. Cache invalidation listens to `cms.control.cache.invalidate` on
+`CMS_CONTROL_EVENTS` (namespace `bank.task`).
 
 Live mode reads the step-ca mTLS material from `CMS_MTLS_CERT_FILE`, `CMS_MTLS_KEY_FILE`, and
 `CMS_MTLS_CA_FILE` (defaults `/var/lib/cms-learn/tls/tls.crt`, `tls.key`, `ca.crt`), presents the
@@ -73,9 +83,11 @@ the live gRPC backend.
 ## Concurrency, proxy and stream cursors
 
 - `CMS_GATEWAY_IO_THREADS` sets the Drogon event-loop thread count (default 4, range 1..64).
-- `CMS_GATEWAY_WORKERS` sets the blocking worker pool size (default 8, range 1..64). Router
-  handling runs on that pool and resumes on the event loop, so blocking gRPC calls never stall the
-  IO threads. For the 1.0 CPU / 512 MB deploy profile set `CMS_GATEWAY_IO_THREADS=2` and
+- `CMS_GATEWAY_WORKERS` sets the total blocking worker size (default 8, range 1..64), split into a
+  read pool (`GET`/`HEAD`/`OPTIONS`) and a write pool with bounded queues (default depth 64 each).
+  A full queue returns `503` with `Retry-After: 1` instead of growing an unbounded backlog. Router
+  handling starts on a pool thread, suspends on async gRPC completions, and resumes on the event
+  loop. For the 1.0 CPU / 512 MB deploy profile set `CMS_GATEWAY_IO_THREADS=2` and
   `CMS_GATEWAY_WORKERS=8`.
 - The SSE heartbeat, TTL and bridge maintenance tick runs on a dedicated timer thread, separate
   from the request workers. Each tick is skipped if the previous one is still running.
@@ -88,9 +100,17 @@ the live gRPC backend.
 - Events published for a reserved SSE stream are buffered until the sink attaches, then flushed
   in order before live delivery, so a frame produced while the stream is being set up is not lost.
 - The HTTP body limit is raised to cover the 2 MiB reverse-proxy cap with headroom.
+- The live judge stream pushes a `snapshot` frame from the persisted `GetSubmission` result before
+  buffered JetStream events; each SSE viewer keeps its own sequence cursor so students, teachers and
+  multiple tabs can watch one submission, and reconnecting viewers replay cached recent frames.
+- `POST /api/v1/tasks/{id}/statement/preview` proxies `BankService.PreviewStatement` (Markdown and
+  LaTeX to sanitized Native MathML) as an HTMX fragment validated by `TrustedHtml` and served under
+  strict CSP with `locale_tag` resolution (`lang`/`locale_tag`/`Accept-Language`/actor/default).
+  The compiled EN/TH chrome catalog lives in `messages.hpp` and `web/public/verdict.js`; only the
+  verified EN and TH interface dictionaries are shipped.
 - `CMS_GATEWAY_TRUSTED_PROXIES` lists comma-separated IPs/CIDRs whose `X-Forwarded-For` header is
-  trusted (default loopback and private ranges; `none` trusts no proxy). The resolved client
-  address is forwarded to auth for rate limiting; untrusted peers always keep the TCP peer address.
+  trusted (default loopback only; `none` trusts no proxy). The resolved client address is
+  forwarded to auth for rate limiting; untrusted peers always keep the TCP peer address.
 - Live judge events start from the request cursor: `Last-Event-ID` (`<run_id>:<seq>`) or the
   `after_event_seq`/`cursor` query parameter, passed through to `StreamJudgeEvents` so reconnects
   replay missed events without duplicates.
@@ -127,13 +147,14 @@ Actions: `/auth/password`, `/auth/totp`, `/auth/passkey`, `/auth/passkey/options
 
 API: `/api/v1/tasks`, `/api/v1/tasks/{slug}`, `/api/v1/submissions`,
 `/api/v1/submissions/{id}`, `/api/v1/submissions/{id}/stream`,
+`POST /api/v1/tasks/{id}/statement/preview`,
 `/api/v1/classrooms/{id}/assignments|people|grades|similarity`, `/api/v1/admin/overview`.
 
 ## SSE policy
 
-Per-session streams are capped at 4 and the process total at 256. A topic is owned by the first
-session that subscribes to it. Streams close after 4096 events, after 1 MiB of frames, on a failed
-write, or at the 300 s lifetime; `JudgeStreamHub::tick` sends a 20 s keep-alive comment and drops
+Per-session streams are capped at 4 and the process total at 256; several sessions may watch the
+same topic with independent cursors. Streams close after 4096 events, after 1 MiB of frames, on a
+failed write, or at the 300 s lifetime; `JudgeStreamHub::tick` sends a 20 s keep-alive comment and drops
 streams whose write fails. Capacity is checked before streaming headers are sent, so a refused
 stream returns 429 or 503 instead of a 200 stream. The slot is reserved atomically before headers
 are sent and consumed when the stream attaches. A client that disconnects is cleaned up on the next

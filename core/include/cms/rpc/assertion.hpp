@@ -188,6 +188,8 @@ struct AssertionSubject {
   std::string sub;
   std::string actor_kind{"service"};
   std::vector<std::string> caps;
+  std::string session_id;
+  std::string credential_id;
 };
 
 /// @brief Per-call outgoing assertion context.

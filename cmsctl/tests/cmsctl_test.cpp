@@ -1,5 +1,10 @@
 #include <cms/ctl/cli.hpp>
+#include <cms/ctl/admin_client.hpp>
 #include <cms/ctl/uds_client.hpp>
+#include <cms/rpc/mtls.hpp>
+#include <cms/v1/admin_uds.grpc.pb.h>
+
+#include <grpcpp/server_builder.h>
 
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -9,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -93,6 +99,138 @@ void test_cli_parsing() {
   const std::vector<std::string_view> missing_flag{"cmsctl", "settings", "apply"};
   expect(!cms::ctl::parse_cli_args(missing_flag).has_value(),
          "settings apply without --plan-id rejected");
+
+  const std::vector<std::string_view> mtls_args{
+      "cmsctl", "--endpoint", "127.0.0.1:8444", "--cert", "/ops/tls.crt", "--key",
+      "/ops/tls.key", "--ca", "/ops/ca.crt", "--server-san", "cms-control", "whoami"};
+  const auto mtls = cms::ctl::parse_cli_args(mtls_args);
+  expect(mtls.has_value() && mtls->admin_endpoint == "127.0.0.1:8444" &&
+             mtls->cert_file == "/ops/tls.crt" && mtls->key_file == "/ops/tls.key" &&
+             mtls->ca_file == "/ops/ca.crt" && mtls->server_san == "cms-control",
+         "mTLS admin client flags parsed");
+}
+
+void test_admin_client_config() {
+  auto lookup = [](std::string_view name) -> std::optional<std::string> {
+    if (name == "CMSCTL_MTLS_CERT_FILE") {
+      return "/ops/tls.crt";
+    }
+    if (name == "CMSCTL_MTLS_KEY_FILE") {
+      return "/ops/tls.key";
+    }
+    if (name == "CMSCTL_MTLS_CA_FILE") {
+      return "/ops/ca.crt";
+    }
+    return std::nullopt;
+  };
+  auto loaded = cms::ctl::load_admin_client_config(lookup);
+  expect(loaded.has_value() && loaded->endpoint == "127.0.0.1:8444" &&
+             loaded->server_san == "cms-control" &&
+             loaded->mtls.cert_path == "/ops/tls.crt" &&
+             loaded->mtls.key_path == "/ops/tls.key" &&
+             loaded->mtls.ca_bundle_path == "/ops/ca.crt",
+         "admin mTLS client config loads CMSCTL_* env with loopback default");
+  auto missing = cms::ctl::load_admin_client_config(
+      [](std::string_view) -> std::optional<std::string> { return std::nullopt; });
+  expect(!missing.has_value() &&
+             missing.error().message.find("CMSCTL_MTLS_CERT_FILE") != std::string::npos,
+         "missing CMSCTL_MTLS_CERT_FILE fails loudly naming the env var");
+}
+
+auto run_cmd(const std::string& command) -> bool { return std::system(command.c_str()) == 0; }
+
+class TestAdminWhoAmI final : public cms::v1::AdminUdsService::Service {
+ public:
+  grpc::Status WhoAmI(grpc::ServerContext* context, const cms::v1::WhoAmIRequest* /*request*/,
+                      cms::v1::WhoAmIResponse* response) override {
+    const auto identities = context->auth_context()->GetPeerIdentity();
+    if (identities.size() != 1) {
+      return grpc::Status(grpc::StatusCode::PERMISSION_DENIED, "missing operator SAN");
+    }
+    auto* peer = response->mutable_peer();
+    peer->set_operator_san(std::string{identities.front().data(), identities.front().size()});
+    peer->set_authorized(true);
+    peer->add_granted_caps(cms::v1::CAPABILITY_SETTINGS_READ);
+    response->mutable_checked_at()->set_seconds(1798000000);
+    return grpc::Status::OK;
+  }
+};
+
+void test_admin_mtls_roundtrip() {
+  const char* tmp_env = std::getenv("TMPDIR");
+  const std::filesystem::path base =
+      (tmp_env != nullptr && tmp_env[0] != '\0') ? std::filesystem::path{tmp_env}
+                                                 : std::filesystem::temp_directory_path();
+  const std::filesystem::path dir =
+      base / ("cmsctl-mtls-" + std::to_string(static_cast<long long>(getpid())));
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+  std::filesystem::create_directories(dir, ec);
+  auto issue = [&](const std::string& name, const std::string& san) -> bool {
+    const auto prefix = (dir / name).string();
+    if (!run_cmd("openssl genrsa -out " + prefix + ".key 2048 >/dev/null 2>&1") ||
+        !run_cmd("openssl req -new -key " + prefix + ".key -out " + prefix + ".csr -subj /CN=" +
+                 san + " >/dev/null 2>&1")) {
+      return false;
+    }
+    {
+      std::ofstream ext{prefix + ".ext"};
+      ext << "subjectAltName=DNS:" << san << "\nbasicConstraints=CA:FALSE\n";
+    }
+    return run_cmd("openssl x509 -req -in " + prefix + ".csr -CA " + (dir / "ca.crt").string() +
+                   " -CAkey " + (dir / "ca.key").string() + " -CAcreateserial -out " + prefix +
+                   ".crt -days 2 -sha256 -extfile " + prefix + ".ext >/dev/null 2>&1");
+  };
+  const bool ok = run_cmd("openssl genrsa -out " + (dir / "ca.key").string() +
+                          " 2048 >/dev/null 2>&1") &&
+                  run_cmd("openssl req -x509 -new -key " + (dir / "ca.key").string() +
+                          " -out " + (dir / "ca.crt").string() +
+                          " -days 2 -subj /CN=cmsctl-mtls-test-ca >/dev/null 2>&1") &&
+                  issue("server", "cms-control") && issue("client", "cms-ops-ro");
+  expect(ok, "cmsctl mTLS test certs generated");
+  if (!ok) {
+    std::filesystem::remove_all(dir, ec);
+    return;
+  }
+  cms::rpc::MtlsConfig server_tls{
+      .cert_path = (dir / "server.crt").string(),
+      .key_path = (dir / "server.key").string(),
+      .ca_bundle_path = (dir / "ca.crt").string(),
+      .refresh_interval_seconds = 30,
+      .allowed_peer_sans = {"cms-ops-ro"},
+      .identity = "cms-control",
+  };
+  auto credentials = cms::rpc::make_server_credentials(server_tls);
+  expect(credentials.has_value(), "cmsctl mTLS test server credentials built");
+  if (!credentials.has_value()) {
+    std::filesystem::remove_all(dir, ec);
+    return;
+  }
+  TestAdminWhoAmI service;
+  grpc::ServerBuilder builder;
+  int port = 0;
+  builder.AddListeningPort("127.0.0.1:0", *credentials, &port);
+  builder.RegisterService(&service);
+  auto server = builder.BuildAndStart();
+  expect(server != nullptr && port > 0, "cmsctl mTLS test AdminUdsService server started");
+  if (server != nullptr) {
+    cms::ctl::AdminClientConfig config;
+    config.endpoint = "127.0.0.1:" + std::to_string(port);
+    config.server_san = "cms-control";
+    config.mtls.cert_path = (dir / "client.crt").string();
+    config.mtls.key_path = (dir / "client.key").string();
+    config.mtls.ca_bundle_path = (dir / "ca.crt").string();
+    config.mtls.refresh_interval_seconds = 30;
+    config.mtls.allowed_peer_sans = {"cms-control"};
+    config.mtls.identity = "cms-ops-ro";
+    auto response = cms::ctl::send_admin_request(config, "WhoAmI", "{}", "req-mtls-1");
+    expect(response.has_value() && response->ok &&
+               response->raw_json.find("\"operator_san\":\"cms-ops-ro\"") != std::string::npos &&
+               response->raw_json.find("\"authorized\":true") != std::string::npos,
+           "cmsctl mTLS client calls AdminUdsService with per-operator certificate");
+    server->Shutdown();
+  }
+  std::filesystem::remove_all(dir, ec);
 }
 
 void test_framing_and_missing_socket() {
@@ -197,6 +335,8 @@ void test_loopback_uds() {
 
 int main() {
   test_cli_parsing();
+  test_admin_client_config();
+  test_admin_mtls_roundtrip();
   test_framing_and_missing_socket();
   test_loopback_uds();
   if (g_failures > 0) {

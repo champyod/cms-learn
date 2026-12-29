@@ -58,6 +58,9 @@ class S3SourceObjectStore final : public SourceObjectStore, public SourceObjectR
   [[nodiscard]] auto object_size(std::string_view bucket, std::string_view key,
                                  std::size_t max_bytes) -> Result<std::int64_t> override;
 
+  /// @brief Deletes an object; a missing object is treated as already deleted.
+  [[nodiscard]] auto delete_object(std::string_view bucket, std::string_view key) -> Result<void>;
+
   /// @brief Builds the SigV4 Authorization header for a request; exposed for deterministic tests.
   [[nodiscard]] static auto sign_request(std::string_view method, std::string_view canonical_path,
                                          std::string_view host_header,

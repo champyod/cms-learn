@@ -207,6 +207,11 @@ class TestAuthService final : public cms::v1::AuthService::Service {
     if (!call->peer_san.starts_with("cms-")) {
       return grpc::Status(grpc::StatusCode::PERMISSION_DENIED, "bad caller SAN");
     }
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      last_mint_session_id_ = request->session_id();
+      last_mint_credential_id_ = request->credential_id();
+    }
     const auto now = static_cast<std::int64_t>(std::time(nullptr));
     cms::crypto::AssertionClaims claims;
     claims.iss = "cms-auth";
@@ -256,6 +261,16 @@ class TestAuthService final : public cms::v1::AuthService::Service {
     return verified_calls_;
   }
 
+  auto last_mint_session_id() -> std::string {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return last_mint_session_id_;
+  }
+
+  auto last_mint_credential_id() -> std::string {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return last_mint_credential_id_;
+  }
+
   std::atomic<bool> stall_jwks{false};
   std::atomic<bool> stall_mint{false};
   std::atomic<bool> fail_jwks{false};
@@ -271,6 +286,8 @@ class TestAuthService final : public cms::v1::AuthService::Service {
   cms::rpc::VerifiedCall last_call_;
   bool has_call_{false};
   int verified_calls_{0};
+  std::string last_mint_session_id_;
+  std::string last_mint_credential_id_;
 };
 
 auto mint_token(const cms::crypto::Ed25519Keypair& keypair, const std::string& kid,
@@ -681,6 +698,7 @@ void test_transport(const CertFixtures& certs) {
     outgoing.subject.sub = "01950000-0000-7000-8000-000000000001";
     outgoing.subject.actor_kind = "learner";
     outgoing.subject.caps = {"content:read"};
+    outgoing.subject.session_id = "01950000-0000-7000-8000-0000000000b1";
     outgoing.request_id = "req-provider";
     outgoing.traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
     CHECK(call_verify_with_provider(*channel, provider, outgoing).ok());
@@ -691,6 +709,8 @@ void test_transport(const CertFixtures& certs) {
       CHECK(provider_call->claims.sub == outgoing.subject.sub);
       CHECK(provider_call->claims.caps.size() == 1 && provider_call->claims.caps[0] == "content:read");
     }
+    CHECK(service.last_mint_session_id() == outgoing.subject.session_id);
+    CHECK(service.last_mint_credential_id().empty());
 
     cms::rpc::OutgoingCallOptions teacher_outgoing = outgoing;
     teacher_outgoing.subject.actor_kind = "teacher";
@@ -702,6 +722,23 @@ void test_transport(const CertFixtures& certs) {
       CHECK(teacher_call->claims.actor_kind == "teacher");
       CHECK(teacher_call->claims.sub == teacher_outgoing.subject.sub);
     }
+
+    cms::rpc::OutgoingCallOptions session_two = outgoing;
+    session_two.subject.session_id = "01950000-0000-7000-8000-0000000000b2";
+    session_two.request_id = "req-session-two";
+    const int mint_before_sessions = service.mint_calls.load();
+    CHECK(call_verify_with_provider(*channel, provider, session_two).ok());
+    CHECK(service.mint_calls.load() == mint_before_sessions + 1);
+    CHECK(service.last_mint_session_id() == session_two.subject.session_id);
+    CHECK(service.last_mint_credential_id().empty());
+
+    cms::rpc::OutgoingCallOptions credential_outgoing = outgoing;
+    credential_outgoing.subject.session_id.clear();
+    credential_outgoing.subject.credential_id = "01950000-0000-7000-8000-0000000000c1";
+    credential_outgoing.request_id = "req-credential";
+    CHECK(call_verify_with_provider(*channel, provider, credential_outgoing).ok());
+    CHECK(service.last_mint_session_id().empty());
+    CHECK(service.last_mint_credential_id() == credential_outgoing.subject.credential_id);
 
     cms::rpc::StaticAssertionProvider static_provider(valid_token, now + 60);
     CHECK(call_verify_with_provider(*channel, static_provider, outgoing).ok());

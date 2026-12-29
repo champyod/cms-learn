@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include <cms/generate/data_frame.hpp>
+#include <cms/generate/executor.hpp>
 #include <cms/generate/sandbox.hpp>
 
 namespace cms::generate {
@@ -179,6 +180,9 @@ auto check_deterministic(std::string_view generator, std::string_view input, std
 
 auto check_answer(std::string_view checker, std::string_view expected, std::string_view answer,
                   std::int64_t time_limit_ms) -> Result<std::string> {
+  if (auto backend = active_program_backend(); backend != nullptr) {
+    return backend->check_answer(checker, expected, answer, time_limit_ms);
+  }
   (void)time_limit_ms;
   const auto directory = scratch_directory();
   struct Cleanup {

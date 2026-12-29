@@ -42,6 +42,7 @@ else()
 endif()
 
 add_library(cms_classroom_lib STATIC
+  src/event_mesh.cpp
   src/gradebook_timer.cpp
   src/lms_store.cpp
   src/similarity_engine.cpp)

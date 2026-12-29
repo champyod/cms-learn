@@ -1,15 +1,27 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <string_view>
 
 #include <cms/error.hpp>
+#include <cms/rpc/config.hpp>
 
 namespace cms::generate {
 
 inline constexpr std::string_view LLM_BUDGET_VARIABLE = "CMS_GENERATOR_MAX_LLM_CALLS_PER_ORG";
+inline constexpr std::string_view EXECUTION_MODE_VARIABLE = "CMS_GENERATOR_EXECUTION_MODE";
+
+/// @brief Where untrusted compilation and execution of model-written programs runs (ADR 0086).
+enum class ExecutionMode : std::uint8_t { delegate, local };
+
+/// @brief Reads CMS_GENERATOR_EXECUTION_MODE: `delegate` (default) or `local` (explicit dev mode).
+[[nodiscard]] auto parse_execution_mode(std::string_view value) -> Result<ExecutionMode>;
+
+/// @brief The configuration spelling of @p mode.
+[[nodiscard]] auto execution_mode_name(ExecutionMode mode) -> std::string_view;
 
 /// The bounded pool of PostgreSQL connections the daemon keeps for its job state. The deployment
 /// role caps the same service at eight connections, so eight is the default and 64 the ceiling.
@@ -29,6 +41,8 @@ inline constexpr std::size_t MAX_DB_MAX_CONNECTIONS = 64;
 /// it every job would fail at its first step while the record looked correct. No member has a default, because a
 /// default chosen in our environment is a product that works where we work.
 struct ModelConfig {
+  /// The shared East-West runtime configuration read through cms::rpc::RuntimeConfig.
+  cms::rpc::RuntimeConfig runtime;
   std::string database_url;
   std::string store_endpoint;
   std::string store_region;
@@ -65,6 +79,8 @@ struct ModelConfig {
   std::string mtls_identity;
   /// The per-organization monthly LLM call budget; must be positive (zero is never unlimited).
   std::uint64_t llm_budget_per_org{0};
+  /// Untrusted code execution placement; delegate is the production default (ADR 0086).
+  ExecutionMode execution_mode{ExecutionMode::delegate};
 };
 
 /// @brief Reads the required positive per-organization LLM call cap, naming the key on any other value.

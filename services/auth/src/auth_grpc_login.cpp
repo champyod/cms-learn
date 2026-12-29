@@ -181,11 +181,6 @@ grpc::Status AuthGrpcService::VerifyPasskeyAssertion(
     return consume_challenge(tx, request->challenge_id(), ChallengeKind::passkey_assertion);
   });
   if (!burned) {
-    if (burned.error().code == ErrorCode::permission_denied) {
-      record_rate_failure(hard_key);
-      record_account_throttle_failure(soft_key);
-      record_source_rate_failure(source_key);
-    }
     return cms::rpc::to_grpc_status(burned.error());
   }
   auto result = run_tx<bool>([&](db::PgTransaction& tx) -> Result<bool> {
@@ -220,15 +215,8 @@ grpc::Status AuthGrpcService::VerifyPasskeyAssertion(
     return true;
   });
   if (!result) {
-    if (result.error().code == ErrorCode::permission_denied) {
-      record_rate_failure(hard_key);
-      record_account_throttle_failure(soft_key);
-      record_source_rate_failure(source_key);
-    }
     return cms::rpc::to_grpc_status(result.error());
   }
-  record_rate_success(hard_key);
-  record_account_throttle_success(soft_key);
   return grpc::Status::OK;
 }
 
@@ -286,10 +274,6 @@ grpc::Status AuthGrpcService::VerifyTotpOrRecovery(
     return consume_challenge(tx, request->challenge_id(), ChallengeKind::totp_login);
   });
   if (!burned) {
-    if (burned.error().code == ErrorCode::permission_denied) {
-      record_rate_failure(hard_key);
-      record_source_rate_failure(source_key);
-    }
     return cms::rpc::to_grpc_status(burned.error());
   }
   auto result = run_tx<bool>([&](db::PgTransaction& tx) -> Result<bool> {
@@ -323,13 +307,8 @@ grpc::Status AuthGrpcService::VerifyTotpOrRecovery(
     return true;
   });
   if (!result) {
-    if (result.error().code == ErrorCode::permission_denied) {
-      record_rate_failure(hard_key);
-      record_source_rate_failure(source_key);
-    }
     return cms::rpc::to_grpc_status(result.error());
   }
-  record_rate_success(hard_key);
   return grpc::Status::OK;
 }
 

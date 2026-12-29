@@ -24,6 +24,11 @@ bool is_admin_capability(std::string_view name) {
          name == "user:approve" || name == "schema:apply";
 }
 
+bool is_thai_tag(std::string_view locale) {
+  return locale.size() >= 2 && (locale[0] == 't' || locale[0] == 'T') &&
+         (locale[1] == 'h' || locale[1] == 'H');
+}
+
 }  // namespace
 
 CallContext::CallContext() : context_(std::make_shared<grpc::ClientContext>()) {
@@ -212,10 +217,10 @@ std::string judge_event_kind_token(cms::v1::JudgeEventKind kind) {
   }
 }
 
-std::string locale_token(const std::string& locale) { return locale == "th" ? "th" : "en"; }
+std::string locale_token(const std::string& locale) { return is_thai_tag(locale) ? "th" : "en"; }
 
 cms::v1::Locale proto_locale(std::string_view locale) {
-  return locale == "th" ? cms::v1::LOCALE_TH : cms::v1::LOCALE_EN;
+  return is_thai_tag(locale) ? cms::v1::LOCALE_TH : cms::v1::LOCALE_EN;
 }
 
 std::vector<std::string> capability_names(
@@ -232,13 +237,18 @@ std::vector<std::string> capability_names(
 }
 
 cms::rpc::AssertionSubject service_subject() {
-  return cms::rpc::AssertionSubject{"gateway", "service", {}};
+  cms::rpc::AssertionSubject subject;
+  subject.sub = "gateway";
+  subject.actor_kind = "service";
+  return subject;
 }
 
 cms::rpc::AssertionSubject subject_for(const SessionActor& actor) {
   cms::rpc::AssertionSubject subject;
   subject.sub = actor.principal_id;
   subject.actor_kind = assertion_actor_kind(actor.kind);
+  subject.session_id = actor.session_id;
+  subject.credential_id = actor.credential_id;
   const bool admin_elevated = actor.kind == ActorKind::admin && actor.has_step_up;
   for (const std::string& capability : actor.capabilities) {
     if (is_admin_capability(capability) && !admin_elevated) {
@@ -305,6 +315,7 @@ SessionActor actor_from_session(const cms::v1::SessionContext& session,
                                 std::string session_token, std::string csrf_token) {
   SessionActor actor = actor_from_actor_ref(session.actor(), std::move(session_token),
                                             session.session_id());
+  actor.session_id = session.session_id();
   actor.display_name = session.display_name().empty() ? actor.principal_id : session.display_name();
   actor.locale = session.preferred_locale() == cms::v1::LOCALE_TH ? "th" : "en";
   if (session.csrf_token().empty()) {

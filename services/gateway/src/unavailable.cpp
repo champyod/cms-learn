@@ -62,6 +62,10 @@ class UnavailableBank : public BankClient {
                                     std::string_view) override {
     return unavailable<TaskDetail>();
   }
+  Task<Result<PreviewResult>> preview_statement(const SessionActor&, std::string_view,
+                                                std::string_view) override {
+    return unavailable<PreviewResult>();
+  }
 };
 
 class UnavailableClassroom : public ClassroomClient {

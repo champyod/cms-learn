@@ -1,7 +1,10 @@
+#include <cstdlib>
 #include <iostream>
+#include <optional>
 #include <string_view>
 #include <vector>
 
+#include <cms/ctl/admin_client.hpp>
 #include <cms/ctl/cli.hpp>
 #include <cms/ctl/uds_client.hpp>
 
@@ -26,11 +29,36 @@ int main(int argc, char** argv) {
     return 0;
   }
 
-  cms::ctl::UdsClientConfig cfg;
-  cfg.socket_path = parsed->socket_path;
-
-  const auto response = cms::ctl::send_request(cfg, parsed->method, parsed->params_json,
-                                               parsed->request_id, parsed->traceparent);
+  auto lookup = [&parsed](std::string_view name) -> std::optional<std::string> {
+    if (name == "CMSCTL_ADMIN_ENDPOINT" && !parsed->admin_endpoint.empty()) {
+      return parsed->admin_endpoint;
+    }
+    if (name == "CMSCTL_MTLS_CERT_FILE" && !parsed->cert_file.empty()) {
+      return parsed->cert_file;
+    }
+    if (name == "CMSCTL_MTLS_KEY_FILE" && !parsed->key_file.empty()) {
+      return parsed->key_file;
+    }
+    if (name == "CMSCTL_MTLS_CA_FILE" && !parsed->ca_file.empty()) {
+      return parsed->ca_file;
+    }
+    if (name == "CMSCTL_SERVER_SAN" && !parsed->server_san.empty()) {
+      return parsed->server_san;
+    }
+    const std::string key{name};
+    const char* raw = std::getenv(key.c_str());
+    if (raw == nullptr || raw[0] == '\0') {
+      return std::nullopt;
+    }
+    return std::string(raw);
+  };
+  auto config = cms::ctl::load_admin_client_config(lookup);
+  if (!config.has_value()) {
+    std::cerr << "cmsctl: " << config.error().message << '\n';
+    return 2;
+  }
+  const auto response = cms::ctl::send_admin_request(*config, parsed->method, parsed->params_json,
+                                                     parsed->request_id, parsed->traceparent);
   if (!response.has_value()) {
     std::cerr << "cmsctl: " << response.error().message << '\n';
     return 1;

@@ -13,6 +13,10 @@
 
 namespace cms::control {
 
+inline constexpr std::string_view CONTROL_SEAL_MASTER_KEY_ENV = "CMS_CONTROL_SEAL_MASTER_KEY";
+inline constexpr std::string_view CONTROL_SEAL_MASTER_KEY_PREVIOUS_ENV =
+    "CMS_CONTROL_SEAL_MASTER_KEY_PREVIOUS";
+
 /// @brief Loaded Ed25519 keypair and identifier used to sign audit checkpoints.
 struct CheckpointSigningKey {
   CheckpointSigningKey(cms::crypto::Ed25519Keypair keypair_in, std::string key_id_in)
@@ -32,8 +36,12 @@ struct CheckpointSigningKey {
                                                std::string_view env_var)
     -> Result<cms::crypto::Ed25519Keypair>;
 
-/// @brief Loads the primary and optional previous master key ring from runtime config env.
-[[nodiscard]] auto load_master_key_ring(const cms::rpc::RuntimeConfig& runtime)
+/// @brief Loads the primary and optional previous master key ring from CMS_CONTROL_SEAL_MASTER_KEY.
+/// @param runtime Runtime config carrying the master key identifiers.
+/// @param lookup Optional environment lookup; system environment when empty.
+/// @return Master key ring or invalid_argument naming the missing or invalid env var.
+[[nodiscard]] auto load_master_key_ring(const cms::rpc::RuntimeConfig& runtime,
+                                        const cms::rpc::EnvLookup& lookup = {})
     -> Result<cms::crypto::MasterKeyRing>;
 
 /// @brief Loads the required Ed25519 checkpoint signing key and identifier from runtime config env.

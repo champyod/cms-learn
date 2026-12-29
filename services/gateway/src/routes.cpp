@@ -400,7 +400,8 @@ Response api_error_response(int status, std::string_view code, std::string_view 
 }
 
 Response sse_response(std::string topic, std::string session, const SessionActor& actor,
-                      std::string submission_id, std::int64_t after_seq) {
+                      std::string submission_id, std::int64_t after_seq,
+                      const SubmissionStatus* snapshot) {
   Response response;
   response.status = 200;
   response.content_type = "text/event-stream; charset=utf-8";
@@ -412,6 +413,16 @@ Response sse_response(std::string topic, std::string session, const SessionActor
   response.sse_submission_id = std::move(submission_id);
   response.sse_actor = actor;
   response.sse_after_seq = after_seq < 0 ? 0 : after_seq;
+  if (snapshot != nullptr) {
+    response.sse_snapshot = api::submission_status_json(*snapshot);
+    if (snapshot->last_seq > response.sse_after_seq) {
+      response.sse_after_seq = snapshot->last_seq;
+    }
+    if (snapshot->last_seq > 0 && !snapshot->run_id.empty()) {
+      response.sse_snapshot_id =
+          snapshot->run_id + ":" + std::to_string(snapshot->last_seq);
+    }
+  }
   return response;
 }
 
@@ -541,8 +552,12 @@ Response error_from_backend(const Error& error, std::string_view locale,
 std::string locale_of(const Request& request, const SessionActor* actor,
                       const GatewayConfig& config) {
   std::string requested = query_value(request, "lang");
-  if (requested == "th" || requested == "en") {
-    return requested;
+  const std::string requested_lower = lowercase(requested);
+  if (requested_lower == "th" || requested_lower.rfind("th-", 0) == 0) {
+    return "th";
+  }
+  if (requested_lower == "en" || requested_lower.rfind("en-", 0) == 0) {
+    return "en";
   }
   std::string accept = header_value(request, "Accept-Language");
   while (!accept.empty()) {
@@ -574,6 +589,98 @@ std::string locale_of(const Request& request, const SessionActor* actor,
     return actor->locale;
   }
   return config.default_locale == "th" ? "th" : "en";
+}
+
+namespace {
+
+bool is_valid_locale_tag(std::string_view tag) {
+  if (tag.size() < 2 || tag.size() > 64) {
+    return false;
+  }
+  std::size_t pos = 0;
+  std::size_t primary_len = 0;
+  while (pos < tag.size() && tag[pos] != '-') {
+    if (tag[pos] < 'a' || tag[pos] > 'z') {
+      return false;
+    }
+    ++pos;
+    ++primary_len;
+  }
+  if (primary_len < 2 || primary_len > 3) {
+    return false;
+  }
+  while (pos < tag.size()) {
+    if (tag[pos] != '-') {
+      return false;
+    }
+    ++pos;
+    std::size_t sub_len = 0;
+    while (pos < tag.size() && tag[pos] != '-') {
+      const char ch = tag[pos];
+      const bool alnum = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                         (ch >= '0' && ch <= '9');
+      if (!alnum) {
+        return false;
+      }
+      ++pos;
+      ++sub_len;
+    }
+    if (sub_len < 2 || sub_len > 8) {
+      return false;
+    }
+  }
+  return true;
+}
+
+std::string first_accept_language_tag(const Request& request) {
+  std::string accept = header_value(request, "Accept-Language");
+  while (!accept.empty()) {
+    const std::size_t comma = accept.find(',');
+    std::string token = comma == std::string::npos ? accept : accept.substr(0, comma);
+    const std::size_t semi = token.find(';');
+    if (semi != std::string::npos) {
+      token.resize(semi);
+    }
+    while (!token.empty() && (token.front() == ' ' || token.front() == '\t')) {
+      token.erase(token.begin());
+    }
+    while (!token.empty() && (token.back() == ' ' || token.back() == '\t')) {
+      token.pop_back();
+    }
+    if (!token.empty()) {
+      return lowercase(token);
+    }
+    if (comma == std::string::npos) {
+      break;
+    }
+    accept = accept.substr(comma + 1);
+  }
+  return {};
+}
+
+}  // namespace
+
+std::string locale_tag_of(const Request& request, const SessionActor* actor,
+                          const GatewayConfig& config, std::string_view explicit_tag) {
+  std::string candidate = explicit_tag.empty() ? query_value(request, "locale_tag")
+                                               : std::string(explicit_tag);
+  if (candidate.empty()) {
+    candidate = query_value(request, "lang");
+  }
+  if (candidate.empty()) {
+    candidate = first_accept_language_tag(request);
+  }
+  if (candidate.empty() && actor != nullptr) {
+    candidate = actor->locale;
+  }
+  if (candidate.empty()) {
+    candidate = config.default_locale;
+  }
+  candidate = lowercase(candidate);
+  if (is_valid_locale_tag(candidate)) {
+    return candidate;
+  }
+  return locale_of(request, actor, config);
 }
 
 std::vector<std::string> path_segments(std::string_view path) {

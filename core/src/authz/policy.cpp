@@ -189,10 +189,13 @@ auto can_certify_task(const ActorContext& actor) noexcept -> bool {
   if (actor.kind != ActorKind::service || actor.principal_id.empty()) {
     return false;
   }
-  if (actor.service_name != "judge" && actor.service_name != "generator") {
-    return false;
+  if (actor.service_name == "judge") {
+    return actor.effective_caps.has(Capability::content_publish);
   }
-  return actor.effective_caps.has(Capability::content_publish);
+  if (actor.service_name == "generator") {
+    return actor.effective_caps.has(Capability::generation_write);
+  }
+  return false;
 }
 
 }  // namespace cms::authz

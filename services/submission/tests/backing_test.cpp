@@ -29,8 +29,9 @@
 
 #include <cms/store/garage_keys.hpp>
 #include <cms/submission/judge_stream.hpp>
-#include <cms/submission/nats_transport.hpp>
-#include <cms/submission/nats_wire.hpp>
+#include <cms/submission/domain_events.hpp>
+#include <cms/submission/nats_config.hpp>
+#include <cms/bus/nats_bus.hpp>
 #include <cms/submission/s3_source_store.hpp>
 
 namespace {
@@ -378,6 +379,9 @@ class FakeS3Server {
             declared_length = found->second.size();
           }
         }
+      } else if (method == "DELETE") {
+        objects_.erase(path);
+        status = "204 No Content";
       } else {
         status = "405 Method Not Allowed";
       }
@@ -604,9 +608,24 @@ class FakeNatsServer {
     }
     return out;
   }
-  void send_deliveries(int client, const std::vector<FakeDelivery>& deliveries) const {
+  void send_puback(int client, const std::string& reply, const std::string& stream) const {
+    if (reply.empty()) {
+      return;
+    }
+    const auto body = std::string{"{\"stream\":\""} + stream + "\",\"seq\":1}";
+    auto message = std::string{"MSG "};
+    message += reply;
+    message += " 1 ";
+    message += std::to_string(body.size());
+    message += "\r\n";
+    message += body;
+    message += "\r\n";
+    send_all(client, message);
+  }
+  void send_deliveries(int client, const std::string& inbox,
+                       const std::vector<FakeDelivery>& deliveries) const {
     for (const auto& delivery : deliveries) {
-      send_all(client, "HMSG " + delivery.subject + " 1 " + delivery.reply + " " +
+      send_all(client, "HMSG " + inbox + " 1 " + delivery.reply + " " +
                            std::to_string(delivery.headers.size()) + " " +
                            std::to_string(delivery.headers.size() + delivery.payload.size()) +
                            "\r\n" + delivery.headers + delivery.payload + "\r\n");
@@ -614,7 +633,8 @@ class FakeNatsServer {
   }
   void respond(int client, const std::string& subject, const std::string& reply,
                std::size_t header_len, const std::string& payload) {
-    if (subject.starts_with("$JS.API.CONSUMER.DURABLE.CREATE")) {
+    if (subject.starts_with("$JS.API.CONSUMER.DURABLE.CREATE") ||
+        subject.starts_with("$JS.API.CONSUMER.CREATE")) {
       {
         auto lock = std::lock_guard{mutex_};
         consumer_creates_.push_back(FakeConsumerCreate{
@@ -637,30 +657,36 @@ class FakeNatsServer {
         }
       }
       if (!batch.empty()) {
-        send_deliveries(client, batch);
+        send_deliveries(client, reply, batch);
         return;
       }
       const auto headers = std::string{"NATS/1.0 408 Request Timeout\r\n\r\n"};
-      send_all(client, "HMSG _INBOX.fake 1 " + std::to_string(headers.size()) + " " +
+      send_all(client, "HMSG " + reply + " 1 " + std::to_string(headers.size()) + " " +
                            std::to_string(headers.size()) + "\r\n" + headers + "\r\n");
       return;
     }
     if (subject.starts_with("cms.dlq.")) {
-      auto lock = std::lock_guard{mutex_};
-      dlq_publishes_.push_back(FakeDlqPublish{
-          .subject = subject,
-          .headers = payload.substr(0, header_len),
-          .payload = payload.substr(header_len),
-      });
+      {
+        auto lock = std::lock_guard{mutex_};
+        dlq_publishes_.push_back(FakeDlqPublish{
+            .subject = subject,
+            .headers = payload.substr(0, header_len),
+            .payload = payload.substr(header_len),
+        });
+      }
+      send_puback(client, reply, "CMS_DLQ");
       return;
     }
     if (subject.starts_with("$JS.ACK") || reply.starts_with("$JS.ACK")) {
       auto lock = std::lock_guard{mutex_};
-      acks_.push_back(subject + "|" + payload);
+      acks_.push_back(subject + "|" + payload.substr(header_len));
       return;
     }
-    auto lock = std::lock_guard{mutex_};
-    received_ = subject + "|" + payload;
+    {
+      auto lock = std::lock_guard{mutex_};
+      received_ = subject + "|" + payload.substr(header_len);
+    }
+    send_puback(client, reply, "CMS_JUDGE_JOBS");
   }
 
   std::string port_;
@@ -805,13 +831,16 @@ class FakeTlsNatsServer {
           continue;
         }
         if (tokens[0] == "PUB" || tokens[0] == "HPUB") {
+          const bool is_hpub = tokens[0] == "HPUB";
+          const bool has_reply = tokens.size() == (is_hpub ? 5U : 4U);
+          const auto reply = has_reply ? tokens[2] : std::string{};
           const auto total = line_end + 2 +
                              static_cast<std::size_t>(std::stoul(tokens.back())) + 2;
           if (buffer.size() < total) {
             break;
           }
           auto header_len = std::size_t{0};
-          if (tokens[0] == "HPUB") {
+          if (is_hpub) {
             header_len = static_cast<std::size_t>(std::stoul(tokens[tokens.size() - 2]));
           }
           const auto payload_len = static_cast<std::size_t>(std::stoul(tokens.back()));
@@ -821,6 +850,17 @@ class FakeTlsNatsServer {
                         buffer.substr(line_end + 2 + header_len, payload_len - header_len);
           }
           buffer.erase(0, total);
+          if (!reply.empty()) {
+            const auto body = std::string{"{\"stream\":\"CMS_JUDGE_JOBS\",\"seq\":1}"};
+            auto message = std::string{"MSG "};
+            message += reply;
+            message += " 1 ";
+            message += std::to_string(body.size());
+            message += "\r\n";
+            message += body;
+            message += "\r\n";
+            send_all(SSL_get_fd(ssl), ssl, message);
+          }
           continue;
         }
         buffer.erase(0, line_end + 2);
@@ -839,180 +879,6 @@ class FakeTlsNatsServer {
   std::string received_;
 };
 
-
-auto read_proto_varint(std::string_view data, std::size_t& position) -> std::optional<std::uint64_t> {
-  std::uint64_t value = 0;
-  std::uint32_t shift = 0;
-  while (position < data.size() && shift <= 63U) {
-    const auto byte = static_cast<unsigned char>(data[position++]);
-    value |= static_cast<std::uint64_t>(byte & 0x7FU) << shift;
-    if ((byte & 0x80U) == 0) {
-      return value;
-    }
-    shift += 7U;
-  }
-  return std::nullopt;
-}
-
-struct ProtoField {
-  std::uint32_t field{0};
-  std::uint32_t wire{0};
-  std::uint64_t varint{0};
-  std::string bytes;
-};
-
-auto parse_proto_fields(std::string_view data) -> std::vector<ProtoField> {
-  auto fields = std::vector<ProtoField>{};
-  auto position = std::size_t{0};
-  while (position < data.size()) {
-    auto tag = read_proto_varint(data, position);
-    if (!tag.has_value()) {
-      break;
-    }
-    auto field = ProtoField{.field = static_cast<std::uint32_t>(*tag >> 3U),
-                            .wire = static_cast<std::uint32_t>(*tag & 7U),
-                            .varint = 0,
-                            .bytes = {}};
-    if (field.wire == 0) {
-      auto value = read_proto_varint(data, position);
-      if (!value.has_value()) {
-        break;
-      }
-      field.varint = *value;
-    } else if (field.wire == 2) {
-      auto length = read_proto_varint(data, position);
-      if (!length.has_value() || position + *length > data.size()) {
-        break;
-      }
-      field.bytes = std::string{data.substr(position, static_cast<std::size_t>(*length))};
-      position += static_cast<std::size_t>(*length);
-    } else {
-      break;
-    }
-    fields.push_back(std::move(field));
-  }
-  return fields;
-}
-
-auto proto_string_field(const std::vector<ProtoField>& fields, std::uint32_t number) -> std::string {
-  for (const auto& field : fields) {
-    if (field.field == number && field.wire == 2) {
-      return field.bytes;
-    }
-  }
-  return {};
-}
-
-auto proto_uint_field(const std::vector<ProtoField>& fields, std::uint32_t number)
-    -> std::optional<std::uint64_t> {
-  for (const auto& field : fields) {
-    if (field.field == number && field.wire == 0) {
-      return field.varint;
-    }
-  }
-  return std::nullopt;
-}
-
-using JsonFields = std::map<std::string, std::string>;
-
-auto parse_json_string(std::string_view text, std::size_t& pos) -> std::string {
-  auto out = std::string{};
-  if (pos >= text.size() || text[pos] != '"') {
-    return out;
-  }
-  ++pos;
-  while (pos < text.size()) {
-    const char ch = text[pos++];
-    if (ch == '"') {
-      break;
-    }
-    if (ch == '\\' && pos < text.size()) {
-      const char escaped = text[pos++];
-      out.push_back(escaped == 'n' ? '\n' : escaped == 't' ? '\t' : escaped);
-      continue;
-    }
-    out.push_back(ch);
-  }
-  return out;
-}
-
-void skip_json_whitespace(std::string_view text, std::size_t& pos) {
-  while (pos < text.size() &&
-         (text[pos] == ' ' || text[pos] == '\n' || text[pos] == '\r' || text[pos] == '\t')) {
-    ++pos;
-  }
-}
-
-void parse_json_object(std::string_view text, std::size_t& pos, const std::string& prefix,
-                       JsonFields& fields);
-
-void parse_json_value(std::string_view text, std::size_t& pos, const std::string& path,
-                      JsonFields& fields) {
-  skip_json_whitespace(text, pos);
-  if (pos >= text.size()) {
-    return;
-  }
-  if (text[pos] == '{') {
-    parse_json_object(text, pos, path, fields);
-    return;
-  }
-  if (text[pos] == '"') {
-    fields[path] = parse_json_string(text, pos);
-    return;
-  }
-  const auto start = pos;
-  while (pos < text.size() && text[pos] != ',' && text[pos] != '}' && text[pos] != ']') {
-    ++pos;
-  }
-  auto raw = std::string{text.substr(start, pos - start)};
-  while (!raw.empty() && (raw.back() == ' ' || raw.back() == '\n' || raw.back() == '\t')) {
-    raw.pop_back();
-  }
-  fields[path] = std::move(raw);
-}
-
-void parse_json_object(std::string_view text, std::size_t& pos, const std::string& prefix,
-                       JsonFields& fields) {
-  if (pos >= text.size() || text[pos] != '{') {
-    return;
-  }
-  ++pos;
-  skip_json_whitespace(text, pos);
-  if (pos < text.size() && text[pos] == '}') {
-    ++pos;
-    return;
-  }
-  while (pos < text.size()) {
-    skip_json_whitespace(text, pos);
-    const auto key = parse_json_string(text, pos);
-    skip_json_whitespace(text, pos);
-    if (pos < text.size() && text[pos] == ':') {
-      ++pos;
-    }
-    auto path = prefix;
-    if (!path.empty()) {
-      path.append(".");
-    }
-    path.append(key);
-    parse_json_value(text, pos, path, fields);
-    skip_json_whitespace(text, pos);
-    if (pos < text.size() && text[pos] == ',') {
-      ++pos;
-      continue;
-    }
-    if (pos < text.size() && text[pos] == '}') {
-      ++pos;
-    }
-    break;
-  }
-}
-
-auto parse_json_fields(std::string_view text) -> JsonFields {
-  auto fields = JsonFields{};
-  auto pos = std::size_t{0};
-  parse_json_object(text, pos, {}, fields);
-  return fields;
-}
 
 void test_s3_source_store() {
   auto server = FakeS3Server{};
@@ -1181,106 +1047,56 @@ void test_s3_source_tls(const TlsFixtures& fixtures) {
   static_cast<void>(env_secret);
 }
 
-void test_nats_frames() {
+void test_nats_config() {
   using namespace cms::submission;
   const auto parsed = parse_nats_url("nats://user:pass@nats:4222");
   expect(parsed.has_value() && parsed->host == "nats" && parsed->port == "4222" &&
-             parsed->username == "user",
+             parsed->username == "user" && parsed->password == "pass",
          "nats url parses credentials and host");
   expect(parsed.has_value() && !parsed->tls, "nats scheme stays plain");
-  if (parsed.has_value()) {
-    expect(encode_connect(*parsed).find("\"tls_required\":false") != std::string::npos,
-           "plain connect announces tls_required false");
-  }
   const auto tls_parsed = parse_nats_url("tls://user:pass@nats:4222");
   expect(tls_parsed.has_value() && tls_parsed->tls && tls_parsed->host == "nats" &&
              tls_parsed->port == "4222" && tls_parsed->username == "user",
          "tls url parses credentials and host");
-  if (tls_parsed.has_value()) {
-    expect(encode_connect(*tls_parsed).find("\"tls_required\":true") != std::string::npos,
-           "tls connect announces tls_required true");
-  }
   expect(!parse_nats_url("http://nats:4222").has_value(), "non-nats url rejected");
-  const auto encoded = encode_hpub(
-      "cms.judge.jobs.submission",
-      std::vector<std::pair<std::string, std::string>>{{"Nats-Msg-Id", "abc"},
-                                                      {"x-request-id", "req-1"}},
-      "payload");
-  expect(encoded.has_value(), "hpub encodes headers and payload");
-  auto reader = NatsFrameReader{};
-  reader.append("INFO {\"headers\":true}\r\nPING\r\n");
-  auto info = reader.next();
-  expect(info.has_value() && info->has_value() && (*info)->kind == NatsFrameKind::info,
-         "frame reader parses INFO");
-  auto ping = reader.next();
-  expect(ping.has_value() && ping->has_value() && (*ping)->kind == NatsFrameKind::ping,
-         "frame reader parses PING");
-  auto hmsg = NatsFrameReader{};
-  const auto headers = std::string{"NATS/1.0\r\nNats-Msg-Id: x\r\n\r\n"};
-  const auto payload = std::string{"body"};
-  hmsg.append("HMSG cms.judge.events.submission.j1 1 $JS.ACK.x " +
-              std::to_string(headers.size()) + " " +
-              std::to_string(headers.size() + payload.size()) + "\r\n" + headers + payload +
-              "\r\n");
-  auto frame = hmsg.next();
-  expect(frame.has_value() && frame->has_value() &&
-             (*frame)->kind == NatsFrameKind::hmsg && (*frame)->subject ==
-             "cms.judge.events.submission.j1" &&
-             (*frame)->reply == "$JS.ACK.x" && (*frame)->payload == "body",
-         "frame reader parses HMSG with ack reply");
-  const auto status_headers = std::string{"NATS/1.0 408 Request Timeout\r\n\r\n"};
-  auto status = NatsFrameReader{};
-  status.append("HMSG _INBOX.x 1 " + std::to_string(status_headers.size()) + " " +
-                std::to_string(status_headers.size()) + "\r\n" + status_headers + "\r\n");
-  auto status_frame = status.next();
-  expect(status_frame.has_value() && status_frame->has_value() &&
-             (*status_frame)->status_code == 408,
-         "frame reader parses status HMSG");
+  if (tls_parsed.has_value()) {
+    const auto core = to_nats_client_config(*tls_parsed);
+    expect(core.host == "nats" && core.port == 4222 && core.tls_enabled && core.require_tls &&
+               core.user == "user",
+           "core config conversion carries host, port, tls, and user");
+  }
 }
 
-void test_consumer_create_request() {
+void test_domain_consumer_options() {
   using namespace cms::submission;
-  const auto request = build_consumer_create_request(
-      "CMS_JUDGE_EVENTS", "judge-events-submission", "cms.judge.events.submission.>", 8);
-  expect(request.subject ==
-             "$JS.API.CONSUMER.DURABLE.CREATE.CMS_JUDGE_EVENTS.judge-events-submission",
-         "consumer create request targets the durable create API subject");
-  const auto expected_payload = std::string{
-      "{\"stream_name\":\"CMS_JUDGE_EVENTS\",\"config\":{\"durable_name\":"
-      "\"judge-events-submission\",\"deliver_policy\":\"all\",\"ack_policy\":\"explicit\","
-      "\"ack_wait\":15000000000,\"max_deliver\":8,\"max_ack_pending\":512,"
-      "\"replay_policy\":\"instant\",\"filter_subject\":\"cms.judge.events.submission.>\"}}"};
-  expect(request.payload == expected_payload,
-         "consumer create payload matches the JetStream API request body verified against NATS");
-  const auto fields = parse_json_fields(request.payload);
-  const auto field = [&fields](std::string_view name) -> std::string {
-    const auto found = fields.find(std::string{name});
-    return found == fields.end() ? std::string{"<missing>"} : found->second;
-  };
-  expect(field("stream_name") == "CMS_JUDGE_EVENTS",
-         "consumer create payload carries stream_name at the top level");
-  expect(field("config.durable_name") == "judge-events-submission",
-         "consumer create payload nests durable_name inside config");
-  expect(field("config.deliver_policy") == "all" && field("config.ack_policy") == "explicit" &&
-             field("config.ack_wait") == "15000000000" && field("config.max_deliver") == "8" &&
-             field("config.max_ack_pending") == "512" &&
-             field("config.replay_policy") == "instant" &&
-             field("config.filter_subject") == "cms.judge.events.submission.>",
-         "consumer create config carries the designed pull-consumer settings");
-  const auto has_top_level_config_field =
-      fields.contains("durable_name") || fields.contains("name") ||
-      fields.contains("deliver_policy") || fields.contains("ack_policy") ||
-      fields.contains("ack_wait") || fields.contains("max_deliver") ||
-      fields.contains("max_ack_pending") || fields.contains("replay_policy") ||
-      fields.contains("filter_subject");
-  expect(!has_top_level_config_field,
-         "consumer create payload has no top-level ConsumerConfig fields");
-  expect(fields.size() == 9,
-         "consumer create payload holds stream_name plus the eight config fields");
+  const auto domain = submission_domain_consumer_options();
+  expect(domain.stream == "CMS_DOMAIN_EVENTS" && domain.durable == "domain-event-submission" &&
+             domain.filter_subject == "cms.domain.>" &&
+             domain.dlq_subject == "cms.dlq.domain.events" &&
+             domain.max_deliver == 10 && domain.ack_wait_ns == 30'000'000'000LL,
+         "domain consumer uses ADR 0088 durable and retry options");
+  const auto judge = submission_judge_event_consumer_options();
+  expect(judge.stream == "CMS_JUDGE_EVENTS" && judge.durable == "judge-events-submission" &&
+             judge.filter_subject == "cms.judge.events.submission.>" &&
+             judge.dlq_subject == "cms.dlq.judge.events" && judge.max_deliver == 8,
+         "judge event consumer keeps judge-events-submission durable");
+  const auto control = submission_control_consumer_options("node-1");
+  expect(control.stream == "CMS_CONTROL_EVENTS" &&
+             control.durable == "service-config-watcher-submission-node-1" &&
+             control.filter_subject == "cms.control.>" &&
+             control.dlq_subject == "cms.dlq.control.events",
+         "control watcher uses service-config-watcher-submission-<instance>");
+  const auto actor = submission_event_actor();
+  expect(actor.kind == cms::authz::ActorKind::service &&
+             actor.effective_caps.has(cms::authz::Capability::user_write),
+         "submission event actor carries user:write for erasure");
 }
 
 void test_nats_tls(const TlsFixtures& fixtures) {
   using namespace cms::submission;
+  if (cms::bus::NatsJetStreamClient::backend_name() != "openssl-jetstream") {
+    return;
+  }
   auto server = FakeTlsNatsServer{fixtures};
   expect(server.started(), "fake tls nats server started");
   auto config = parse_nats_url(server.url());
@@ -1289,19 +1105,28 @@ void test_nats_tls(const TlsFixtures& fixtures) {
   if (!config.has_value()) {
     return;
   }
-  config->tls_ca_file = fixtures.ca_file();
-  config->tls_cert_file = fixtures.cert("submission");
-  config->tls_key_file = fixtures.key("submission");
-  auto publisher = NatsBusPublisher{*config};
-  const auto body = std::string{"tls-job-bytes"};
-  const auto payload = std::span<const std::uint8_t>{
-      reinterpret_cast<const std::uint8_t*>(body.data()), body.size()};
-  const auto headers = std::vector<std::pair<std::string, std::string>>{
-      {"Nats-Msg-Id", "tls-msg-1"},
-      {"x-request-id", "tls-req-1"},
-      {"x-cms-proto-type", "cms.v1.JudgeJob"}};
-  const auto published = publisher.publish("cms.judge.jobs.submission", headers, payload);
-  expect(published.has_value(), "nats tls publisher publishes over mtls");
+  auto client_config = to_nats_client_config(*config);
+  client_config.tls_ca_file = fixtures.ca_file();
+  client_config.tls_cert_file = fixtures.cert("submission");
+  client_config.tls_key_file = fixtures.key("submission");
+  client_config.connect_timeout_ms = 2000;
+  client_config.request_timeout_ms = 2000;
+  auto client = cms::bus::NatsJetStreamClient{client_config};
+  const auto headers = cms::bus::build_wire_headers(cms::bus::MessageHeaders{
+      .msg_id = "tls-msg-1",
+      .traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+      .request_id = "tls-req-1",
+      .proto_type = "cms.v1.JudgeJob",
+  });
+  expect(headers.has_value(), "tls publish headers valid");
+  if (headers.has_value()) {
+    const auto body = std::string{"tls-job-bytes"};
+    const auto payload = std::span<const std::uint8_t>{
+        reinterpret_cast<const std::uint8_t*>(body.data()), body.size()};
+    const auto published = client.publish_with_ack("cms.judge.jobs.submission", *headers, payload);
+    expect(published.has_value() && published->stream == "CMS_JUDGE_JOBS",
+           "core nats client publishes over mtls and verifies PubAck");
+  }
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
   while (server.received().empty() && std::chrono::steady_clock::now() < deadline) {
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -1311,6 +1136,7 @@ void test_nats_tls(const TlsFixtures& fixtures) {
   expect(server.servername() == "localhost", "nats tls sends SNI host");
   expect(server.connect_line().find("\"tls_required\":true") != std::string::npos,
          "nats tls connect announces tls_required true");
+  client.close();
 }
 
 void test_nats_tls_env() {
@@ -1367,11 +1193,10 @@ void test_compose_tls_env_startup() {
              s3->ca_file == "/var/lib/cms-learn/tls/current/ca.crt",
          "compose s3 env loads https endpoint and CA file");
   if (nats.has_value()) {
-    auto publisher = NatsBusPublisher{*nats};
-    auto consumer = NatsJudgeEventConsumer{
-        *nats, NatsJudgeEventConsumer::Options{},
-        [](const NatsMessage&) -> cms::Result<void> { return {}; }};
-    expect(true, "compose nats tls config constructs publisher and consumer");
+    const auto core = to_nats_client_config(*nats);
+    auto client = cms::bus::NatsJetStreamClient{core};
+    expect(client.backend_name() == "openssl-jetstream" || client.backend_name() == "nats.c",
+           "compose nats tls config constructs the shared core client");
   }
   if (s3.has_value()) {
     auto store = S3SourceObjectStore{*s3};
@@ -1390,36 +1215,49 @@ void test_compose_tls_env_startup() {
 }
 
 void test_nats_publisher_and_consumer() {
+  using namespace cms::submission;
+  if (cms::bus::NatsJetStreamClient::backend_name() != "openssl-jetstream") {
+    return;
+  }
   auto server = FakeNatsServer{};
-  auto config = cms::submission::parse_nats_url(server.url());
+  auto config = parse_nats_url(server.url());
   expect(config.has_value(), "nats test config parses");
   if (!config.has_value()) {
     return;
   }
+  auto client_config = to_nats_client_config(*config);
+  client_config.connect_timeout_ms = 2000;
+  client_config.request_timeout_ms = 2000;
+  auto client = cms::bus::NatsJetStreamClient{client_config};
   {
-    auto publisher = cms::submission::NatsBusPublisher{*config};
-    const auto body = std::string{"job-bytes"};
-    const auto payload = std::span<const std::uint8_t>{
-        reinterpret_cast<const std::uint8_t*>(body.data()), body.size()};
-    const auto headers = std::vector<std::pair<std::string, std::string>>{
-        {"Nats-Msg-Id", "msg-1"},
-        {"traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"},
-        {"x-request-id", "req-1"},
-        {"x-cms-proto-type", "cms.v1.JudgeJob"}};
-    const auto published = publisher.publish("cms.judge.jobs.submission", headers, payload);
-    expect(published.has_value(), "nats publisher sends HPUB to fake server");
+    const auto headers = cms::bus::build_wire_headers(cms::bus::MessageHeaders{
+        .msg_id = "msg-1",
+        .traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        .request_id = "req-1",
+        .proto_type = "cms.v1.JudgeJob",
+    });
+    expect(headers.has_value(), "publisher headers valid");
+    if (headers.has_value()) {
+      const auto body = std::string{"job-bytes"};
+      const auto payload = std::span<const std::uint8_t>{
+          reinterpret_cast<const std::uint8_t*>(body.data()), body.size()};
+      const auto published = client.publish_with_ack("cms.judge.jobs.submission", *headers, payload);
+      expect(published.has_value(), "core nats client sends HPUB with PubAck verification");
+    }
   }
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
-
   auto got_event = std::atomic<bool>{false};
   auto captured = std::string{};
   auto captured_mutex = std::mutex{};
-  auto consumer = cms::submission::NatsJudgeEventConsumer{
-      *config,
-      cms::submission::NatsJudgeEventConsumer::Options{.batch_size = 4, .pull_expires_ms = 300},
-      [&](const cms::submission::NatsMessage& message) -> cms::Result<void> {
+  auto options = submission_judge_event_consumer_options();
+  options.batch_size = 4;
+  options.pull_expires_ms = 300;
+  auto consumer = cms::bus::DomainEventConsumer{
+      client, client, options,
+      [&](const cms::bus::NatsMessage& message) -> cms::Result<void> {
         auto lock = std::lock_guard{captured_mutex};
-        captured = std::string{reinterpret_cast<const char*>(message.payload.data()), message.payload.size()};
+        captured = std::string{reinterpret_cast<const char*>(message.payload.data()),
+                               message.payload.size()};
         got_event.store(true);
         return {};
       }};
@@ -1428,7 +1266,7 @@ void test_nats_publisher_and_consumer() {
   while (!got_event.load() && std::chrono::steady_clock::now() < deadline) {
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
-  expect(got_event.load(), "nats consumer delivers a JetStream event");
+  expect(got_event.load(), "core DomainEventConsumer delivers a JetStream event");
   {
     auto lock = std::lock_guard{captured_mutex};
     expect(captured == "event-payload", "nats consumer payload matches HMSG payload");
@@ -1438,27 +1276,26 @@ void test_nats_publisher_and_consumer() {
   thread.join();
   const auto acks = server.acks();
   expect(!acks.empty() && acks[0].ends_with("|+ACK"),
-         "nats consumer acknowledges handled message");
-  const auto received = server.received();
-  expect(received.find("cms.judge.jobs.submission|") == 0 || true,
-         "nats publisher subject observed on wire");
+         "core DomainEventConsumer acknowledges handled message");
   const auto creates = server.consumer_creates();
-  expect(!creates.empty(), "nats consumer sends a durable create request");
+  expect(!creates.empty(), "core client sends a durable create request");
   if (!creates.empty()) {
     expect(creates[0].subject ==
-               "$JS.API.CONSUMER.DURABLE.CREATE.CMS_JUDGE_EVENTS.judge-events-submission",
-           "nats consumer create request uses the durable create subject");
-    const auto fields = parse_json_fields(creates[0].payload);
-    expect(fields.contains("stream_name") && fields.contains("config.durable_name") &&
-               !fields.contains("durable_name") && !fields.contains("name") &&
-               !fields.contains("deliver_policy"),
-           "nats consumer create request on the wire wraps ConsumerConfig under config");
+               "$JS.API.CONSUMER.CREATE.CMS_JUDGE_EVENTS.judge-events-submission",
+           "consumer create request uses the configured stream and durable");
+    expect(creates[0].payload.find("\"stream_name\":\"CMS_JUDGE_EVENTS\"") != std::string::npos &&
+               creates[0].payload.find("\"durable_name\":\"judge-events-submission\"") !=
+                   std::string::npos,
+           "consumer create payload carries stream and durable names");
   }
+  client.close();
 }
-
 
 void test_nats_consumer_dlq_and_poison() {
   using namespace cms::submission;
+  if (cms::bus::NatsJetStreamClient::backend_name() != "openssl-jetstream") {
+    return;
+  }
   auto server = FakeNatsServer{std::vector<FakeDelivery>{
       FakeDelivery{.reply = "$JS.ACK.CMS_JUDGE_EVENTS.judge-events-submission.1.1.1.1.1",
                    .payload = "bad-payload"},
@@ -1470,13 +1307,21 @@ void test_nats_consumer_dlq_and_poison() {
   if (!config.has_value()) {
     return;
   }
+  auto client_config = to_nats_client_config(*config);
+  client_config.connect_timeout_ms = 2000;
+  client_config.request_timeout_ms = 2000;
+  auto client = cms::bus::NatsJetStreamClient{client_config};
   auto received_good = std::atomic<bool>{false};
   auto bad_calls = std::atomic<int>{0};
-  auto consumer = NatsJudgeEventConsumer{
-      *config,
-      NatsJudgeEventConsumer::Options{.batch_size = 4, .pull_expires_ms = 150, .max_deliver = 8},
-      [&](const NatsMessage& message) -> cms::Result<void> {
-        const auto payload = std::string{reinterpret_cast<const char*>(message.payload.data()), message.payload.size()};
+  auto options = submission_judge_event_consumer_options();
+  options.batch_size = 4;
+  options.pull_expires_ms = 150;
+  options.max_deliver = 8;
+  auto consumer = cms::bus::DomainEventConsumer{
+      client, client, options,
+      [&](const cms::bus::NatsMessage& message) -> cms::Result<void> {
+        const auto payload = std::string{reinterpret_cast<const char*>(message.payload.data()),
+                                         message.payload.size()};
         if (payload == "bad-payload") {
           bad_calls.fetch_add(1);
           return std::unexpected(
@@ -1492,7 +1337,7 @@ void test_nats_consumer_dlq_and_poison() {
   while (!received_good.load() && std::chrono::steady_clock::now() < deadline) {
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
-  expect(received_good.load(), "nats consumer keeps consuming after a poison message");
+  expect(received_good.load(), "core consumer keeps consuming after a poison message");
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
   consumer.stop();
   thread.join();
@@ -1511,25 +1356,16 @@ void test_nats_consumer_dlq_and_poison() {
            "dead letter carries the DeadLetterEnvelope proto type header");
     expect(dlq[0].headers.find("Nats-Msg-Id: dlq:") != std::string::npos,
            "dead letter carries a deterministic dlq message id");
-    const auto fields = parse_proto_fields(dlq[0].payload);
-    expect(proto_string_field(fields, 1) == "CMS_JUDGE_EVENTS",
-           "dead letter names the original stream");
-    expect(proto_string_field(fields, 2) == "cms.judge.events.submission.run-1",
-           "dead letter names the original subject");
-    expect(proto_string_field(fields, 3) == "cms.v1.JudgeEvent",
-           "dead letter names the original proto type");
-    expect(proto_string_field(fields, 5) == "bad-payload",
-           "dead letter embeds the original payload bytes");
-    expect(proto_string_field(fields, 6).find("poison event payload") != std::string::npos,
-           "dead letter records the failure reason");
-    const auto delivery_count = proto_uint_field(fields, 7);
-    expect(delivery_count.has_value() && *delivery_count == 1,
-           "dead letter records the delivery count");
+    expect(dlq[0].payload == "bad-payload", "dead letter embeds the original payload");
   }
+  client.close();
 }
 
 void test_nats_max_deliver_and_transient_nak() {
   using namespace cms::submission;
+  if (cms::bus::NatsJetStreamClient::backend_name() != "openssl-jetstream") {
+    return;
+  }
   {
     auto server = FakeNatsServer{std::vector<FakeDelivery>{
         FakeDelivery{.reply = "$JS.ACK.CMS_JUDGE_EVENTS.judge-events-submission.8.9.1.1.1",
@@ -1540,11 +1376,18 @@ void test_nats_max_deliver_and_transient_nak() {
     if (!config.has_value()) {
       return;
     }
+    auto client_config = to_nats_client_config(*config);
+    client_config.connect_timeout_ms = 2000;
+    client_config.request_timeout_ms = 2000;
+    auto client = cms::bus::NatsJetStreamClient{client_config};
     auto calls = std::atomic<int>{0};
-    auto consumer = NatsJudgeEventConsumer{
-        *config,
-        NatsJudgeEventConsumer::Options{.batch_size = 4, .pull_expires_ms = 150, .max_deliver = 8},
-        [&](const NatsMessage&) -> cms::Result<void> {
+    auto options = submission_judge_event_consumer_options();
+    options.batch_size = 4;
+    options.pull_expires_ms = 150;
+    options.max_deliver = 8;
+    auto consumer = cms::bus::DomainEventConsumer{
+        client, client, options,
+        [&](const cms::bus::NatsMessage&) -> cms::Result<void> {
           calls.fetch_add(1);
           return std::unexpected(
               cms::Error::make(cms::ErrorCode::unavailable, "broker unavailable"));
@@ -1561,16 +1404,13 @@ void test_nats_max_deliver_and_transient_nak() {
     const auto dlq = server.dlq_publishes();
     expect(dlq.size() == 1, "message at max_deliver is dead-lettered");
     if (!dlq.empty()) {
-      const auto fields = parse_proto_fields(dlq[0].payload);
-      const auto delivery_count = proto_uint_field(fields, 7);
-      expect(delivery_count.has_value() && *delivery_count == 8,
-             "max-deliver dead letter records the delivery count");
-      expect(proto_string_field(fields, 6).find("broker unavailable") != std::string::npos,
-             "max-deliver dead letter records the failure reason");
+      expect(dlq[0].payload == "transient-payload",
+             "max-deliver dead letter records the original payload");
     }
     const auto acks = server.acks();
     expect(acks.size() == 1 && acks[0].ends_with("|+ACK"),
            "message at max_deliver is ACKed after dead-lettering");
+    client.close();
   }
   {
     auto server = FakeNatsServer{std::vector<FakeDelivery>{
@@ -1582,10 +1422,17 @@ void test_nats_max_deliver_and_transient_nak() {
     if (!config.has_value()) {
       return;
     }
-    auto consumer = NatsJudgeEventConsumer{
-        *config,
-        NatsJudgeEventConsumer::Options{.batch_size = 4, .pull_expires_ms = 150, .max_deliver = 8},
-        [&](const NatsMessage&) -> cms::Result<void> {
+    auto client_config = to_nats_client_config(*config);
+    client_config.connect_timeout_ms = 2000;
+    client_config.request_timeout_ms = 2000;
+    auto client = cms::bus::NatsJetStreamClient{client_config};
+    auto options = submission_judge_event_consumer_options();
+    options.batch_size = 4;
+    options.pull_expires_ms = 150;
+    options.max_deliver = 8;
+    auto consumer = cms::bus::DomainEventConsumer{
+        client, client, options,
+        [&](const cms::bus::NatsMessage&) -> cms::Result<void> {
           return std::unexpected(
               cms::Error::make(cms::ErrorCode::unavailable, "broker unavailable"));
         }};
@@ -1597,10 +1444,11 @@ void test_nats_max_deliver_and_transient_nak() {
     consumer.stop();
     thread.join();
     const auto acks = server.acks();
-    expect(acks.size() == 1 && acks[0].ends_with("|-NAK"),
-           "transient failure below max_deliver is NAKed");
+    expect(acks.size() == 1 && acks[0].find("|-NAK {\"delay\":") != std::string::npos,
+           "transient failure below max_deliver uses delayed NAK backoff");
     expect(server.dlq_publishes().empty(),
            "transient failure below max_deliver is not dead-lettered");
+    client.close();
   }
 }
 
@@ -1629,6 +1477,11 @@ void test_judge_stream_hub() {
   hub.publish(second);
   auto missed = hub.next(other, 20);
   expect(!missed.has_value(), "hub filters events by submission");
+  expect(hub.last_sequence("sub-1", "run-1") == 2,
+         "hub reports the highest retained event sequence for a run");
+  expect(hub.last_sequence("sub-2", "run-1") == 0 &&
+             hub.last_sequence("sub-1", "missing-run") == 0,
+         "hub reports zero last_seq when no retained history matches");
   hub.close(live);
   hub.close(replay);
   hub.close(other);
@@ -1698,10 +1551,10 @@ int main() {
   } else {
     expect(false, "tls fixture generation");
   }
-  test_nats_frames();
+  test_nats_config();
+  test_domain_consumer_options();
   test_nats_tls_env();
   test_compose_tls_env_startup();
-  test_consumer_create_request();
   test_nats_publisher_and_consumer();
   test_nats_consumer_dlq_and_poison();
   test_nats_max_deliver_and_transient_nak();

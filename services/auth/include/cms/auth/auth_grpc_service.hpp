@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -14,6 +15,7 @@
 #include <cms/auth/accounts.hpp>
 #include <cms/auth/auth_config.hpp>
 #include <cms/auth/principal_flows.hpp>
+#include <cms/auth/rate_limit.hpp>
 #include <cms/db/pg_pool.hpp>
 #include <cms/error.hpp>
 #include <cms/rpc/assertion.hpp>
@@ -43,7 +45,8 @@ class DbAssertionKeySource final : public cms::rpc::AssertionKeySource {
 class AuthGrpcService final : public cms::v1::AuthService::Service {
  public:
   AuthGrpcService(AuthServiceConfig& config, std::shared_ptr<db::PgPool> pool,
-                  std::unique_ptr<OidcHttpClient> oidc_http = nullptr);
+                  std::unique_ptr<OidcHttpClient> oidc_http = nullptr,
+                  std::shared_ptr<AuthRateLimitBackend> rate_limit = nullptr);
 
   grpc::Status VerifyBrowserSession(grpc::ServerContext* context,
                                     const cms::v1::VerifyBrowserSessionRequest* request,
@@ -142,35 +145,17 @@ class AuthGrpcService final : public cms::v1::AuthService::Service {
   }
 
   [[nodiscard]] auto check_rate_limit(std::string_view key) -> Result<void>;
-  void record_rate_failure(std::string_view key);
-  void record_rate_success(std::string_view key);
   [[nodiscard]] auto check_account_throttle(std::string_view account_key) -> Result<void>;
-  void record_account_throttle_failure(std::string_view account_key);
-  void record_account_throttle_success(std::string_view account_key);
   [[nodiscard]] auto check_source_rate_limit(std::string_view source_key) -> Result<void>;
-  void record_source_rate_failure(std::string_view source_key);
+  [[nodiscard]] auto check_bucket(std::string_view bucket_key, std::int64_t max_requests,
+                                  std::chrono::milliseconds window, std::string_view message)
+      -> Result<void>;
   [[nodiscard]] auto challenge_client_ip(std::string_view challenge_id) -> std::string;
   [[nodiscard]] auto session_client_ip(std::string_view session_id) -> std::string;
 
   AuthServiceConfig& config_;
   std::shared_ptr<db::PgPool> pool_;
-  AuthRateLimiter limiter_{RateLimitConfig{}};
-  // Soft per-account throttle: bounded 1-3s delay after many failures from any source, so a
-  // victim is never hard-locked by an attacker spreading attempts across sources.
-  AuthRateLimiter account_soft_limiter_{RateLimitConfig{
-      .max_entries = 8192,
-      .max_attempts = 20,
-      .window_seconds = 300,
-      .base_lockout_seconds = 1,
-      .max_lockout_seconds = 3,
-  }};
-  AuthRateLimiter source_limiter_{RateLimitConfig{
-      .max_entries = 4096,
-      .max_attempts = 100,
-      .window_seconds = 60,
-      .base_lockout_seconds = 5,
-      .max_lockout_seconds = 30,
-  }};
+  std::shared_ptr<AuthRateLimitBackend> rate_limit_;
   TotpReplayGuard totp_guard_;
   std::unique_ptr<OidcHttpClient> oidc_http_;
   OidcIdTokenVerifier oidc_verifier_;

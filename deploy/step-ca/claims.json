@@ -25,5 +25,16 @@
     "garage-tls": "garage-tls",
     "backup": "backup",
     "stack-init": "stack-init"
+  },
+  "operators": {
+    "san_pattern": "cms-ops-<name>",
+    "roles": {
+      "ops-ro": ["WhoAmI", "DiffConfig", "VerifyAuditChain", "GetServiceHealth"],
+      "ops-admin": ["PlanConfig", "ApplyConfig", "RollbackConfig", "RotateSealKey", "CreateAuditCheckpoint"]
+    },
+    "role_env": {
+      "ops-ro": "CMS_ADMIN_MTLS_OPS_RO_SANS",
+      "ops-admin": "CMS_ADMIN_MTLS_OPS_ADMIN_SANS"
+    }
   }
 }

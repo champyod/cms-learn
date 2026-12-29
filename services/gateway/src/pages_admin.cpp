@@ -30,13 +30,14 @@ Html admin_link(std::string_view path, std::string_view label, std::string_view 
 }
 
 Html admin_links(std::string_view active, std::string_view locale) {
+  const auto& text = ui::strings(locale);
   return element(
       "nav",
       {attr("aria-label", "Admin sections"), attr("class", "mt-4 flex flex-wrap gap-3")},
-      {admin_link("/admin", "Overview", "overview", active, locale),
-       admin_link("/admin/accounts", "Accounts", "accounts", active, locale),
-       admin_link("/admin/settings", "Settings", "settings", active, locale),
-       admin_link("/admin/audit", "Audit", "audit", active, locale)});
+      {admin_link("/admin", text.overview, "overview", active, locale),
+       admin_link("/admin/accounts", text.accounts, "accounts", active, locale),
+       admin_link("/admin/settings", text.settings, "settings", active, locale),
+       admin_link("/admin/audit", text.audit, "audit", active, locale)});
 }
 
 std::string account_role_label(std::string_view role) {
@@ -108,7 +109,8 @@ std::string service_state_label(std::string_view state) {
 
 Html admin_overview(const SessionActor& actor, std::string_view locale,
                     const AdminOverview& overview, std::string_view raw_query) {
-  Html body = heading("Admin control panel");
+  const auto& text = ui::strings(locale);
+  Html body = heading(text.admin_control_panel);
   body += admin_links("overview", locale);
   std::vector<Html> cards{
       ui::card("Pending accounts", ui::paragraph(std::to_string(overview.pending_accounts))),
@@ -125,12 +127,13 @@ Html admin_overview(const SessionActor& actor, std::string_view locale,
     services.rows.push_back({name, service_state_label(state)});
   }
   body += element("div", {attr("class", "mt-6")}, {ui::table(services)});
-  return page_with_shell(actor, locale, "Admin control panel", body, raw_query);
+  return page_with_shell(actor, locale, text.admin_control_panel, body, raw_query);
 }
 
 Html admin_accounts(const SessionActor& actor, std::string_view locale,
                     const std::vector<AccountRow>& accounts, std::string_view raw_query) {
-  Html body = heading("Accounts");
+  const auto& text = ui::strings(locale);
+  Html body = heading(text.accounts);
   body += admin_links("accounts", locale);
   ui::TableModel table;
   table.caption = "Accounts";
@@ -142,12 +145,13 @@ Html admin_accounts(const SessionActor& actor, std::string_view locale,
                           account.is_external ? "Yes" : "No"});
   }
   body += element("div", {attr("class", "mt-6")}, {ui::table(table)});
-  return page_with_shell(actor, locale, "Admin accounts", body, raw_query);
+  return page_with_shell(actor, locale, text.accounts, body, raw_query);
 }
 
 Html admin_settings(const SessionActor& actor, std::string_view locale,
                     const std::vector<SettingRow>& settings, std::string_view raw_query) {
-  Html body = heading("Settings");
+  const auto& text = ui::strings(locale);
+  Html body = heading(text.settings);
   body += admin_links("settings", locale);
   ui::TableModel table;
   table.caption = "Active configuration";
@@ -157,12 +161,13 @@ Html admin_settings(const SessionActor& actor, std::string_view locale,
     table.rows.push_back({setting.key, setting.value, std::to_string(setting.version)});
   }
   body += element("div", {attr("class", "mt-6")}, {ui::table(table)});
-  return page_with_shell(actor, locale, "Admin settings", body, raw_query);
+  return page_with_shell(actor, locale, text.settings, body, raw_query);
 }
 
 Html admin_audit(const SessionActor& actor, std::string_view locale,
                  const std::vector<AuditRow>& audit, std::string_view raw_query) {
-  Html body = heading("Audit log");
+  const auto& text = ui::strings(locale);
+  Html body = heading(text.audit);
   body += admin_links("audit", locale);
   ui::TableModel table;
   table.caption = "Audit log";
@@ -173,7 +178,7 @@ Html admin_audit(const SessionActor& actor, std::string_view locale,
                           audit_action_label(row.action), audit_target_label(row.target)});
   }
   body += element("div", {attr("class", "mt-6")}, {ui::table(table)});
-  return page_with_shell(actor, locale, "Admin audit log", body, raw_query);
+  return page_with_shell(actor, locale, text.audit, body, raw_query);
 }
 
 }  // namespace cms::gateway::pages

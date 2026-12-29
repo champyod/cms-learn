@@ -7,8 +7,9 @@ import "google/protobuf/timestamp.proto";
 
 // Generator orchestration contract preserving the existing 7-step LLM/spec/proof/test-plan
 // pipeline without adding new generation stages. RecordApproval preserves the existing ADR 0073
-// approval gate inside isolated cms_generator. Workers run as isolated fork/exec child processes
-// spawned by a NATS JetStream daemon listening on CMS_GENERATOR_JOBS and CMS_GENERATOR_CANCEL.
+// approval gate inside isolated cms_generator. Workers claim leased rows from cms_generator via
+// FOR UPDATE SKIP LOCKED with LISTEN/NOTIFY generator_wake (ADR 0091); untrusted code execution
+// delegates to judge over CMS_JUDGE_JOBS (ADR 0086).
 //
 // gRPC metadata: x-cms-assertion, x-request-id, traceparent.
 // Limits: brief <= 2000 chars, description <= 16000 chars, per-org LLM budget and concurrency caps.
@@ -84,7 +85,7 @@ message RecordApprovalResponse {
   google.protobuf.Timestamp decided_at = 2;
 }
 
-// Published on CMS_GENERATOR_JOBS subject "cms.generator.jobs.run".
+// Legacy CMS_GENERATOR_JOBS payload retained for compatibility; the leased queue is authoritative.
 message GeneratorJobCommand {
   string idempotency_key = 1;
   int64 job_id = 2;
@@ -95,8 +96,7 @@ message GeneratorJobCommand {
   google.protobuf.Timestamp enqueued_at = 7;
 }
 
-// Published on broadcast stream CMS_GENERATOR_CANCEL subject "cms.generator.cancel.<job_id>"
-// so every daemon replica receives cancellation immediately without workqueue head-of-line blocking.
+// Legacy CMS_GENERATOR_CANCEL payload retained for compatibility; cancellation is persisted first.
 message GeneratorCancelCommand {
   string idempotency_key = 1;
   int64 job_id = 2;

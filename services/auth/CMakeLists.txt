@@ -98,7 +98,9 @@ if(TARGET cms::rpc)
     src/auth_grpc_login.cpp
     src/auth_grpc_sessions.cpp
     src/db_key_source.cpp
-    src/grpc_conv.cpp)
+    src/grpc_conv.cpp
+    src/outbox_relay.cpp
+    src/rate_limit.cpp)
   add_library(cms::auth_service_lib ALIAS cms_auth_service_lib)
   target_include_directories(cms_auth_service_lib PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")

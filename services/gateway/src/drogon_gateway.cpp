@@ -49,6 +49,15 @@ void ResumeGate::remove_pending(std::uint64_t id) {
   pending.erase(id);
 }
 
+void ResumeGate::defer_dispose(std::shared_ptr<void> resource) {
+  std::lock_guard<std::mutex> lock(mutex);
+  if (active && loop != nullptr && loop->isRunning()) {
+    loop->queueInLoop([resource = std::move(resource)]() mutable { resource.reset(); });
+    return;
+  }
+  retired.push_back(std::move(resource));
+}
+
 void ResumeGate::drain() {
   constexpr std::int64_t DRAIN_TIMEOUT_MS = 500;
   trantor::EventLoop* event_loop = nullptr;
@@ -87,10 +96,14 @@ struct GatewayShutdownError : std::runtime_error {
   GatewayShutdownError() : std::runtime_error("gateway is shutting down") {}
 };
 
+struct GatewaySaturatedError : std::runtime_error {
+  GatewaySaturatedError() : std::runtime_error("gateway worker queue is full") {}
+};
+
 template <class T>
 class OffloadedCall {
  public:
-  using Work = std::function<T()>;
+  using Work = std::function<Task<T>()>;
 
   struct State {
     std::mutex mutex;
@@ -124,37 +137,44 @@ class OffloadedCall {
     }
     state->pending_id = pending_id;
     auto token = token_;
-    pool_->submit(
-        [state, work = std::move(work_), gate]() mutable {
-          std::optional<T> value;
-          std::exception_ptr failure;
+    const bool submitted = pool_->submit(
+        [state, gate, work = std::move(work_)]() mutable {
+          std::shared_ptr<Task<T>> task;
           try {
-            value.emplace(work());
+            task = std::make_shared<Task<T>>(work());
           } catch (...) {
-            failure = std::current_exception();
+            finish(state, gate, std::nullopt, std::current_exception());
+            return;
           }
-          std::coroutine_handle<> target{};
-          {
-            std::lock_guard<std::mutex> state_lock(state->mutex);
-            if (state->completed) {
+          std::weak_ptr<State> weak = state;
+          task->start([weak, gate, task]() {
+            auto locked = weak.lock();
+            if (!locked) {
+              gate->defer_dispose(task);
               return;
             }
-            state->completed = true;
-            if (value.has_value()) {
-              state->result.emplace(std::move(*value));
-            } else {
-              state->exception = failure;
+            std::optional<T> value;
+            std::exception_ptr failure;
+            try {
+              value.emplace(task->take_result());
+            } catch (...) {
+              failure = std::current_exception();
             }
-            std::lock_guard<std::mutex> gate_lock(gate->mutex);
-            gate->pending.erase(state->pending_id);
-            if (gate->active && gate->loop != nullptr && gate->loop->isRunning()) {
-              state->resumed = true;
-              target = state->handle;
-              gate->loop->queueInLoop([target]() { target.resume(); });
-            }
-          }
+            finish(locked, gate, std::move(value), failure);
+            gate->defer_dispose(task);
+          });
         },
         std::move(token));
+    if (!submitted) {
+      state->completed = true;
+      state->resumed = true;
+      state->exception = std::make_exception_ptr(GatewaySaturatedError{});
+      {
+        std::lock_guard<std::mutex> gate_lock(gate->mutex);
+        gate->pending.erase(pending_id);
+      }
+      return false;
+    }
     return true;
   }
 
@@ -166,6 +186,30 @@ class OffloadedCall {
   }
 
  private:
+  static void finish(const std::shared_ptr<State>& state,
+                     const std::shared_ptr<ResumeGate>& gate, std::optional<T> value,
+                     std::exception_ptr failure) {
+    std::coroutine_handle<> target{};
+    {
+      std::lock_guard<std::mutex> state_lock(state->mutex);
+      if (!state->completed) {
+        state->completed = true;
+        if (value.has_value()) {
+          state->result.emplace(std::move(*value));
+        } else {
+          state->exception = std::move(failure);
+        }
+        std::lock_guard<std::mutex> gate_lock(gate->mutex);
+        gate->pending.erase(state->pending_id);
+        if (gate->active && gate->loop != nullptr && gate->loop->isRunning()) {
+          state->resumed = true;
+          target = state->handle;
+          gate->loop->queueInLoop([target]() { target.resume(); });
+        }
+      }
+    }
+  }
+
   static void cancel_state(const std::shared_ptr<State>& state) {
     std::coroutine_handle<> target{};
     {
@@ -376,7 +420,15 @@ DrogonGateway::DrogonGateway(GatewayRouter& router, JudgeStreamHub& hub, std::st
       bridge_(judge_bridge),
       trusted_proxies_(std::move(options.trusted_proxies)),
       gate_(std::make_shared<ResumeGate>()),
-      pool_(std::make_unique<WorkerPool>(options.worker_threads)),
+      read_pool_(std::make_unique<WorkerPool>(
+          options.read_worker_threads > 0
+              ? options.read_worker_threads
+              : options.worker_threads - (options.worker_threads / 2),
+          std::chrono::milliseconds(250), options.read_queue_capacity)),
+      write_pool_(std::make_unique<WorkerPool>(
+          options.write_worker_threads > 0 ? options.write_worker_threads
+                                           : std::max<std::size_t>(1, options.worker_threads / 2),
+          std::chrono::milliseconds(250), options.write_queue_capacity)),
       tick_interval_ms_(options.tick_interval_ms > 0 ? options.tick_interval_ms
                                                      : DEFAULT_TICK_INTERVAL_MS) {}
 
@@ -410,7 +462,8 @@ void DrogonGateway::shutdown() {
   if (tick_thread_.joinable()) {
     tick_thread_.join();
   }
-  pool_->stop();
+  read_pool_->stop();
+  write_pool_->stop();
   if (gate_) {
     gate_->drain();
   }
@@ -527,8 +580,14 @@ drogon::HttpResponsePtr DrogonGateway::handle_static(
 
 drogon::HttpResponsePtr DrogonGateway::stream_response(const Response& response,
                                                        std::uint64_t reservation_id) {
+  std::string initial_frame;
+  if (!response.sse_snapshot.empty()) {
+    initial_frame = encode_sse(SseEvent{"snapshot", response.sse_snapshot,
+                                        response.sse_snapshot_id, 0});
+  }
   auto http_response = drogon::HttpResponse::newAsyncStreamResponse(
-      [this, response, reservation_id](drogon::ResponseStreamPtr stream) {
+      [this, response, reservation_id,
+       initial_frame = std::move(initial_frame)](drogon::ResponseStreamPtr stream) {
         auto shared_stream = std::make_shared<drogon::ResponseStreamPtr>(std::move(stream));
         auto sink = std::make_shared<DrogonSseSink>(shared_stream);
         if (shutting_down_.load()) {
@@ -541,7 +600,7 @@ drogon::HttpResponsePtr DrogonGateway::stream_response(const Response& response,
           sink->close();
           return;
         }
-        auto attached = hub_.attach(reservation_id, sink, now_ms());
+        auto attached = hub_.attach(reservation_id, sink, now_ms(), initial_frame);
         if (!attached.has_value()) {
           hub_.release(reservation_id);
           const SseEvent rejected{"error",
@@ -610,8 +669,12 @@ drogon::Task<drogon::HttpResponsePtr> DrogonGateway::handle_http(
       }
     }
     const Request routed = std::move(neutral);
+    WorkerPool& pool = (routed.method == "GET" || routed.method == "HEAD" ||
+                        routed.method == "OPTIONS")
+                           ? *read_pool_
+                           : *write_pool_;
     Response response = co_await OffloadedCall<Response>(
-        *pool_, gate_, [this, routed]() { return router_.handle(routed).sync_wait(); });
+        pool, gate_, [this, routed]() { return router_.handle(routed); });
     if (shutting_down_.load()) {
       co_return to_http_response(make_shutdown_response(path));
     }
@@ -639,7 +702,8 @@ drogon::Task<drogon::HttpResponsePtr> DrogonGateway::handle_http(
         probe_ok.headers = static_security_headers();
         co_return to_http_response(probe_ok);
       }
-      auto reservation = hub_.reserve(response.sse_session, response.sse_topic, now_ms());
+      auto reservation = hub_.reserve(response.sse_session, response.sse_topic, now_ms(),
+                                      response.sse_after_seq);
       if (!reservation.has_value()) {
         const int status = reservation.error().code == ErrorCode::unavailable ? 503
                            : reservation.error().code == ErrorCode::permission_denied ? 403
@@ -662,6 +726,14 @@ drogon::Task<drogon::HttpResponsePtr> DrogonGateway::handle_http(
       co_return stream_response(response, *reservation);
     }
     co_return to_http_response(response);
+  } catch (const GatewaySaturatedError&) {
+    Response busy = path.rfind("/api/v1/", 0) == 0
+                        ? detail::api_error_response(503, "unavailable",
+                                                     "The service is busy; retry shortly.")
+                        : detail::error_page_response(503, "en", "Service busy",
+                                                      "The service is busy; retry shortly.");
+    append_response_header(busy, "Retry-After", "1");
+    co_return to_http_response(busy);
   } catch (const std::exception&) {
     if (shutting_down_.load()) {
       co_return to_http_response(make_shutdown_response(path));

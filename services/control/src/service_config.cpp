@@ -78,6 +78,46 @@ constexpr std::string_view AUDIT_WRITER_ROLE = "cms_control_audit_writer";
   return out;
 }
 
+[[nodiscard]] auto is_operator_san(std::string_view san) noexcept -> bool {
+  constexpr std::string_view PREFIX = "cms-ops-";
+  if (!san.starts_with(PREFIX) || san.size() <= PREFIX.size()) {
+    return false;
+  }
+  for (const char ch : san.substr(PREFIX.size())) {
+    const bool ok = (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-';
+    if (!ok) {
+      return false;
+    }
+  }
+  return true;
+}
+
+[[nodiscard]] auto parse_operator_san_list(std::string_view env_name, std::string_view raw)
+    -> Result<std::vector<std::string>> {
+  std::vector<std::string> out;
+  if (trim_spaces(raw).empty()) {
+    return out;
+  }
+  std::size_t start = 0;
+  while (start <= raw.size()) {
+    const std::size_t comma = raw.find(',', start);
+    const std::string_view token =
+        trim_spaces(raw.substr(start, comma == std::string_view::npos ? std::string_view::npos
+                                                                      : comma - start));
+    if (token.empty() || !is_operator_san(token)) {
+      return std::unexpected(Error::make(
+          ErrorCode::invalid_argument,
+          std::string{env_name} + " entries must be comma-separated cms-ops-<name> SANs"));
+    }
+    out.emplace_back(token);
+    if (comma == std::string_view::npos) {
+      break;
+    }
+    start = comma + 1;
+  }
+  return out;
+}
+
 [[nodiscard]] auto derive_uri_audit_dsn(std::string_view app_dsn, std::size_t scheme_end)
     -> Result<std::string> {
   const std::size_t authority_start = scheme_end + 3;
@@ -261,6 +301,24 @@ auto load_control_service_config_from_env(const cms::rpc::EnvLookup& lookup)
   }
   config.admin_allowed_uids = std::move(*uids);
   config.admin_allowed_gids = std::move(*gids);
+  config.admin_mtls_listen_addr =
+      env_or(lookup, "CMS_ADMIN_MTLS_LISTEN_ADDR", "127.0.0.1:8444");
+  if (auto valid = cms::rpc::validate_listen_address(config.admin_mtls_listen_addr); !valid) {
+    return std::unexpected(Error::make(
+        ErrorCode::invalid_argument, "CMS_ADMIN_MTLS_LISTEN_ADDR: " + valid.error().message));
+  }
+  auto ro_sans = parse_operator_san_list(
+      "CMS_ADMIN_MTLS_OPS_RO_SANS", env_or(lookup, "CMS_ADMIN_MTLS_OPS_RO_SANS", ""));
+  if (!ro_sans.has_value()) {
+    return std::unexpected(ro_sans.error());
+  }
+  auto admin_sans = parse_operator_san_list(
+      "CMS_ADMIN_MTLS_OPS_ADMIN_SANS", env_or(lookup, "CMS_ADMIN_MTLS_OPS_ADMIN_SANS", ""));
+  if (!admin_sans.has_value()) {
+    return std::unexpected(admin_sans.error());
+  }
+  config.admin_ops_ro_sans = std::move(*ro_sans);
+  config.admin_ops_admin_sans = std::move(*admin_sans);
   if (!config.runtime.control_audit_database_url.empty()) {
     config.audit_database_url = config.runtime.control_audit_database_url;
   } else {

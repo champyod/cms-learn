@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Live NATS JetStream TLS proof: boots an ephemeral NATS server from the compose-pinned image with the
 # deployment's nats.conf copied with its TLS paths and auth include rewritten to an ephemeral test PKI
-# and mounted auth file, creates all 7 streams from deploy/nats/streams.json through the JetStream API
+# and mounted auth file, creates all 5 streams from deploy/nats/streams.json through the JetStream API
 # over TLS with a client certificate, verifies retention/discard/rollup settings, and publishes one
 # header-carrying message per stream and reads its publish ack. Publishes on 127.0.0.1 only, unique
 # container name, removed on exit; no production container or network is touched.

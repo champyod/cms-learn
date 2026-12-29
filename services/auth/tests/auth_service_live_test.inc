@@ -478,6 +478,10 @@ void test_live_accounts_and_credentials(cms::db::PgPool& pool,
   auto denied = [](cms::Result<cms::auth::MintedAssertion> res) {
     return !res.has_value() && res.error().code == cms::ErrorCode::permission_denied;
   };
+  auto learner_session =
+      cms::auth::create_session(*tx, principal_id, "LiveTest/1.0", "192.0.2.11", config.session);
+  assert(learner_session.has_value());
+  const std::string learner_sid = learner_session->session.session_id;
 
   auto submission_mint = cms::auth::mint_assertion_for_caller(
       *tx, config.sealer, config.flow, "cms-submission", "bank", "cms-submission",
@@ -554,7 +558,8 @@ void test_live_accounts_and_credentials(cms::db::PgPool& pool,
 
   auto gateway_learner = cms::auth::mint_assertion_for_caller(
       *tx, config.sealer, config.flow, "cms-gateway", "bank", principal_id,
-      cms::authz::ActorKind::learner, mask_of({"content:read", "submission:read"}), 60);
+      cms::authz::ActorKind::learner, mask_of({"content:read", "submission:read"}), 60,
+      learner_sid);
   expect(gateway_learner.has_value(),
          "cms-gateway may mint a learner assertion bounded by the principal's live caps");
   if (gateway_learner) {
@@ -568,16 +573,16 @@ void test_live_accounts_and_credentials(cms::db::PgPool& pool,
   }
   expect(denied(cms::auth::mint_assertion_for_caller(
              *tx, config.sealer, config.flow, "cms-gateway", "bank", principal_id,
-             cms::authz::ActorKind::learner, mask_of({"user:write"}), 60)),
+             cms::authz::ActorKind::learner, mask_of({"user:write"}), 60, learner_sid)),
          "cms-gateway learner mint rejects capabilities beyond the live principal caps");
   expect(denied(cms::auth::mint_assertion_for_caller(
              *tx, config.sealer, config.flow, "cms-gateway", "bank", principal_id,
-             cms::authz::ActorKind::admin, mask_of({"content:read"}), 60)),
+             cms::authz::ActorKind::admin, mask_of({"content:read"}), 60, learner_sid)),
          "cms-gateway mint rejects an actor kind that does not match the principal");
   expect(denied(cms::auth::mint_assertion_for_caller(
              *tx, config.sealer, config.flow, "cms-gateway", "bank",
              "01950000-0000-7000-8000-0000000000ff", cms::authz::ActorKind::learner,
-             mask_of({"content:read"}), 60)),
+             mask_of({"content:read"}), 60, learner_sid)),
          "cms-gateway mint rejects an unknown principal subject");
   expect(cms::auth::mint_assertion_for_caller(
              *tx, config.sealer, config.flow, "cms-gateway", "auth", "gateway",
@@ -605,10 +610,17 @@ void test_live_accounts_and_credentials(cms::db::PgPool& pool,
   assert(ttl_now.has_value());
   auto capped = cms::auth::mint_assertion_for_caller(
       *tx, config.sealer, config.flow, "cms-gateway", "bank", principal_id,
-      cms::authz::ActorKind::learner, mask_of({"content:read"}), 999);
+      cms::authz::ActorKind::learner, mask_of({"content:read"}), 999, learner_sid);
   expect(capped.has_value() && capped->expires_at_epoch > *ttl_now &&
              capped->expires_at_epoch <= *ttl_now + 300,
          "mint TTL is capped to 300 seconds");
+  auto unbound = cms::auth::mint_service_assertion_from_db(
+      *tx, config.sealer,
+      cms::auth::MintServiceAssertionInput{"cms-gateway", "bank", "cms-auth", principal_id,
+                                           cms::authz::ActorKind::learner,
+                                           mask_of({"content:read"}), 60, 0});
+  expect(!unbound.has_value() && unbound.error().code == cms::ErrorCode::permission_denied,
+         "human subject mint without session_id or credential_id is rejected");
   auto direct_denied = cms::auth::mint_service_assertion_from_db(
       *tx, config.sealer,
       cms::auth::MintServiceAssertionInput{"cms-submission", "submission", "cms-auth",
@@ -623,6 +635,22 @@ void test_live_accounts_and_credentials(cms::db::PgPool& pool,
                                            cms::authz::ActorKind::service, mask_of({}), 60, 0});
   expect(direct_gateway.has_value(),
          "direct mint_service_assertion_from_db allows an in-table gateway service mint");
+  auto generator_bank = cms::auth::mint_service_assertion_from_db(
+      *tx, config.sealer,
+      cms::auth::MintServiceAssertionInput{"cms-generator", "bank", "cms-auth", "cms-generator",
+                                           cms::authz::ActorKind::service,
+                                           mask_of({"content:read", "content:write",
+                                                    "generation:write"}),
+                                           60, 0});
+  expect(generator_bank.has_value(),
+         "cms-generator may mint content:read, content:write and generation:write to bank");
+  auto generator_publish = cms::auth::mint_service_assertion_from_db(
+      *tx, config.sealer,
+      cms::auth::MintServiceAssertionInput{"cms-generator", "bank", "cms-auth", "cms-generator",
+                                           cms::authz::ActorKind::service,
+                                           mask_of({"content:publish"}), 60, 0});
+  expect(denied(generator_publish),
+         "cms-generator cannot mint content:publish to bank after ADR 0086 ceiling trim");
 
   const std::vector<std::string> pat_scopes{"content:read"};
   auto now = cms::auth::db_now_epoch(*tx);
@@ -823,6 +851,8 @@ void test_live_teacher_actor_kind(cms::db::PgPool& pool, cms::auth::AuthServiceC
   expect(login.has_value() && !login->requires_totp &&
              login->session.session.actor_kind == cms::authz::ActorKind::teacher,
          "teacher password login issues a session with actor kind teacher");
+  assert(login.has_value());
+  const std::string teacher_sid = login->session.session.session_id;
   cms::authz::CapabilityMask teacher_mask;
   for (const auto name :
        {"content:read", "submission:read", "classroom:read", "classroom:manage"}) {
@@ -834,7 +864,7 @@ void test_live_teacher_actor_kind(cms::db::PgPool& pool, cms::auth::AuthServiceC
   partial_mask.grant(cms::authz::Capability::classroom_read);
   auto minted = cms::auth::mint_assertion_for_caller(
       *tx, config.sealer, config.flow, "cms-gateway", "classroom", teacher_id,
-      cms::authz::ActorKind::teacher, partial_mask, 60);
+      cms::authz::ActorKind::teacher, partial_mask, 60, teacher_sid);
   expect(minted.has_value(), "gateway may mint a teacher assertion for a teacher principal");
   if (minted) {
     auto key = cms::auth::load_active_signing_key(*tx, config.sealer);
@@ -852,12 +882,12 @@ void test_live_teacher_actor_kind(cms::db::PgPool& pool, cms::auth::AuthServiceC
   over_mask.grant(cms::authz::Capability::content_write);
   auto over = cms::auth::mint_assertion_for_caller(
       *tx, config.sealer, config.flow, "cms-gateway", "classroom", teacher_id,
-      cms::authz::ActorKind::teacher, over_mask, 60);
+      cms::authz::ActorKind::teacher, over_mask, 60, teacher_sid);
   expect(!over.has_value() && over.error().code == cms::ErrorCode::permission_denied,
          "teacher mint rejects capabilities the principal does not hold");
   auto wrong_kind = cms::auth::mint_assertion_for_caller(
       *tx, config.sealer, config.flow, "cms-gateway", "classroom", teacher_id,
-      cms::authz::ActorKind::learner, partial_mask, 60);
+      cms::authz::ActorKind::learner, partial_mask, 60, teacher_sid);
   expect(!wrong_kind.has_value() && wrong_kind.error().code == cms::ErrorCode::permission_denied,
          "mint rejects a learner kind for a teacher principal");
   auto admin_suffix = cms::auth::generate_uuid_v7();
@@ -869,14 +899,18 @@ void test_live_teacher_actor_kind(cms::db::PgPool& pool, cms::auth::AuthServiceC
   expect(!admin_id.empty(), "insert admin principal for gateway admin mint test");
   cms::authz::CapabilityMask admin_mask;
   admin_mask.grant(cms::authz::Capability::user_read);
+  auto admin_session =
+      cms::auth::create_session(*tx, admin_id, "LiveTest/1.0", "192.0.2.12", config.session);
+  assert(admin_session.has_value());
+  const std::string admin_sid = admin_session->session.session_id;
   auto admin_mint = cms::auth::mint_assertion_for_caller(
       *tx, config.sealer, config.flow, "cms-gateway", "bank", admin_id,
-      cms::authz::ActorKind::admin, admin_mask, 60);
+      cms::authz::ActorKind::admin, admin_mask, 60, admin_sid);
   expect(admin_mint.has_value(),
          "gateway may mint an admin assertion bounded by the admin principal caps");
   auto admin_over = cms::auth::mint_assertion_for_caller(
       *tx, config.sealer, config.flow, "cms-gateway", "bank", admin_id,
-      cms::authz::ActorKind::admin, over_mask, 60);
+      cms::authz::ActorKind::admin, over_mask, 60, admin_sid);
   expect(!admin_over.has_value() && admin_over.error().code == cms::ErrorCode::permission_denied,
          "gateway admin mint rejects capabilities beyond the admin principal caps");
   auto now = cms::auth::db_now_epoch(*tx);
@@ -1082,6 +1116,86 @@ void test_live_oidc_two_phase(cms::db::PgPool& pool, cms::auth::AuthServiceConfi
 }
 }  // namespace
 
+class AuthFakePublisher final : public cms::bus::BusPublisher {
+ public:
+  bool succeed{true};
+  int calls{0};
+  std::string last_subject;
+  std::vector<std::pair<std::string, std::string>> last_headers;
+  std::vector<std::uint8_t> last_payload;
+
+  auto publish(std::string_view subject,
+               std::span<const std::pair<std::string, std::string>> headers,
+               std::span<const std::uint8_t> payload) -> cms::Result<void> override {
+    ++calls;
+    last_subject = std::string{subject};
+    last_headers.assign(headers.begin(), headers.end());
+    last_payload.assign(payload.begin(), payload.end());
+    if (!succeed) {
+      return std::unexpected(
+          cms::Error::make(cms::ErrorCode::unavailable, "simulated PubAck failure"));
+    }
+    return {};
+  }
+};
+
+void test_live_outbox_relay(cms::db::PgPool& pool) {
+  AuthFakePublisher publisher;
+  auto adapter = cms::auth::make_outbox_store_adapter(
+      std::shared_ptr<cms::db::PgPool>{&pool, [](cms::db::PgPool*) {}},
+      cms::auth::AUTH_OUTBOX_STREAM);
+  cms::bus::OutboxRelay relay{publisher, cms::bus::RelayPolicy{}};
+  cms::db::OutboxRecord event;
+  event.aggregate_type = "principal";
+  event.aggregate_id = "auth-outbox-relay-test";
+  event.subject = "cms.domain.auth.account_closed";
+  event.payload_proto_type = "cms.v1.AccountClosedEvent";
+  event.payload_bytes = {std::byte{9}, std::byte{8}};
+  event.request_id = "req-auth-outbox";
+  event.traceparent = "00-11111111111111111111111111111111-2222222222222222-01";
+  std::string event_id;
+  {
+    auto conn = pool.acquire();
+    if (conn.has_value()) {
+      auto tx = cms::db::PgTransaction::begin(*conn);
+      if (tx.has_value()) {
+        auto enqueued = cms::db::OutboxStore::enqueue(*tx, event);
+        if (enqueued.has_value()) {
+          event_id = *enqueued;
+        }
+        expect(tx->commit().has_value(), "auth outbox relay row committed");
+      }
+    }
+  }
+  expect(!event_id.empty(), "auth outbox relay event enqueued");
+  if (event_id.empty()) {
+    return;
+  }
+  auto report = relay.relay_batch(adapter, 10);
+  expect(report.has_value() && report->claimed >= 1 && report->published >= 1 &&
+             publisher.last_subject == "cms.domain.auth.account_closed" &&
+             publisher.last_payload == std::vector<std::uint8_t>({9, 8}),
+         "auth outbox relay publishes account_closed and marks published after PubAck");
+  bool has_msg_id = false;
+  for (const auto& [name, value] : publisher.last_headers) {
+    if (name == "Nats-Msg-Id" && value == event_id) {
+      has_msg_id = true;
+    }
+  }
+  expect(has_msg_id, "auth outbox relay stamps Nats-Msg-Id from row id");
+  auto conn = pool.acquire();
+  if (conn.has_value()) {
+    const std::array<cms::db::PgParam, 1> params{cms::db::PgParam::text(event_id)};
+    auto row = conn->exec_params(
+        "SELECT (published_at IS NOT NULL)::text, attempts::text, subject"
+        " FROM outbox_events WHERE id = $1::uuid",
+        params);
+    expect(row.has_value() && row->row_count() == 1 &&
+               (row->text(0, 0) == "t" || row->text(0, 0) == "true"),
+           "auth outbox row published_at set after PubAck");
+  }
+}
+
 void run_grpc_tests(const std::shared_ptr<cms::db::PgPool>& pool,
                     cms::auth::AuthServiceConfig& config, const std::string& principal_id,
                     const std::string& email);
@@ -1110,5 +1224,6 @@ void run_live_db_tests(std::string_view dsn) {
   test_live_teacher_actor_kind(*pool, config);
   test_live_challenge_and_erasure_cleanup(*pool, config);
   test_live_oidc_two_phase(*pool, config);
+  test_live_outbox_relay(*pool);
   run_grpc_tests(pool, config, principal_id, email);
 }

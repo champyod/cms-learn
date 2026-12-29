@@ -11,6 +11,8 @@ else()
 endif()
 
 add_library(cms_bank_lib STATIC
+  src/cache.cpp
+  src/event_mesh.cpp
   src/glicko2.cpp
   src/mathml_sanitizer.cpp
   src/task_idempotency.cpp

@@ -62,43 +62,45 @@ struct RotateOutcome {
 }  // namespace
 
 AuthGrpcService::AuthGrpcService(AuthServiceConfig& config, std::shared_ptr<db::PgPool> pool,
-                                 std::unique_ptr<OidcHttpClient> oidc_http)
+                                 std::unique_ptr<OidcHttpClient> oidc_http,
+                                 std::shared_ptr<AuthRateLimitBackend> rate_limit)
     : config_(config),
       pool_(std::move(pool)),
       oidc_http_(oidc_http ? std::move(oidc_http) : create_oidc_http_client()),
-      oidc_verifier_(oidc_http_.get()) {}
+      oidc_verifier_(oidc_http_.get()) {
+  rate_limit_ = rate_limit ? std::move(rate_limit)
+                           : std::make_shared<ValkeyAuthRateLimitBackend>(
+                                 config_.rate_limit.valkey);
+}
+
+auto AuthGrpcService::check_bucket(std::string_view bucket_key, std::int64_t max_requests,
+                                   std::chrono::milliseconds window, std::string_view message)
+    -> Result<void> {
+  const std::string key = "cms:auth:" + std::string(bucket_key);
+  auto decision = rate_limit_->check(key, max_requests, window);
+  if (!decision) {
+    return std::unexpected(decision.error());
+  }
+  if (!decision->allowed) {
+    const std::int64_t seconds =
+        decision->retry_after_ms <= 0 ? 1 : (decision->retry_after_ms + 999) / 1000;
+    return std::unexpected(Error::make(
+        ErrorCode::permission_denied,
+        std::string(message) + "; retry after " + std::to_string(seconds) + " seconds"));
+  }
+  return {};
+}
 
 auto AuthGrpcService::check_rate_limit(std::string_view key) -> Result<void> {
-  const auto decision = limiter_.check(key);
-  if (!decision.allowed) {
-    return std::unexpected(Error::make(
-        ErrorCode::permission_denied,
-        "rate limited; retry after " + std::to_string(decision.retry_after_seconds) + " seconds"));
-  }
-  return {};
+  return check_bucket(key, config_.rate_limit.account_source_limit,
+                      std::chrono::seconds{config_.rate_limit.account_source_window_seconds},
+                      "rate limited");
 }
-
-void AuthGrpcService::record_rate_failure(std::string_view key) { (void)limiter_.record_failure(key); }
-
-void AuthGrpcService::record_rate_success(std::string_view key) { limiter_.record_success(key); }
 
 auto AuthGrpcService::check_account_throttle(std::string_view account_key) -> Result<void> {
-  const auto decision = account_soft_limiter_.check(account_key);
-  if (!decision.allowed) {
-    return std::unexpected(Error::make(
-        ErrorCode::permission_denied,
-        "account temporarily throttled; retry after " +
-            std::to_string(decision.retry_after_seconds) + " seconds"));
-  }
-  return {};
-}
-
-void AuthGrpcService::record_account_throttle_failure(std::string_view account_key) {
-  (void)account_soft_limiter_.record_failure(account_key);
-}
-
-void AuthGrpcService::record_account_throttle_success(std::string_view account_key) {
-  account_soft_limiter_.record_success(account_key);
+  return check_bucket(account_key, config_.rate_limit.soft_account_limit,
+                      std::chrono::seconds{config_.rate_limit.soft_account_window_seconds},
+                      "account temporarily throttled");
 }
 
 auto AuthGrpcService::challenge_client_ip(std::string_view challenge_id) -> std::string {
@@ -138,18 +140,9 @@ auto AuthGrpcService::session_client_ip(std::string_view session_id) -> std::str
 }
 
 auto AuthGrpcService::check_source_rate_limit(std::string_view key) -> Result<void> {
-  const auto decision = source_limiter_.check(key);
-  if (!decision.allowed) {
-    return std::unexpected(Error::make(
-        ErrorCode::permission_denied,
-        "source rate limited; retry after " + std::to_string(decision.retry_after_seconds) +
-            " seconds"));
-  }
-  return {};
-}
-
-void AuthGrpcService::record_source_rate_failure(std::string_view key) {
-  (void)source_limiter_.record_failure(key);
+  return check_bucket(key, config_.rate_limit.source_limit,
+                      std::chrono::seconds{config_.rate_limit.source_window_seconds},
+                      "source rate limited");
 }
 
 grpc::Status AuthGrpcService::VerifyBrowserSession(
@@ -185,6 +178,18 @@ grpc::Status AuthGrpcService::VerifyBrowserSession(
                                                         response->mutable_session(), false, "");
         !filled) {
       return std::unexpected(filled.error());
+    }
+    if (!request->target_service().empty()) {
+      auto minted = mint_assertion_for_caller(
+          tx, config_.sealer, config_.flow, call->peer_san, request->target_service(),
+          verified->session.principal_id, verified->session.actor_kind,
+          verified->session.effective_caps,
+          static_cast<std::int32_t>(DEFAULT_ASSERTION_TTL_SECONDS),
+          verified->session.session_id);
+      if (!minted) {
+        return std::unexpected(minted.error());
+      }
+      response->set_paseto_assertion(minted->paseto_assertion);
     }
     response->set_display_name(response->session().display_name());
     response->set_preferred_locale(response->session().preferred_locale());
@@ -257,16 +262,7 @@ grpc::Status AuthGrpcService::CreateBrowserSession(
     return CreateOutcome{true};
   });
   if (!result) {
-    if (result.error().code == ErrorCode::permission_denied) {
-      record_rate_failure(hard_key);
-      record_account_throttle_failure(soft_key);
-      record_source_rate_failure(source_key);
-    }
     return cms::rpc::to_grpc_status(result.error());
-  }
-  if (result->authenticated) {
-    record_rate_success(hard_key);
-    record_account_throttle_success(soft_key);
   }
   return grpc::Status::OK;
 }
@@ -486,13 +482,8 @@ grpc::Status AuthGrpcService::ElevateStepUp(grpc::ServerContext* /*context*/,
     return true;
   });
   if (!result) {
-    if (result.error().code == ErrorCode::permission_denied) {
-      record_rate_failure(rate_key);
-      record_source_rate_failure(source_key);
-    }
     return cms::rpc::to_grpc_status(result.error());
   }
-  record_rate_success(rate_key);
   return grpc::Status::OK;
 }
 
