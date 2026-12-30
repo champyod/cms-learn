@@ -83,7 +83,7 @@ apply_migrations() {
   PGPASSWORD="$(cat "${password_file}")" psql -X -v ON_ERROR_STOP=1 -d "$db" -U "$role" -c \
       "CREATE TABLE IF NOT EXISTS public.schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());" \
       >/dev/null
-  for file in $(find "$dir" -maxdepth 1 -name '*.sql' -type f | sort); do
+  while IFS= read -r file; do
     version="$(basename "$file" .sql)"
     applied="$(PGPASSWORD="$(cat "${password_file}")" \
       psql -X -A -t -v ON_ERROR_STOP=1 -d "$db" -U "$role" \
@@ -103,7 +103,7 @@ apply_migrations() {
     } | PGPASSWORD="$(cat "${password_file}")" \
       psql -X -v ON_ERROR_STOP=1 -d "$db" -U "$role" -f - >/dev/null
     log "  ${service}/${version}: applied (migrate:up only)"
-  done
+  done < <(find "$dir" -maxdepth 1 -name '*.sql' -type f | sort)
 }
 
 apply_migrations auth cms_auth cms_auth_migrator
