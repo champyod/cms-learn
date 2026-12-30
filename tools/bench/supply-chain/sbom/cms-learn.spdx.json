@@ -569,6 +569,38 @@
       "comment": "source: deploy/backup/Dockerfile (digest-pinned)"
     },
     {
+      "SPDXID": "SPDXRef-rust-1.85.1-43337213",
+      "name": "rust",
+      "versionInfo": "1.85.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT OR Apache-2.0",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "4333721398de61f53ccbe53b0b855bcc4bb49e55828e8f652d7a8ac33dd0c118"
+        }
+      ],
+      "comment": "source: cli/Dockerfile (digest-pinned)"
+    },
+    {
+      "SPDXID": "SPDXRef-rust-1.85.1-alpine-43337213",
+      "name": "rust",
+      "versionInfo": "1.85.1-alpine",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT OR Apache-2.0",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "4333721398de61f53ccbe53b0b855bcc4bb49e55828e8f652d7a8ac33dd0c118"
+        }
+      ],
+      "comment": "source: cli/Dockerfile (digest-pinned)"
+    },
+    {
       "SPDXID": "SPDXRef-rustc-1.85.1-dfsg1-1-deb13u1",
       "name": "rustc",
       "versionInfo": "1.85.1+dfsg1-1+deb13u1",
@@ -1065,6 +1097,16 @@
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-restic-restic-0.18.0-4cf4a61e"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-rust-1.85.1-43337213"
+    },
+    {
+      "spdxElementId": "SPDXRef-cms-learn",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-rust-1.85.1-alpine-43337213"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",

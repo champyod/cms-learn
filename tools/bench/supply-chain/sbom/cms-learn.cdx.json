@@ -1223,6 +1223,70 @@
     },
     {
       "type": "application",
+      "bom-ref": "pkg:generic/rust@1.85.1#4333721398de61f53ccbe53b0b855bcc4bb49e55828e8f652d7a8ac33dd0c118",
+      "name": "rust",
+      "version": "1.85.1",
+      "purl": "pkg:generic/rust@1.85.1",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4333721398de61f53ccbe53b0b855bcc4bb49e55828e8f652d7a8ac33dd0c118"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "cli/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "operator TUI static binary build stage"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/rust@1.85.1-alpine#4333721398de61f53ccbe53b0b855bcc4bb49e55828e8f652d7a8ac33dd0c118",
+      "name": "rust",
+      "version": "1.85.1-alpine",
+      "purl": "pkg:docker/rust@1.85.1-alpine",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4333721398de61f53ccbe53b0b855bcc4bb49e55828e8f652d7a8ac33dd0c118"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "cli/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "Dockerfile base image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
       "bom-ref": "pkg:generic/rustc@1.85.1+dfsg1-1+deb13u1#1.85.1+dfsg1-1+deb13u1",
       "name": "rustc",
       "version": "1.85.1+dfsg1-1+deb13u1",

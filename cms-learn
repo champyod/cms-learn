@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# cms-learn operator CLI: native Bash host/Docker glue with a Rust interactive menu.
+set -euo pipefail
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export CMS_LEARN_REPO_ROOT="${CMS_LEARN_ROOT:-$script_dir}"
+export CMS_LEARN_ROOT="$CMS_LEARN_REPO_ROOT"
+
+source "$CMS_LEARN_REPO_ROOT/scripts/cms-learn/common.sh"
+source "$CMS_LEARN_REPO_ROOT/scripts/cms-learn/networking.sh"
+source "$CMS_LEARN_REPO_ROOT/scripts/cms-learn/backup.sh"
+source "$CMS_LEARN_REPO_ROOT/scripts/cms-learn/exposure.sh"
+source "$CMS_LEARN_REPO_ROOT/scripts/cms-learn/user.sh"
+source "$CMS_LEARN_REPO_ROOT/scripts/cms-learn/setup.sh"
+source "$CMS_LEARN_REPO_ROOT/scripts/cms-learn/commands.sh"
+
+command="${1:-}"
+if [ "$#" -gt 0 ]; then shift; fi
+case "$command" in
+  "") run_default ;;
+  setup) cmd_setup "$@" ;;
+  start) cmd_start "$@" ;;
+  stop) cmd_stop "$@" ;;
+  restart) cmd_restart "$@" ;;
+  status) cmd_status "$@" ;;
+  exposure) cmd_exposure "$@" ;;
+  user) cmd_user "$@" ;;
+  backup) cmd_backup "$@" ;;
+  upgrade) cmd_upgrade "$@" ;;
+  doctor) cmd_doctor "$@" ;;
+  logs) cmd_logs "$@" ;;
+  help|-h|--help) usage ;;
+  --version) printf 'cms-learn operator CLI\n' ;;
+  *) die "unknown command: $command (run ./cms-learn --help)" ;;
+esac

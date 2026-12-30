@@ -46,6 +46,7 @@ STEPS=(
   "check:e2e|e2e contract||bun run check:e2e"
   "check:security-matrix|security matrix static||bun run check:security-matrix"
   "check:bench|bench static||bun run check:bench"
+  "check:cms-learn|cms-learn operator CLI||bun run check:cms-learn"
 )
 
 bash "$repo/tools/gate-stages.sh" gate:fast "${STEPS[@]}"

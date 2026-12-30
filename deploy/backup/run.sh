@@ -139,6 +139,15 @@ seconds_until_next_run() {
 }
 
 log "backup sidecar up - daily ${RUN_AT}Z, WAL mirror ${WAL_MIRROR_INTERVAL_SECONDS}s, Garage restic ${GARAGE_RESTIC_INTERVAL_SECONDS}s"
+if [ "${BACKUP_DEFERRED:-0}" = "1" ]; then
+  log "backup is deferred: offsite S3 and PGP key are not configured yet"
+  if [ "${BACKUP_ONCE:-0}" = "1" ]; then
+    exit 0
+  fi
+  while true; do
+    sleep 3600
+  done
+fi
 if [ "${BACKUP_ONCE:-0}" = "1" ]; then
   if take_backup 1; then
     exit 0

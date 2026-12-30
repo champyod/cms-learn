@@ -17,6 +17,7 @@
     "restic/restic": "BSD-2-Clause",
     "postgres": "PostgreSQL",
     "gcc": "GPL-3.0-or-later WITH GCC-exception-3.1",
+    "rust": "MIT OR Apache-2.0",
     "signoz/signoz": "MIT",
     "caddy": "Apache-2.0",
     "debian": "LicenseRef-Debian-DFSG",
@@ -46,6 +47,18 @@
       "source": "deploy/runner/Dockerfile",
       "evidence": "CLANG_TIDY_PACKAGE=1:23.1.9~++20261228023718+f0b172f3201d-1~exp1~20261228023834.110",
       "used_for": "static analysis in check:cpp",
+      "status": "pinned-in-tree"
+    },
+    {
+      "name": "rust",
+      "kind": "toolchain",
+      "version": "1.85.1",
+      "license": "MIT OR Apache-2.0",
+      "pin": "sha256:4333721398de61f53ccbe53b0b855bcc4bb49e55828e8f652d7a8ac33dd0c118",
+      "pin_kind": "digest",
+      "source": "cli/Dockerfile",
+      "evidence": "rust:1.85.1-alpine@sha256:4333721398de61f53ccbe53b0b855bcc4bb49e55828e8f652d7a8ac33dd0c118",
+      "used_for": "operator TUI static binary build stage",
       "status": "pinned-in-tree"
     },
     {
