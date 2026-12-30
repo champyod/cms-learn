@@ -159,7 +159,7 @@ jobs:
             printf "%s\n%s\n" "#!/bin/sh" "exit 101" > /usr/sbin/policy-rc.d
             chmod 0755 /usr/sbin/policy-rc.d
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq '"${BUILD_TOOLS}"'
-            clang_tidy_package="1:23.1.9~++20261222104032+e3402e4cd501-1~exp1~20261222104045.109"
+            clang_tidy_package="1:23.1.9~++20261228023718+f0b172f3201d-1~exp1~20261228023834.110"
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq wget gnupg ca-certificates
             wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm.gpg
             echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/trixie/ llvm-toolchain-trixie-23 main" > /etc/apt/sources.list.d/llvm.list

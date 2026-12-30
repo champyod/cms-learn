@@ -41,10 +41,10 @@
       "kind": "toolchain",
       "version": "23.1.9",
       "license": "Apache-2.0 WITH LLVM-exception",
-      "pin": "version:1:23.1.9~++20261222104032+e3402e4cd501-1~exp1~20261222104045.109",
+      "pin": "version:1:23.1.9~++20261228023718+f0b172f3201d-1~exp1~20261228023834.110",
       "pin_kind": "version",
       "source": "deploy/runner/Dockerfile",
-      "evidence": "CLANG_TIDY_PACKAGE=1:23.1.9~++20261222104032+e3402e4cd501-1~exp1~20261222104045.109",
+      "evidence": "CLANG_TIDY_PACKAGE=1:23.1.9~++20261228023718+f0b172f3201d-1~exp1~20261228023834.110",
       "used_for": "static analysis in check:cpp",
       "status": "pinned-in-tree"
     },

@@ -111,3 +111,13 @@ identical to 23.1.8's). The Dockerfile, `deploy/runner/README.md`, `docs/depende
 `docs/infra/runner-gate.md`, `tools/bench/supply-chain/pins.json` and the CI `cpp-full` gate container now
 record that exact 23.1.9 package; the image must be rebuilt and its printed version checked before a gate
 result from it is evidence.
+
+## 11. Amendment, 2026-12-30 — the apt snapshot rotated again; the pin follows it
+
+The pinned package `1:23.1.9~++20261222104032+e3402e4cd501-1~exp1~20261222104045.109` is no longer served by
+`apt.llvm.org`'s trixie-23 suite (the suite now carries
+`1:23.1.9~++20261228023718+f0b172f3201d-1~exp1~20261228023834.110`). The rule in §2 is unchanged: the
+analyser stays one recorded version. The Dockerfile, `deploy/runner/README.md`, `docs/dependencies.md`,
+`docs/infra/runner-gate.md`, `tools/bench/supply-chain/pins.json` and both CI `cpp-full` gate containers now
+record that exact 23.1.9 package; the image must be rebuilt and its printed version checked before a gate
+result from it is evidence.

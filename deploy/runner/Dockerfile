@@ -7,8 +7,8 @@
 FROM gcc@sha256:07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb
 
 # The clang-tidy version 0043 §6 records, as the exact package LLVM published, so an apt upgrade cannot move it either.
-# The 23.1.8 snapshot rotated out of apt.llvm.org; 23.1.9 is the current snapshot with the identical check set.
-ARG CLANG_TIDY_PACKAGE=1:23.1.9~++20261222104032+e3402e4cd501-1~exp1~20261222104045.109
+# The apt.llvm.org snapshot rotates; 23.1.9 is the recorded version at its current package build.
+ARG CLANG_TIDY_PACKAGE=1:23.1.9~++20261228023718+f0b172f3201d-1~exp1~20261228023834.110
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends wget gnupg ca-certificates \
