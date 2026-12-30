@@ -35,6 +35,14 @@ else
   printf 'scaffold gate REFUSED: the test library is not installed — core/include/cms/testing/live_database.hpp includes <catch2/catch_test_macros.hpp> and no prefix in CMAKE_PREFIX_PATH, /usr/local or /usr has catch2; install the pinned source dependencies with: bash tools/bench/supply-chain/install-source-deps.sh [prefix] (or point CMAKE_PREFIX_PATH at the prefix)\n' >&2
   exit 2
 fi
+if command -v pkg-config >/dev/null 2>&1; then
+  while IFS= read -r flag; do
+    [ -n "$flag" ] && extra_includes+=("$flag")
+  done < <(pkg-config --cflags-only-I libpq jsoncpp 2>/dev/null | tr ' ' '\n' || true)
+fi
+for system_include in /usr/include/postgresql /usr/include/jsoncpp; do
+  [ -d "$system_include" ] && extra_includes+=(-I"$system_include")
+done
 
 fail() { printf 'scaffold gate FAILED: %s\n' "$*" >&2; exit 1; }
 note() { printf '  %s\n' "$*"; }

@@ -41,6 +41,14 @@ compile_rule() {
   for include_dir in "${prefixes[@]}"; do
     [ -d "$include_dir/include" ] && include_args+=("-I$include_dir/include")
   done
+  if command -v pkg-config >/dev/null 2>&1; then
+    while IFS= read -r flag; do
+      [ -n "$flag" ] && include_args+=("$flag")
+    done < <(pkg-config --cflags-only-I libpq jsoncpp 2>/dev/null | tr ' ' '\n' || true)
+  fi
+  for include_dir in /usr/include/postgresql /usr/include/jsoncpp; do
+    [ -d "$include_dir" ] && include_args+=("-I$include_dir")
+  done
   output="$("$cxx" -std=c++26 -O1 -Wall -Wextra -Werror \
     -I"$repo/core/include" -I"$repo/db/include" -I"$repo/generator/include" -I"$repo/generator/src" \
     "${include_args[@]}" "$work/main.cpp" "$repo/generator/src/statement_leak.cpp" -o "$work/leak" 2>&1)" && status=0 || status=$?
