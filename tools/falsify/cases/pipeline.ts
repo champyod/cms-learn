@@ -1,7 +1,7 @@
 import type { Gate } from "../contract.ts";
 
 /// The generation pipeline's gate: no vendor of ours, a worker that refuses without configuration, and a role
-/// that cannot publish or verify. Every case here breaks one of those and expects the gate to say so.
+/// whose evidence rows are append-only. Every case here breaks one of those and expects the gate to say so.
 export const PIPELINE_GATE: Gate = {
   id: "pipeline",
   needs: ["build/safety/generator/cms_generate"],
@@ -9,14 +9,13 @@ export const PIPELINE_GATE: Gate = {
     "tools/check-pipeline.sh",
     "tools/falsify/cases/pipeline_claim.sh",
     "generator/src/claim.cpp",
-    "tools/apply-plan.sh",
-    "tools/pinned-pgschema.sh",
     "tools/postgres-cluster.sh",
-    "tools/compare-plan.ts",
-    "tools/render-plan.sh",
-    "docs/dependencies.md",
     "deploy",
-    "db/schema",
+    "services/generator/migrations",
+    "services/gateway/src",
+    "services/gateway/include",
+    "services/bank/src",
+    "services/bank/include",
     "generator/src/config.cpp",
   ],
   command: {
@@ -43,20 +42,19 @@ export const PIPELINE_GATE: Gate = {
       expect: { status: "non-zero", message: "a vendor of ours appears in the tree" },
     },
     {
-      // The role gains the grant it must never hold. The plan is forged and its digests rewritten, so the apply
-      // accepts it and the refusal the gate asserts is the only thing left to catch the change.
-      name: "generator-role-can-update-tasks",
+      // The role gains the grant it must never hold: the evidence rows are append-only.
+      name: "generator-role-can-update-artefacts",
       plant: [
         {
-          kind: "run",
-          script:
-            "printf '\\nGRANT UPDATE ON tasks TO cmslearn_generator;\\n' >> db/schema/grants.sql && " +
-            "bash tools/render-plan.sh",
-          // pgschema renders every grant with ON TABLE, so the witness looks for what the plan really holds.
-          verify: "grep -q 'GRANT UPDATE ON TABLE tasks TO cmslearn_generator' deploy/plan/0001_init.sql",
+          kind: "patch",
+          path: "services/generator/migrations/0001_init.sql",
+          find: "GRANT SELECT, INSERT ON generation_artefacts TO cms_generator_app;",
+          replace:
+            "GRANT SELECT, INSERT ON generation_artefacts TO cms_generator_app;\n" +
+            "GRANT UPDATE ON generation_artefacts TO cms_generator_app;",
         },
       ],
-      expect: { status: "non-zero", message: "the generator role wrote tasks.status" },
+      expect: { status: "non-zero", message: "the migration grants the generator role UPDATE on generation_artefacts" },
     },
     {
       // The queue claim, proven the way the product runs it: the statement is read out of the source and run, so a
@@ -90,8 +88,18 @@ export const PIPELINE_GATE: Gate = {
         {
           kind: "patch",
           path: "generator/src/claim.cpp",
-          find: "FOR UPDATE SKIP LOCKED",
-          replace: "FOR UPDATE",
+          find:
+            "            WHERE state = 'queued'\n" +
+            "               OR (state = 'running' AND lease_expires_at < now())\n" +
+            "            ORDER BY created_at, id\n" +
+            "            LIMIT 1\n" +
+            "            FOR UPDATE SKIP LOCKED)\n",
+          replace:
+            "            WHERE state = 'queued'\n" +
+            "               OR (state = 'running' AND lease_expires_at < now())\n" +
+            "            ORDER BY created_at, id\n" +
+            "            LIMIT 1\n" +
+            "            FOR UPDATE)\n",
         },
       ],
       command: { command: "bash", args: ["tools/falsify/cases/pipeline_claim.sh"] },

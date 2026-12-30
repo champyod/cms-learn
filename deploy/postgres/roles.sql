@@ -17,8 +17,8 @@
 
 \set ON_ERROR_STOP on
 
--- Frozen single-database plan template roles (NOLOGIN): db/schema and deploy/plan grant to these
--- names, so a scratch plan template applies against a fresh cluster. All six cannot connect and hold no
+-- Frozen single-database plan template roles (NOLOGIN): deploy/plan grants to these names, so a scratch
+-- plan template applies against a fresh cluster. All six cannot connect and hold no
 -- login credential; the per-service cms_*_app roles below are the runtime identities.
 CREATE ROLE cmslearn_app NOLOGIN;
 CREATE ROLE cmslearn_judge NOLOGIN;

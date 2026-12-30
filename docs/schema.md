@@ -1,34 +1,21 @@
 # Schema
 
-`db/schema/` is the only DDL in the repository, linked by `main.sql` and rendered by pgschema.
-`deploy/roles.sql` runs before every apply, because a grant naming a role that does not exist fails
-the whole migration.
+`deploy/plan/0001_init.sql` is the reviewed deployment schema plan; the eight services own the
+runtime schema under `services/*/migrations/`, checked by `tools/schema-sync/sync.ts --check` and
+`tools/schema-sync/lint-sql.ts`. `deploy/postgres/roles.sql` runs before every apply, because a
+grant naming a role that does not exist fails the whole migration.
 
 ## From source to database
 
-One file is edited, three are committed, and nothing is applied by hand:
+The service migrations and the deployment plan are separate inputs, and nothing is applied by hand:
 
 | Step | Command | Produces |
 |---|---|---|
-| edit | — | `db/schema/*.sql` |
-| render | `pgschema plan … --output-sql --output-json` | `deploy/plan/0001_init.sql`, `.json` |
-| seal | `sha256sum … > deploy/plan/CHECKSUMS` | the digests of those two files |
-| apply | `tools/apply-plan.sh` | the schema, in the target database |
-
-Rendering needs a target database to diff against and a second database for the plan scratch space.
-The embedded plan server hangs on this host — it leaves an empty `/tmp/embedded_postgres_log*` and no
-process — so both are passed explicitly:
-
-```bash
-pgschema plan --host "$PGHOST" --port "$PGPORT" --db cmslearn --user postgres \
-  --plan-host "$PGHOST" --plan-port "$PGPORT" --plan-db cmslearn_plan --plan-user postgres \
-  --file db/schema/main.sql \
-  --output-sql deploy/plan/0001_init.sql --output-json deploy/plan/0001_init.json
-```
-
-A render is deterministic: two renders of the same source produced byte-identical SQL, and identical
-JSON except `created_at`. The plan is therefore compared field by field with that field ignored, which
-is what `tools/compare-plan.ts` does.
+| edit | — | `services/*/migrations/*.sql` |
+| check | `bun run tools/schema-sync/sync.ts --check` | the service schema declaration matches the migrations |
+| lint | `bun run tools/schema-sync/lint-sql.ts` | SQL lint over the migrations |
+| seal | `sha256sum … > deploy/plan/CHECKSUMS` | the digests of the plan files |
+| apply | `tools/apply-plan.sh` | the reviewed deployment plan, in the target database |
 
 ### Why applying goes through a wrapper
 
@@ -46,17 +33,15 @@ silently.
 connecting if they disagree. Every apply path calls it — the schema container, `make upgrade`, and a
 manual run — so the reviewed file is the only file that can reach a cluster.
 
-`check:schema` proves both halves hold: the committed pair still equals a fresh render of
-`db/schema/main.sql`, and applying it leaves nothing to change (`No changes detected.`).
-`check:schema:falsify` breaks the plan, the digests, and the source in seven ways and requires the
-specific refusal each time, because a harness that crashes also exits non-zero.
+`check:db` proves the generated header (`db/include/cms/db/tables.hpp`) still matches the plan applied
+through the wrapper; `check:live` creates its template database the same way.
 
 ## The server the plan needs
 
 The plan requires **PostgreSQL 15 or newer**. One constraint needs it: `generation_artefacts_call_unique`
-is `UNIQUE NULLS NOT DISTINCT (job_id, step, kind, locale, call_index)` — `db/schema/generation.sql:174`,
-rendered to `deploy/plan/0001_init.sql:583` — and `NULLS NOT DISTINCT` is the PostgreSQL 15 spelling of
-"these two NULLs are the same value".
+is `UNIQUE NULLS NOT DISTINCT (job_id, step, kind, locale, call_index)` — in the generator migration
+`services/generator/migrations/0001_init.sql`, rendered to `deploy/plan/0001_init.sql:583` — and
+`NULLS NOT DISTINCT` is the PostgreSQL 15 spelling of "these two NULLs are the same value".
 
 What the deployment runs is much newer: `deploy/postgres/Dockerfile` pins `postgres:18.6` by digest for
 the built database image, and `docs/dependencies.md` records 18.6. So the minimum and the pin agree,
@@ -70,12 +55,9 @@ PostgreSQL 14.24 stops at the constraint that carries `NULLS NOT DISTINCT`:
 ERROR: syntax error at or near "NULLS" (SQLSTATE 42601) at deploy/plan/0001_init.sql:583
 ```
 
-Nothing refuses a server older than 15: no check exists yet, and the reason is that none of the three
-places that touch a database reads its version. `tools/apply-plan.sh` verifies the plan's digests before
-connecting, `check:schema` applies the plan to whatever cluster it is pointed at, and the schema container
-applies the same plan the same way — a version refusal would be a new check, not a stronger reading of
-these. The first thing that fails on an old server is the DDL above, so this paragraph is where the
-requirement is written.
+Nothing refuses a server older than 15: `tools/apply-plan.sh` verifies the plan's digests before
+connecting, `check:db` applies the plan to whatever cluster it is pointed at, and the schema container
+applies the same plan the same way. The first thing that fails on an old server is the DDL above.
 
 ## Tables
 
@@ -161,7 +143,7 @@ Note the names: an account is a `learner_accounts`, `admin_accounts` or `system_
 8. **History outlives the row.** `settings_audit` carries no foreign key to `settings`, and
    `audit_events` none to anything it describes, so deleting a setting or an account leaves the record
    of what happened intact.
-9. **A closed account is a tombstone, not a deletion.** `close_account` (`services/api/src/admin_actions.cpp`) is an
+9. **A closed account is a tombstone, not a deletion.** `close_account` (`services/auth/src/accounts.cpp`) is an
    `UPDATE`: the handle becomes `closed-<id>` and the identifying columns are cleared. The row stays because
    `audit_events`, `settings`, `settings_plans`, `models` and `elevations` reference a learner actor without
    `ON DELETE`, so a delete can fail on the record of what the account did; the children that would cascade —

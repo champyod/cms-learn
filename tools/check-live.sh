@@ -2,9 +2,9 @@
 # The live-database harness: every `[live]` case and every database-backed service suite runs against a
 # scratch cluster or the gate fails.
 #
-# Two kinds of binary are covered. Catch2 binaries (the generator suites and the legacy db, api, bank and
-# judge suites) own the `[live]` tag: the harness enumerates the tag from the built binaries and runs
-# exactly those cases through ctest. Each Catch2 binary gets a fresh database: the general binaries a copy
+# Two kinds of binary are covered. Catch2 binaries (the generator, core, db and service suites) own the
+# `[live]` tag: the harness enumerates the tag from the built binaries and runs exactly those cases
+# through ctest. Each Catch2 binary gets a fresh database: the general binaries a copy
 # of the planned template, and the generator binaries a copy of the generator service database built from
 # every generator migration (the frozen plan predates the generator service's own constraints, so the
 # generator live cases run against cms_generator's schema, not the plan's). A Catch2 binary whose cases

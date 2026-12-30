@@ -34,13 +34,6 @@ jobs:
       - name: install
         run: bun install --frozen-lockfile
 
-      - name: postgres server
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql
-
-      - uses: ./.github/actions/pgschema
-
       - name: content, registry, and reference falsifiability
         run: |
           bun run validate:falsify
@@ -49,17 +42,10 @@ jobs:
 
       - name: matrix gate falsifiability
         run: |
-          bun run check:schema:falsify
           bun run check:pm:falsify
           bun run check:cli:falsify
-          bun run falsify:settings
           bun run check:gate-reach:falsify
           bun run falsify:runner-selfcheck
-
-      - name: sandbox isolation and falsifiability
-        run: |
-          bun run check:isolation
-          bun run check:isolation:falsify
 
       - name: security scan and falsifiability
         run: |
@@ -325,14 +311,6 @@ jobs:
       - name: published stylesheet
         run: ${GATE_EXEC} 'cd /src && bun install --frozen-lockfile && bun run build:css'
 
-      - name: the e2e cases by name, with their own output
-        if: failure()
-        run: |
-          for name in api_object_readers_e2e api_task_form_e2e api_task_list_route_e2e; do
-            echo "----- ${name}"
-            ${GATE_EXEC} "cd /src/build/safety && ctest -R ${name} --output-on-failure" || true
-          done
-
       - name: full tier — build, run and analyse
         run: ${GATE_EXEC} 'cd /src && bun run check:cpp'
 
@@ -342,17 +320,11 @@ jobs:
       - name: full tier — generation barrier gate
         run: ${GATE_EXEC} 'cd /src && bun run check:pipeline && bun run check:pipeline:falsify'
 
-      - name: full tier — database, content and query gates
-        run: ${GATE_EXEC} 'cd /src && bun run check:db && bun run check:content:db && bun run check:unseen && bun run check:visibility && bun run check:visibility:falsify'
-
-      - name: full tier — verifier and render gates
-        run: ${GATE_EXEC} 'cd /src && bun run check:verify && bun run check:render && bun run check:island && bun run falsify:island'
+      - name: full tier — database and island gates
+        run: ${GATE_EXEC} 'cd /src && bun run check:db && bun run check:island && bun run falsify:island'
 
       - name: full tier — live database cases
         run: ${GATE_EXEC} 'cd /src && bun run check:live'
-
-      - name: full tier — generation and publish gates
-        run: ${GATE_EXEC} 'cd /src && bun run check:generator && bun run check:publish'
 
       - name: full tier — workspace scaffold gate
         run: ${GATE_EXEC} 'cd /src && bun run check:scaffold'
@@ -360,19 +332,10 @@ jobs:
       - name: full tier — leak gates
         run: ${GATE_EXEC} 'cd /src && bun run check:brief-leak && bun run check:algo-leak'
 
-      - name: full tier — claim gate
-        run: ${GATE_EXEC} 'cd /src && bun run check:claim'
-
-      - name: full tier — object store gate
-        run: ${GATE_EXEC} 'cd /src && bun run check:objects'
-
       - name: full tier — falsifications
         run: |
-          ${GATE_EXEC} 'cd /src && bun run check:db:falsify && bun run falsify:content-db && bun run falsify:unseen'
-          ${GATE_EXEC} 'cd /src && bun run falsify:generator && bun run falsify:publish && bun run falsify:render'
-          ${GATE_EXEC} 'cd /src && bun run falsify:claim && bun run check:live:falsify'
+          ${GATE_EXEC} 'cd /src && bun run check:db:falsify && bun run check:live:falsify'
           ${GATE_EXEC} 'cd /src && bun run check:brief-leak:falsify && bun run check:algo-leak:falsify'
-          ${GATE_EXEC} 'cd /src && bun run check:objects:falsify'
 
       - name: runner disk — after the job
         if: always()

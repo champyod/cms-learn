@@ -45,12 +45,14 @@ psql -X -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$roles_scrip
   || fail "deploy/postgres/roles.sql failed"
 rm -f "$roles_script"
 createdb -h "$work" -p "$port" -U postgres claim_proof >/dev/null 2>&1
-PGHOST="$work" PGPORT="$port" PGDATABASE=claim_proof PGUSER=postgres \
-  bash "$root/tools/apply-plan.sh" >/dev/null 2>&1 || fail "the schema did not apply"
+for migration in "$root"/services/generator/migrations/*.sql; do
+  awk '/^-- migrate:up/{flag=1;next}/^-- migrate:down/{flag=0}flag' "$migration" >"$work/up.sql"
+  psql -X -h "$work" -p "$port" -U postgres -d claim_proof -q -v ON_ERROR_STOP=1 -f "$work/up.sql" \
+    >/dev/null 2>&1 || fail "generator migration $(basename "$migration") did not apply"
+done
 
 sql() { psql -X -h "$work" -p "$port" -U postgres -d claim_proof -tAq -c "$1"; }
 
-sql "INSERT INTO tasks (id, version, status, title_en, title_th, difficulty, time_limit_ms, memory_used_limit_mb, memory_reserved_limit_mb, checker, origin, verification, solution, content_hash) VALUES ('claim-probe', 1, 'draft', 'Claim probe', 'ทดสอบ', 900, 1000, 256, 512, 'token', 'original', 'pending', '', '')" >/dev/null
 sql "INSERT INTO generation_jobs (task_id, task_version) VALUES ('claim-probe', 1)" >/dev/null
 
 # The statement with its two parameters bound the way the driver binds them.

@@ -7,12 +7,8 @@ const red = (message: string): FalsifyCase["expect"] => ({ status: "non-zero", m
 export const SUPPLY_CHAIN_GATE: Gate = {
   id: "supply-chain",
   stage: [
-    "db/schema/Dockerfile",
-    "services/api/Dockerfile",
     "deploy",
     "docs/dependencies.md",
-    "services/judge/legacy/Dockerfile",
-    "services/judge/legacy/isolation/Dockerfile",
     "tools",
   ],
   command: { command: "bash", args: ["tools/bench/supply-chain/check-supply-chain.sh"] },
@@ -114,7 +110,7 @@ export const SUPPLY_CHAIN_GATE: Gate = {
     },
     {
       name: "dockerfile-base-image-unlicensed",
-      plant: [{ kind: "patch", path: "services/api/Dockerfile", find: "FROM debian:trixie-slim AS runtime", replace: "FROM alpine:3.21 AS runtime" }],
+      plant: [{ kind: "patch", path: "deploy/services/Dockerfile", find: "FROM debian:trixie-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4 AS runtime-slim", replace: "FROM alpine:3.21 AS runtime-slim" }],
       expect: red("no licence for image alpine"),
     },
     {

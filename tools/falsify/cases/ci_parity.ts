@@ -44,8 +44,8 @@ export const CI_PARITY_GATE: Gate = {
         {
           kind: "patch",
           path: ".github/workflows/ci.yml",
-          find: "          bun run check:catalogue\n",
-          replace: "          bun run check:categories\n",
+          find: "        run: bun run check:catalogue\n",
+          replace: "        run: bun run check:categories\n",
         },
       ],
       expect: { status: "non-zero", message: "check:categories" },

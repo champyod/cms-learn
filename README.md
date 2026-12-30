@@ -31,7 +31,7 @@ A competitive-programming learning platform: one shared task bank, two student-c
 | Backend services | **built** — C++26 libraries and executable CMake targets for all eight services: gateway, auth, control, bank, classroom, submission, judge, and generator | `services/`, `core/`, `db/`, `generator/` |
 | `cmsctl` | **C++26** — CMake target; the Rust `Cargo.toml` tooling is retired (ADR 0075) | `cmsctl/` |
 | Deployment contract | **gated** — single-server compose, digest pins, per-service step-ca 24h mTLS, Caddy bouncer + separate AppSec, Garage v2, Valkey, NATS JetStream, PostgreSQL 18, per-profile OTel routing, WAL-G time-based PITR + restic data/meta backups + real PITR drill | `deploy/`, `tools/check-deploy.sh` |
-| Schema | **source and plan** — `db/schema/` is the DDL and `deploy/plan/` its rendered plan; per-service `dbmate` migrations live under `services/*/migrations/` | `db/schema/`, `services/*/migrations/` |
+| Schema | **per-service migrations and reviewed plan** — every service owns `dbmate` migrations under `services/*/migrations/`; `deploy/plan/` is the reviewed deployment plan | `services/*/migrations/`, `deploy/plan/` |
 
 The data layer, the design foundation, the backend service libraries, and the deployment contract
 are real and gated. Service image buildability is tracked in `deploy/services/targets.json`: all
@@ -69,8 +69,8 @@ retired (ADR 0075); the full language comparison is in `docs/decisions/0004`.
 
 ```
 core/       the shared C++ library: capabilities, settings, schema access, errors
-db/         sqlpp23/libpq access, migrations helpers, and the schema source (db/schema/)
-services/   the eight C++26 services plus services/api and the legacy bank/judge targets under services/*/legacy
+db/         sqlpp23/libpq access and migration helpers
+services/   the eight C++26 services
 generator/  the preserved 7-step task generation pipeline
 references/ testlib checkers and reference solutions, built and run by check:cpp
 cmake/      compiler options and sanitizer configuration, declared once
@@ -109,7 +109,6 @@ bun run check:deploy        # compose topology, digest pins, profiles guard, WAF
 bun run check:security      # secrets, fixable CVEs, deployment hardening
 bun run check:cpp           # every C++ unit in the preset under ASan + UBSan, warnings fatal, runnable ones executed
 bun run check:live          # the [live] Catch2 cases and the 12 Wave 7 service suites run against a scratch PostgreSQL cluster
-bun run check:visibility    # the serving query hides a task visible to nobody and serves a granted one
 bun run check:scaffold      # the C++ workspace and the pinned dependency set
 ```
 
@@ -132,7 +131,6 @@ with `logo-16`, `logo-mono` and `logo-tile` beside it for the favicon, single-co
 | `bun run check:cpp` | every unit in the unified `safety` preset compiles under ASan + UBSan with `-Werror` and `_GLIBCXX_ASSERTIONS`, and every runnable one is executed; `release` and `tidy` are the other presets |
 | `bun run check:cpp:falsify` | a use-after-free, a signed overflow, an out-of-bounds read and a warning each fail with the right reason; a clean file stays green |
 | `bun run check:live` | the `[live]` Catch2 cases (generator suites on `cms_generator`'s migrated schema) and the 12 Wave 7 service suites (auth, control, bank, classroom, submission, gRPC transport) run against a scratch cluster with the roles template applied; a skipped or empty selection fails |
-| `bun run check:visibility` | the real serving query hides a task with no visibility row and serves a task granted to the viewer; a session uuid binds to its serial id |
 | `bun run check:scaffold` | the C++ workspace configures against the source-pinned dependencies and every header compiles standalone |
 
 A green run prints what it scanned, so an empty bank cannot pass as coverage. Every falsification

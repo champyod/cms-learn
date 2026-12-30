@@ -247,7 +247,7 @@
         },
         {
           "name": "cms-learn:used-for",
-          "value": "C++ test framework for core, db, api, legacy bank, legacy judge and generator tests"
+          "value": "C++ test framework for core, db, generator and service tests"
         },
         {
           "name": "cms-learn:digest-pinned",
@@ -431,32 +431,6 @@
     },
     {
       "type": "container",
-      "bom-ref": "pkg:docker/debian@trixie-slim#trixie-slim",
-      "name": "debian",
-      "version": "trixie-slim",
-      "purl": "pkg:docker/debian@trixie-slim",
-      "licenses": [
-        {
-          "expression": "LicenseRef-Debian-DFSG"
-        }
-      ],
-      "properties": [
-        {
-          "name": "cms-learn:source",
-          "value": "services/api/Dockerfile"
-        },
-        {
-          "name": "cms-learn:used-for",
-          "value": "Dockerfile base image"
-        },
-        {
-          "name": "cms-learn:digest-pinned",
-          "value": "false"
-        }
-      ]
-    },
-    {
-      "type": "container",
       "bom-ref": "pkg:docker/debian@trixie-slim#f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4",
       "name": "debian",
       "version": "trixie-slim",
@@ -475,7 +449,7 @@
       "properties": [
         {
           "name": "cms-learn:source",
-          "value": "db/schema/Dockerfile"
+          "value": "deploy/llm-egress-proxy/Dockerfile"
         },
         {
           "name": "cms-learn:used-for",
@@ -617,32 +591,6 @@
     },
     {
       "type": "container",
-      "bom-ref": "pkg:docker/gcc@16.2.0-trixie#16.2.0-trixie",
-      "name": "gcc",
-      "version": "16.2.0-trixie",
-      "purl": "pkg:docker/gcc@16.2.0-trixie",
-      "licenses": [
-        {
-          "expression": "GPL-3.0-or-later WITH GCC-exception-3.1"
-        }
-      ],
-      "properties": [
-        {
-          "name": "cms-learn:source",
-          "value": "services/api/Dockerfile"
-        },
-        {
-          "name": "cms-learn:used-for",
-          "value": "Dockerfile base image"
-        },
-        {
-          "name": "cms-learn:digest-pinned",
-          "value": "false"
-        }
-      ]
-    },
-    {
-      "type": "container",
       "bom-ref": "pkg:docker/gcc@16.2.0-trixie#07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb",
       "name": "gcc",
       "version": "16.2.0-trixie",
@@ -755,7 +703,7 @@
         },
         {
           "name": "cms-learn:used-for",
-          "value": "template rendering in the services/api library and its tests"
+          "value": "template engine linked by the C++ targets"
         },
         {
           "name": "cms-learn:digest-pinned",
@@ -1423,7 +1371,7 @@
         },
         {
           "name": "cms-learn:used-for",
-          "value": "JSON parsing in the api, legacy bank, generator and service images (source-built from the SHA-512 verified tarball)"
+          "value": "JSON parsing in the generator and service images (source-built from the SHA-512 verified tarball)"
         },
         {
           "name": "cms-learn:digest-pinned",

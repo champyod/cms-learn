@@ -118,6 +118,15 @@ function invokedShellScripts(root: string, scripts: Readonly<Record<string, stri
       scan(readFileSync(file, "utf8"));
     }
   }
+  const caseDir = join(root, "tools/falsify/cases");
+  if (existsSync(caseDir)) {
+    for (const entry of readdirSync(caseDir).filter((name) => name.endsWith(".ts"))) {
+      const text = readFileSync(join(caseDir, entry), "utf8");
+      for (const match of text.matchAll(/args:\s*\[([^\]]*)\]/g)) {
+        scan(match[1] ?? "");
+      }
+    }
+  }
   let grew = true;
   while (grew) {
     grew = false;

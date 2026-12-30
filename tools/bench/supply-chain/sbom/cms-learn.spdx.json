@@ -209,16 +209,6 @@
       "comment": "source: https://github.com/amacneil/dbmate/releases/download/v2.39.0/dbmate-linux-amd64"
     },
     {
-      "SPDXID": "SPDXRef-debian-trixie-slim",
-      "name": "debian",
-      "versionInfo": "trixie-slim",
-      "downloadLocation": "NOASSERTION",
-      "filesAnalyzed": false,
-      "licenseConcluded": "LicenseRef-Debian-DFSG",
-      "licenseDeclared": "LicenseRef-Debian-DFSG",
-      "comment": "source: services/api/Dockerfile (not digest-pinned)"
-    },
-    {
       "SPDXID": "SPDXRef-debian-trixie-slim-f6b08b09",
       "name": "debian",
       "versionInfo": "trixie-slim",
@@ -232,7 +222,7 @@
           "checksumValue": "f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4"
         }
       ],
-      "comment": "source: db/schema/Dockerfile (digest-pinned)"
+      "comment": "source: deploy/llm-egress-proxy/Dockerfile (digest-pinned)"
     },
     {
       "SPDXID": "SPDXRef-drogon-1.9.14-19108dc0",
@@ -297,16 +287,6 @@
         }
       ],
       "comment": "source: deploy/runner/Dockerfile (digest-pinned)"
-    },
-    {
-      "SPDXID": "SPDXRef-gcc-16.2.0-trixie",
-      "name": "gcc",
-      "versionInfo": "16.2.0-trixie",
-      "downloadLocation": "NOASSERTION",
-      "filesAnalyzed": false,
-      "licenseConcluded": "GPL-3.0-or-later WITH GCC-exception-3.1",
-      "licenseDeclared": "GPL-3.0-or-later WITH GCC-exception-3.1",
-      "comment": "source: services/api/Dockerfile (not digest-pinned)"
     },
     {
       "SPDXID": "SPDXRef-gcc-16.2.0-trixie-07280eb2",
@@ -954,11 +934,6 @@
     {
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
-      "relatedSpdxElement": "SPDXRef-debian-trixie-slim"
-    },
-    {
-      "spdxElementId": "SPDXRef-cms-learn",
-      "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-debian-trixie-slim-f6b08b09"
     },
     {
@@ -980,11 +955,6 @@
       "spdxElementId": "SPDXRef-cms-learn",
       "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-gcc-16.2.0-07280eb2"
-    },
-    {
-      "spdxElementId": "SPDXRef-cms-learn",
-      "relationshipType": "CONTAINS",
-      "relatedSpdxElement": "SPDXRef-gcc-16.2.0-trixie"
     },
     {
       "spdxElementId": "SPDXRef-cms-learn",

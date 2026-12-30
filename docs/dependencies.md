@@ -14,8 +14,8 @@ identically in both build paths.
 |---|---|---|---|
 | drogon | **1.9.14** (SHA-512-pinned tarball with `BUILD_ORM=ON`, `BUILD_POSTGRESQL=ON`, and the in-tree `vcpkg-ports/drogon/000{1,2,4}` patches) | MIT | HTTP server, routing, `orm::DbClient` Postgres pool, sessions |
 | trantor | **1.5.28** (SHA-512-pinned tarball) | BSD-2-Clause | event loop under Drogon for the gateway HTTP stack |
-| inja | **3.5.0** (SHA-512-pinned tarball, `INJA_USE_EMBEDDED_JSON=ON`) | MIT | template rendering in the `services/api` library and its tests |
-| simdjson | **5.1.0** (SHA-512-pinned tarball, exceptions off) | Apache-2.0 | JSON parsing in the api, legacy bank, generator and service images |
+| inja | **3.5.0** (SHA-512-pinned tarball, `INJA_USE_EMBEDDED_JSON=ON`) | MIT | template engine linked by the C++ targets |
+| simdjson | **5.1.0** (SHA-512-pinned tarball, exceptions off) | Apache-2.0 | JSON parsing in the generator and service images |
 | tree-sitter | **0.26.9** (SHA-512-pinned tarball) | MIT | incremental AST parsing for the classroom similarity engine |
 | tree-sitter-c | **0.24.1** (SHA-512-pinned tarball) | MIT | C grammar linked by the classroom similarity engine |
 | nsjail | **3.4** (commit `079d70dda4aa1edd9512cfd25ff1e47e316dc355`, built from the SHA-512-pinned tarball in `deploy/services/Dockerfile` into `/usr/sbin/nsjail` in the judge and generator images) | Apache-2.0 | judge compile, run, checker, and interactor sandbox |
@@ -91,8 +91,7 @@ export CMAKE_PREFIX_PATH="$HOME/.cms-learn/deps"   # or install into /usr/local
 bash tools/bench/supply-chain/install-source-deps.sh "$HOME/.cms-learn/deps"
 ```
 
-All targets are configured together: `core`, `db`, `services/*` (including `services/api` and the legacy
-bank/judge targets under `services/{bank,judge}/legacy`), `generator`, `cmsctl`, and `references`.
+All targets are configured together: `core`, `db`, `services/*`, `generator`, `cmsctl`, and `references`.
 `CMakeUserPresets.json` may hold a machine-specific `CMAKE_PREFIX_PATH` and is not committed.
 
 ### Preparing a development host
@@ -326,8 +325,7 @@ export CMSLEARN_PGSCHEMA=/<dir>/pgschema
 ```
 
 The refusal fires before `initdb`, before a render and before an apply: a version mismatch cannot leave a
-half-built plan behind. If the pin moves, change this table and re-render:
-`bash tools/render-plan.sh` (which resolves the same pin).
+half-built plan behind. If the pin moves, change this table and update the reviewed plan in `deploy/plan`.
 
 ## Rules
 

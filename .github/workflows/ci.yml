@@ -43,26 +43,14 @@ jobs:
       - name: reference solutions
         run: bash tools/check-references.sh
 
-      - name: postgres server
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql
-
-      - uses: ./.github/actions/pgschema
-
-      - name: schema gate
-        run: bun run check:schema
-
       - name: package manager gate
         run: bun run check:pm
 
       - name: control client gate
         run: bun run check:cli
 
-      - name: settings and catalogue gates
-        run: |
-          bun run check:settings
-          bun run check:catalogue
+      - name: catalogue gate
+        run: bun run check:catalogue
 
       - name: gate reachability
         run: bun run check:gate-reach
@@ -200,14 +188,6 @@ jobs:
 
       - name: published stylesheet
         run: ${GATE_EXEC} 'cd /src && bun install --frozen-lockfile && bun run build:css'
-
-      - name: the e2e cases by name, with their own output
-        if: failure()
-        run: |
-          for name in api_object_readers_e2e api_task_form_e2e api_task_list_route_e2e; do
-            echo "----- ${name}"
-            ${GATE_EXEC} "cd /src/build/safety && ctest -R ${name} --output-on-failure" || true
-          done
 
       - name: fast tier (every push)
         run: ${GATE_EXEC} 'cd /src && bun run gate:fast'

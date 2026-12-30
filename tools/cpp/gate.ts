@@ -8,7 +8,7 @@
 //
 // It never decides whether C++ is correct; it reads what the toolchain said and refuses to soften it.
 
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative } from "node:path";
@@ -234,9 +234,6 @@ interface TestOutcome {
 
 const NOT_RUN_STATUSES = new Set(["Skipped", "Disabled", "Not Run"]);
 
-/// The one case that proves both object readers against a real store. It must never be an accepted skip.
-const STORE_PROOF = "api_object_readers_e2e";
-
 // ctest names the cases it did not run in a trailing section and marks each of them in the per-case
 // listing; both are read because a disabled case appears only in the listing.
 const NOT_RUN_LINE = /^\s*\d+ - (.+?) \((\w[\w ]*)\)[ \t]*$/gm;
@@ -276,35 +273,6 @@ function missingSuites(build: string): string {
 /** The live database is the only dependency a case is allowed to be missing. */
 function isLiveDatabaseConfigured(): boolean {
   return (process.env.CMSLEAN_TEST_DSN ?? "") !== "";
-}
-
-/** The local S3 stand-in the object readers case talks to; no docker socket is needed for the proof. */
-function startFakeStore(root: string): { endpoint: string; stop: () => void } | { reason: string } {
-  const wait = new Int32Array(new SharedArrayBuffer(4));
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const port = 34800 + Math.floor(Math.random() * 900);
-    const ready = join(tmpdir(), `cms-fake-store-${process.pid}-${port}.ready`);
-    const child = spawn("bun", ["run", join(root, "tools/fake-store.ts"), String(port), ready], {
-      cwd: root,
-      stdio: "ignore",
-    });
-    const deadline = Date.now() + 5000;
-    while (!existsSync(ready) && Date.now() < deadline && child.exitCode === null) {
-      Atomics.wait(wait, 0, 0, 25);
-    }
-    if (existsSync(ready)) {
-      return {
-        endpoint: `http://127.0.0.1:${port}`,
-        stop: () => {
-          child.kill();
-          rmSync(ready, { force: true });
-        },
-      };
-    }
-    child.kill();
-    rmSync(ready, { force: true });
-  }
-  return { reason: "the local store for the object readers did not start" };
 }
 
 // clang-tidy needs a clang++ compile database, which the sanitizer preset does not produce, so static
@@ -442,22 +410,11 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
   // so the cases that assert that data fail there for a reason no planted defect caused. No preset and no CI
   // job sets it, so a gate run excludes nothing unless its caller asked it to.
   const exclude = process.env.CMS_CTEST_EXCLUDE ?? "";
-  const store = startFakeStore(cpp);
-  if ("reason" in store) {
-    report.reasons.push(store.reason);
-    return report;
-  }
-  let tested: RunResult;
-  try {
-    tested = run(
-      "ctest",
-      exclude === "" ? ["--preset", preset, "--output-on-failure"] : ["--preset", preset, "-E", exclude, "--output-on-failure"],
-      cpp,
-      { CMSLEARN_S3_ENDPOINT: store.endpoint },
-    );
-  } finally {
-    store.stop();
-  }
+  const tested = run(
+    "ctest",
+    exclude === "" ? ["--preset", preset, "--output-on-failure"] : ["--preset", preset, "-E", exclude, "--output-on-failure"],
+    cpp,
+  );
   const outcome = readTestOutcome(tested.output);
   report.cases = Math.max(outcome.total - outcome.notRun.length, 0);
   report.skipped = outcome.notRun.map((entry) => entry.name);
@@ -494,17 +451,6 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
     const tail = marker === -1 ? tested.output : tested.output.slice(marker);
     const caseOutput = tail.split("The following tests FAILED")[0].trim().split("\n").slice(0, 140).join("\n");
     if (caseOutput !== "") report.reasons.push(`failing case output:\n${caseOutput}`);
-    return report;
-  }
-
-  // The store proof rests on the objects image, not on the live database, so no missing dependency explains its
-  // absence: a suite that drops it has dropped the only case both object readers run in.
-  const storeProofMissing = outcome.notRun.filter((entry) => entry.name.includes(STORE_PROOF));
-  if (storeProofMissing.length > 0) {
-    const names = storeProofMissing.map((entry) => `${entry.name} (${entry.status})`).join(", ");
-    report.reasons.push(
-      `the store proof did not run: ${names} — the case that proves both object readers must run, and a missing database does not explain it`,
-    );
     return report;
   }
 

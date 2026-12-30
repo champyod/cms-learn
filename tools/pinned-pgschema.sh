@@ -17,6 +17,8 @@ cms_pgschema_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # checkout layout the schema container reproduces (/app/tools/../docs/dependencies.md).
 cms_pgschema_doc="${CMSLEARN_PGSCHEMA_DOC:-$cms_pgschema_dir/../docs/dependencies.md}"
 cms_pgschema_plan="$cms_pgschema_dir/../deploy/plan"
+# Release asset digest verified by the schema image and by `--install`.
+cms_pgschema_sha256="abce75a704ce411a8f9d1dcc786573d7e0e6dcc6b060a0e6b66a1550ed734bdb"
 
 cms_pgschema_refuse() {
   printf 'schema tool refused: %s\n' "$*" >&2
@@ -118,8 +120,8 @@ cms_pgschema_install() {
   [ -n "$dir" ] || cms_pgschema_refuse "--install needs a directory to write into"
   pin="$(cms_pgschema_pinned)"
   [ -n "$pin" ] || cms_pgschema_refuse "docs/dependencies.md names no pgschema version"
-  sha="$(sed -n 's/^ARG PGSCHEMA_SHA256=//p' "$cms_pgschema_dir/../db/schema/Dockerfile" | head -1)"
-  [ -n "$sha" ] || cms_pgschema_refuse "db/schema/Dockerfile names no PGSCHEMA_SHA256, so a download cannot be verified"
+  sha="$cms_pgschema_sha256"
+  [ -n "$sha" ] || cms_pgschema_refuse "pinned-pgschema.sh names no PGSCHEMA_SHA256, so a download cannot be verified"
   for tool in curl sha256sum; do
     command -v "$tool" >/dev/null 2>&1 || cms_pgschema_refuse "$tool is required to install the pinned tool"
   done
@@ -129,7 +131,7 @@ cms_pgschema_install() {
     || cms_pgschema_refuse "cannot download $url"
   if ! printf '%s  %s\n' "$sha" "$dir/pgschema" | sha256sum -c - >/dev/null 2>&1; then
     rm -f "$dir/pgschema"
-    cms_pgschema_refuse "the release asset does not match the digest db/schema/Dockerfile builds from: expected $sha"
+    cms_pgschema_refuse "the release asset does not match the digest pinned-pgschema.sh carries: expected $sha"
   fi
   chmod 0555 "$dir/pgschema"
   CMSLEARN_PGSCHEMA="$dir/pgschema"
