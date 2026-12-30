@@ -42,6 +42,7 @@ service AuthService {
   rpc MintServiceAssertion(MintServiceAssertionRequest) returns (MintServiceAssertionResponse);
 
   rpc ResolvePrincipal(ResolvePrincipalRequest) returns (ResolvePrincipalResponse);
+  rpc CreateAccount(CreateAccountRequest) returns (CreateAccountResponse);
   rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse);
   rpc GetAccountStats(GetAccountStatsRequest) returns (GetAccountStatsResponse);
   rpc CloseAccount(CloseAccountRequest) returns (CloseAccountResponse);
@@ -358,6 +359,18 @@ message ResolvePrincipalResponse {
   string email = 3;
   PrincipalStatus status = 4;
   Locale preferred_locale = 5;
+}
+
+message CreateAccountRequest {
+  string email = 1;
+  string username = 2;
+  // learner/student, teacher, or admin; the operator CLI maps "student" to learner.
+  AccountRole role = 3;
+  string password = 4;
+}
+
+message CreateAccountResponse {
+  string principal_id = 1;
 }
 
 message ListAccountsRequest {

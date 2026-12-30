@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -58,5 +59,12 @@ struct AccountQuery {
 
 /// @brief Maps the internal principal kind to the admin AccountRole name.
 [[nodiscard]] auto account_role_from_kind(std::string_view kind) noexcept -> std::string_view;
+
+/// @brief Creates one active principal with a password hash and capability list; email must be unique.
+[[nodiscard]] auto create_account(db::PgTransaction& tx, std::string_view email,
+                                  std::string_view display_name, std::string_view kind,
+                                  std::string_view password_hash,
+                                  std::span<const std::string> capabilities)
+    -> Result<std::string>;
 
 }  // namespace cms::auth

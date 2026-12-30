@@ -1,6 +1,7 @@
 #include <cms/auth/accounts.hpp>
 
 #include <array>
+#include <cstddef>
 
 #include <cms/auth/base64url.hpp>
 #include <cms/auth/uuid.hpp>
@@ -218,6 +219,76 @@ auto get_account_stats(db::PgTransaction& tx) -> Result<AccountStats> {
     }
   }
   return AccountStats{*values[0], *values[1], *values[2], *values[3], *values[4]};
+}
+
+auto format_text_array(std::span<const std::string> values) -> std::string {
+  std::string out{"{"};
+  for (std::size_t index = 0; index < values.size(); ++index) {
+    if (index > 0) {
+      out.push_back(',');
+    }
+    out.push_back('"');
+    for (const char ch : values[index]) {
+      if (ch == '"' || ch == '\\') {
+        out.push_back('\\');
+      }
+      out.push_back(ch);
+    }
+    out.push_back('"');
+  }
+  out.push_back('}');
+  return out;
+}
+
+auto create_account(db::PgTransaction& tx, std::string_view email, std::string_view display_name,
+                    std::string_view kind, std::string_view password_hash,
+                    std::span<const std::string> capabilities) -> Result<std::string> {
+  const std::string normalized_email = detail::ascii_lower(detail::trim_copy(email));
+  const std::string name = detail::trim_copy(display_name);
+  if (normalized_email.empty() || normalized_email.size() > 320 ||
+      normalized_email.find('@') == std::string::npos) {
+    return std::unexpected(invalid("account email is malformed"));
+  }
+  if (name.empty() || name.size() > 128) {
+    return std::unexpected(invalid("account username is malformed"));
+  }
+  if (kind != "learner" && kind != "admin" && kind != "service") {
+    return std::unexpected(invalid("account role is unknown"));
+  }
+  if (password_hash.empty()) {
+    return std::unexpected(invalid("account password hash is empty"));
+  }
+  const std::array<db::PgParam, 1> email_params{db::PgParam::text(normalized_email)};
+  auto existing = tx.exec_params(
+      "SELECT id::text FROM principals WHERE lower(email) = lower($1) AND status <> 'closed'"
+      " LIMIT 1",
+      email_params);
+  if (!existing) {
+    return std::unexpected(existing.error());
+  }
+  if (existing->row_count() > 0) {
+    return std::unexpected(Error::make(ErrorCode::conflict, "email already has an active account"));
+  }
+  auto id = generate_uuid_v7();
+  if (!id) {
+    return std::unexpected(id.error());
+  }
+  const std::string caps = format_text_array(capabilities);
+  const std::array<db::PgParam, 6> params{db::PgParam::text(*id), db::PgParam::text(kind),
+                                          db::PgParam::text(normalized_email),
+                                          db::PgParam::text(name),
+                                          db::PgParam::text(password_hash),
+                                          db::PgParam::text(caps)};
+  auto inserted = tx.exec_params(
+      "INSERT INTO principals"
+      " (id, kind, email, display_name, status, preferred_locale, password_hash, capabilities)"
+      " VALUES ($1::uuid, $2, $3, $4, 'active', 'en', $5, $6::text[])"
+      " RETURNING id::text",
+      params);
+  if (!inserted) {
+    return std::unexpected(inserted.error());
+  }
+  return std::string(inserted->text(0, 0));
 }
 
 }  // namespace cms::auth

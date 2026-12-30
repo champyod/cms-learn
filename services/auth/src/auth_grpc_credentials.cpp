@@ -6,9 +6,13 @@
 #include <initializer_list>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <cms/auth/idempotency.hpp>
+#include <cms/auth/password_mfa.hpp>
 #include <cms/auth/uuid.hpp>
+#include <cms/authz/policy.hpp>
 #include <cms/rpc/status.hpp>
 
 #include "flow_util.hpp"
@@ -65,6 +69,32 @@ auto join_scope_names(const google::protobuf::RepeatedPtrField<std::string>& sco
     out.append(value);
   }
   return out;
+}
+
+struct RoleGrant {
+  std::string kind;
+  std::vector<std::string> capabilities;
+};
+
+auto role_grant(cms::v1::AccountRole role, const AuthFlowConfig& flow) -> Result<RoleGrant> {
+  if (role == cms::v1::ACCOUNT_ROLE_LEARNER) {
+    return RoleGrant{"learner", flow.default_learner_caps};
+  }
+  if (role == cms::v1::ACCOUNT_ROLE_TEACHER) {
+    return RoleGrant{"service",
+                     {"content:read", "content:write", "content:publish", "submission:read",
+                      "submission:grade", "user:read", "generation:write", "classroom:read",
+                      "classroom:manage", "similarity:review"}};
+  }
+  if (role == cms::v1::ACCOUNT_ROLE_ADMIN) {
+    std::vector<std::string> all;
+    for (const auto& entry : authz::CAPABILITY_TABLE) {
+      all.emplace_back(entry.name);
+    }
+    return RoleGrant{"admin", std::move(all)};
+  }
+  return std::unexpected(
+      Error::make(ErrorCode::invalid_argument, "account role must be learner, teacher or admin"));
 }
 
 }  // namespace
@@ -364,9 +394,13 @@ grpc::Status AuthGrpcService::ListAccounts(grpc::ServerContext* /*context*/,
   if (!call) {
     return cms::rpc::to_grpc_status(call.error());
   }
-  if (!grpc_detail::claim_has_capability(*call, "user:read")) {
+  if (call->assertion_verified && !grpc_detail::claim_has_capability(*call, "user:read")) {
     return cms::rpc::to_grpc_status(
         Error::make(ErrorCode::permission_denied, "user:read capability is required"));
+  }
+  if (!call->assertion_verified && call->peer_san != config_.runtime.mtls_identity) {
+    return cms::rpc::to_grpc_status(
+        Error::make(ErrorCode::permission_denied, "account listing requires an operator identity"));
   }
   AccountQuery query;
   query.page_size = request->page().page_size();
@@ -399,6 +433,36 @@ grpc::Status AuthGrpcService::ListAccounts(grpc::ServerContext* /*context*/,
   if (!result) {
     return cms::rpc::to_grpc_status(result.error());
   }
+  return grpc::Status::OK;
+}
+
+grpc::Status AuthGrpcService::CreateAccount(grpc::ServerContext* /*context*/,
+                                            const cms::v1::CreateAccountRequest* request,
+                                            cms::v1::CreateAccountResponse* response) {
+  auto call = cms::rpc::require_current_call();
+  if (!call) {
+    return cms::rpc::to_grpc_status(call.error());
+  }
+  if (!call->assertion_verified && call->peer_san != config_.runtime.mtls_identity) {
+    return cms::rpc::to_grpc_status(
+        Error::make(ErrorCode::permission_denied, "account creation requires an operator identity"));
+  }
+  auto grant = role_grant(request->role(), config_.flow);
+  if (!grant) {
+    return cms::rpc::to_grpc_status(grant.error());
+  }
+  auto password_hash = hash_password(request->password());
+  if (!password_hash) {
+    return cms::rpc::to_grpc_status(password_hash.error());
+  }
+  auto result = run_tx<std::string>([&](db::PgTransaction& tx) -> Result<std::string> {
+    return create_account(tx, request->email(), request->username(), grant->kind, *password_hash,
+                          grant->capabilities);
+  });
+  if (!result) {
+    return cms::rpc::to_grpc_status(result.error());
+  }
+  response->set_principal_id(*result);
   return grpc::Status::OK;
 }
 

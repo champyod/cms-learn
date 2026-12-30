@@ -8,6 +8,7 @@
 #include <sodium.h>
 
 #include <cms/auth/auth_config.hpp>
+#include <cms/auth/account_cli.hpp>
 #include <cms/auth/auth_grpc_service.hpp>
 #include <cms/auth/challenge_store.hpp>
 #include <cms/auth/oidc_client.hpp>
@@ -110,9 +111,12 @@ void relay_loop(cms::bus::OutboxRelay& relay, const cms::bus::OutboxStoreAdapter
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
   if (sodium_init() < 0) {
     return fail("libsodium initialization failed");
+  }
+  if (argc > 1) {
+    return cms::auth::run_account_cli(argc, argv);
   }
   auto config = cms::auth::load_auth_service_config();
   if (!config) {
@@ -157,6 +161,8 @@ int main() {
   server_config.mtls = mtls;
   server_config.assertion_issuer = config->flow.assertion_issuer;
   server_config.allowed_peer_sans = config->allowed_peer_sans;
+  server_config.extra_exempt_methods = {"/cms.v1.AuthService/CreateAccount",
+                                        "/cms.v1.AuthService/ListAccounts"};
   server_config.key_source = std::make_shared<cms::auth::DbAssertionKeySource>(*pool);
   server_config.exporter = exporter;
 

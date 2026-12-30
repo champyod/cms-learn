@@ -94,6 +94,7 @@ endif()
 if(TARGET cms::rpc)
   add_library(cms_auth_service_lib STATIC
     src/auth_config.cpp
+    src/account_cli.cpp
     src/auth_grpc_credentials.cpp
     src/auth_grpc_login.cpp
     src/auth_grpc_sessions.cpp

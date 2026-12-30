@@ -237,7 +237,7 @@ auto load_auth_service_config() -> Result<AuthServiceConfig> {
   // Every peer service that verifies assertions or fetches JWKS from auth. The mint caller
   // allowlist stays narrow in oidc_paseto.hpp; being a JWKS peer does not grant minting.
   std::vector<std::string> callers{"cms-gateway", "cms-control", "cms-generator", "cms-submission",
-                                  "cms-classroom", "cms-bank"};
+                                  "cms-classroom", "cms-bank", "cms-auth"};
   return AuthServiceConfig{std::move(*runtime), std::move(*flow), session, std::move(*sealer),
                            *max_conns, std::move(callers), std::move(*rate_limit)};
 }

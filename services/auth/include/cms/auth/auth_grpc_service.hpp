@@ -110,6 +110,9 @@ class AuthGrpcService final : public cms::v1::AuthService::Service {
   grpc::Status ResolvePrincipal(grpc::ServerContext* context,
                                 const cms::v1::ResolvePrincipalRequest* request,
                                 cms::v1::ResolvePrincipalResponse* response) override;
+  grpc::Status CreateAccount(grpc::ServerContext* context,
+                             const cms::v1::CreateAccountRequest* request,
+                             cms::v1::CreateAccountResponse* response) override;
   grpc::Status ListAccounts(grpc::ServerContext* context,
                             const cms::v1::ListAccountsRequest* request,
                             cms::v1::ListAccountsResponse* response) override;
