@@ -16,6 +16,7 @@ import { AdminModels } from "./pages/admin_models.tsx";
 import { AdminOrgs, orgsFixture } from "./pages/admin_orgs.tsx";
 import { AdminPublish, publishFixture } from "./pages/admin_publish.tsx";
 import { AdminTaskForm } from "./pages/admin_task_form.tsx";
+import { ClassroomAssignments, classroomAssignmentsFixture } from "./pages/classroom_assignments.tsx";
 import { ClassroomIndex, classroomIndexFixture } from "./pages/classroom_index.tsx";
 import { ClassroomStream, classroomStreamFixture } from "./pages/classroom_stream.tsx";
 import { Home } from "./pages/home.tsx";
@@ -48,6 +49,7 @@ const dataOf = (locale: Locale) => ({
   authPasskey: authPasskeyFixture[locale],
   authStepUp: authStepUpFixture[locale],
   authTotp: authTotpFixture[locale],
+  classroomAssignments: classroomAssignmentsFixture[locale],
   classroomIndex: classroomIndexFixture[locale],
   classroomStream: classroomStreamFixture[locale],
   closeAccount: closeAccountFixture[locale],
@@ -88,6 +90,8 @@ export const renderPage = (name: string, mode: Mode, locale: Locale, taskSlug?: 
       return <AuthStepUp mode={mode} data={data.authStepUp} />;
     case "auth_totp":
       return <AuthTotp mode={mode} data={data.authTotp} />;
+    case "classroom_assignments":
+      return <ClassroomAssignments mode={mode} data={data.classroomAssignments} />;
     case "classroom_index":
       return <ClassroomIndex mode={mode} data={data.classroomIndex} />;
     case "classroom_stream":
@@ -153,6 +157,7 @@ export const pages: Record<string, PageComponent> = {
   auth_passkey: (mode, locale) => renderPage("auth_passkey", mode, locale),
   auth_step_up: (mode, locale) => renderPage("auth_step_up", mode, locale),
   auth_totp: (mode, locale) => renderPage("auth_totp", mode, locale),
+  classroom_assignments: (mode, locale) => renderPage("classroom_assignments", mode, locale),
   classroom_index: (mode, locale) => renderPage("classroom_index", mode, locale),
   classroom_stream: (mode, locale) => renderPage("classroom_stream", mode, locale),
   admin_close_account: (mode, locale) => renderPage("admin_close_account", mode, locale),

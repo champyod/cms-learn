@@ -3095,3 +3095,24 @@ span.pixel-badge[is-="badge"]::after {
   color: var(--text);
   line-height: 1.7;
 }
+
+/* Shared classroom toolbar & filter pills for assignments, people, and grades. */
+.cls-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75lh 3ch;
+  margin-bottom: 1lh;
+}
+
+.cls-inline-facts {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.cls-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5lh 1ch;
+}
