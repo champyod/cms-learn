@@ -88,7 +88,7 @@ pass "backup setup enables public exposure and removes the maintenance handler"
 export FAKE_SS="LISTEN 0 0 0.0.0.0:80 0.0.0.0:*
 LISTEN 0 0 0.0.0.0:443 0.0.0.0:*"
 out="$(cd "$fixture" && ./cms-learn setup --domain learn.example.com --email admin@example.com \
-  --profile obs-lean --port 19090 --exposure private --defer-backup --no-start --no-user 2>&1)" \
+  --profile obs-lean --port 19090 --exposure private --defer-backup --no-start --no-user </dev/null 2>&1)" \
   || fail "reverse-proxy setup failed: $out"
 contains "$out" "80=busy" || fail "port detection did not report busy 80"
 contains "$out" "443=busy" || fail "port detection did not report busy 443"
@@ -97,6 +97,9 @@ contains "$(cat "$fixture/deploy/.runtime/compose.yml")" "127.0.0.1:19090:8080" 
 contains "$(cat "$fixture/deploy/.runtime/Caddyfile")" "http://{\$DOMAIN}" || fail "reverse-proxy Caddyfile site missing"
 contains "$(cat "$fixture/deploy/.runtime/Caddyfile")" "http.request.header.X-Forwarded-For" || fail "reverse-proxy XFF handling missing"
 contains "$(cat "$fixture/deploy/.runtime/Caddyfile")" "http.request.header.X-Forwarded-Proto" || fail "reverse-proxy XFP handling missing"
+if grep -Fq "key {remote_host}" "$fixture/deploy/.runtime/Caddyfile"; then
+  fail "reverse-proxy Caddyfile still rate-limits on remote_host"
+fi
 if grep -Eiq 'crowdsec|appsec' "$fixture/deploy/.runtime/Caddyfile"; then
   fail "reverse-proxy Caddyfile still contains duplicate CrowdSec/AppSec directives"
 fi
@@ -144,6 +147,11 @@ contains "$(cat "$fixture/deploy/.runtime/Caddyfile")" "trusted_proxies static 2
   || fail "UPSTREAM_TRUSTED_PROXIES was not written to the Caddyfile"
 contains "$(cat "$fixture/deploy/.runtime/Caddyfile")" "header_up X-Forwarded-For {client_ip}" \
   || fail "trusted upstream did not switch XFF to client_ip"
+contains "$(cat "$fixture/deploy/.runtime/Caddyfile")" "key {client_ip}" \
+  || fail "trusted upstream did not rewrite rate_limit keys to client_ip"
+if grep -Fq "key {remote_host}" "$fixture/deploy/.runtime/Caddyfile"; then
+  fail "trusted upstream left a remote_host rate_limit key"
+fi
 contains "$(cat "$fixture/deploy/.env")" "UPSTREAM_TRUSTED_PROXIES=203.0.113.0/24" \
   || fail "UPSTREAM_TRUSTED_PROXIES was not persisted"
 if grep -Fq "private_ranges" "$fixture/deploy/.runtime/Caddyfile"; then fail "trusted upstream used blind private ranges"; fi

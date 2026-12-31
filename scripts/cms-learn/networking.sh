@@ -77,7 +77,7 @@ render_caddyfile() {
   ensure_runtime_dir
   awk -v mode="$mode" -v injection="$injection" -v trusted="$trusted" '
     function emit_injection() { if (injection != "" && !injected) { printf "%s", injection; injected = 1 } }
-    BEGIN { in_crowdsec = 0; global_seen = 0 }
+    BEGIN { in_crowdsec = 0; in_rate_limit = 0; global_seen = 0 }
     mode == "reverse-proxy" && $0 == "{$DOMAIN} {" {
       print "http://{$DOMAIN} {"; next
     }
@@ -92,9 +92,15 @@ render_caddyfile() {
     }
     mode == "reverse-proxy" && $0 == "\torder crowdsec first" { next }
     mode == "reverse-proxy" && $0 == "\torder appsec after crowdsec" { next }
+    mode == "reverse-proxy" && $0 == "\torder rate_limit before basicauth" { next }
     mode == "reverse-proxy" && $0 == "\tcrowdsec {" { in_crowdsec = 1; next }
     mode == "reverse-proxy" && in_crowdsec {
       if ($0 == "\t}") in_crowdsec = 0
+      next
+    }
+    mode == "reverse-proxy" && $0 ~ /^\trate_limit @[A-Za-z0-9_]+ \{$/ { in_rate_limit = 1; next }
+    mode == "reverse-proxy" && in_rate_limit {
+      if ($0 == "\t}") in_rate_limit = 0
       next
     }
     mode == "reverse-proxy" {
@@ -113,6 +119,9 @@ render_caddyfile() {
       sub(/\{remote_host\}/, "{client_ip}")
     }
     trusted != "" && mode != "reverse-proxy" && $0 ~ /header_up X-Real-IP \{remote_host\}/ {
+      sub(/\{remote_host\}/, "{client_ip}")
+    }
+    trusted != "" && mode != "reverse-proxy" && $0 ~ /key \{remote_host\}/ {
       sub(/\{remote_host\}/, "{client_ip}")
     }
     mode == "reverse-proxy" && $0 ~ /header_up X-Forwarded-For \{remote_host\}/ {
