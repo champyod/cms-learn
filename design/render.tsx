@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { settingsFixture } from "./catalogue.ts";
 import { taskFormFixture } from "./pages/admin_task_form.tsx";
-import { adminFixture, generateFixture, homeFixture, landingFixture, modelsFixture, signinFixture, signupFixture, signupRetentionFixture, taskFixture, taskListFixture } from "./fixtures.ts";
+import { adminFixture, generateFixture, homeFixture, landingFixture, modelsFixture, signinFixture, signupFixture, signupRetentionFixture, taskFixture, taskFixtureForSlug, taskListFixture } from "./fixtures.ts";
 import { progressFixture } from "./pages/progress.tsx";
 import { AdminHome } from "./pages/admin_home.tsx";
 import { AdminApproveTask, approveTaskFixture } from "./pages/admin_approve_task.tsx";
@@ -57,7 +57,7 @@ const dataOf = (locale: Locale) => ({
   verify: verifyFixture[locale],
 });
 
-export const renderPage = (name: string, mode: Mode, locale: Locale): React.ReactElement => {
+export const renderPage = (name: string, mode: Mode, locale: Locale, taskSlug?: string): React.ReactElement => {
   const data = dataOf(locale);
   switch (name) {
     case "admin_home":
@@ -104,7 +104,7 @@ export const renderPage = (name: string, mode: Mode, locale: Locale): React.Reac
         />
       );
     case "task":
-      return <Task mode={mode} data={data.task} />;
+      return <Task mode={mode} data={taskFixtureForSlug(taskSlug, locale)} />;
     case "tasks":
       return <Tasks mode={mode} data={data.tasks} />;
     case "verify":

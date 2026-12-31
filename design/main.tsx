@@ -2,7 +2,7 @@
 import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider, useLocation, useSearchParams } from "react-router";
-import { pages, type PageComponent } from "./render.tsx";
+import { pages, renderPage, type PageComponent } from "./render.tsx";
 import { LocaleProvider, useLocale } from "./locale.tsx";
 
 import "../web/app.css";
@@ -82,13 +82,15 @@ function resolvePageName(pathname: string): string {
 function DynamicPage() {
   const [params] = useSearchParams();
   const location = useLocation();
-  const locale = useLocale();
   const pageName = resolvePageName(location.pathname);
+  const clean = location.pathname.replace(/^\/+|\/+$/g, "");
+  const taskSlug = clean.startsWith("tasks/") ? clean.slice("tasks/".length).split("/")[0] : undefined;
   const Page = pages[pageName] ?? pages.home;
+  void params;
   return (
     <LocaleProvider>
       <PreviewScripts />
-      <LocalePage name={pageName} Page={Page} />
+      <LocalePage name={pageName} taskSlug={taskSlug} Page={Page} />
     </LocaleProvider>
   );
 }
@@ -108,8 +110,11 @@ function PreviewRoute({ name }: { name: string }) {
   );
 }
 
-function LocalePage({ name, Page }: { name: string; Page: PageComponent }) {
+function LocalePage({ name, taskSlug, Page }: { name: string; taskSlug?: string; Page: PageComponent }) {
   const locale = useLocale();
+  if (name === "task") {
+    return renderPage("task", "design", locale, taskSlug);
+  }
   return Page("design", locale);
 }
 

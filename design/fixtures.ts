@@ -48,10 +48,47 @@ export interface PageFixture {
   tracks: TrackFixture[];
 }
 
+export interface TaskSampleFixture {
+  id: string;
+  label: string;
+  input: string;
+  output: string;
+  note: string;
+}
+
+export interface TaskLanguageOption {
+  id: string;
+  label: string;
+  family: "cpp" | "python" | "java" | "rust";
+}
+
+export const taskLanguages: TaskLanguageOption[] = [
+  { id: "cpp20", label: "C++20 (g++)", family: "cpp" },
+  { id: "cpp17", label: "C++17 (g++)", family: "cpp" },
+  { id: "cpp23", label: "C++23 (g++)", family: "cpp" },
+  { id: "cpp14", label: "C++14 (g++)", family: "cpp" },
+  { id: "cpp11", label: "C++11 (g++)", family: "cpp" },
+  { id: "c17", label: "C17 (gcc)", family: "cpp" },
+  { id: "python3_cpython", label: "Python 3 (CPython)", family: "python" },
+  { id: "python3_pypy", label: "Python 3 (PyPy)", family: "python" },
+  { id: "java_lts", label: "Java LTS", family: "java" },
+  { id: "rust", label: "Rust (2021)", family: "rust" },
+];
+
+export const defaultStarterByFamily: Record<TaskLanguageOption["family"], string> = {
+  cpp: "#include <iostream>\n#include <vector>\n\nusing namespace std;\n\nint main() {\n  ios::sync_with_stdio(false);\n  cin.tie(nullptr);\n\n  return 0;\n}\n",
+  python: "import sys\n\ndef main() -> None:\n    data = sys.stdin.read().split()\n    if not data:\n        return\n\nif __name__ == \"__main__\":\n    main()\n",
+  java: "import java.io.*;\nimport java.util.*;\n\npublic class Main {\n  public static void main(String[] args) throws Exception {\n    BufferedReader br = new BufferedReader(new InputStreamReader(System.in));\n  }\n}\n",
+  rust: "use std::io::{self, Read};\n\nfn main() {\n    let mut input = String::new();\n    io::stdin().read_to_string(&mut input).unwrap();\n}\n",
+};
+
 export interface TaskFixture {
   site_name: string;
   task_id: string;
   title: string;
+  difficulty: number;
+  topics: TopicTag[];
+  back_label: string;
   limit_label: string;
   limits_time_label: string;
   limits_memory_label: string;
@@ -68,18 +105,43 @@ export interface TaskFixture {
   sample_note: string;
   example_input: string;
   example_output: string;
+  samples: TaskSampleFixture[];
+  copy_label: string;
+  copied_label: string;
+  load_sample_label: string;
   source_label: string;
+  language_label: string;
+  reset_label: string;
+  run_label: string;
+  run_hint: string;
   submit_label: string;
   submit_hint: string;
+  runner_heading: string;
+  custom_tab_label: string;
+  custom_input_label: string;
+  custom_input_placeholder: string;
+  expected_label: string;
+  stdout_label: string;
+  verdict_tab_label: string;
+  runner_notice_idle: string;
+  runner_notice_ui_only: string;
   starter_source: string;
+  starter_by_family: Record<TaskLanguageOption["family"], string>;
   verdict_pending: string;
 }
 
-export const taskFixture: Record<Locale, TaskFixture> = {
+const rangeSumQueryFixture: Record<Locale, TaskFixture> = {
   th: {
     site_name: "CMS Learn",
     task_id: "range-sum-query",
     title: "ผลรวมของช่วงข้อมูล",
+    difficulty: 900,
+    topics: [
+      { id: "prefix-sums", label: "ผลรวมสะสม" },
+      { id: "io", label: "การรับส่งข้อมูล" },
+      { id: "complexity", label: "ความซับซ้อน" },
+    ],
+    back_label: "กลับไปหน้าแบบฝึกหัด",
     limit_label: "ขีดจำกัด",
     limits_time_label: "เวลา",
     limits_memory_label: "หน่วยความจำ",
@@ -89,23 +151,71 @@ export const taskFixture: Record<Locale, TaskFixture> = {
     time_ms: 1000,
     memory_used_mb: 256,
     memory_reserved_mb: 512,
-    statement: "<p>ให้ลำดับตัวเลขและคำถามหลายข้อ จงตอบผลรวมของแต่ละช่วง</p>",
+    statement:
+      "<p>กำหนดอาร์เรย์ของจำนวนเต็ม <code>n</code> จำนวน และคำถาม <code>q</code> คำถาม แต่ละคำถามให้ดัชนี <code>l</code> และ <code>r</code> (นับจาก 1 และรวมทั้งสองตำแหน่ง) จงหาผลรวมของสมาชิกอาร์เรย์ตั้งแต่ตำแหน่ง <code>l</code> ถึง <code>r</code> สำหรับทุกคำถาม</p>" +
+      "<h3>รูปแบบข้อมูลเข้า</h3>" +
+      "<pre><code>n q\na1 a2 ... an\nl1 r1\n...\nlq rq</code></pre>" +
+      "<ul><li><code>1 &lt;= n, q &lt;= 200000</code></li><li><code>-10^9 &lt;= ai &lt;= 10^9</code></li><li><code>1 &lt;= l &lt;= r &lt;= n</code></li></ul>" +
+      "<h3>รูปแบบข้อมูลออก</h3>" +
+      "<p>พิมพ์ <code>q</code> บรรทัด บรรทัดละคำตอบ</p>" +
+      "<h3>สิ่งที่โจทย์นี้สอน</h3>" +
+      "<p>การบวกทีละสมาชิกในแต่ละช่วงใช้เวลา <code>O(n*q)</code> ซึ่งช้าเกินไปเมื่อเทียบกับข้อจำกัดข้างต้น อาร์เรย์ผลรวมสะสม (prefix sum) ตอบแต่ละคำถามได้ใน <code>O(1)</code> หลังจากเตรียมข้อมูล <code>O(n)</code></p>",
     example_label: "ตัวอย่าง",
     sample_input_label: "ข้อมูลเข้า",
     sample_output_label: "ข้อมูลออก",
     sample_note: "ไล่ตัวอย่างด้วยมือก่อนเขียนโค้ด",
-    example_input: "3 2\n1 2 3\n1 2\n2 3\n",
-    example_output: "3\n5\n",
-    source_label: "โค้ดของคุณ",
+    example_input: "5 2\n3 1 4 1 5\n1 3\n2 5\n",
+    example_output: "8\n11\n",
+    samples: [
+      {
+        id: "sample-1",
+        label: "ตัวอย่าง 1",
+        input: "5 2\n3 1 4 1 5\n1 3\n2 5\n",
+        output: "8\n11\n",
+        note: "ช่วง [1, 3] คือ 3 + 1 + 4 = 8 และช่วง [2, 5] คือ 1 + 4 + 1 + 5 = 11",
+      },
+      {
+        id: "sample-2",
+        label: "ตัวอย่าง 2",
+        input: "3 2\n1 2 3\n1 2\n2 3\n",
+        output: "3\n5\n",
+        note: "ไล่ตัวอย่างด้วยมือก่อนเขียนโค้ด",
+      },
+    ],
+    copy_label: "คัดลอก",
+    copied_label: "คัดลอกแล้ว",
+    load_sample_label: "ส่งเข้าช่องทดลอง",
+    source_label: "โค้ดทดลอง",
+    language_label: "ภาษา",
+    reset_label: "คืนค่าเริ่มต้น",
+    run_label: "ทดลองรัน",
+    run_hint: "UI preview เท่านั้น — เมื่อต่อระบบจะรันบน nsjail sandbox ฝั่งเซิร์ฟเวอร์ (ADR 0096)",
     submit_label: "ส่งคำตอบ",
-    submit_hint: "ส่งโค้ดนี้ ยังลอยอยู่แม้เลื่อนหน้า",
-    starter_source: "#include <iostream>\nint main() { return 0; }\n",
+    submit_hint: "ส่งโค้ดเพื่อตรวจจริง (Ctrl+Enter)",
+    runner_heading: "ทดลองรันและผลตรวจ",
+    custom_tab_label: "กรณีทดสอบเอง",
+    custom_input_label: "ข้อมูลเข้าแบบกำหนดเอง (stdin)",
+    custom_input_placeholder: "พิมพ์ข้อมูลเข้าที่ต้องการทดสอบ...",
+    expected_label: "ผลลัพธ์ที่คาดหวัง",
+    stdout_label: "ผลลัพธ์จากการรัน (stdout)",
+    verdict_tab_label: "ผลตรวจ",
+    runner_notice_idle: "เลือกตัวอย่างหรือพิมพ์ข้อมูลเข้าเอง แล้วกดทดลองรัน (หน้าออกแบบนี้ยังไม่มีการรันโค้ดจริง)",
+    runner_notice_ui_only: "ยังไม่ได้รันโค้ด: โหมดออกแบบแสดงเฉพาะ UI — การรันจริงจะใช้ nsjail sandbox ฝั่งเซิร์ฟเวอร์ตาม ADR 0096",
+    starter_source: defaultStarterByFamily.cpp,
+    starter_by_family: defaultStarterByFamily,
     verdict_pending: "ยังไม่มีผลการตรวจ",
   },
   en: {
     site_name: "CMS Learn",
     task_id: "range-sum-query",
     title: "Range Sum Query",
+    difficulty: 900,
+    topics: [
+      { id: "prefix-sums", label: "Prefix sums" },
+      { id: "io", label: "Input / output" },
+      { id: "complexity", label: "Complexity" },
+    ],
+    back_label: "Back to tasks",
     limit_label: "Limits",
     limits_time_label: "Time",
     limits_memory_label: "Memory",
@@ -115,20 +225,212 @@ export const taskFixture: Record<Locale, TaskFixture> = {
     time_ms: 1000,
     memory_used_mb: 256,
     memory_reserved_mb: 512,
-    statement: "<p>You are given a sequence of numbers and several range questions. Answer the sum of each range.</p>",
+    statement:
+      "<p>You are given an array of <code>n</code> integers and <code>q</code> queries. Each query gives two indices <code>l</code> and <code>r</code> (1-based, inclusive). For every query, print the sum of the array elements from position <code>l</code> to position <code>r</code>.</p>" +
+      "<h3>Input</h3>" +
+      "<pre><code>n q\na1 a2 ... an\nl1 r1\n...\nlq rq</code></pre>" +
+      "<ul><li><code>1 &lt;= n, q &lt;= 200000</code></li><li><code>-10^9 &lt;= ai &lt;= 10^9</code></li><li><code>1 &lt;= l &lt;= r &lt;= n</code></li></ul>" +
+      "<h3>Output</h3>" +
+      "<p><code>q</code> lines, the answer for each query.</p>" +
+      "<h3>What this task teaches</h3>" +
+      "<p>Adding the <code>q</code> ranges one element at a time costs <code>O(n*q)</code>, which is too slow at the limits above. A prefix-sum array answers each query in <code>O(1)</code> after <code>O(n)</code> preparation.</p>",
     example_label: "Example",
     sample_input_label: "Input",
     sample_output_label: "Output",
     sample_note: "Trace the example by hand before writing code.",
-    example_input: "3 2\n1 2 3\n1 2\n2 3\n",
-    example_output: "3\n5\n",
-    source_label: "Your code",
+    example_input: "5 2\n3 1 4 1 5\n1 3\n2 5\n",
+    example_output: "8\n11\n",
+    samples: [
+      {
+        id: "sample-1",
+        label: "Sample 1",
+        input: "5 2\n3 1 4 1 5\n1 3\n2 5\n",
+        output: "8\n11\n",
+        note: "Range [1, 3] sums 3 + 1 + 4 = 8; range [2, 5] sums 1 + 4 + 1 + 5 = 11.",
+      },
+      {
+        id: "sample-2",
+        label: "Sample 2",
+        input: "3 2\n1 2 3\n1 2\n2 3\n",
+        output: "3\n5\n",
+        note: "Trace the example by hand before writing code.",
+      },
+    ],
+    copy_label: "Copy",
+    copied_label: "Copied",
+    load_sample_label: "Load into scratchpad",
+    source_label: "Coding scratchpad",
+    language_label: "Language",
+    reset_label: "Reset starter",
+    run_label: "Run code",
+    run_hint: "UI preview only — execution is delegated to the server-side nsjail sandbox (ADR 0096)",
     submit_label: "Submit",
-    submit_hint: "Submit this code; the button stays in place while the page scrolls",
-    starter_source: "#include <iostream>\nint main() { return 0; }\n",
+    submit_hint: "Submit this code for grading (Ctrl+Enter)",
+    runner_heading: "Scratchpad runner & verdict",
+    custom_tab_label: "Custom input",
+    custom_input_label: "Custom stdin",
+    custom_input_placeholder: "Enter custom test input here...",
+    expected_label: "Expected output",
+    stdout_label: "Run output (stdout)",
+    verdict_tab_label: "Verdict",
+    runner_notice_idle: "Pick a sample or enter custom stdin, then click Run code (design preview does not execute code).",
+    runner_notice_ui_only: "Execution not wired yet: design preview is UI-only. Live runs will execute on the server-side nsjail sandbox (ADR 0096).",
+    starter_source: defaultStarterByFamily.cpp,
+    starter_by_family: defaultStarterByFamily,
     verdict_pending: "No verdict yet",
   },
 };
+
+const gridShortestPathFixture: Record<Locale, TaskFixture> = {
+  th: {
+    ...rangeSumQueryFixture.th,
+    task_id: "grid-shortest-path",
+    title: "เส้นทางสั้นที่สุดในตาราง",
+    difficulty: 1200,
+    topics: [
+      { id: "bfs", label: "การค้นหาแบบกว้าง" },
+      { id: "queue", label: "คิว" },
+    ],
+    time_ms: 1000,
+    memory_used_mb: 256,
+    memory_reserved_mb: 512,
+    statement:
+      "<p>กำหนดตารางขนาด <code>n</code> แถว <code>m</code> คอลัมน์ แต่ละช่องเป็นช่องว่าง (<code>.</code>) หรือช่องกีดขวาง (<code>#</code>) เริ่มที่ช่อง <code>(sr, sc)</code> และต้องการไปถึงช่อง <code>(tr, tc)</code> ในการก้าวหนึ่งครั้งสามารถเดินขึ้น ล่าง ซ้าย หรือขวา ไปยังช่องว่างที่อยู่ติดกันได้ จงหาจำนวนก้าวที่น้อยที่สุด หรือพิมพ์ <code>-1</code> ถ้าไปไม่ถึง</p>" +
+      "<h3>รูปแบบข้อมูลเข้า</h3>" +
+      "<pre><code>n m\nแถวของตาราง จำนวน n แถว แต่ละแถวยาว m\nsr sc\ntr tc</code></pre>" +
+      "<ul><li><code>1 &lt;= n, m &lt;= 1000</code></li><li>ช่องเริ่มต้นและช่องเป้าหมายเป็นช่องว่างเสมอ</li></ul>" +
+      "<h3>รูปแบบข้อมูลออก</h3>" +
+      "<p>จำนวนเต็มหนึ่งจำนวน คือจำนวนก้าวที่น้อยที่สุด หรือ <code>-1</code></p>" +
+      "<h3>สิ่งที่โจทย์นี้สอน</h3>" +
+      "<p>เมื่อทุกก้าวมีต้นทุนเท่ากัน การค้นหาแบบกว้าง (BFS) จะเยี่ยมชมช่องตามลำดับระยะทางที่ไม่ลดลง ความผิดพลาดที่พบบ่อยคือการลืมใส่ช่องเริ่มต้นเข้าคิวก่อนเริ่มลูป และการทำเครื่องหมายว่าเยี่ยมชมแล้วตอนนำออกจากคิวแทนที่จะทำตอนใส่เข้าคิว</p>",
+    example_input: "3 4\n....\n.#..\n....\n1 1\n3 4\n",
+    example_output: "5\n",
+    samples: [
+      {
+        id: "sample-1",
+        label: "ตัวอย่าง 1",
+        input: "3 4\n....\n.#..\n....\n1 1\n3 4\n",
+        output: "5\n",
+        note: "เดินอ้อมช่อง # ที่ (2, 2) ใช้ทั้งหมด 5 ก้าว",
+      },
+      {
+        id: "sample-2",
+        label: "ตัวอย่าง 2",
+        input: "2 2\n.#\n#.\n1 1\n2 2\n",
+        output: "-1\n",
+        note: "ไม่มีทางเดินที่เชื่อมต่อระหว่างมุมบนซ้ายและล่างขวา",
+      },
+    ],
+  },
+  en: {
+    ...rangeSumQueryFixture.en,
+    task_id: "grid-shortest-path",
+    title: "Shortest Path in a Grid",
+    difficulty: 1200,
+    topics: [
+      { id: "bfs", label: "Breadth-first search" },
+      { id: "queue", label: "Queue / deque" },
+    ],
+    time_ms: 1000,
+    memory_used_mb: 256,
+    memory_reserved_mb: 512,
+    statement:
+      "<p>You are given a grid of <code>n</code> rows and <code>m</code> columns. Each cell is either free (<code>.</code>) or blocked (<code>#</code>). You start at cell <code>(sr, sc)</code> and want to reach <code>(tr, tc)</code>. In one step you may move up, down, left, or right into a free cell. Print the minimum number of steps, or <code>-1</code> if the target is unreachable.</p>" +
+      "<h3>Input</h3>" +
+      "<pre><code>n m\ngrid rows, each of length m\nsr sc\ntr tc</code></pre>" +
+      "<ul><li><code>1 &lt;= n, m &lt;= 1000</code></li><li>start and target cells are free</li></ul>" +
+      "<h3>Output</h3>" +
+      "<p>One integer: the minimum number of steps, or <code>-1</code>.</p>" +
+      "<h3>What this task teaches</h3>" +
+      "<p>Every move costs the same, so breadth-first search visits cells in non-decreasing distance order. Adding the start cell to the queue before the loop, and marking a cell visited when it is enqueued rather than dequeued, are the two mistakes this task exposes.</p>",
+    example_input: "3 4\n....\n.#..\n....\n1 1\n3 4\n",
+    example_output: "5\n",
+    samples: [
+      {
+        id: "sample-1",
+        label: "Sample 1",
+        input: "3 4\n....\n.#..\n....\n1 1\n3 4\n",
+        output: "5\n",
+        note: "Going around the blocked cell at (2, 2) takes 5 steps.",
+      },
+      {
+        id: "sample-2",
+        label: "Sample 2",
+        input: "2 2\n.#\n#.\n1 1\n2 2\n",
+        output: "-1\n",
+        note: "No orthogonal path connects the two free corners.",
+      },
+    ],
+  },
+};
+
+const twoNumbersFixture: Record<Locale, TaskFixture> = {
+  th: {
+    ...rangeSumQueryFixture.th,
+    task_id: "two-numbers",
+    title: "ผลรวมสองจำนวน",
+    difficulty: 800,
+    topics: [{ id: "io", label: "การรับส่งข้อมูล" }],
+    statement:
+      "<p>กำหนดจำนวนเต็มสองจำนวน <code>a</code> และ <code>b</code> จงพิมพ์ผลรวม <code>a + b</code></p>" +
+      "<h3>รูปแบบข้อมูลเข้า</h3>" +
+      "<pre><code>a b</code></pre>" +
+      "<ul><li><code>-10^9 &lt;= a, b &lt;= 10^9</code></li></ul>" +
+      "<h3>รูปแบบข้อมูลออก</h3>" +
+      "<p>จำนวนเต็มหนึ่งจำนวนคือค่าของ <code>a + b</code></p>",
+    example_input: "3 4\n",
+    example_output: "7\n",
+    samples: [
+      {
+        id: "sample-1",
+        label: "ตัวอย่าง 1",
+        input: "3 4\n",
+        output: "7\n",
+        note: "3 + 4 = 7",
+      },
+    ],
+  },
+  en: {
+    ...rangeSumQueryFixture.en,
+    task_id: "two-numbers",
+    title: "Two Numbers",
+    difficulty: 800,
+    topics: [{ id: "io", label: "Input / output" }],
+    statement:
+      "<p>Given two integers <code>a</code> and <code>b</code>, print their sum <code>a + b</code>.</p>" +
+      "<h3>Input</h3>" +
+      "<pre><code>a b</code></pre>" +
+      "<ul><li><code>-10^9 &lt;= a, b &lt;= 10^9</code></li></ul>" +
+      "<h3>Output</h3>" +
+      "<p>One integer equal to <code>a + b</code>.</p>",
+    example_input: "3 4\n",
+    example_output: "7\n",
+    samples: [
+      {
+        id: "sample-1",
+        label: "Sample 1",
+        input: "3 4\n",
+        output: "7\n",
+        note: "3 + 4 = 7",
+      },
+    ],
+  },
+};
+
+export const taskCatalog: Record<string, Record<Locale, TaskFixture>> = {
+  "range-sum-query": rangeSumQueryFixture,
+  "grid-shortest-path": gridShortestPathFixture,
+  "two-numbers": twoNumbersFixture,
+};
+
+export function taskFixtureForSlug(slug: string | undefined, locale: Locale): TaskFixture {
+  if (slug !== undefined && slug in taskCatalog) {
+    return taskCatalog[slug][locale];
+  }
+  return rangeSumQueryFixture[locale];
+}
+
+export const taskFixture: Record<Locale, TaskFixture> = rangeSumQueryFixture;
 
 export const homeFixture: Record<Locale, PageFixture> = {
   th: {
@@ -551,6 +853,18 @@ export const taskListFixture: Record<Locale, TaskListFixture> = {
         is_solved: true,
       },
       {
+        id: "grid-shortest-path",
+        title: "เส้นทางสั้นที่สุดในตาราง",
+        difficulty: 1200,
+        difficulty_squares: difficultySquares(1200),
+        topics: [
+          { id: "bfs", label: "การค้นหาแบบกว้าง" },
+          { id: "queue", label: "คิว" },
+        ],
+        is_attempted: false,
+        is_solved: false,
+      },
+      {
         id: "two-numbers",
         title: "ผลรวมสองจำนวน",
         difficulty: 800,
@@ -625,6 +939,18 @@ export const taskListFixture: Record<Locale, TaskListFixture> = {
         ],
         is_attempted: false,
         is_solved: true,
+      },
+      {
+        id: "grid-shortest-path",
+        title: "Shortest Path in a Grid",
+        difficulty: 1200,
+        difficulty_squares: difficultySquares(1200),
+        topics: [
+          { id: "bfs", label: "Breadth-first search" },
+          { id: "queue", label: "Queue / deque" },
+        ],
+        is_attempted: false,
+        is_solved: false,
       },
       {
         id: "two-numbers",
