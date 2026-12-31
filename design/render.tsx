@@ -18,6 +18,7 @@ import { AdminPublish, publishFixture } from "./pages/admin_publish.tsx";
 import { AdminTaskForm } from "./pages/admin_task_form.tsx";
 import { Home } from "./pages/home.tsx";
 import { Curriculum } from "./pages/curriculum.tsx";
+import { ErrorPage, errorPageFixture } from "./pages/error_page.tsx";
 import { Level, levelFixture } from "./pages/level.tsx";
 import { Maintenance, maintenanceFixture } from "./pages/maintenance.tsx";
 import { Policy, policyFixture } from "./pages/policy.tsx";
@@ -25,6 +26,7 @@ import { Progress } from "./pages/progress.tsx";
 import { Settings } from "./pages/settings.tsx";
 import { Signin } from "./pages/signin.tsx";
 import { Signup } from "./pages/signup.tsx";
+import { SubmissionStatus, submissionStatusFixture } from "./pages/submission_status.tsx";
 import { Task } from "./pages/task.tsx";
 import { Tasks } from "./pages/tasks.tsx";
 import { Verify, verifyFixture } from "./pages/verify.tsx";
@@ -46,6 +48,7 @@ const dataOf = (locale: Locale) => ({
   authTotp: authTotpFixture[locale],
   closeAccount: closeAccountFixture[locale],
   comparisons: comparisonsFixture[locale],
+  errorPage: errorPageFixture[locale],
   generate: generateFixture[locale],
   models: modelsFixture[locale],
   publish: publishFixture[locale],
@@ -60,6 +63,7 @@ const dataOf = (locale: Locale) => ({
   settings: settingsFixture[locale],
   signin: signinFixture[locale],
   signup: signupFixture[locale],
+  submissionStatus: submissionStatusFixture[locale],
   task: taskFixture[locale],
   tasks: taskListFixture[locale],
   verify: verifyFixture[locale],
@@ -100,6 +104,8 @@ export const renderPage = (name: string, mode: Mode, locale: Locale, taskSlug?: 
       return <Maintenance mode={mode} data={data.maintenance} />;
     case "curriculum":
       return <Curriculum mode={mode} data={data.home} />;
+    case "error_page":
+      return <ErrorPage mode={mode} data={data.errorPage} />;
     case "level":
       return <Level mode={mode} data={data.level} />;
     case "policy":
@@ -119,6 +125,8 @@ export const renderPage = (name: string, mode: Mode, locale: Locale, taskSlug?: 
           retention={signupRetentionFixture[locale]}
         />
       );
+    case "submission_status":
+      return <SubmissionStatus mode={mode} data={data.submissionStatus} />;
     case "task":
       return <Task mode={mode} data={taskFixtureForSlug(taskSlug, locale)} />;
     case "tasks":
@@ -147,12 +155,14 @@ export const pages: Record<string, PageComponent> = {
   home: (mode, locale) => renderPage("home", mode, locale),
   maintenance: (mode, locale) => renderPage("maintenance", mode, locale),
   curriculum: (mode, locale) => renderPage("curriculum", mode, locale),
+  error_page: (mode, locale) => renderPage("error_page", mode, locale),
   level: (mode, locale) => renderPage("level", mode, locale),
   policy: (mode, locale) => renderPage("policy", mode, locale),
   progress: (mode, locale) => renderPage("progress", mode, locale),
   settings: (mode, locale) => renderPage("settings", mode, locale),
   signin: (mode, locale) => renderPage("signin", mode, locale),
   signup: (mode, locale) => renderPage("signup", mode, locale),
+  submission_status: (mode, locale) => renderPage("submission_status", mode, locale),
   task: (mode, locale) => renderPage("task", mode, locale),
   tasks: (mode, locale) => renderPage("tasks", mode, locale),
   verify: (mode, locale) => renderPage("verify", mode, locale),
