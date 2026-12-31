@@ -7,6 +7,7 @@ const red = (message: string): FalsifyCase["expect"] => ({ status: "non-zero", m
 export const SUPPLY_CHAIN_GATE: Gate = {
   id: "supply-chain",
   stage: [
+    "cli",
     "deploy",
     "docs/dependencies.md",
     "tools",
@@ -112,6 +113,11 @@ export const SUPPLY_CHAIN_GATE: Gate = {
       name: "dockerfile-base-image-unlicensed",
       plant: [{ kind: "patch", path: "deploy/services/Dockerfile", find: "FROM debian:trixie-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4 AS runtime-slim", replace: "FROM alpine:3.21 AS runtime-slim" }],
       expect: red("no licence for image alpine"),
+    },
+    {
+      name: "rust-builder-image-unlicensed",
+      plant: [{ kind: "json", path: "tools/bench/supply-chain/pins.json", edits: [{ kind: "set", pointer: ["image_licenses", "rust"], value: "" }] }],
+      expect: red("no licence for image rust"),
     },
     {
       name: "source-evidence-lost",

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { COMPOSE_FILES, readPins, renderSbom, type PinArtifact } from "./generate-sbom.ts";
 
 const REQUIRED_ARTIFACTS = [
-  "gcc", "clang-tidy", "bun", "nsjail", "kafel", "pgschema", "trivy",
+  "gcc", "clang-tidy", "rust", "bun", "nsjail", "kafel", "pgschema", "trivy",
   "tree-sitter", "tree-sitter-c", "trantor", "drogon", "simdjson", "sqlpp23", "aws-sdk-cpp",
   "catch2", "inja", "nats.c", "grpc", "protobuf", "cmake",
   "curl", "jsoncpp", "spdlog", "brotli", "c-ares", "libuuid", "zlib", "libsodium",
