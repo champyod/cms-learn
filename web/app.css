@@ -3001,7 +3001,7 @@ span.pixel-badge[is-="badge"]::after {
 
 .cls-card-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.8fr);
   gap: 0.5lh 1ch;
   margin: auto 0 0;
   padding-top: 0.75lh;
@@ -3026,4 +3026,72 @@ span.pixel-badge[is-="badge"]::after {
   align-items: center;
   justify-content: space-between;
   gap: 0.5lh 1ch;
+}
+
+/* Classroom stream: chronological posts beside a sticky teacher composer. */
+.cls-stream-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(30ch, 1fr);
+  gap: 1.5lh 3ch;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .cls-stream-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.cls-feed-col {
+  display: grid;
+  gap: 1lh;
+}
+
+.cls-composer-col {
+  position: sticky;
+  top: 1lh;
+}
+
+@media (max-width: 960px) {
+  .cls-composer-col {
+    position: static;
+  }
+}
+
+.cls-post {
+  display: grid;
+  gap: 0.5lh;
+  padding: 1lh 2ch;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+
+.cls-post.is-pinned {
+  border-left: 3px solid var(--ok);
+}
+
+.cls-post-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5lh 2ch;
+}
+
+.cls-post-head h2 {
+  margin: 0;
+  font-size: 1.2em;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.cls-post-meta {
+  color: var(--muted);
+  line-height: 1lh;
+}
+
+.cls-post-body {
+  color: var(--text);
+  line-height: 1.7;
 }

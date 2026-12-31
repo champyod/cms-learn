@@ -17,6 +17,7 @@ import { AdminOrgs, orgsFixture } from "./pages/admin_orgs.tsx";
 import { AdminPublish, publishFixture } from "./pages/admin_publish.tsx";
 import { AdminTaskForm } from "./pages/admin_task_form.tsx";
 import { ClassroomIndex, classroomIndexFixture } from "./pages/classroom_index.tsx";
+import { ClassroomStream, classroomStreamFixture } from "./pages/classroom_stream.tsx";
 import { Home } from "./pages/home.tsx";
 import { Curriculum } from "./pages/curriculum.tsx";
 import { ErrorPage, errorPageFixture } from "./pages/error_page.tsx";
@@ -48,6 +49,7 @@ const dataOf = (locale: Locale) => ({
   authStepUp: authStepUpFixture[locale],
   authTotp: authTotpFixture[locale],
   classroomIndex: classroomIndexFixture[locale],
+  classroomStream: classroomStreamFixture[locale],
   closeAccount: closeAccountFixture[locale],
   comparisons: comparisonsFixture[locale],
   errorPage: errorPageFixture[locale],
@@ -88,6 +90,8 @@ export const renderPage = (name: string, mode: Mode, locale: Locale, taskSlug?: 
       return <AuthTotp mode={mode} data={data.authTotp} />;
     case "classroom_index":
       return <ClassroomIndex mode={mode} data={data.classroomIndex} />;
+    case "classroom_stream":
+      return <ClassroomStream mode={mode} data={data.classroomStream} />;
     case "admin_close_account":
       return <AdminCloseAccount mode={mode} data={data.closeAccount} />;
     case "admin_comparisons":
@@ -150,6 +154,7 @@ export const pages: Record<string, PageComponent> = {
   auth_step_up: (mode, locale) => renderPage("auth_step_up", mode, locale),
   auth_totp: (mode, locale) => renderPage("auth_totp", mode, locale),
   classroom_index: (mode, locale) => renderPage("classroom_index", mode, locale),
+  classroom_stream: (mode, locale) => renderPage("classroom_stream", mode, locale),
   admin_close_account: (mode, locale) => renderPage("admin_close_account", mode, locale),
   admin_comparisons: (mode, locale) => renderPage("admin_comparisons", mode, locale),
   admin_generate: (mode, locale) => renderPage("admin_generate", mode, locale),
