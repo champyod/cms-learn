@@ -2530,3 +2530,39 @@ span.pixel-badge[is-="badge"]::after {
   color: var(--muted);
   line-height: 1.6;
 }
+
+/* Admin step-up confirmation context strip. */
+.auth-solo.is-canon.auth-stepup-wrap {
+  max-width: 58ch;
+}
+
+.stepup-context {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.stepup-context-item {
+  padding: 0.5lh 1.5ch;
+  border-right: 1px solid var(--border);
+}
+
+.stepup-context-item:last-child {
+  border-right: none;
+}
+
+.stepup-context-item dt {
+  color: var(--muted);
+  line-height: 1lh;
+}
+
+.stepup-context-item dd {
+  margin: 0.25lh 0 0;
+  color: var(--text);
+  font-weight: 700;
+  line-height: 1lh;
+}

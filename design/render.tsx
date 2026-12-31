@@ -7,6 +7,7 @@ import { AdminHome } from "./pages/admin_home.tsx";
 import { AdminApproveTask, approveTaskFixture } from "./pages/admin_approve_task.tsx";
 import { AuthOidc, authOidcFixture } from "./pages/auth_oidc.tsx";
 import { AuthPasskey, authPasskeyFixture } from "./pages/auth_passkey.tsx";
+import { AuthStepUp, authStepUpFixture } from "./pages/auth_step_up.tsx";
 import { AuthTotp, authTotpFixture } from "./pages/auth_totp.tsx";
 import { AdminCloseAccount, closeAccountFixture } from "./pages/admin_close_account.tsx";
 import { AdminComparisons, comparisonsFixture } from "./pages/admin_comparisons.tsx";
@@ -41,6 +42,7 @@ const dataOf = (locale: Locale) => ({
   approveTask: approveTaskFixture[locale],
   authOidc: authOidcFixture[locale],
   authPasskey: authPasskeyFixture[locale],
+  authStepUp: authStepUpFixture[locale],
   authTotp: authTotpFixture[locale],
   closeAccount: closeAccountFixture[locale],
   comparisons: comparisonsFixture[locale],
@@ -74,6 +76,8 @@ export const renderPage = (name: string, mode: Mode, locale: Locale, taskSlug?: 
       return <AuthOidc mode={mode} data={data.authOidc} />;
     case "auth_passkey":
       return <AuthPasskey mode={mode} data={data.authPasskey} />;
+    case "auth_step_up":
+      return <AuthStepUp mode={mode} data={data.authStepUp} />;
     case "auth_totp":
       return <AuthTotp mode={mode} data={data.authTotp} />;
     case "admin_close_account":
@@ -131,6 +135,7 @@ export const pages: Record<string, PageComponent> = {
   admin_approve_task: (mode, locale) => renderPage("admin_approve_task", mode, locale),
   auth_oidc: (mode, locale) => renderPage("auth_oidc", mode, locale),
   auth_passkey: (mode, locale) => renderPage("auth_passkey", mode, locale),
+  auth_step_up: (mode, locale) => renderPage("auth_step_up", mode, locale),
   auth_totp: (mode, locale) => renderPage("auth_totp", mode, locale),
   admin_close_account: (mode, locale) => renderPage("admin_close_account", mode, locale),
   admin_comparisons: (mode, locale) => renderPage("admin_comparisons", mode, locale),
