@@ -2895,3 +2895,135 @@ span.pixel-badge[is-="badge"]::after {
   padding: 0.75lh 2ch 0.5lh;
   border-top: 1px solid var(--border);
 }
+
+/* Shared classroom header & tab bar + directory grid. */
+.cls-header {
+  display: grid;
+  gap: 0.5lh;
+  margin-bottom: 1.5lh;
+  border-bottom: 1px solid var(--border);
+}
+
+.cls-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5lh 2ch;
+}
+
+.cls-title-row h1 {
+  margin: 0;
+  font-size: 1.85em;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.cls-role-badge {
+  --badge-color: var(--surface-3);
+  --badge-text: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  padding: 0 1ch;
+  height: 1lh;
+  line-height: 1lh;
+  font-weight: 700;
+}
+
+.cls-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 2ch;
+  margin-top: 0.25lh;
+}
+
+.cls-tab {
+  color: var(--muted);
+  text-decoration: none;
+  padding: 0.5lh 0.5ch;
+  border-bottom: 2px solid transparent;
+  line-height: 1lh;
+  white-space: nowrap;
+}
+
+.cls-tab:hover,
+.cls-tab:focus-visible {
+  color: var(--text);
+}
+
+.cls-tab.is-active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  font-weight: 700;
+}
+
+.cls-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.25lh 3ch;
+  align-items: stretch;
+}
+
+@media (max-width: 1080px) {
+  .cls-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .cls-card-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.cls-card .fluid-box-content {
+  height: calc(100% - 1lh);
+  box-sizing: border-box;
+}
+
+.cls-card-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 1lh;
+  height: 100%;
+}
+
+.cls-card-top {
+  display: grid;
+  gap: 0.5lh;
+}
+
+.cls-card-title {
+  margin: 0;
+  font-size: 1.25em;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.cls-card-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5lh 1ch;
+  margin: auto 0 0;
+  padding-top: 0.75lh;
+  border-top: 1px solid var(--border);
+}
+
+.cls-card-stats dt {
+  color: var(--muted);
+  line-height: 1lh;
+}
+
+.cls-card-stats dd {
+  margin: 0.15lh 0 0;
+  color: var(--text);
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.cls-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5lh 1ch;
+}
