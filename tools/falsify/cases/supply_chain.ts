@@ -6,7 +6,12 @@ const red = (message: string): FalsifyCase["expect"] => ({ status: "non-zero", m
 /// byte-identical CycloneDX/SPDX SBOMs, and the Trivy configuration and wrapper contract.
 export const SUPPLY_CHAIN_GATE: Gate = {
   id: "supply-chain",
-  stage: ["api/Dockerfile", "deploy", "docs/dependencies.md", "judge/Dockerfile", "judge/isolation/Dockerfile", "tools"],
+  stage: [
+    "cli",
+    "deploy",
+    "docs/dependencies.md",
+    "tools",
+  ],
   command: { command: "bash", args: ["tools/bench/supply-chain/check-supply-chain.sh"] },
   cases: [
     {
@@ -14,13 +19,30 @@ export const SUPPLY_CHAIN_GATE: Gate = {
       expect: { status: "zero" },
     },
     {
+      name: "non-product-cache-dockerfiles-ignored",
+      plant: [
+        {
+          kind: "write",
+          path: ".vcpkg-root/ports/windows/Dockerfile",
+          content: "FROM mcr.microsoft.com/windows/servercore:ltsc2022\n",
+        },
+        {
+          kind: "write",
+          path: ".cache/tools/Dockerfile",
+          content: "FROM mcr.microsoft.com/windows/nanoserver:ltsc2022\n",
+        },
+      ],
+      expect: { status: "zero" },
+    },
+    {
       name: "compose-image-unpinned",
       plant: [
         {
-          kind: "patchRegex",
+          kind: "replaceAll",
           path: "deploy/docker-compose.yml",
-          find: "(crowdsecurity/crowdsec:v1\\.8\\.2)@sha256:[0-9a-f]{64}",
-          replace: "$1",
+          find: "crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4",
+          replace: "crowdsecurity/crowdsec:v1.8.2",
+          matches: 2,
         },
       ],
       expect: red("deploy/docker-compose.yml image crowdsecurity/crowdsec:v1.8.2 is not pinned by digest"),
@@ -89,8 +111,13 @@ export const SUPPLY_CHAIN_GATE: Gate = {
     },
     {
       name: "dockerfile-base-image-unlicensed",
-      plant: [{ kind: "patch", path: "api/Dockerfile", find: "FROM debian:trixie-slim AS runtime", replace: "FROM alpine:3.21 AS runtime" }],
+      plant: [{ kind: "patch", path: "deploy/services/Dockerfile", find: "FROM debian:trixie-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4 AS runtime-slim", replace: "FROM alpine:3.21 AS runtime-slim" }],
       expect: red("no licence for image alpine"),
+    },
+    {
+      name: "rust-builder-image-unlicensed",
+      plant: [{ kind: "json", path: "tools/bench/supply-chain/pins.json", edits: [{ kind: "set", pointer: ["image_licenses", "rust"], value: "" }] }],
+      expect: red("no licence for image rust"),
     },
     {
       name: "source-evidence-lost",
@@ -103,6 +130,30 @@ export const SUPPLY_CHAIN_GATE: Gate = {
         },
       ],
       expect: red("evidence"),
+    },
+    {
+      name: "dockerfile-sha512-drift",
+      plant: [
+        {
+          kind: "patch",
+          path: "deploy/services/Dockerfile",
+          find: "12944d5acf2d4e9b1106319080f31515aa46ba6eed4339d960bc79b10576cf4ff5d86e70687632f1efe4ccf1f4f6b6049ca181df8532428f66f2a1071f3412d5",
+          replace: "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        },
+      ],
+      expect: red("pins.json artifact trantor evidence"),
+    },
+    {
+      name: "ci-source-installer-sha512-drift",
+      plant: [
+        {
+          kind: "patch",
+          path: "tools/bench/supply-chain/install-source-deps.sh",
+          find: "TRANTOR_SHA512=12944d5acf2d4e9b1106319080f31515aa46ba6eed4339d960bc79b10576cf4ff5d86e70687632f1efe4ccf1f4f6b6049ca181df8532428f66f2a1071f3412d5",
+          replace: "TRANTOR_SHA512=11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+        },
+      ],
+      expect: red("sha512 payload does not appear in the CI source-dependency installer"),
     },
     {
       name: "cyclonedx-sbom-drifts",

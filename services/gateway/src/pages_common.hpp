@@ -7,6 +7,7 @@
 
 #include <cms/gateway/backend.hpp>
 #include <cms/gateway/components.hpp>
+#include <cms/gateway/messages.hpp>
 #include <cms/gateway/pages.hpp>
 #include <cms/gateway/url.hpp>
 
@@ -68,20 +69,21 @@ inline std::string language_of(std::string_view locale) {
   return locale == "th" ? "th" : "en";
 }
 
-inline std::string state_label(std::string_view state) {
+inline std::string state_label(std::string_view state, std::string_view locale = "en") {
+  const auto& text = ui::strings(locale);
   if (state == "queued") {
-    return "Queued for judging";
+    return std::string(text.state_queued);
   }
   if (state == "running") {
-    return "Judging in progress";
+    return std::string(text.state_running);
   }
   if (state == "finished") {
-    return "Finished";
+    return std::string(text.state_finished);
   }
   if (state == "failed") {
-    return "Failed";
+    return std::string(text.state_failed);
   }
-  return "Pending";
+  return std::string(text.state_pending);
 }
 
 

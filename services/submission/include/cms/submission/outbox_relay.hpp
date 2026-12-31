@@ -9,10 +9,12 @@
 
 namespace cms::submission {
 
-/// @brief Batch settings for draining the submission service's transactional outbox.
+/// @brief Batch and claim-lease settings for draining the submission service's transactional outbox.
 struct OutboxRelayConfig {
   std::int32_t batch_size{16};
   std::int64_t published_retention_hours{168};
+  /// @brief How long a claimed row stays invisible to other relay replicas before retry.
+  std::int64_t claim_lease_seconds{60};
 };
 
 /// @brief Summary of one relay pass.
@@ -24,12 +26,13 @@ struct OutboxRelayReport {
 
 /// @brief Claims due `outbox_events` rows and publishes them with the mandatory NATS wire headers.
 ///
-/// Rows whose headers are invalid or whose publish fails are rescheduled with exponential backoff
-/// via `outbox_events.next_attempt_at`; successful rows are marked published in the same
-/// transaction that held the `FOR UPDATE SKIP LOCKED` claim.
+/// The claim transaction only selects and leases rows (pushing `next_attempt_at` forward by the
+/// claim lease) and commits before any broker I/O, so no database transaction stays open across
+/// NATS publishing. Each row is then marked published or rescheduled with exponential backoff in
+/// its own short transaction.
 /// @param pool Pool holding `cms_submission_app` credentials.
 /// @param publisher Abstract NATS publish transport.
-/// @param config Batch size and retention settings.
+/// @param config Batch size, lease, and retention settings.
 /// @return Relay counts or a database/pool error.
 [[nodiscard]] auto relay_outbox_once(db::PgPool& pool, cms::bus::BusPublisher& publisher,
                                      OutboxRelayConfig config = {}) -> Result<OutboxRelayReport>;

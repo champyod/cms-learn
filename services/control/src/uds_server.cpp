@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -184,12 +185,14 @@ constexpr std::size_t FRAME_HEADER_BYTES = 4;
   return detail::JsonValue{std::move(arr)};
 }
 
-void record_uds_audit(AuditLedger* audit_ledger, const cms::authz::ActorContext& actor,
-                      std::string_view action, std::string_view target_kind,
-                      std::string_view target_id, std::string_view outcome,
-                      std::string_view metadata_json, std::string_view request_id) {
+[[nodiscard]] auto record_uds_audit(AuditLedger* audit_ledger,
+                                     const cms::authz::ActorContext& actor,
+                                     std::string_view action, std::string_view target_kind,
+                                     std::string_view target_id, std::string_view outcome,
+                                     std::string_view metadata_json, std::string_view request_id)
+    -> Result<void> {
   if (audit_ledger == nullptr) {
-    return;
+    return std::unexpected(Error::make(ErrorCode::unavailable, "audit_ledger unavailable"));
   }
   const auto appended = audit_ledger->append_entry(AppendAuditInput{
       .actor = actor,
@@ -201,10 +204,12 @@ void record_uds_audit(AuditLedger* audit_ledger, const cms::authz::ActorContext&
       .outcome = std::string{outcome},
       .metadata_json = std::string{metadata_json},
       .request_id = std::string{request_id},
+      .idempotency_key = "",
   });
   if (!appended.has_value()) {
-    return;
+    return std::unexpected(appended.error());
   }
+  return {};
 }
 
 }  // namespace
@@ -595,6 +600,12 @@ auto UdsServer::dispatch_request(const PeerIdentity& peer, std::string_view raw_
       .request_id = request_id,
       .traceparent = traceparent,
   };
+  auto audit_failure_response = [&](const Result<void>& audited) -> std::optional<std::string> {
+    if (audited.has_value()) {
+      return std::nullopt;
+    }
+    return build_error_response(request_id, traceparent, audited.error());
+  };
 
   if (method == "PlanConfig") {
     if (handlers_.config_store == nullptr) {
@@ -605,12 +616,20 @@ auto UdsServer::dispatch_request(const PeerIdentity& peer, std::string_view raw_
         actor, get_string_param(params, "desired_config_json"),
         get_string_param(params, "summary"), call_ctx);
     if (!plan.has_value()) {
-      record_uds_audit(handlers_.audit_ledger, actor, "config.plan", "config_plan", "none",
-                       "failed", "{}", request_id);
+      if (auto failed = audit_failure_response(record_uds_audit(
+              handlers_.audit_ledger, actor, "config.plan", "config_plan", "none", "failed", "{}",
+              request_id));
+          failed.has_value()) {
+        return *failed;
+      }
       return build_error_response(request_id, traceparent, plan.error());
     }
-    record_uds_audit(handlers_.audit_ledger, actor, "config.plan", "config_plan", plan->plan_id,
-                     "succeeded", "{}", request_id);
+    if (auto failed = audit_failure_response(record_uds_audit(
+            handlers_.audit_ledger, actor, "config.plan", "config_plan", plan->plan_id,
+            "succeeded", "{}", request_id));
+        failed.has_value()) {
+      return *failed;
+    }
     detail::JsonObject result;
     result.emplace("base_version", detail::JsonValue{plan->base_version});
     result.emplace("diffs", diffs_to_json(plan->diffs));
@@ -643,12 +662,20 @@ auto UdsServer::dispatch_request(const PeerIdentity& peer, std::string_view raw_
     auto applied = handlers_.config_store->apply_config(
         actor, plan_id, get_string_param(params, "expected_plan_digest_sha256"), call_ctx);
     if (!applied.has_value()) {
-      record_uds_audit(handlers_.audit_ledger, actor, "config.apply", "config_plan",
-                       plan_id.empty() ? "none" : plan_id, "failed", "{}", request_id);
+      if (auto failed = audit_failure_response(record_uds_audit(
+              handlers_.audit_ledger, actor, "config.apply", "config_plan",
+              plan_id.empty() ? "none" : plan_id, "failed", "{}", request_id));
+          failed.has_value()) {
+        return *failed;
+      }
       return build_error_response(request_id, traceparent, applied.error());
     }
-    record_uds_audit(handlers_.audit_ledger, actor, "config.apply", "config_version",
-                     std::to_string(applied->active_version), "succeeded", "{}", request_id);
+    if (auto failed = audit_failure_response(record_uds_audit(
+            handlers_.audit_ledger, actor, "config.apply", "config_version",
+            std::to_string(applied->active_version), "succeeded", "{}", request_id));
+        failed.has_value()) {
+      return *failed;
+    }
     detail::JsonObject result;
     result.emplace("active_version", detail::JsonValue{applied->active_version});
     result.emplace("applied_at", detail::JsonValue{applied->applied_at});
@@ -666,12 +693,20 @@ auto UdsServer::dispatch_request(const PeerIdentity& peer, std::string_view raw_
     auto rolled = handlers_.config_store->rollback_config(
         actor, target_ver, get_string_param(params, "reason"), call_ctx);
     if (!rolled.has_value()) {
-      record_uds_audit(handlers_.audit_ledger, actor, "config.rollback", "config_version",
-                       std::to_string(target_ver), "failed", "{}", request_id);
+      if (auto failed = audit_failure_response(record_uds_audit(
+              handlers_.audit_ledger, actor, "config.rollback", "config_version",
+              std::to_string(target_ver), "failed", "{}", request_id));
+          failed.has_value()) {
+        return *failed;
+      }
       return build_error_response(request_id, traceparent, rolled.error());
     }
-    record_uds_audit(handlers_.audit_ledger, actor, "config.rollback", "config_version",
-                     std::to_string(rolled->active_version), "succeeded", "{}", request_id);
+    if (auto failed = audit_failure_response(record_uds_audit(
+            handlers_.audit_ledger, actor, "config.rollback", "config_version",
+            std::to_string(rolled->active_version), "succeeded", "{}", request_id));
+        failed.has_value()) {
+      return *failed;
+    }
     detail::JsonObject result;
     result.emplace("active_version", detail::JsonValue{rolled->active_version});
     result.emplace("applied_at", detail::JsonValue{rolled->applied_at});
@@ -691,14 +726,21 @@ auto UdsServer::dispatch_request(const PeerIdentity& peer, std::string_view raw_
     auto rotated =
         handlers_.rotate_seal_key(actor, new_key_id, get_string_param(params, "reason"), call_ctx);
     if (!rotated.has_value()) {
-      record_uds_audit(handlers_.audit_ledger, actor, "secret.rotate", "master_key",
-                       new_key_id.empty() ? "active" : new_key_id, "failed", "{}", request_id);
+      if (auto failed = audit_failure_response(record_uds_audit(
+              handlers_.audit_ledger, actor, "secret.rotate", "master_key",
+              new_key_id.empty() ? "active" : new_key_id, "failed", "{}", request_id));
+          failed.has_value()) {
+        return *failed;
+      }
       return build_error_response(request_id, traceparent, rotated.error());
     }
-    record_uds_audit(handlers_.audit_ledger, actor, "secret.rotate", "master_key",
-                     rotated->active_master_key_id, "succeeded",
-                     "{\"rewrapped\":" + std::to_string(rotated->rewrapped_secret_count) + "}",
-                     request_id);
+    if (auto failed = audit_failure_response(record_uds_audit(
+            handlers_.audit_ledger, actor, "secret.rotate", "master_key",
+            rotated->active_master_key_id, "succeeded",
+            "{\"rewrapped\":" + std::to_string(rotated->rewrapped_secret_count) + "}", request_id));
+        failed.has_value()) {
+      return *failed;
+    }
     detail::JsonObject result;
     result.emplace("active_master_key_id", detail::JsonValue{rotated->active_master_key_id});
     result.emplace("rewrapped_secret_count",
@@ -733,12 +775,20 @@ auto UdsServer::dispatch_request(const PeerIdentity& peer, std::string_view raw_
     const std::int64_t up_to_seq = get_int_param(params, "up_to_seq");
     auto cp = handlers_.create_checkpoint(actor, up_to_seq, call_ctx);
     if (!cp.has_value()) {
-      record_uds_audit(handlers_.audit_ledger, actor, "audit.checkpoint", "audit_checkpoint",
-                       std::to_string(up_to_seq), "failed", "{}", request_id);
+      if (auto failed = audit_failure_response(record_uds_audit(
+              handlers_.audit_ledger, actor, "audit.checkpoint", "audit_checkpoint",
+              std::to_string(up_to_seq), "failed", "{}", request_id));
+          failed.has_value()) {
+        return *failed;
+      }
       return build_error_response(request_id, traceparent, cp.error());
     }
-    record_uds_audit(handlers_.audit_ledger, actor, "audit.checkpoint", "audit_checkpoint",
-                     cp->checkpoint_id, "succeeded", "{}", request_id);
+    if (auto failed = audit_failure_response(record_uds_audit(
+            handlers_.audit_ledger, actor, "audit.checkpoint", "audit_checkpoint",
+            cp->checkpoint_id, "succeeded", "{}", request_id));
+        failed.has_value()) {
+      return *failed;
+    }
     detail::JsonObject result;
     result.emplace("checkpoint_id", detail::JsonValue{cp->checkpoint_id});
     result.emplace("created_at", detail::JsonValue{cp->created_at});

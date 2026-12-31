@@ -1,7 +1,11 @@
 #pragma once
 
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
+
+#include <cms/gateway/backend.hpp>
 
 namespace cms::gateway {
 
@@ -20,6 +24,11 @@ struct Response {
   bool is_sse{false};
   std::string sse_topic;
   std::string sse_session;
+  std::string sse_submission_id;
+  std::optional<SessionActor> sse_actor;
+  std::int64_t sse_after_seq{0};
+  std::string sse_snapshot;
+  std::string sse_snapshot_id;
 };
 
 }  // namespace cms::gateway

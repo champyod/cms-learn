@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "matrix_version": "wave6-nsjail-kafel-security-matrix-v1",
-  "description": "Five-language sandbox security matrix: each matrix cell compiles and runs one probe inside the nsjail + Kafel profile the judge renders, and proves the attack is contained. Live execution needs nsjail, cgroup v2, user namespaces and every language toolchain.",
+  "description": "Five-language sandbox security matrix: each matrix cell compiles and runs one probe inside the nsjail + Kafel profile the judge renders, and proves the attack is contained. Live execution needs nsjail v3.4, a writable cgroup v2 hierarchy, user namespaces and every language toolchain.",
   "limits": {
     "rootfs_source": "/",
     "rootfs_target": "/",
@@ -45,7 +45,7 @@
       "id": "java_lts",
       "label": "Java LTS",
       "manifest_language": "java_lts",
-      "probe": "probes/Attack.java",
+      "probe": "probes/Main.java",
       "toolchain": ["javac", "java"]
     },
     {
@@ -69,7 +69,7 @@
       "mode": "network",
       "expect": "no_egress",
       "forbidden_syscalls": ["socket", "connect", "sendto", "recvfrom", "sendmsg", "recvmsg"],
-      "description": "Opening a TCP connection to the documentation address must fail; clone_newnet removes every route and the Kafel run policy denies network syscalls."
+      "description": "Opening a TCP connection to the documentation address must fail; clone_newnet removes every route and the Kafel run policy denies socket and connect (EPERM for the JVM, SIGSYS elsewhere)."
     },
     {
       "id": "mle",
@@ -90,7 +90,7 @@
       "mode": "sigsys",
       "expect": "sigsys_killed",
       "forbidden_syscalls": ["symlink", "symlinkat"],
-      "description": "Creating a symbolic link is outside every run policy, so the default Kafel action must kill the probe with SIGSYS and SYS_ALLOWED must never be printed."
+      "description": "Creating a symbolic link is outside every run policy, so the default Kafel action (KILL, or KILL_PROCESS for the JVM) must kill the probe with SIGSYS and SYS_ALLOWED must never be printed."
     }
   ]
 }

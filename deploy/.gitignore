@@ -3,3 +3,5 @@
 host.env
 secrets/
 .previous-compose.yml
+.runtime/
+proxy/sites.d/*.caddy

@@ -4,7 +4,9 @@
 # Machine-specific values — a private host, its user, its home path — are governed by location, not by
 # flags: they never enter a tracked file, so the operator's list of them is read from the file
 # CMS_IDENTITY_FILE names and stays outside the repository. An address shape is checked against the
-# documentation ranges, so a real address cannot pass as an example. The gate ends by planting a real
+# documentation ranges, so a real address cannot pass as an example. A four-part number with a
+# version suffix (+, ~, -, %2B, %2D, %7E) or repeated as such in the same file is a version, not an
+# address. The gate ends by planting a real
 # address, a masking placeholder and an identity term, and requires its own detector to refuse each
 # one: a green run proves the check discriminates rather than merely passing.
 #
@@ -14,6 +16,7 @@ set -euo pipefail
 readonly ALLOWED_V4_PREFIXES=("0.0.0" "127.0.0" "192.0.2" "198.51.100" "203.0.113")
 readonly ALLOWED_V6_PREFIXES=("2001:db8" "::1" "fe80")
 readonly V4_SHAPE='(^|[^0-9.])([0-9]{1,3}\.){3}[0-9]{1,3}([^0-9.]|$)'
+readonly V4_VERSION_SHAPE='([0-9]{1,3}\.){3}[0-9]{1,3}([+~%-]|%2[BbDd]|%7[Ee])'
 readonly MASK_SHAPE='xx(\.[0-9a-zx]{1,3}){3}'
 
 root=""
@@ -86,12 +89,18 @@ is_address_v4() {
 report() { printf '%s:%s [!!] %s\n' "$1" "$2" "$3"; }
 
 address_findings() {
-  local file="$1" lineno text quad
+  local file="$1" lineno text quad versions
+  # Remember each suffixed quad in this file so a bare repeat of the same version also passes.
+  versions="$(grep -oE "$V4_VERSION_SHAPE" "$file" |
+    sed -E 's/([+~%-]|%2[BbDd]|%7[Ee])$//' | sort -u || true)"
   while IFS=: read -r lineno text; do
     while IFS= read -r quad; do
       [ -n "$quad" ] || continue
       is_address_v4 "$quad" || continue
       is_allowed_v4 "$quad" && continue
+      if printf '%s\n' "$versions" | grep -Fxq -- "$quad"; then
+        continue
+      fi
       report "$file" "$lineno" "the real address $quad"
     done < <(printf '%s\n' "$text" | grep -oE "$V4_SHAPE" | sed -E 's/^[^0-9.]//; s/[^0-9.]$//')
   done < <(grep -InE '[0-9]{1,3}(\.[0-9]{1,3}){3}' "$file" || true)
@@ -176,6 +185,26 @@ selfcheck() {
   findings="$(scan_files "$work/terms.txt" "$work/control.md" | count_findings || true)"
   [ "$findings" -eq 0 ] || fail "the self-check found $findings finding(s) in the control; documentation ranges are refused"
   printf '  [ok]   the documentation ranges and loopback are accepted\n'
+
+  local version_quad="21.0.13"".1"
+  printf 'versions: %s+2-1~deb13u1, %s%%2B2-1~deb13u1, %s~deb13u1, %s-2, (%s), %s%%7Edeb13u1\n' \
+    "$version_quad" "$version_quad" "$version_quad" "$version_quad" "$version_quad" \
+    "$version_quad" >"$work/versions.md"
+  findings="$(scan_files "$work/terms.txt" "$work/versions.md" | count_findings || true)"
+  [ "$findings" -eq 0 ] || fail "the self-check found $findings finding(s) in the version control; version-like tokens are refused"
+  printf '  [ok]   version-like tokens are accepted\n'
+
+  local private_a="10.20.30"".40" private_b="172.16.5"".4"
+  printf 'hosts %s and %s\n' "$private_a" "$private_b" >"$work/private.md"
+  findings="$(scan_files "$work/terms.txt" "$work/private.md" | count_findings || true)"
+  [ "$findings" -eq 2 ] || fail "the self-check found $findings of the 2 private addresses; the detector must refuse host addresses"
+  printf '  [ok]   private host addresses are refused\n'
+
+  local mixed_quad="8.4.4"".4"
+  printf 'peer at %s with version %s+2-1~deb13u1\n' "$mixed_quad" "$version_quad" >"$work/mixed.md"
+  findings="$(scan_files "$work/terms.txt" "$work/mixed.md" | count_findings || true)"
+  [ "$findings" -eq 1 ] || fail "the self-check found $findings finding(s) beside a version; a real address next to a version is missed"
+  printf '  [ok]   a real address beside a version is still refused\n'
 }
 
 main() {

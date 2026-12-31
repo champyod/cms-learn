@@ -12,13 +12,18 @@
 
 namespace cms::authz {
 
-/// @brief Complete Wave 0 actor kinds matching proto/cms/v1/common.proto.
+/// @brief Actor kinds matching proto/cms/v1/common.proto.
+///
+/// `teacher` is a human staff actor: it passes the same capability and
+/// organization/classroom membership or ownership checks as any other user.
+/// Only `service` carries the machine-to-machine bypass.
 enum class ActorKind : std::uint8_t {
   unspecified = 0,
   learner = 1,
   admin = 2,
   service = 3,
   peer_unix = 4,
+  teacher = 5,
 };
 
 /// @brief Complete Wave 0 capability vocabulary matching proto/cms/v1/common.proto verbatim.
@@ -239,7 +244,7 @@ struct ClassroomResource {
 
 /// @brief Evaluates whether an actor may record task certification evidence.
 /// @param actor Authenticated actor context.
-/// @return True strictly for judge or generator service actors holding content:publish.
+/// @return True strictly for judge holding content:publish or generator holding generation:write.
 [[nodiscard]] auto can_certify_task(const ActorContext& actor) noexcept -> bool;
 
 }  // namespace cms::authz

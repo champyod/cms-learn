@@ -1,7 +1,11 @@
 #pragma once
 
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -18,7 +22,7 @@ inline constexpr std::string_view HEADER_REQUEST_ID = "x-request-id";
 inline constexpr std::string_view HEADER_PROTO_TYPE = "x-cms-proto-type";
 inline constexpr std::string_view DLQ_SUBJECT_PREFIX = "cms.dlq.";
 inline constexpr std::string_view DLQ_PROTO_TYPE = "cms.v1.DeadLetterEnvelope";
-inline constexpr std::size_t EXPECTED_STREAM_COUNT = 7;
+inline constexpr std::size_t EXPECTED_STREAM_COUNT = 5;
 
 /// @brief Consumer default policy read from deploy/nats/streams.json.
 struct ConsumerDefaults {
@@ -90,6 +94,73 @@ enum class RelayOutcome : std::uint8_t {
   dlq_failed = 4,
 };
 
+/// @brief Connection, TLS, and ACL authentication configuration for NATS JetStream.
+struct NatsClientConfig {
+  std::string host{};
+  std::uint16_t port{4222};
+  bool tls_enabled{true};
+  bool require_tls{true};
+  bool tls_first{false};
+  std::string tls_ca_file{};
+  std::string tls_cert_file{};
+  std::string tls_key_file{};
+  std::string tls_server_name{};
+  std::string user{};
+  std::string password_env_name{};
+  std::string token_env_name{};
+  std::string client_name{};
+  std::int32_t connect_timeout_ms{5000};
+  std::int32_t request_timeout_ms{5000};
+  std::int32_t reconnect_delay_ms{250};
+};
+
+/// @brief Verified JetStream publish acknowledgement returned by the broker.
+struct PubAck {
+  std::string stream;
+  std::uint64_t seq{0};
+  bool duplicate{false};
+  std::string domain;
+};
+
+/// @brief One message delivered from a JetStream pull consumer.
+struct NatsMessage {
+  std::string subject;
+  std::string reply_subject;
+  std::vector<std::pair<std::string, std::string>> headers;
+  std::vector<std::uint8_t> payload;
+  std::int32_t delivery_count{1};
+};
+
+/// @brief Configuration for a durable JetStream pull consumer.
+struct PullConsumerOptions {
+  std::string stream;
+  std::string durable;
+  std::string filter_subject;
+  std::string dlq_subject;
+  std::string deliver_policy{"all"};
+  std::uint64_t opt_start_seq{0};
+  std::int32_t max_deliver{3};
+  std::int64_t ack_wait_ns{30'000'000'000LL};
+  std::int32_t batch_size{16};
+  std::int32_t pull_expires_ms{1000};
+};
+
+/// @brief Summary returned by OutboxRelay::relay_batch().
+struct OutboxBatchReport {
+  std::size_t claimed{0};
+  std::size_t published{0};
+  std::size_t failed{0};
+};
+
+/// @brief Storage adapter decoupling OutboxRelay batch execution from libpq.
+struct OutboxStoreAdapter {
+  std::function<Result<std::vector<OutboxEntry>>(std::int32_t batch_size)> claim_due;
+  std::function<Result<void>(std::string_view id)> mark_published;
+  std::function<Result<void>(std::string_view id, std::int64_t backoff_ms,
+                             std::string_view error_text)>
+      record_failure;
+};
+
 /// @brief Abstract NATS publish seam used by OutboxRelay and unit tests.
 class BusPublisher {
  public:
@@ -103,6 +174,101 @@ class BusPublisher {
   [[nodiscard]] virtual auto publish(
       std::string_view subject, std::span<const std::pair<std::string, std::string>> headers,
       std::span<const std::uint8_t> payload) -> Result<void> = 0;
+};
+
+/// @brief Abstract JetStream pull-consumer transport seam for DomainEventConsumer and tests.
+class ConsumerTransport {
+ public:
+  virtual ~ConsumerTransport() = default;
+
+  /// @brief Ensures the durable pull consumer declared in @p options exists.
+  [[nodiscard]] virtual auto ensure_consumer(const PullConsumerOptions& options) -> Result<void> = 0;
+
+  /// @brief Pulls up to options.batch_size pending messages waiting up to options.pull_expires_ms.
+  [[nodiscard]] virtual auto pull_batch(const PullConsumerOptions& options)
+      -> Result<std::vector<NatsMessage>> = 0;
+
+  /// @brief Positively acknowledges a delivered JetStream message.
+  [[nodiscard]] virtual auto ack(std::string_view reply_subject) -> Result<void> = 0;
+
+  /// @brief Negatively acknowledges a delivered JetStream message with optional redelivery delay.
+  [[nodiscard]] virtual auto nak(
+      std::string_view reply_subject,
+      std::chrono::milliseconds delay = std::chrono::milliseconds{0}) -> Result<void> = 0;
+
+  /// @brief Extends the broker's ack wait timer for an in-flight message.
+  [[nodiscard]] virtual auto in_progress(std::string_view reply_subject) -> Result<void> = 0;
+
+  /// @brief Terminates redelivery of a poison message.
+  [[nodiscard]] virtual auto term(std::string_view reply_subject) -> Result<void> = 0;
+};
+
+/// @brief Validates NatsClientConfig naming every missing or invalid field without leaking secrets.
+/// @param config Connection and TLS configuration to validate.
+/// @return Success or invalid_argument error.
+[[nodiscard]] auto validate_nats_client_config(const NatsClientConfig& config) -> Result<void>;
+
+/// @brief Parses a JetStream PubAck JSON payload, rejecting broker error responses.
+/// @param json_text Raw JSON body returned on the publish reply inbox.
+/// @return Validated PubAck or error.
+[[nodiscard]] auto parse_jetstream_puback(std::string_view json_text) -> Result<PubAck>;
+
+/// @brief Extracts the 1-based JetStream delivery count from a $JS.ACK.* reply subject.
+/// @param reply_subject Broker acknowledgement reply subject.
+/// @return Delivery count (>= 1).
+[[nodiscard]] auto parse_delivery_count(std::string_view reply_subject) noexcept -> std::int32_t;
+
+/// @brief Thread-safe, TLS-capable NATS JetStream client with mandatory PubAck verification.
+///
+/// Uses pinned nats.c when CMS_HAVE_NATSC is enabled at build time; otherwise uses the
+/// OpenSSL-TLS + JetStream _INBOX PubAck fallback so native builds remain functional and testable.
+class NatsJetStreamClient final : public BusPublisher, public ConsumerTransport {
+ public:
+  /// @brief Constructs a client bound to @p config; connects lazily on first operation.
+  explicit NatsJetStreamClient(NatsClientConfig config);
+  ~NatsJetStreamClient() override;
+
+  NatsJetStreamClient(const NatsJetStreamClient&) = delete;
+  auto operator=(const NatsJetStreamClient&) -> NatsJetStreamClient& = delete;
+  NatsJetStreamClient(NatsJetStreamClient&&) = delete;
+  auto operator=(NatsJetStreamClient&&) -> NatsJetStreamClient& = delete;
+
+  /// @brief Name of the compiled NATS transport backend ("nats.c" or "openssl-jetstream").
+  [[nodiscard]] static auto backend_name() noexcept -> std::string_view;
+
+  /// @brief Publishes a message and succeeds strictly after receiving a valid JetStream PubAck.
+  [[nodiscard]] auto publish(
+      std::string_view subject, std::span<const std::pair<std::string, std::string>> headers,
+      std::span<const std::uint8_t> payload) -> Result<void> override;
+
+  /// @brief Publishes a message with mandatory wire headers and returns the broker PubAck.
+  [[nodiscard]] auto publish_with_ack(
+      std::string_view subject, std::span<const std::pair<std::string, std::string>> headers,
+      std::span<const std::uint8_t> payload) -> Result<PubAck>;
+
+  /// @brief Ensures the durable pull consumer exists on the configured JetStream stream.
+  [[nodiscard]] auto ensure_consumer(const PullConsumerOptions& options) -> Result<void> override;
+
+  /// @brief Fetches up to options.batch_size messages from the durable pull consumer.
+  [[nodiscard]] auto pull_batch(const PullConsumerOptions& options)
+      -> Result<std::vector<NatsMessage>> override;
+
+  [[nodiscard]] auto ack(std::string_view reply_subject) -> Result<void> override;
+
+  [[nodiscard]] auto nak(
+      std::string_view reply_subject,
+      std::chrono::milliseconds delay = std::chrono::milliseconds{0}) -> Result<void> override;
+
+  [[nodiscard]] auto in_progress(std::string_view reply_subject) -> Result<void> override;
+
+  [[nodiscard]] auto term(std::string_view reply_subject) -> Result<void> override;
+
+  /// @brief Closes the underlying NATS connection and releases sockets/TLS state.
+  void close() noexcept;
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
 };
 
 /// @brief Parses and validates a streams.json manifest text against Wave 0 invariants.
@@ -159,9 +325,56 @@ class OutboxRelay {
   [[nodiscard]] auto process_one(OutboxEntry& entry, std::int64_t now_epoch_ms)
       -> Result<RelayOutcome>;
 
+  /// @brief Claims due outbox rows, publishes each, and marks published_at ONLY after publish succeeds.
+  /// @param store Storage callbacks backing claim_due, mark_published, and record_failure.
+  /// @param batch_size Maximum rows to claim (> 0).
+  /// @return Counts of claimed, published, and failed entries.
+  [[nodiscard]] auto relay_batch(const OutboxStoreAdapter& store, std::int32_t batch_size)
+      -> Result<OutboxBatchReport>;
+
  private:
   BusPublisher& publisher_;
   RelayPolicy policy_;
+};
+
+/// @brief Base class for durable pull consumers with retry, DLQ routing, and clean shutdown.
+class DomainEventConsumer {
+ public:
+  using Handler = std::function<Result<void>(const NatsMessage&)>;
+
+  /// @brief Constructs a consumer bound to a pull transport, DLQ publisher, and optional callback.
+  DomainEventConsumer(ConsumerTransport& transport, BusPublisher& dlq_publisher,
+                      PullConsumerOptions options, Handler handler = {});
+  virtual ~DomainEventConsumer() = default;
+
+  DomainEventConsumer(const DomainEventConsumer&) = delete;
+  auto operator=(const DomainEventConsumer&) -> DomainEventConsumer& = delete;
+  DomainEventConsumer(DomainEventConsumer&&) = delete;
+  auto operator=(DomainEventConsumer&&) -> DomainEventConsumer& = delete;
+
+  /// @brief Pulls and processes a single batch, returning the number of delivered messages handled.
+  [[nodiscard]] auto poll_once() -> Result<std::size_t>;
+
+  /// @brief Runs the pull loop until stop() is called.
+  [[nodiscard]] auto run() -> Result<void>;
+
+  /// @brief Requests the run loop to exit after the active pull completes.
+  void stop() noexcept;
+
+ protected:
+  /// @brief Override in subclasses when no Handler callback is supplied.
+  [[nodiscard]] virtual auto handle_event(const NatsMessage& message) -> Result<void>;
+
+ private:
+  [[nodiscard]] auto route_to_dlq(const NatsMessage& message, const Error& failure)
+      -> Result<void>;
+
+  ConsumerTransport& transport_;
+  BusPublisher& dlq_publisher_;
+  PullConsumerOptions options_;
+  Handler handler_;
+  std::atomic<bool> stop_{false};
+  bool consumer_ready_{false};
 };
 
 }  // namespace cms::bus

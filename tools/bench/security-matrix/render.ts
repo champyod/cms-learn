@@ -87,6 +87,7 @@ export interface SandboxSpec {
 const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, "utf8")) as T;
 const quote = (text: string): string => JSON.stringify(text);
 const ceilSeconds = (ms: number): number => Math.ceil(ms / MILLIS_PER_SECOND);
+const mebibytes = (bytes: number): number => Math.max(1, Math.ceil(bytes / BYTES_PER_MIB));
 
 export function loadMatrix(root: string): Matrix {
   return readJson<Matrix>(join(root, "tools/bench/security-matrix/matrix.json"));
@@ -149,11 +150,17 @@ function renderConfig(name: string, spec: {
     "clone_newuts: true",
     "clone_newcgroup: true",
     "keep_env: false",
+    // keep_env drops the toolchain environment; compilers still need PATH, a writable TMPDIR and HOME.
+    `envar: "PATH=/usr/local/bin:/usr/bin:/bin"`,
+    `envar: "TMPDIR=${spec.workdir}"`,
+    `envar: "HOME=${spec.workdir}"`,
     `mount { src: "/" dst: "/" is_bind: true rw: false }`,
     `mount { src: ${quote(spec.scratchDir)} dst: ${quote(spec.workdir)} is_bind: true rw: true }`,
-    `rlimit_as: ${spec.limits.addressSpace}`,
+    // nsjail reads rlimit_as and rlimit_fsize in MiB, and applies rlimit_nproc only under the VALUE type.
+    `rlimit_as: ${mebibytes(spec.limits.addressSpace)}`,
     `rlimit_nproc: ${spec.limits.processes}`,
-    `rlimit_fsize: ${spec.limits.fileSize}`,
+    "rlimit_nproc_type: VALUE",
+    `rlimit_fsize: ${mebibytes(spec.limits.fileSize)}`,
     `rlimit_nofile: ${spec.limits.openFiles}`,
     `rlimit_cpu: ${spec.limits.cpuSeconds}`,
     `time_limit: ${spec.limits.wallSeconds}`,

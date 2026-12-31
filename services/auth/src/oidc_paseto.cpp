@@ -16,7 +16,10 @@
 #include <sodium.h>
 
 #include <cms/auth/api_credentials.hpp>
+#include <cms/auth/san.hpp>
 #include <cms/db/outbox_store.hpp>
+
+#include "mint_scope.hpp"
 
 namespace cms::auth {
 namespace {
@@ -122,6 +125,85 @@ auto parse_int64_field(std::string_view text) -> Result<std::int64_t> {
     return std::unexpected(Error::make(ErrorCode::internal, "failed to parse integer DB column"));
   }
   return value;
+}
+
+struct LiveAssertionBinding {
+  std::int64_t step_up_exp{0};
+  std::string auth_method;
+};
+
+auto validate_session_binding(db::PgTransaction& tx, std::string_view session_id,
+                              std::string_view subject_id) -> Result<LiveAssertionBinding> {
+  if (!is_valid_uuid_text(session_id)) {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "invalid session_id UUID for assertion mint"));
+  }
+  constexpr std::string_view sql =
+      "SELECT s.principal_id::text,"
+      "       COALESCE(EXTRACT(EPOCH FROM s.step_up_expires_at)::bigint, 0)::text,"
+      "       EXTRACT(EPOCH FROM now())::bigint::text, p.status"
+      " FROM browser_sessions s JOIN principals p ON p.id = s.principal_id"
+      " WHERE s.id = $1::uuid AND s.revoked_at IS NULL AND s.expires_at > now()"
+      "   AND (s.rotated_at IS NULL OR (s.grace_until IS NOT NULL AND now() <= s.grace_until))";
+  const std::array<db::PgParam, 1> params{db::PgParam::text(session_id)};
+  auto res = tx.exec_params(sql, params);
+  if (!res) {
+    return std::unexpected(res.error());
+  }
+  if (res->row_count() != 1) {
+    return std::unexpected(
+        Error::make(ErrorCode::permission_denied, "live session not found for assertion mint"));
+  }
+  if (res->text(0, 0) != subject_id) {
+    return std::unexpected(Error::make(
+        ErrorCode::permission_denied, "live session belongs to another principal"));
+  }
+  if (res->text(0, 3) != "active") {
+    return std::unexpected(
+        Error::make(ErrorCode::permission_denied, "session principal is not active"));
+  }
+  auto step_up = parse_int64_field(res->text(0, 1));
+  auto now = parse_int64_field(res->text(0, 2));
+  if (!step_up || !now) {
+    return std::unexpected(step_up.error());
+  }
+  LiveAssertionBinding binding;
+  binding.step_up_exp = *step_up > *now ? *step_up : 0;
+  binding.auth_method = "session:" + std::string(session_id);
+  return binding;
+}
+
+auto validate_credential_binding(db::PgTransaction& tx, std::string_view credential_id,
+                                 std::string_view subject_id) -> Result<LiveAssertionBinding> {
+  if (!is_valid_uuid_text(credential_id)) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                       "invalid credential_id UUID for assertion mint"));
+  }
+  constexpr std::string_view sql =
+      "SELECT t.principal_id::text, p.status"
+      " FROM personal_access_tokens t JOIN principals p ON p.id = t.principal_id"
+      " WHERE t.id = $1::uuid AND t.revoked_at IS NULL AND t.expires_at > now()";
+  const std::array<db::PgParam, 1> params{db::PgParam::text(credential_id)};
+  auto res = tx.exec_params(sql, params);
+  if (!res) {
+    return std::unexpected(res.error());
+  }
+  if (res->row_count() != 1) {
+    return std::unexpected(Error::make(ErrorCode::permission_denied,
+                                       "live credential not found for assertion mint"));
+  }
+  if (res->text(0, 0) != subject_id) {
+    return std::unexpected(Error::make(
+        ErrorCode::permission_denied, "live credential belongs to another principal"));
+  }
+  if (res->text(0, 1) != "active") {
+    return std::unexpected(
+        Error::make(ErrorCode::permission_denied, "credential principal is not active"));
+  }
+  LiveAssertionBinding binding;
+  binding.step_up_exp = 0;
+  binding.auth_method = "credential:" + std::string(credential_id);
+  return binding;
 }
 
 auto extract_email_domain(std::string_view email) -> std::optional<std::string> {
@@ -382,6 +464,8 @@ auto resolve_or_link_oidc_identity(db::PgTransaction& tx, const OidcProviderConf
   return OidcLinkResult{std::move(principal_id), true, newly_provisioned};
 }
 
+namespace {
+
 auto mint_service_assertion(const crypto::Ed25519Keypair& keypair, std::string_view kid,
                             const MintServiceAssertionInput& input) -> Result<MintedAssertion> {
   if (!is_allowed_assertion_caller(input.caller_peer_san)) {
@@ -433,6 +517,8 @@ auto mint_service_assertion(const crypto::Ed25519Keypair& keypair, std::string_v
   claims.jti = *jti;
   claims.peer_san = input.caller_peer_san;
   claims.kid = std::string(kid);
+  claims.step_up_exp = input.step_up_exp;
+  claims.auth_method = input.auth_method;
 
   auto token = crypto::mint_assertion(keypair, claims);
   if (!token) {
@@ -441,14 +527,64 @@ auto mint_service_assertion(const crypto::Ed25519Keypair& keypair, std::string_v
   return MintedAssertion{std::move(*token), claims.exp, claims.kid};
 }
 
+}  // namespace
+
 auto mint_service_assertion_from_db(db::PgTransaction& tx, const crypto::EnvelopeSealer& sealer,
                                     const MintServiceAssertionInput& input)
     -> Result<MintedAssertion> {
+  auto target = normalize_assertion_audience(input.target_service);
+  if (!target) {
+    return std::unexpected(target.error());
+  }
+  if (auto scope = authorize_assertion_mint(tx, input.caller_peer_san, *target, input.subject_id,
+                                            input.actor_kind, input.caps);
+      !scope) {
+    return std::unexpected(scope.error());
+  }
+  MintServiceAssertionInput scoped = input;
+  scoped.target_service = *target;
+  const bool is_human = scoped.actor_kind == authz::ActorKind::learner ||
+                        scoped.actor_kind == authz::ActorKind::admin ||
+                        scoped.actor_kind == authz::ActorKind::teacher;
+  if (is_human) {
+    if (!scoped.session_id.empty() && !scoped.credential_id.empty()) {
+      return std::unexpected(Error::make(
+          ErrorCode::invalid_argument, "assertion mint accepts only one of session_id or credential_id"));
+    }
+    if (!scoped.session_id.empty()) {
+      auto binding = validate_session_binding(tx, scoped.session_id, scoped.subject_id);
+      if (!binding) {
+        return std::unexpected(binding.error());
+      }
+      scoped.step_up_exp = binding->step_up_exp;
+      scoped.auth_method = std::move(binding->auth_method);
+    } else if (!scoped.credential_id.empty()) {
+      auto binding = validate_credential_binding(tx, scoped.credential_id, scoped.subject_id);
+      if (!binding) {
+        return std::unexpected(binding.error());
+      }
+      scoped.step_up_exp = binding->step_up_exp;
+      scoped.auth_method = std::move(binding->auth_method);
+    } else if (scoped.auth_method.empty()) {
+      return std::unexpected(Error::make(
+          ErrorCode::permission_denied,
+          "human subject assertion mint requires a live session_id or credential_id"));
+    } else if (!scoped.auth_method.starts_with("credential:") &&
+               !scoped.auth_method.starts_with("session:")) {
+      return std::unexpected(Error::make(
+          ErrorCode::invalid_argument, "human assertion auth_method must carry its binding"));
+    }
+  } else {
+    if (scoped.auth_method.empty()) {
+      scoped.auth_method = "service";
+    }
+    scoped.step_up_exp = 0;
+  }
   auto signing_key = load_active_signing_key(tx, sealer);
   if (!signing_key) {
     return std::unexpected(signing_key.error());
   }
-  return mint_service_assertion(signing_key->keypair, signing_key->kid, input);
+  return mint_service_assertion(signing_key->keypair, signing_key->kid, scoped);
 }
 
 auto close_account(db::PgTransaction& tx, const CloseAccountInput& input)
@@ -490,12 +626,13 @@ auto close_account(db::PgTransaction& tx, const CloseAccountInput& input)
     return std::unexpected(closed_epoch.error());
   }
 
-  constexpr std::array<std::string_view, 5> delete_queries{
+  constexpr std::array<std::string_view, 6> delete_queries{
       "DELETE FROM oidc_identities WHERE principal_id = $1::uuid",
       "DELETE FROM webauthn_credentials WHERE principal_id = $1::uuid",
       "DELETE FROM totp_factors WHERE principal_id = $1::uuid",
       "DELETE FROM recovery_codes WHERE principal_id = $1::uuid",
       "DELETE FROM oauth_authorization_codes WHERE principal_id = $1::uuid",
+      "DELETE FROM auth_challenges WHERE principal_id = $1::uuid",
   };
   for (const auto sql : delete_queries) {
     auto del_res = tx.exec_params(sql, id_param);

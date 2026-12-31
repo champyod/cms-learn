@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include <cms/generate/data_frame.hpp>
+#include <cms/generate/executor.hpp>
 #include <cms/generate/sandbox.hpp>
 
 namespace cms::generate {
@@ -51,7 +52,9 @@ auto run_child(const std::vector<std::string>& arguments, const std::filesystem:
   complete.insert(complete.end(), files.begin(), files.end());
   auto limits = default_sandbox_limits();
   limits.wall_timeout = std::chrono::seconds{wall_seconds};
-  limits.allow_file_writes = complete.front() == "c++";
+  const auto is_compile = complete.front() == "c++";
+  limits.allow_file_writes = is_compile;
+  limits.enforce_process_limit = !is_compile;
   const auto outcome = run_sandboxed(complete, limits,
                                      SandboxIo{.working_directory = directory});
   if (!outcome || outcome->is_timed_out || outcome->is_signaled) {
@@ -177,6 +180,9 @@ auto check_deterministic(std::string_view generator, std::string_view input, std
 
 auto check_answer(std::string_view checker, std::string_view expected, std::string_view answer,
                   std::int64_t time_limit_ms) -> Result<std::string> {
+  if (auto backend = active_program_backend(); backend != nullptr) {
+    return backend->check_answer(checker, expected, answer, time_limit_ms);
+  }
   (void)time_limit_ms;
   const auto directory = scratch_directory();
   struct Cleanup {

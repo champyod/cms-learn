@@ -4,17 +4,16 @@
 #include <charconv>
 #include <chrono>
 #include <csignal>
-#include <exception>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
 
-#include <sqlpp23/sqlpp23.h>
-
 #include <cms/bus/nats_bus.hpp>
 #include <cms/generate/claim.hpp>
+#include <cms/generate/config.hpp>
+#include <cms/obs/observability.hpp>
 
 #include "proto_wire.hpp"
 
@@ -25,19 +24,19 @@ constexpr std::string_view FALLBACK_TRACEPARENT =
     "00-00000000000000000000000000000001-0000000000000001-01";
 constexpr std::string_view FALLBACK_REQUEST_ID = "generator-daemon";
 constexpr std::int64_t MAX_JOB_DEADLINE_HORIZON_MS = 7LL * 24LL * 60LL * 60LL * 1000LL;
+constexpr std::size_t POOL_MIN_CONNECTIONS = 1;
+constexpr std::int64_t POOL_ACQUIRE_TIMEOUT_MS = 10'000;
+constexpr std::int64_t POOL_STATEMENT_TIMEOUT_MS = 10'000;
+constexpr std::string_view POOL_APPLICATION_NAME = "cms-generator";
 
-SQLPP_CREATE_NAME_TAG(daemon_task_id);
-SQLPP_CREATE_NAME_TAG(daemon_task_version);
-SQLPP_CREATE_NAME_TAG(daemon_job_state);
-SQLPP_CREATE_NAME_TAG(daemon_budget_calls);
-
-using task_row = ::sqlpp::result_row_t<
-    ::sqlpp::field_spec_t<daemon_task_id_t::_sqlpp_name_tag, ::sqlpp::text>,
-    ::sqlpp::field_spec_t<daemon_task_version_t::_sqlpp_name_tag, ::sqlpp::integral>>;
-using state_row = ::sqlpp::result_row_t<
-    ::sqlpp::field_spec_t<daemon_job_state_t::_sqlpp_name_tag, ::sqlpp::text>>;
-using budget_row = ::sqlpp::result_row_t<
-    ::sqlpp::field_spec_t<daemon_budget_calls_t::_sqlpp_name_tag, ::sqlpp::integral>>;
+constexpr std::string_view JOB_TASK_SQL =
+    "SELECT task_id, task_version FROM generation_jobs WHERE id = $1";
+constexpr std::string_view JOB_STATE_SQL =
+    "SELECT state::text FROM generation_jobs WHERE id = $1";
+constexpr std::string_view ORG_LLM_CALLS_SQL =
+    "SELECT COALESCE((SELECT reserved_calls FROM llm_budget_usage "
+    "WHERE organization_id = $1 "
+    "AND budget_period = to_char(now() at time zone 'UTC', 'YYYY-MM')), 0)::bigint";
 
 auto header_value(const WireMessage& message, std::string_view name) -> std::string {
   for (const auto& [key, value] : message.headers) {
@@ -76,70 +75,138 @@ auto terminal_state(std::string_view state) -> bool {
   return state == "done" || state == "failed" || state == "cancelled";
 }
 
+auto unavailable(const Error& failure) -> Error {
+  return Error::make(ErrorCode::unavailable, failure.message);
+}
+
+auto leased(cms::db::PgPool& pool) -> Result<cms::db::PgConnection> {
+  auto connection = pool.acquire();
+  if (!connection) {
+    return std::unexpected(unavailable(connection.error()));
+  }
+  return std::move(*connection);
+}
+
 }  // namespace
 
-SqlJobStateStore::SqlJobStateStore(std::shared_ptr<const cms::db::connection_config> config)
-    : config_(std::move(config)) {}
+SqlJobStateStore::SqlJobStateStore(std::shared_ptr<cms::db::PgPool> pool)
+    : pool_(std::move(pool)) {}
+
+auto SqlJobStateStore::open(std::string_view dsn, std::size_t max_connections)
+    -> Result<SqlJobStateStore> {
+  if (dsn.empty() || max_connections < MIN_DB_MAX_CONNECTIONS ||
+      max_connections > MAX_DB_MAX_CONNECTIONS) {
+    return std::unexpected(Error::make(
+        ErrorCode::invalid_argument,
+        "the generator database pool needs a connection string and a size from " +
+            std::to_string(MIN_DB_MAX_CONNECTIONS) + " to " +
+            std::to_string(MAX_DB_MAX_CONNECTIONS)));
+  }
+  auto pool = cms::db::PgPool::create(cms::db::PoolConfig{
+      .dsn = std::string{dsn},
+      .min_connections = POOL_MIN_CONNECTIONS,
+      .max_connections = max_connections,
+      .acquire_timeout_ms = POOL_ACQUIRE_TIMEOUT_MS,
+      .statement_timeout_ms = POOL_STATEMENT_TIMEOUT_MS,
+      .application_name = std::string{POOL_APPLICATION_NAME}});
+  if (!pool) {
+    return std::unexpected(pool.error());
+  }
+  return SqlJobStateStore{std::move(*pool)};
+}
+
+auto SqlJobStateStore::pool() const noexcept -> const cms::db::PgPool& {
+  return *pool_;
+}
 
 auto SqlJobStateStore::cancel_job(std::int64_t job_id) -> Result<bool> {
-  auto database = cms::db::connection{config_};
-  return cms::generate::cancel_job(database, job_id);
+  auto connection = leased(*pool_);
+  if (!connection) {
+    return std::unexpected(connection.error());
+  }
+  return cms::generate::cancel_job(*connection, job_id);
 }
 
 auto SqlJobStateStore::fail_job(std::int64_t job_id) -> Result<bool> {
-  auto database = cms::db::connection{config_};
-  return cms::generate::fail_job(database, job_id);
+  auto connection = leased(*pool_);
+  if (!connection) {
+    return std::unexpected(connection.error());
+  }
+  return cms::generate::fail_job(*connection, job_id);
+}
+
+auto SqlJobStateStore::release_job(std::int64_t job_id, std::string_view worker) -> Result<bool> {
+  auto connection = leased(*pool_);
+  if (!connection) {
+    return std::unexpected(connection.error());
+  }
+  return cms::generate::release_claim(*connection, job_id, worker);
 }
 
 auto SqlJobStateStore::job_task(std::int64_t job_id) -> Result<std::optional<JobTaskIdentity>> {
-  try {
-    auto database = cms::db::connection{config_};
-    auto rows = ::sqlpp::result_t<cms::db::result, task_row>{database.query_text(
-        "SELECT task_id AS daemon_task_id, task_version AS daemon_task_version "
-        "FROM generation_jobs WHERE id = $1",
-        {job_id})};
-    if (rows.empty()) {
-      return std::optional<JobTaskIdentity>{};
-    }
-    return std::optional<JobTaskIdentity>{JobTaskIdentity{
-        .task_id = std::string{rows.front().daemon_task_id},
-        .task_version = static_cast<std::int32_t>(rows.front().daemon_task_version)}};
-  } catch (const std::exception& failure) {
-    return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
+  auto connection = leased(*pool_);
+  if (!connection) {
+    return std::unexpected(connection.error());
   }
+  const cms::db::PgParam params[1] = {cms::db::PgParam::int64(job_id)};
+  const auto rows = connection->exec_params(JOB_TASK_SQL, params);
+  if (!rows) {
+    return std::unexpected(unavailable(rows.error()));
+  }
+  if (rows->row_count() == 0) {
+    return std::optional<JobTaskIdentity>{};
+  }
+  const auto version_text = rows->text(0, 1);
+  auto version = std::int32_t{0};
+  const auto parsed =
+      std::from_chars(version_text.data(), version_text.data() + version_text.size(), version);
+  if (parsed.ec != std::errc{} || parsed.ptr != version_text.data() + version_text.size()) {
+    return std::unexpected(Error::make(
+        ErrorCode::unavailable,
+        "generation job " + std::to_string(job_id) + " holds a task version that is not an integer"));
+  }
+  return std::optional<JobTaskIdentity>{JobTaskIdentity{
+      .task_id = std::string{rows->text(0, 0)}, .task_version = version}};
 }
 
 auto SqlJobStateStore::job_state(std::int64_t job_id) -> Result<std::optional<std::string>> {
-  try {
-    auto database = cms::db::connection{config_};
-    auto rows = ::sqlpp::result_t<cms::db::result, state_row>{database.query_text(
-        "SELECT state::text AS daemon_job_state FROM generation_jobs WHERE id = $1", {job_id})};
-    if (rows.empty()) {
-      return std::optional<std::string>{};
-    }
-    return std::optional<std::string>{std::string{rows.front().daemon_job_state}};
-  } catch (const std::exception& failure) {
-    return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
+  auto connection = leased(*pool_);
+  if (!connection) {
+    return std::unexpected(connection.error());
   }
+  const cms::db::PgParam params[1] = {cms::db::PgParam::int64(job_id)};
+  const auto rows = connection->exec_params(JOB_STATE_SQL, params);
+  if (!rows) {
+    return std::unexpected(unavailable(rows.error()));
+  }
+  if (rows->row_count() == 0) {
+    return std::optional<std::string>{};
+  }
+  return std::optional<std::string>{std::string{rows->text(0, 0)}};
 }
 
 auto SqlJobStateStore::org_llm_calls(std::string_view organization_id) -> Result<std::size_t> {
-  try {
-    auto database = cms::db::connection{config_};
-    auto rows = ::sqlpp::result_t<cms::db::result, budget_row>{database.query_text(
-        "SELECT COALESCE((SELECT reserved_calls FROM llm_budget_usage "
-        "WHERE organization_id = $1 "
-        "AND budget_period = to_char(now() at time zone 'UTC', 'YYYY-MM')), 0)::bigint "
-        "AS daemon_budget_calls",
-        {std::string{organization_id}})};
-    if (rows.empty()) {
-      return std::size_t{0};
-    }
-    const auto count = rows.front().daemon_budget_calls;
-    return static_cast<std::size_t>(count < 0 ? 0 : count);
-  } catch (const std::exception& failure) {
-    return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));
+  auto connection = leased(*pool_);
+  if (!connection) {
+    return std::unexpected(connection.error());
   }
+  const cms::db::PgParam params[1] = {cms::db::PgParam::text(organization_id)};
+  const auto rows = connection->exec_params(ORG_LLM_CALLS_SQL, params);
+  if (!rows) {
+    return std::unexpected(unavailable(rows.error()));
+  }
+  if (rows->row_count() == 0) {
+    return std::size_t{0};
+  }
+  const auto count_text = rows->text(0, 0);
+  auto count = std::int64_t{0};
+  const auto parsed =
+      std::from_chars(count_text.data(), count_text.data() + count_text.size(), count);
+  if (parsed.ec != std::errc{} || parsed.ptr != count_text.data() + count_text.size()) {
+    return std::unexpected(
+        Error::make(ErrorCode::unavailable, "the reserved LLM call count came back unreadable"));
+  }
+  return static_cast<std::size_t>(count < 0 ? 0 : count);
 }
 
 GeneratorDaemon::GeneratorDaemon(GeneratorTransport& transport, BankClient& bank,
@@ -168,6 +235,16 @@ auto GeneratorDaemon::run() -> Result<void> {
   jobs_stream_ = std::move(*jobs);
   cancels_stream_ = std::move(*cancels);
   cancel_thread_ = std::thread([this] { cancel_loop(); });
+  if (limits_.on_ready) {
+    auto ready = limits_.on_ready();
+    if (!ready) {
+      stop();
+      if (cancel_thread_.joinable()) {
+        cancel_thread_.join();
+      }
+      return std::unexpected(ready.error());
+    }
+  }
   while (!stopping_) {
     auto message = jobs_stream_->next();
     if (!message) {
@@ -310,7 +387,7 @@ void GeneratorDaemon::dispatch_job(WireMessage message) {
             decoded.error().message);
     return;
   }
-  const auto command = *decoded;
+  const auto& command = *decoded;
   if (command.job_id <= 0 || command.task_id.empty() || command.task_version <= 0 ||
       command.deadline_unix_ms <= 0) {
     discard(GENERATOR_JOB_STREAM, GENERATOR_DLQ_SUBJECT, GENERATOR_JOB_PROTO_TYPE,
@@ -444,6 +521,10 @@ void GeneratorDaemon::dispatch_job(WireMessage message) {
   auto arguments = limits_.worker_arguments;
   arguments.push_back("--job");
   arguments.push_back(std::to_string(command.job_id));
+  if (!limits_.worker_name.empty()) {
+    arguments.push_back("--worker");
+    arguments.push_back(limits_.worker_name);
+  }
   auto child = ChildProcess::spawn(arguments);
   if (!child) {
     {
@@ -468,12 +549,13 @@ void GeneratorDaemon::dispatch_job(WireMessage message) {
   }
   const auto deadline = command.deadline_unix_ms;
   std::thread([this, child = std::move(*child), active, message = std::move(message), deadline]() mutable {
-    supervise(std::move(child), std::move(active), std::move(message), deadline);
+    supervise(std::move(child), active, message, deadline);
   }).detach();
 }
 
-void GeneratorDaemon::supervise(ChildProcess child, std::shared_ptr<ActiveJob> active,
-                                WireMessage message, std::int64_t deadline_unix_ms) {
+void GeneratorDaemon::supervise(ChildProcess child, const std::shared_ptr<ActiveJob>& active,
+                                const WireMessage& message, std::int64_t deadline_unix_ms) {
+  const auto job_started = std::chrono::system_clock::now();
   auto deadline = std::optional<std::chrono::steady_clock::time_point>{};
   if (deadline_unix_ms > 0) {
     const auto remaining = deadline_unix_ms - now_ms();
@@ -486,9 +568,19 @@ void GeneratorDaemon::supervise(ChildProcess child, std::shared_ptr<ActiveJob> a
   auto shutdown_failed = false;
   auto heartbeat_failed = false;
   auto last_heartbeat = std::chrono::steady_clock::now();
+  auto last_cancel_check = std::chrono::steady_clock::now();
   while (true) {
     const auto now = std::chrono::steady_clock::now();
     auto should_terminate = active->cancel_requested.load();
+    if (!should_terminate &&
+        std::chrono::steady_clock::now() - last_cancel_check >= limits_.cancel_check_interval) {
+      last_cancel_check = std::chrono::steady_clock::now();
+      const auto state = state_.job_state(active->job_id);
+      if (state && state->has_value() && **state == "cancelled") {
+        active->cancel_requested.store(true);
+        should_terminate = true;
+      }
+    }
     auto is_deadline = false;
     if (!should_terminate && deadline.has_value() && now >= *deadline) {
       should_terminate = true;
@@ -501,10 +593,7 @@ void GeneratorDaemon::supervise(ChildProcess child, std::shared_ptr<ActiveJob> a
     if (should_terminate && !term_started.has_value()) {
       (void)child.send_group(SIGTERM);
       term_started = now;
-      if (is_deadline && !deadline_failed && !active->cancel_requested.load()) {
-        (void)state_.fail_job(active->job_id);
-        deadline_failed = true;
-      } else if (shutdown_failed && !active->cancel_requested.load() && !deadline_failed) {
+      if (is_deadline && !active->cancel_requested.load() && !deadline_failed) {
         (void)state_.fail_job(active->job_id);
         deadline_failed = true;
       }
@@ -534,12 +623,15 @@ void GeneratorDaemon::supervise(ChildProcess child, std::shared_ptr<ActiveJob> a
   }
   auto should_ack = false;
   if (shutdown_failed) {
-    (void)settle_after_exit(active->job_id, "shutdown");
+    (void)state_.release_job(active->job_id, limits_.worker_name);
     should_ack = false;
   } else {
     const auto settled = settle_after_exit(active->job_id, "child exit");
     should_ack = settled && *settled && !heartbeat_failed;
   }
+  const auto final_state = state_.job_state(active->job_id);
+  record_job_execution(message, active->job_id, job_started, std::chrono::system_clock::now(),
+                       final_state && final_state->has_value() && **final_state == "done");
   quota_.release(active->organization_id);
   {
     const auto lock = std::scoped_lock{active_mutex_};
@@ -554,6 +646,47 @@ void GeneratorDaemon::supervise(ChildProcess child, std::shared_ptr<ActiveJob> a
     }
   }
   finish_worker();
+}
+
+void GeneratorDaemon::record_job_execution(const WireMessage& message, std::int64_t job_id,
+                                           std::chrono::system_clock::time_point started,
+                                           std::chrono::system_clock::time_point finished, bool ok) {
+  (void)job_id;
+  if (limits_.exporter == nullptr) {
+    return;
+  }
+  auto traceparent = header_value(message, cms::bus::HEADER_TRACEPARENT);
+  if (traceparent.empty()) {
+    traceparent = std::string{FALLBACK_TRACEPARENT};
+  }
+  auto context = cms::obs::parse_traceparent(traceparent);
+  auto generated = cms::obs::TraceContext{};
+  if (!context) {
+    auto fresh = cms::obs::generate_trace_context(true);
+    if (!fresh) {
+      return;
+    }
+    generated = *fresh;
+  }
+  const auto& trace = context ? *context : generated;
+  const auto start_ns =
+      std::chrono::duration_cast<std::chrono::nanoseconds>(started.time_since_epoch()).count();
+  const auto end_ns =
+      std::chrono::duration_cast<std::chrono::nanoseconds>(finished.time_since_epoch()).count();
+  (void)limits_.exporter->record_span(cms::obs::SpanRecord{
+      .name = "generator.job",
+      .trace_id = trace.trace_id,
+      .span_id = trace.span_id,
+      .parent_span_id = {},
+      .start_unix_ns = start_ns,
+      .end_unix_ns = end_ns,
+      .ok = ok,
+  });
+  const auto duration_ms =
+      static_cast<double>(
+          std::chrono::duration_cast<std::chrono::microseconds>(finished - started).count()) /
+      1000.0;
+  limits_.exporter->record_request("generator.job", duration_ms, !ok);
 }
 
 void GeneratorDaemon::finish_worker() {
@@ -584,7 +717,7 @@ void GeneratorDaemon::handle_cancel(const WireMessage& message, MessageStream& s
     finish(decoded.error().message, true);
     return;
   }
-  const auto command = *decoded;
+  const auto& command = *decoded;
   if (command.job_id <= 0) {
     finish("GeneratorCancelCommand needs a positive job id", true);
     return;

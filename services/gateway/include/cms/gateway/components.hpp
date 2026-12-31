@@ -155,9 +155,10 @@ struct SubmissionFormModel {
 /// @brief Renders the CodeMirror mount point with its textarea fallback contract.
 [[nodiscard]] Html editor_island(std::string_view field_id);
 
-/// @brief Renders the live verdict panel subscribed to an SSE stream.
-[[nodiscard]] Html verdict_panel(std::string_view stream_url,
-                                 const std::vector<TestCaseResult>& tests = {});
+  /// @brief Renders the live verdict panel subscribed to an SSE stream.
+  [[nodiscard]] Html verdict_panel(std::string_view stream_url,
+                                   const std::vector<TestCaseResult>& tests = {},
+                                   std::string_view locale = "en");
 
 /// @brief Renders the submission form whose textarea works without the island.
 [[nodiscard]] Html submission_form(const SubmissionFormModel& model);
@@ -181,14 +182,16 @@ struct SubmissionFormModel {
 /// @brief Appends the content locale query to a same-origin path.
 [[nodiscard]] std::string localized_href(std::string_view path, std::string_view locale);
 
-/// @brief Maps a judge verdict code to a reader-facing label.
-[[nodiscard]] std::string verdict_label(std::string_view verdict);
+  /// @brief Maps a judge verdict code to a reader-facing label.
+  [[nodiscard]] std::string verdict_label(std::string_view verdict,
+                                          std::string_view locale = "en");
 
 /// @brief Maps a language code to a reader-facing label.
 [[nodiscard]] std::string language_label(std::string_view language);
 
-/// @brief Maps a difficulty code to a reader-facing label.
-[[nodiscard]] std::string difficulty_label(std::string_view difficulty);
+  /// @brief Maps a difficulty code to a reader-facing label.
+  [[nodiscard]] std::string difficulty_label(std::string_view difficulty,
+                                             std::string_view locale = "en");
 
 /// @brief Normalizes a declared content language to the supported tags.
 [[nodiscard]] std::string normalized_content_language(std::string_view declared);

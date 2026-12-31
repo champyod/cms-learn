@@ -1,6 +1,6 @@
 # 0083 Generator isolation behind NATS JetStream and fork/exec workers
 
-Status: accepted
+Status: accepted · partially superseded by 0086, 0091
 
 ## Context
 

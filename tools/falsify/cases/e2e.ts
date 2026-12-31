@@ -3,7 +3,7 @@ import type { FalsifyCase, Gate } from "../contract.ts";
 const red = (message: string): FalsifyCase["expect"] => ({ status: "non-zero", message, messageMatch: "case-insensitive" });
 
 /// The live E2E harness's static contract: six logical databases and roles, step-ca 24h mTLS with zero
-/// docker.sock, seven NATS JetStream streams, Valkey allkeys-lfu, Garage S3. Each case breaks one contract
+/// docker.sock, five NATS JetStream streams, Valkey allkeys-lfu, Garage S3. Each case breaks one contract
 /// item in the staged deploy tree and requires the harness to name it. The PostgreSQL live half runs where
 /// a server exists; the other live pieces report blocked with their prerequisites.
 export const E2E_GATE: Gate = {
@@ -43,8 +43,13 @@ export const E2E_GATE: Gate = {
       expect: red("CMS_JUDGE_JOBS must be a workqueue with discard new"),
     },
     {
-      name: "service-migration-missing",
+      name: "service-init-migration-missing",
       plant: [{ kind: "remove", path: "services/bank/migrations/0001_init.sql" }],
+      expect: red("services/bank/migrations has no 0001_init.sql"),
+    },
+    {
+      name: "service-migrations-missing",
+      plant: [{ kind: "remove", path: "services/bank/migrations" }],
       expect: red("services/bank/migrations holds no forward migration for cms_bank"),
     },
     {

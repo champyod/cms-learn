@@ -19,7 +19,9 @@ service ClassroomService {
   rpc CreateOrganization(CreateOrganizationRequest) returns (CreateOrganizationResponse);
   rpc CreateClassroom(CreateClassroomRequest) returns (CreateClassroomResponse);
   rpc GetClassroom(GetClassroomRequest) returns (GetClassroomResponse);
+  rpc ListClassrooms(ListClassroomsRequest) returns (ListClassroomsResponse);
   rpc UpsertMember(UpsertMemberRequest) returns (UpsertMemberResponse);
+  rpc ListMembers(ListMembersRequest) returns (ListMembersResponse);
   rpc BulkImportRosterCsv(BulkImportRosterCsvRequest) returns (BulkImportRosterCsvResponse);
 
   rpc PostAnnouncement(PostAnnouncementRequest) returns (PostAnnouncementResponse);
@@ -27,6 +29,8 @@ service ClassroomService {
 
   rpc CreateAssignment(CreateAssignmentRequest) returns (CreateAssignmentResponse);
   rpc ListAssignments(ListAssignmentsRequest) returns (ListAssignmentsResponse);
+  // Server-UTC eligibility check for a submission (timer, accommodation extra time, late policy).
+  rpc GetSubmissionEligibility(GetSubmissionEligibilityRequest) returns (GetSubmissionEligibilityResponse);
   rpc SetStudentAccommodation(SetStudentAccommodationRequest) returns (SetStudentAccommodationResponse);
 
   rpc StartOlympiadTimer(StartOlympiadTimerRequest) returns (StartOlympiadTimerResponse);
@@ -37,6 +41,7 @@ service ClassroomService {
 
   rpc TriggerSimilarityRun(TriggerSimilarityRunRequest) returns (TriggerSimilarityRunResponse);
   rpc GetSimilarityRun(GetSimilarityRunRequest) returns (GetSimilarityRunResponse);
+  rpc ListSimilarityRuns(ListSimilarityRunsRequest) returns (ListSimilarityRunsResponse);
   rpc RecordSimilarityReviewDecision(RecordSimilarityReviewDecisionRequest) returns (RecordSimilarityReviewDecisionResponse);
 }
 
@@ -87,6 +92,8 @@ message CreateClassroomRequest {
   string slug = 3;
   string title = 4;
   string term_label = 5;
+  string description = 6;
+  string content_locale = 7;
 }
 
 message CreateClassroomResponse {
@@ -104,6 +111,48 @@ message GetClassroomResponse {
   string title = 4;
   string term_label = 5;
   int32 member_count = 6;
+  ClassroomRole role = 7;
+  string description = 8;
+  string content_locale = 9;
+}
+
+message ClassroomSummary {
+  string classroom_id = 1;
+  string organization_id = 2;
+  string slug = 3;
+  string title = 4;
+  string term_label = 5;
+  ClassroomRole role = 6;
+  string description = 7;
+  int32 member_count = 8;
+  string content_locale = 9;
+}
+
+message ListClassroomsRequest {
+  string organization_id = 1;
+  PageRequest page = 2;
+}
+
+message ListClassroomsResponse {
+  repeated ClassroomSummary classrooms = 1;
+  PageInfo page_info = 2;
+}
+
+message MemberSummary {
+  string principal_id = 1;
+  string display_name = 2;
+  ClassroomRole role = 3;
+  bool is_external = 4;
+}
+
+message ListMembersRequest {
+  string classroom_id = 1;
+  PageRequest page = 2;
+}
+
+message ListMembersResponse {
+  repeated MemberSummary members = 1;
+  PageInfo page_info = 2;
 }
 
 message UpsertMemberRequest {
@@ -111,6 +160,8 @@ message UpsertMemberRequest {
   string classroom_id = 2;
   string principal_id = 3;
   ClassroomRole role = 4;
+  string display_name = 5;
+  bool is_external = 6;
 }
 
 message UpsertMemberResponse {
@@ -138,6 +189,9 @@ message PostAnnouncementRequest {
   string title = 3;
   string body_markdown = 4;
   bool pinned = 5;
+  // Optional pre-rendered HTML fragment; the server sanitizes it again before storage and it
+  // takes precedence over body_markdown when non-empty.
+  string body_html = 6;
 }
 
 message PostAnnouncementResponse {
@@ -153,6 +207,7 @@ message Announcement {
   string body_html = 4;
   bool pinned = 5;
   google.protobuf.Timestamp posted_at = 6;
+  string author_display_name = 7;
 }
 
 message ListAnnouncementsRequest {
@@ -193,16 +248,40 @@ message Assignment {
   LatePolicyKind late_policy = 8;
   double late_penalty_percent_per_day = 9;
   optional int32 olympiad_window_seconds = 10;
+  string task_slug = 11;
+  string status = 12;
+  bool is_submitted = 13;
+  double score = 14;
+  double max_score = 15;
+  google.protobuf.Timestamp created_at = 16;
 }
 
 message ListAssignmentsRequest {
   string classroom_id = 1;
   PageRequest page = 2;
+  string principal_id = 3;
 }
 
 message ListAssignmentsResponse {
   repeated Assignment assignments = 1;
   PageInfo page_info = 2;
+}
+
+message GetSubmissionEligibilityRequest {
+  string classroom_id = 1;
+  string assignment_id = 2;
+  string principal_id = 3;
+}
+
+message GetSubmissionEligibilityResponse {
+  bool allowed = 1;
+  bool in_olympiad_window = 2;
+  LatePolicyKind late_policy = 3;
+  google.protobuf.Timestamp deadline_at = 4;
+  int32 extra_time_seconds = 5;
+  google.protobuf.Timestamp extended_due_at = 6;
+  // not_open | timer_not_started | late_disallowed | assignment_mismatch | not_member | ok
+  string denial_code = 7;
 }
 
 message SetStudentAccommodationRequest {
@@ -249,6 +328,7 @@ message GradebookCell {
   double upsolve_score = 3;
   double final_score = 4;
   bool late = 5;
+  double max_score = 6;
 }
 
 message GradebookRow {
@@ -309,6 +389,7 @@ message SimilarityPair {
   double idf_filtered_overlap = 7;
   SimilarityReviewStatus review_status = 8;
   repeated LineHighlight highlights = 9;
+  string method = 10;
 }
 
 message SimilarityCluster {
@@ -328,6 +409,29 @@ message GetSimilarityRunResponse {
   repeated SimilarityPair pairs = 3;
   repeated SimilarityCluster clusters = 4;
   PageInfo page_info = 5;
+}
+
+message SimilarityRunSummary {
+  string run_id = 1;
+  string classroom_id = 2;
+  string assignment_id = 3;
+  SimilarityRunStatus status = 4;
+  int32 corpus_size = 5;
+  int32 pair_count = 6;
+  int32 cluster_count = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp completed_at = 9;
+}
+
+message ListSimilarityRunsRequest {
+  string classroom_id = 1;
+  string assignment_id = 2;
+  PageRequest page = 3;
+}
+
+message ListSimilarityRunsResponse {
+  repeated SimilarityRunSummary runs = 1;
+  PageInfo page_info = 2;
 }
 
 message RecordSimilarityReviewDecisionRequest {

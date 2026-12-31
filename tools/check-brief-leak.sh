@@ -33,7 +33,20 @@ CPP
 
 compile_rule() {
   local output status missing include_args=()
-  for include_dir in "$repo"/build/vcpkg_installed/*/include "$repo"/vcpkg_installed/*/include; do
+  local prefixes=()
+  if [ -n "${CMAKE_PREFIX_PATH:-}" ]; then
+    IFS=':' read -r -a prefixes <<<"$CMAKE_PREFIX_PATH"
+  fi
+  prefixes+=(/usr/local /usr)
+  for include_dir in "${prefixes[@]}"; do
+    [ -d "$include_dir/include" ] && include_args+=("-I$include_dir/include")
+  done
+  if command -v pkg-config >/dev/null 2>&1; then
+    while IFS= read -r flag; do
+      [ -n "$flag" ] && include_args+=("$flag")
+    done < <(pkg-config --cflags-only-I libpq jsoncpp 2>/dev/null | tr ' ' '\n' || true)
+  fi
+  for include_dir in /usr/include/postgresql /usr/include/jsoncpp; do
     [ -d "$include_dir" ] && include_args+=("-I$include_dir")
   done
   output="$("$cxx" -std=c++26 -O1 -Wall -Wextra -Werror \
@@ -42,7 +55,7 @@ compile_rule() {
   if [ "$status" -eq 0 ]; then return 0; fi
   missing="$(printf '%s\n' "$output" | sed -n 's/.*fatal error: \([^:]*\): No such file or directory.*/\1/p' | head -1)"
   if [ -n "$missing" ]; then
-    printf 'check:brief-leak COULD NOT RUN: the check could not compile because a path it needs is missing — the compiler asked for %s; add the directory that holds it with -I beside the other include paths in tools/check-brief-leak.sh\n' "$missing" >&2
+    printf 'check:brief-leak COULD NOT RUN: the check could not compile because a path it needs is missing — the compiler asked for %s; install the pinned source dependencies with tools/bench/supply-chain/install-source-deps.sh [prefix] and set CMAKE_PREFIX_PATH to that prefix\n' "$missing" >&2
     exit 2
   fi
   printf 'check:brief-leak COULD NOT RUN: the check could not compile the leak rule: %s\n' "$(printf '%s\n' "$output" | head -1)" >&2

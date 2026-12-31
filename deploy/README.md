@@ -1,9 +1,9 @@
 # deploy/ — single-server deployment contract
 
-This directory is the deployment contract for the C++26 backend (`docs/architecture/backend-spec.md`
-section 8, ADR 0084, ADR 0085). Every runtime service is a container; third-party images are pinned
-by digest in `docker-compose.yml`, and built services build from digest-pinned Dockerfile bases.
-`tools/check-deploy.sh` asserts every rule below on the real compose file and exercises executable
+This directory is the deployment contract for the C++26 backend (ADRs 0084–0092). Every runtime
+service is a container; third-party images are pinned by digest in `docker-compose.yml` and
+`docker-compose.apm.yml`, and built services build from digest-pinned Dockerfile bases.
+`tools/check-deploy.sh` asserts every rule below on the real compose files and exercises executable
 contract tests (guard matrix, issuance smoke, bootstrap SQL, backup failure path, health markers,
 manifest hash check); the falsification cases in `tools/falsify/cases/deploy.ts` prove the gate bites.
 
@@ -11,197 +11,181 @@ manifest hash check); the falsification cases in `tools/falsify/cases/deploy.ts`
 
 | Service | Image / build | Role |
 |---|---|---|
-| `proxy` | built from `deploy/proxy` (Caddy 2.11.7 + CrowdSec bouncer + appsec + rate limit) | TLS 1.3, CSP/HSTS, CrowdSec bouncer + AppSec |
+| `proxy` | built from `deploy/proxy` (Caddy 2.11.7 + CrowdSec bouncer + appsec + rate limit) | TLS 1.3, CSP/HSTS, direct-edge XFF lock (`192.0.2.10`), CrowdSec bouncer + AppSec |
 | `crowdsec` | `crowdsecurity/crowdsec:v1.8.2` | LAPI, inline `crowdsecurity/appsec-virtual-patching` on 7422 |
-| `step-ca` | `smallstep/step-ca:0.29.0` (runs as USER step in /home/step) | runtime-initialized CA, 24h leaf claims |
-| `step-ca-issuer` | `smallstep/step-ca:0.29.0` (adds CHOWN) | per-service leaf issuance every 12h |
-| `garage` | `dxflrs/garage:v2.1.0` | S3 object store on 3900, v2 replication/consistency config |
-| `valkey` | `valkey/valkey:9.0.3` | shared read cache, `allkeys-lfu`, ACL file |
-| `nats` | `nats:2.12.2-alpine` | JetStream over the 7 streams in `nats/streams.json` |
-| `database` | built from `deploy/postgres` (PostgreSQL 18.6 + WAL-G 3.0.10) | 6 logical databases, WAL archiving |
-| `db-bootstrap` | built from `deploy/postgres`, profile `bootstrap` | applies `roles.sql` + `migrate:up` per service |
-| `obs-guard` | `busybox:1.37.0` | fail-loud `COMPOSE_PROFILES` guard; every service waits for exit 0 |
-| `backup` | built from `deploy/backup` (WAL-G 3.0.10 + restic 0.18.0 + garage CLI) | Garage meta snapshot + data/meta restic snapshot, WAL-G base backup |
-| `gateway`, `judge`, `generator` | built from `deploy/services` with `SERVICE=<name>` | real CMake executable targets |
-| `auth`, `control`, `bank`, `classroom`, `submission` | defined in compose, build fails loudly | library-only today: no executable target yet (documented gap) |
-| obs-lean | `victoriametrics:v1.130.0`, `victoria-logs:v1.35.0`, `victoria-traces:v0.9.0`, `grafana:13.3.0`, `otel-collector-lean` | <= 2.5 GiB RAM, 14d logs/traces, 30d metrics |
-| obs-apm | `signoz:v0.144.0`, `clickhouse-server:25.8`, `signoz-otel-collector:v0.144.0`, `signoz-schema-migrator:v0.144.0`, `signoz-retention`, `otel-collector-apm` | <= 8 GiB RAM, 14d logs/traces, 30d metrics |
+| `crowdsec-init` | `crowdsecurity/crowdsec:v1.8.2` (one-shot, crowdsec-etc/db + profiles.yaml) | idempotently registers the `caddy-bouncer` key `CROWDSEC_API_KEY` with `cscli bouncers add`; `proxy` waits for it |
+| `step-ca` | `smallstep/step-ca:0.29.0` (USER step in `/home/step`, `cap_add: [NET_BIND_SERVICE]`) | runtime-initialized CA, 24h leaf claims, exports public `root_ca.crt` |
+| `pki-init` | `busybox:1.37.0` (one-shot root, `cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]`) | chowns PKI/data volumes: step-ca data/root `1000:1000`, step-ca-cert-* `10001:10001`, Garage `1001:1001`, wal-spool `999:999` |
+| `step-ca-issuer` | `smallstep/step-ca:0.29.0` (`10001:10001`, zero `cap_add`) | rootless leaf issuance every 12h with atomic symlink swap (`mv -Tf`) |
+| `garage` | `dxflrs/garage:v2.1.0` | unmodified S3 object store on `garage-net` only |
+| `garage-tls` | built from `deploy/garage-tls` (pinned Caddy 2.11.7) | internal TLS 1.3 terminator on `data-net:3900` |
+| `valkey` | `valkey/valkey:9.0.3` | shared read cache, `allkeys-lfu`, ACL file, TLS 1.3 (`port 0`, `tls-port 6379`) |
+| `nats` | `nats:2.12.2-alpine` | JetStream with native TLS 1.3 and loopback HTTP health |
+| `stack-init-garage` | built from `deploy/stack-init` (Garage CLI), `network_mode: service:garage` | idempotent Garage layout/buckets/per-bucket keys over the shared loopback admin API |
+| `stack-init-nats` | built from `deploy/stack-init` (stdlib Python TLS), `data-net` | idempotent NATS JetStream streams + DLQ advisory consumer over mTLS (reads plaintext INFO, then TLS) |
+| `database` | built from `deploy/postgres` (PostgreSQL 18.6 + WAL-G 3.0.10) | 6 logical DBs, TLS 1.3 (`hostssl`), `2048m` limit, local `wal-spool` |
+| `db-bootstrap` | built from `deploy/postgres`, profile `bootstrap` | applies `roles.sql` + `migrate:up` per service over TLS |
+| `obs-guard` | `busybox:1.37.0` | fail-loud `COMPOSE_PROFILES` guard (ignores `bootstrap`) |
+| `backup` | built from `deploy/backup` (WAL-G 3.0.10 + restic 0.18.0 + garage CLI + awscli) | continuous 1–5 min offsite WAL mirror, 15–30 min Garage restic, daily base backup |
+| `llm-egress-proxy` | built from `deploy/llm-egress-proxy` (stdlib Python) | post-DNS public-IP-only HTTPS CONNECT proxy for `generator` |
+| `gateway`, `auth`, `control`, `bank`, `classroom`, `submission` | `deploy/services/Dockerfile` target `runtime-slim` | `debian:trixie-slim`, zero compilers, zero nsjail, zero `/src` |
+| `judge-broker` | `deploy/services/Dockerfile` target `runtime-slim` (`10001:10001`) | NATS + read-only `judge-ro` Garage key, stages bundles to `judge-work` |
+| `judge-runner` | `deploy/services/Dockerfile` target `runtime-judge` (`network_mode: none`, `cgroup: host`) | tailored seccomp profile, zero `NET_ADMIN`, zero keys, delegated `/sys/fs/cgroup/cms-judge` |
+| `generator` | `deploy/services/Dockerfile` target `runtime-generator` | internal-only (no `egress`), content tree, zero compilers, zero nsjail |
+| `obs-lean` | `victoriametrics`, `victorialogs`, `victoriatraces`, `grafana`, `otel-collector-lean` | `<= 2.5 GiB` RAM, 14d logs/traces, 30d metrics |
+| `obs-apm` (`docker-compose.apm.yml`) | `signoz`, `clickhouse`, `signoz-otel-collector`, `signoz-schema-migrator`, `signoz-retention`, `otel-collector-apm` | opt-in overlay, `<= 8 GiB` RAM, 14d logs/traces, 30d metrics |
 
-### Service buildability (honest state)
+## Three-tier service images (ADR 0086)
 
-`deploy/services/targets.json` is the source of truth: only `gateway` (`cms_gateway_server`),
-`judge` (`cms_judge_worker`), and `generator` (`cms_generate_daemon`) have executable CMake targets.
-`auth`, `control`, `bank`, `classroom`, and `submission` build libraries and tests only; their
-Dockerfile branch exits with a named gap instead of producing an image with nothing runnable.
-`tools/check-deploy.sh` asserts the Dockerfile maps to the real targets and keeps the gap explicit.
+`deploy/services/Dockerfile` splits builds into `deps-base` (cached before copying repo source,
+including pinned Apache-2.0 `nats.c` 3.10.1), `deps-generator` (`simdjson` 5.1.0, `sqlpp23` 0.70,
+`aws-sdk-cpp` 1.11.900), `deps-nsjail` (`nsjail` 3.4 + `kafel` 3.4), `builder`, `builder-generator`,
+`runtime-slim`, `runtime-judge`, and `runtime-generator`. `deploy/services/targets.json` maps every
+service to its real CMake target.
 
-## Observability profiles
+Control's `/run/cmslearn` tmpfs is owned by `10001:10001` (`mode=0750`), `database` gets a root-owned `/run/cmslearn` (`mode=0755`) for its postgres-owned TLS copy, `db-bootstrap` and `crowdsec` receive writable `/tmp` tmpfs (`mktemp` and Hub upgrade), `proxy` receives a 16 MiB `/tmp` for the internal CA truststore install, `gateway` gets `/uploads` (32 MiB) and `/tmp` (16 MiB) tmpfs for Drogon uploads, `backup` gets a 64 MiB `/tmp` tmpfs for restic temp packs, and `judge-runner` adds `cgroup: host` (so the read-only rootfs can bind `/sys/fs/cgroup/cms-judge` without an EROFS mountpoint) and `apparmor=unconfined` alongside its tailored seccomp profile so Ubuntu AppArmor permits nsjail `mount(MS_REC|MS_PRIVATE)`.
 
-`COMPOSE_PROFILES` selects exactly one profile: `obs-lean` or `obs-apm` (default in
-`.env.example`: `obs-lean`). `deploy/obs-guard.sh` runs as the one-shot `obs-guard` service with
-`restart: "no"`; every other service declares
-`depends_on: { obs-guard: { condition: service_completed_successfully } }`, so both profiles, an
-unknown entry, or an empty value in production aborts startup instead of leaving a half-started
-stack. The profile guard and its exact refusal messages are asserted by `tools/check-deploy.sh`.
+The judge runtime ships Debian trixie gcc/g++ 14.2.0-19, `python3` 3.13.5-1, `pypy3` 7.3.19+dfsg-2 (PyPy
+7.3.19, Python 3.11.11), `openjdk-21-jdk-headless` 21.0.13.1+2-1~deb13u1 (`javac`/`java`
+21.0.13.1), and `rustc` 1.85.1+dfsg1-1+deb13u1.
 
-`deploy/observability.json` is the single source of truth for each profile's memory budget
-(2684354560 bytes for `obs-lean`, 8589934592 bytes for `obs-apm`) and retention (14d logs/traces,
-30d metrics). The gate sums compose memory limits against the budget and checks the retention:
-`-retentionPeriod` on VictoriaMetrics (30d metrics), VictoriaLogs (14d logs), VictoriaTraces
-(14d traces); `obs-apm/retention.yaml` plus `obs-apm/retention.sql` applied by `signoz-retention`.
+## Segmented networks, native TLS, and rootless PKI (ADR 0087)
 
-Each profile has its own OTel collector, reached through the `otel-collector` network alias on 4317:
+The flat `internal` network is replaced by `edge` (`192.0.2.0/28`, `proxy` pinned at `192.0.2.10`),
+`app-net`, `data-net`, `garage-net`, `judge-net`, `llm-link`, `obs-net`, and `egress`.
 
-- `otel/collector-lean.yaml`: metrics -> `victoriametrics:8428`, logs -> `victorialogs:9428`,
-  traces -> `victoriatraces:10428` (separate pipelines, one backend per signal).
-- Both collectors expose the OTel health_check extension on 13133; the contrib image has no shell, so
-  its compose healthcheck runs the collector binary's `validate --config` check. `judge` runs a
-  `pgrep` healthcheck (procps installed in the service image), `signoz-otel-collector` probes its
-  13133 port with bash, and `step-ca-issuer` checks issued cert files.
-- `otel/collector-apm.yaml`: metrics/logs/traces -> `signoz-otel-collector:4317`; the SigNoz
-  collector (`signoz/signoz-otel-collector:v0.144.0`) exports `clickhousetraces`,
-  `signozclickhousemetrics`, and `clickhouselogsexporter` to ClickHouse (`signoz_traces`,
-  `signoz_metrics`, `signoz_logs`), with `signoz-schema-migrator:v0.144.0` creating the tables before
-  SigNoz starts. `signoz-retention` runs `apply-retention.sh`: it applies `retention.sql`, then checks
-  every table in `system.tables` and `SHOW CREATE TABLE` for the 14d/30d TTL, failing when a table is
-  missing or the TTL is wrong.
+- `gateway` sits only on `edge` and `app-net` (cannot route to PostgreSQL or Garage) and pins
+  `CMS_GATEWAY_TRUSTED_PROXIES=192.0.2.10/32`.
+- `database` sits strictly on `data-net` (zero egress) with `ssl = on`, `TLSv1.3`, and `hostssl`
+  rules in `deploy/postgres/pg_hba.conf`; the local socket is `trust` inside the container-private
+  `/var/run/postgresql` tmpfs so the official image's first-boot initdb post-step succeeds without a
+  restart.
+- `garage` sits strictly on `garage-net`; all clients connect to `https://garage-tls:3900` with
+  per-bucket keys (`walg-writer`, `bank-rw`, `submission-rw`, `judge-ro`, `generator-rw`) mounted
+  from secret files.
+- `nats` serves TLS 1.3 on `:4222`; `valkey` disables cleartext (`port 0`) and serves TLS 1.3 on
+  `:6379`.
+- Every compose network pins a unique `/28` slice of the documentation range `192.0.2.0/24`: edge
+  `192.0.2.0/28`, app-net `192.0.2.16/28`, data-net `192.0.2.32/28`, garage-net `192.0.2.48/28`,
+  judge-net `192.0.2.64/28`, llm-link `192.0.2.80/28`, obs-net `192.0.2.96/28`, egress
+  `192.0.2.112/28`; no Docker auto-allocation can
+  overlap them.
+- `pki-init` (root one-shot) chowns the fresh named volumes before the rootless PKI starts:
+  `step-ca-data`/`step-ca-root` to `1000:1000`, all 14 `step-ca-cert-*` volumes to `10001:10001`, and
+  the three Garage volumes to `1001:1001`, and `wal-spool` to `999:999`. `step-ca` and `garage` wait
+  for it.
+- `step-ca` returns only `NET_BIND_SERVICE` because the image's `step-ca` binary carries a file
+  capability that fails with EPERM under `cap_drop: ALL` when absent from the bounding set.
+- `step-ca-issuer` runs as `10001:10001` with zero added capabilities, mounts only public
+  `root_ca.crt` from `step-ca-root`, and swaps leaf certificate generations atomically via symlink
+  (`mv -Tf`).
+- Leaf keys are `0640` owned by `10001:10001`: app services, `judge-broker`, `generator`, `garage-tls`,
+  and `stack-init` run as uid 10001; `database`, `nats`, and `backup` join group 10001; `valkey` runs as
+  uid 10001. `database` runs as root only to copy the current cert/key into its `/run/cmslearn` tmpfs
+  as postgres-owned files (`tls.key` 0600), refreshes the copy and sends SIGHUP every 5 minutes so a
+  12h renewal is picked up, then execs the official `docker-entrypoint.sh`.
+- Secret file modes: `scripts/dev-bootstrap.sh` writes every file under `deploy/secrets/` as 0644
+  (including `garage.rpc`/`garage.admin`; Garage runs as 1001 with `GARAGE_ALLOW_WORLD_READABLE_SECRETS`
+  and backup uid 999 reads the compose secrets), directories 0755, and `deploy/.env` 0600. The
+  provisioner password is `step_ca_provisioner_password` (underscore), matching compose and step-ca.
 
-Accepted residual: CrowdSec Hub rules are fetched from the Hub at container start (the `cscli`
-version does not support per-item version pins); the engine image is pinned by digest and the rule
-set is restricted to `crowdsecurity/appsec-virtual-patching` + the Caddy collection.
+## Edge XFF lock (ADR 0092)
 
-## Edge and WAF exemptions
+`deploy/Caddyfile` removes `trusted_proxies static private_ranges` and overwrites incoming
+`X-Forwarded-For` with `{remote_host}` on every `reverse_proxy gateway:8080` block.
 
-Caddy runs the CrowdSec LAPI bouncer (`crowdsec` directive) and the separate body-inspection AppSec
-handler (`appsec` directive) from `hslatman/caddy-crowdsec-bouncer` v0.14.1. The global block sets
-`enable_hard_fails` and `appsec_timeout 2s` (its real Caddyfile tokens; `appsec_max_timeout` is
-rejected) and deliberately does **not** set `appsec_fail_open`: the plugin defaults to fail closed,
-and the bare flag would turn AppSec failures into fail-open. Non-exempt routes run both handlers in order (`order crowdsec first`,
-`order appsec after crowdsec`). Hidden paths (`/.*`, `/wp-login.php`, `/xmlrpc.php`) answer 404 in
-their own `handle @hidden` block placed before the catch-all so they cannot be shadowed. The AppSec
-rule set is scoped to `crowdsecurity/appsec-virtual-patching` (never blanket `crowdsecurity/crs`).
+## Control plane, split keys, and operator mTLS (ADR 0090, ADR 0091)
 
-`deploy/edge-exemptions.json` and the `@exempt_*` matchers in `Caddyfile` define the only routes
-that skip AppSec body inspection: source upload (`POST /submissions`, `POST /api/v1/submissions*`),
-roster CSV import, and task statement / announcement authoring. Those routes **still run the
-bouncer** (`crowdsec`), and carry compensating controls: body-size caps (1 MiB source/authoring,
-2 MiB CSV), per-IP rate limits, and gateway-side MIME/UTF-8 validation plus HTML/MathML sanitization.
+- `auth_seal_master_key` and `control_seal_master_key` are separate secret files.
+  `auth` reads `CMS_AUTH_SEAL_MASTER_KEY=/run/secrets/auth_seal_master_key`; `control` reads
+  `CMS_CONTROL_SEAL_MASTER_KEY=/run/secrets/control_seal_master_key` (file paths, never key
+  material in env). Optional rotation files are `CMS_AUTH_SEAL_MASTER_KEY_PREVIOUS` /
+  `CMS_CONTROL_SEAL_MASTER_KEY_PREVIOUS` with `CMS_SEAL_MASTER_KEY_PREVIOUS_ID`; the primary key id
+  stays `CMS_SEAL_MASTER_KEY_ID` (`SEAL_MASTER_KEY_ID=seal-mk-1`).
+- `control.pgpass carries both cms_control_app and cms_control_audit_writer lines` (append-only
+  audit-writer pool).
+- `control` serves operator RPCs over loopback mTLS (`127.0.0.1:8444`) instead of a container-local
+  Unix socket: `CMS_ADMIN_MTLS_LISTEN_ADDR=0.0.0.0:8444` inside the container, published only as
+  `127.0.0.1:8444:8444`. The explicit operator SAN allowlists are
+  `CMS_ADMIN_MTLS_OPS_RO_SANS` (read-only: WhoAmI/DiffConfig/VerifyAuditChain/GetServiceHealth) and
+  `CMS_ADMIN_MTLS_OPS_ADMIN_SANS` (PlanConfig/ApplyConfig/RollbackConfig/RotateSealKey/
+  CreateAuditCheckpoint); entries are `cms-ops-<name>` and empty lists fail closed. Their role map
+  lives in `deploy/step-ca/claims.json` (`operators`).
+- Operator certificates are short-lived step-ca leaves with SAN `cms-ops-<name>` (e.g.
+  `step ca certificate cms-ops-alice ops.crt ops.key --san cms-ops-alice --ca-url https://step-ca:9000
+  --root root_ca.crt --provisioner cms-services --provisioner-password-file provisioner.pw --not-after 1h`).
+  `cmsctl` reads `CMSCTL_ADMIN_ENDPOINT` (default `127.0.0.1:8444`),
+  `CMSCTL_MTLS_CERT_FILE`/`CMSCTL_MTLS_KEY_FILE`/`CMSCTL_MTLS_CA_FILE`, and `CMSCTL_SERVER_SAN`
+  (default `cms-control`).
+- NATS and Valkey clients share the `x-otel-env` TLS env:
+  `CMS_NATS_CA_FILE`/`CMS_NATS_CERT_FILE`/`CMS_NATS_KEY_FILE`/`CMS_NATS_SERVER_NAME`,
+  `CMS_VALKEY_CA_FILE`/`CMS_VALKEY_CERT_FILE`/`CMS_VALKEY_KEY_FILE`/`CMS_VALKEY_SERVER_NAME`, plus
+  `CMS_VALKEY_URL=rediss://valkey:6379`. `auth`, `control`, `bank`, and `gateway` also mount the
+  `valkey_password` secret at `/run/secrets/valkey_password` and set
+  `CMS_VALKEY_PASSWORD_FILE=/run/secrets/valkey_password` (no plaintext password in env). `nats` and
+  `valkey` join `app-net` alongside `data-net` so `gateway` reaches them while staying off
+  `data-net`.
+- `generator` mounts `/run/secrets/generator_seal_key` (no plaintext `GENERATOR_SEAL_KEY` env var),
+  runs internal-only with `HTTPS_PROXY=http://llm-egress-proxy:3128`, and uses unified `CMS_*`
+  environment variables (`CMS_GENERATOR_READY_FILE=/run/cmslearn/generator-ready`).
+  `CMS_GENERATOR_EXECUTION_MODE` is `delegate` by default (`GENERATOR_EXECUTION_MODE=delegate`) and
+  `local` is the explicit dev-only mode; untrusted compilation/execution goes to the judge.
+- NATS JetStream declares five streams: `CMS_JUDGE_JOBS`, `CMS_JUDGE_EVENTS`, `CMS_CONTROL_EVENTS`,
+  `CMS_DOMAIN_EVENTS` (including `cms.domain.submission.source_delete`), and `CMS_DLQ`.
+  `CMS_GENERATOR_JOBS` and `CMS_GENERATOR_CANCEL` were retired per ADR 0091 (Postgres `FOR UPDATE
+  SKIP LOCKED` + `LISTEN/NOTIFY`); `stack-init-nats` applies every stream subject from
+  `deploy/nats/streams.json`. Durable consumers are `domain-event-submission`,
+  `domain-event-classroom`, `domain-event-bank`, `domain-event-control`, `domain-event-generator`,
+  `judge-events-submission`, `judge-events-bank`, `judge-events-gateway-<instance>`, and
+  `service-config-watcher-<service>-<instance>`. Per-service NATS ACLs live in the operator-managed
+  `deploy/secrets/nats.auth.conf` (never in argv): judge-broker consumes `CMS_JUDGE_JOBS` and
+  publishes `cms.judge.events.*`; gateway reads only `cms.judge.events.submission.>`; domain
+  consumers read `cms.domain.>` and control fan-out reads `cms.control.>`.
+- Every networked service exports OTLP/HTTP to `OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318`
+  (the thin exporter posts `/v1/traces` and `/v1/metrics`; `judge-runner` is `network_mode: none`).
+- `judge-broker` and `judge-runner` both expose `CMS_JUDGE_READY_FILE=/run/cmslearn/judge-ready`
+  and share `judge-work` (`/var/lib/cms-learn/work/handoff`).
+- `stack-init-garage` shares Garage's network namespace so the garage CLI reaches the admin API at
+  `127.0.0.1:3903`; `stack-init-nats` runs on `data-net` with the `stack-init` leaf cert. `backup`,
+  `auth`, `control`, `bank`, `classroom`, `submission`, `judge-broker`, and `generator` wait for both
+  completions.
+- `crowdsec-init` runs on `edge` with the `crowdsec-etc`/`crowdsec-db` volumes and `profiles.yaml` and registers `caddy-bouncer` for
+  `CROWDSEC_API_KEY` idempotently; `proxy` waits for it and CrowdSec healthy before starting.
+- Every service endpoint uses the canonical format `https://<service>:8443`.
 
-## Internal PKI
+## Backups, local WAL spool, and restore drill (ADR 0085, ADR 0090)
 
-No CA config or key material is tracked. `deploy/step-ca/claims.json` records the contract
-(24h leaf TTL, 12h renewal, one identity `cms-<service>` per service). The image runs as `USER step`
-(uid 1000) with `/home/step` as its home and volume; compose mounts `step-ca-data:/home/step` and
-sets `STEPPATH=/home/step`. `step-ca` runs `step-ca/init.sh`: on first start it runs `step ca init`
-with DNS names `step-ca` and `127.0.0.1` (so the local healthcheck verifies), updates the
-`cms-services` provisioner claims directly in the local config with
-`step ca provisioner update ... --ca-config /home/step/config/ca.json --x509-min-dur 5m
---x509-default-dur 24h --x509-max-dur 24h` (no admin API call, no nonexistent flags), then starts
-`step-ca`. `step-ca-issuer` waits for health, adds only `cap_add: [CHOWN]` so it can chown leaves to
-uid 10001, issues each service's leaf with `step ca certificate ... --not-after 24h`, writes it to
-that service's own volume (`step-ca-cert-<service>`), and repeats every 12h. A failed issuance
-aborts the pass loudly (no masked `|| printf`); the gate smoke runs the script as root in a
-container with `SERVICE_UID=10001` and proves `tls.key` is owned `10001:10001` and readable by that
-uid. Each service mounts only its own volume read-only at `/var/lib/cms-learn/tls`, declares
-`CMS_MTLS_IDENTITY=cms-<service>`, and reloads certificates via
-`grpc++` `FileWatcherCertificateProvider`. No service mounts the container-runtime socket.
+- PostgreSQL writes PGP-encrypted WAL-G segments to the local `wal-spool` volume (zero egress,
+  `archive_timeout = 300`).
+- `backup` mirrors `wal-spool` offsite every 1–5 min (`WAL_MIRROR_INTERVAL_SECONDS=180`), runs
+  Garage `restic` snapshots every 15–30 min (`GARAGE_RESTIC_INTERVAL_SECONDS=1200`), and runs the
+  daily pass with Garage snapshot before the WAL-G base backup.
+- `deploy/backup/restore-drill.sh` verifies offsite-first PITR restore, all six logical databases,
+  `audit.audit_log` hash chain, zero resurrected closed-account submissions, Garage `data`/`meta`/
+  `snapshots` restore, and S3 manifest SHA-256 checks.
 
-## Garage v2
-
-`deploy/garage/garage.toml` uses `replication_factor = 1` and `consistency_mode = "consistent"`
-(Garage v2.1.0 rejects the legacy `replication_mode`), declares `root_domain` in both `[s3_api]` and
-`[s3_web]`, and points `rpc_secret_file` / `admin_token_file` at `/run/garage-secrets/`. The Garage
-image has no shell, so compose bind-mounts the host secret files (`./secrets/garage.rpc`,
-`./secrets/garage.admin`, chmod 600) directly to those paths; compose secret mounts are 0444 and
-Garage refuses world-readable secret files. Keep every file under `deploy/secrets/` at mode 600.
-
-`metadata_snapshots_dir = "/var/lib/garage/snapshots"` places `garage meta snapshot` output on its
-own writable `garage-snapshots` volume (mounted read-write in `garage`, read-only in `backup`), so
-the server-side snapshot never writes into the read-only `garage-meta` backup mount. The backup
-image snapshots `data`, `meta`, and `snapshots`, and the restore drill verifies all three trees.
-
-## Backups, PITR, and the restore drill
-
-`deploy/backup/contract.json` is the backup contract:
-
-- PostgreSQL archives WAL continuously through `wal-g wal-push` with `archive_mode = on` and
-  `archive_timeout = 300` (RPO <= 5 min, RTO <= 30 min). Retention is time-based, never a backup
-  count: `wal-g delete before FIND_FULL <cutoff>` with a 30-day PITR cutoff, plus a monthly archive
-  prefix (`WALG_MONTHLY_S3_PREFIX`). The monthly copy is triggered whenever the `last-monthly`
-  marker does not name the current month, so a missed first-of-month window catches up on the next
-  run; the monthly prefix is pruned at a 90-day cutoff.
-- WAL-G encrypts with the offline-private-key PGP public key only. The production and backup hosts
-  hold `secrets/walg_pg_public_key.asc`; the private key never appears in compose, a mounted secret,
-  or the production scripts.
-- **Restic custody (honest boundary)**: restic encrypts client-side, so the backup container holds
-  the repository password in `secrets/restic.password` (0600, gitignored), and uses a separate
-  append-only offsite S3 credential (`secrets/offsite.s3.access_key_id` and
-  `secrets/offsite.s3.secret_access_key`), never the Garage keys. The offsite credential must have
-  no delete/list-admin rights. `restic-garage.sh` only runs `restic backup` of Garage `data` and
-  `meta` (no `forget`/`prune`); retention and prune run only through `restic-prune.sh` on the
-  isolated offline host with separate admin credentials. Residual risk: a compromised backup host
-  holding the repository password can read backups uploaded to the offsite target; the delete
-  boundary is enforced by the append-only offsite credential, not by withholding the password.
-- The daily driver (`deploy/backup/run.sh`) snapshots Garage BEFORE the WAL-G base backup. The
-  backup image carries the Garage CLI and the `garage/garage.toml` config; `restic-garage.sh` first
-  asks the running Garage server for a consistent metadata snapshot (`garage -c ... meta snapshot`,
-  written server-side into the writable `garage-snapshots` volume) and then snapshots `data`,
-  `meta`, and `snapshots` (including that snapshot). A `flock` lock in a subshell covers only the backup pass (never the idle sleep);
-  one-shot mode exits non-zero when the lock is held. Failures exit non-zero, mark `last-failure`,
-  and never `last-success`; `health.sh` fails on a stale success, a newer failure, or a dead
-  scheduler.
-- `deploy/backup/restore-drill.sh` runs only on the isolated verifier host as an unprivileged user
-  under an operator-unlocked offline PGP key gate. It refuses root, a non-empty or out-of-scratch
-  `PGDATA`, missing tools (`wal-g`, `restic`, `psql`, `pg_ctl`, `aws`, `garage`, `curl`), and
-  missing drill environment (`WALG_S3_PREFIX`, `RESTORE_DRILL_TARGET_TIME`,
-  `GARAGE_RPC_SECRET_FILE`, `GARAGE_ADMIN_TOKEN_FILE`); preflight checks all of them. It cleans up
-  the scratch server, `PGDATA`, and `GARAGE_RESTORE_DIR` on exit unless `KEEP_SCRATCH=1`; restore
-  steps are bounded by the RTO deadline. The full drill fetches the base backup with
-  `wal-g backup-fetch`, writes `recovery.signal` + `restore_command` (`wal-g wal-fetch`) +
-  `recovery_target_time`, starts the restored server, waits for WAL replay and promotion, measures
-  RTO against 1800s, verifies all six logical databases, `audit.audit_log` hash-chain linkage,
-  zero resurrected closed-account submissions, restored Garage data + `garage-meta`, starts the
-  restored Garage server, and verifies a DB `source_sha256` manifest by fetching each submission
-  object over S3 and comparing SHA-256 (a mismatch fails). `--preflight` proves host/key/tool gates.
-- `deploy/backup/cms-restore-drill.timer` schedules the drill weekly; `cms-restore-drill.service`
-  runs it as `User=cms-drill` with `EnvironmentFile=/etc/cms-learn/restore-drill.env`. The unit
-  does not hardcode `RESTORE_DRILL_UNLOCKED=1`; the operator writes that flag into the env file for
-  the unlocked run and removes it after.
-
-## Operator files (gitignored)
-
-| File | Content |
-|---|---|
-| `deploy/.env` | copy of `.env.example`, real values |
-| `deploy/secrets/<service>.pgpass` | one libpq password file per database-backed service |
-| `deploy/secrets/roles/<role>.password` | one file per role for `db-bootstrap` (`roles.sql`): `auth_migrator`, `auth_app`, `control_migrator`, `control_app`, `control_audit_writer`, `bank_migrator`, `bank_app`, `classroom_migrator`, `classroom_app`, `submission_migrator`, `submission_app`, `generator_migrator`, `generator_app` (13 files) |
-| `deploy/secrets/owner.pgpass` | PostgreSQL owner password for backup/bootstrap/restore |
-| `deploy/secrets/walg_pg_public_key.asc` | PGP **public** key for WAL-G |
-| `deploy/secrets/restic.password` | restic repository password (backup-host secret) |
-| `deploy/secrets/offsite.s3.access_key_id`, `offsite.s3.secret_access_key` | append-only offsite restic credentials |
-| `deploy/secrets/step_ca.password`, `step_ca_provisioner.password` | step-ca CA + provisioner passwords |
-| `deploy/secrets/garage.rpc`, `garage.admin` | Garage RPC and admin tokens (bind-mounted at mode 600 into garage; copied to 0600 in the backup container for the meta snapshot) |
-| `deploy/secrets/valkey.password`, `valkey.acl` | Valkey password + ACL file (`aclfile`) |
-| `deploy/secrets/nats.auth.conf` | NATS authorization include (mounted secret, no argv secret) |
-| `deploy/secrets/clickhouse.password` | ClickHouse/SigNoz password |
-
-## First install and checks
+## Local development and checks
 
 ```bash
-cp deploy/.env.example deploy/.env && chmod 600 deploy/.env   # then fill it
-# create the deploy/secrets files listed above (mode 600, gitignored)
-docker compose --env-file deploy/.env --profile bootstrap run --rm db-bootstrap
-docker compose --env-file deploy/.env --profile obs-lean up -d --wait   # or obs-apm
+make dev-up                                # runs scripts/dev-bootstrap.sh + obs-lean dev overlay
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env --profile bootstrap run --rm db-bootstrap
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.apm.yml --env-file deploy/.env --profile obs-apm up -d --wait
+
+`obs-apm` overlay: ClickHouse gets `cap_add: [CHOWN, SETGID, SETUID]`, tmpfs `/tmp`,
+`/etc/clickhouse-server/users.d`, `/var/log/clickhouse-server`, `pids: 2048`, and the cluster/keeper
+config `deploy/obs-apm/clickhouse-cluster.xml` (`remote_servers cluster`, embedded `keeper_server` on
+9181, `zookeeper`, `distributed_ddl`). SigNoz keeps `read_only: true`, runs with `working_dir: /tmp`
+and `entrypoint: ["/root/signoz", "server"]` on a 32 MiB `/tmp` tmpfs so `queries.active` is writable.
+`retention.sql` uses plain `ALTER TABLE` (no `IF EXISTS` in ClickHouse) for `signoz_logs.logs_v2`,
+`signoz_traces.signoz_index_v3` (14d) and `signoz_metrics.samples_v4`, `time_series_v4` (30d);
+`apply-retention.sh` verifies those four tables in `system.tables`.
+
+Control's `/run/cmslearn` tmpfs is owned by `10001:10001` (`mode=0750`), `database` gets its own
+postgres-owned TLS copy under a root-owned `/run/cmslearn`, `db-bootstrap` and `crowdsec` receive
+writable `/tmp` tmpfs (`mktemp` and Hub upgrade), `proxy` receives a 16 MiB `/tmp` for the internal CA
+truststore install, `backup` gets a 64 MiB `/tmp` tmpfs for restic temp packs, and `judge-runner` adds
+`cgroup: host` and `apparmor=unconfined` alongside its tailored seccomp profile so Ubuntu AppArmor
+permits nsjail `mount(MS_REC|MS_PRIVATE)`.
 bash tools/check-deploy.sh
 bun run check:deploy:falsify
 ```
-
-`db-bootstrap` applies `deploy/postgres/roles.sql` through stdin `\set` + `\i` (role passwords
-never in argv), skips roles when already present, then applies only the `-- migrate:up` section of
-each `services/<service>/migrations/*.sql` inside a transaction, recording each version in
-`public.schema_migrations`.
-
-The legacy `api`/`objects`/`schema`/`prometheus`/`node-exporter` stack, `stack.template.yml`,
-`host.env.example`, and the age-based backup scripts are retired. `deploy/schema`, `deploy/plan`,
-`deploy/catalogue`, `deploy/runner`, and `deploy/nsjail` remain for the existing schema/CI tooling
-until their owners retire or repoint them.

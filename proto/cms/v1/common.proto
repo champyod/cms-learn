@@ -9,8 +9,8 @@ import "google/protobuf/timestamp.proto";
 // Required East-West gRPC metadata on every RPC (enforced by server interceptors):
 //   - x-cms-assertion: PASETO v4.public (Ed25519 via libsodium + audited v4 framing module)
 //                      short-lived caller assertion carrying claims {iss, aud, sub, actor_kind,
-//                      caps, iat, exp, jti, peer_san, kid}, bound to the step-ca 24h mTLS peer SAN
-//                      (TTL <= 300s, max clock skew 5s).
+//                      caps, iat, exp, jti, peer_san, kid, step_up_exp, auth_method}, bound to the
+//                      step-ca 24h mTLS peer SAN (TTL <= 300s, max clock skew 5s; ADR 0087).
 //   - x-request-id:    Opaque correlation UUID propagated across gateway, gRPC, and NATS headers.
 //   - traceparent:     W3C Trace Context header for OpenTelemetry span propagation.
 //
@@ -33,6 +33,11 @@ enum ActorKind {
   ACTOR_KIND_ADMIN = 2;
   ACTOR_KIND_SERVICE = 3;
   ACTOR_KIND_PEER_UNIX = 4;
+  // Wave 7: human teaching staff. Behaves like any human actor (capabilities plus
+  // organization/classroom membership and ownership checks); never a service bypass.
+  ACTOR_KIND_TEACHER = 5;
+  // ADR 0090: loopback mTLS operator certificate principal (cms-ops-<name>).
+  ACTOR_KIND_OPERATOR_CERT = 6;
 }
 
 // Mirrors core Capability-RBAC bits without leaking raw internal integer bit positions over the wire.
@@ -140,6 +145,20 @@ message PageRequest {
 message PageInfo {
   string next_page_token = 1;
   bool has_more = 2;
+}
+
+// Shared service health snapshot used by control.GetServiceHealth and the local AdminUdsService.
+message ServiceHealthEntry {
+  string service_name = 1;
+  bool healthy = 2;
+  string detail = 3;
+  google.protobuf.Timestamp checked_at = 4;
+}
+
+message GetServiceHealthRequest {}
+
+message GetServiceHealthResponse {
+  repeated ServiceHealthEntry services = 1;
 }
 
 // Published to CMS_DLQ ("cms.dlq.<stream>") when a consumer rejects a poison message or the

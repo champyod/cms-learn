@@ -66,7 +66,7 @@ auto read_candidate(const simdjson::dom::object& answer, CandidatePlan& candidat
   if (!fits) {
     named(wrong, "fits_bounds");
   }
-  const auto topics = required_topics(answer, wrong);
+  auto topics = required_topics(answer, wrong);
   if (!wrong.empty()) {
     return std::unexpected(Error::make(
         ErrorCode::invalid_argument,

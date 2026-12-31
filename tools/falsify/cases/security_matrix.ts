@@ -25,8 +25,8 @@ export const SECURITY_MATRIX_GATE: Gate = {
         {
           kind: "patch",
           path: "deploy/nsjail/kafel/cpp.run.kafel",
-          find: "read, write, openat, close, fstat, newfstatat, lseek, pread64, access,",
-          replace: "read, write, openat, close, fstat, newfstatat, lseek, pread64, access, socket,",
+          find: "read, write, openat, close, newfstat, newfstatat, lseek, pread64, access,",
+          replace: "read, write, openat, close, newfstat, newfstatat, lseek, pread64, access, socket,",
         },
       ],
       expect: red("allows forbidden syscall socket"),
@@ -49,16 +49,36 @@ export const SECURITY_MATRIX_GATE: Gate = {
         {
           kind: "patch",
           path: "deploy/nsjail/kafel/rust.run.kafel",
-          find: "read, write, openat, close, fstat, newfstatat, lseek, pread64, access,",
-          replace: "read, write, openat, close, fstat, newfstatat, lseek, pread64, access, symlink,",
+          find: "read, write, openat, close, newfstat, newfstatat, lseek, pread64, access,",
+          replace: "read, write, openat, close, newfstat, newfstatat, lseek, pread64, access, symlink,",
         },
       ],
       expect: red("allows forbidden syscall symlink"),
     },
     {
+      name: "ipc-syscall-outside-runtime",
+      plant: [{ kind: "patch", path: "deploy/nsjail/kafel/c17.run.kafel", find: "readlinkat,", replace: "readlinkat, socketpair," }],
+      expect: red("allows forbidden syscall socketpair"),
+    },
+    {
+      name: "undefined-kafel-syscall",
+      plant: [{ kind: "patch", path: "deploy/nsjail/kafel/c17.run.kafel", find: "readlinkat,", replace: "readlinkat, fstat," }],
+      expect: red("names syscall fstat, which the bundled Kafel table does not define"),
+    },
+    {
       name: "policy-not-default-deny",
-      plant: [{ kind: "patch", path: "deploy/nsjail/kafel/c17.run.kafel", find: "USE c17_run DEFAULT\n", replace: "USE c17_run\n" }],
+      plant: [{ kind: "patch", path: "deploy/nsjail/kafel/c17.run.kafel", find: "USE c17_run\nDEFAULT KILL\n", replace: "USE c17_run\n" }],
       expect: red("is not a default-deny POLICY"),
+    },
+    {
+      name: "old-invalid-default-syntax",
+      plant: [{ kind: "patch", path: "deploy/nsjail/kafel/c17.run.kafel", find: "USE c17_run\nDEFAULT KILL\n", replace: "USE c17_run DEFAULT\n" }],
+      expect: red("DEFAULT needs a deny action"),
+    },
+    {
+      name: "default-action-allows",
+      plant: [{ kind: "patch", path: "deploy/nsjail/kafel/c17.run.kafel", find: "DEFAULT KILL\n", replace: "DEFAULT ALLOW\n" }],
+      expect: red("DEFAULT ALLOW is not a deny action"),
     },
     {
       name: "family-removed-from-matrix",

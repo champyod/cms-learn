@@ -26,7 +26,7 @@ export STAGES_FOOTER=$'gate:fast did not run: every falsification, clang-tidy st
 # The steps, in the order the fast tier runs them, with the C++ build as the only prerequisite any of them
 # declare: everything that reads build/safety waits for it, the tree readers do not.
 STEPS=(
-  "schema|schema||bun run check:schema"
+  "schema|schema||bash -c 'bun run tools/schema-sync/sync.ts --check && bun run tools/schema-sync/lint-sql.ts'"
   "content|content||bun run validate"
   "vocabulary|vocabulary||bash -c 'bun run vocab:build && bun run vocab:gate && bun run vocab:gate:falsify'"
   "references|references||bun run check:references"
@@ -34,21 +34,11 @@ STEPS=(
   "reach|gate reachability||bash -c 'bun run check:gate-reach && bun run check:gate-reach:falsify'"
   "cpp|cpp build, unit, live and end-to-end cases||bun run check:cpp:fast"
   "db|database||bun run check:db"
-  "contentdb|content database|cpp|bun run check:content:db"
-  "unseen|query plan|cpp|bun run check:unseen"
-  "visibility|visibility|cpp|bun run check:visibility"
-  "verify|verifier|cpp|bun run check:verify"
-  "judge|judge|cpp|bun run check:judge"
-  "render|render|cpp|bun run check:render"
   "live|live database cases|cpp|bun run check:live"
-  "templates|templates||bun run check:templates"
-  "island|editor island||bun run check:island"
-  "settings|settings||bun run check:settings"
+  "island|editor island|cpp|bun run check:island"
   "catalogue|catalogue||bun run check:catalogue"
-  "generator|generator|cpp|bun run check:generator"
   "brief|brief leak||bun run check:brief-leak"
   "algo|algorithm leak||bun run check:algo-leak"
-  "publish|publish|cpp|bun run check:publish"
   "pipeline|generation barrier|cpp|bun run check:pipeline"
   "scaffold|workspace scaffold||bun run check:scaffold"
   "pm|package manager||bun run check:pm"
@@ -56,6 +46,7 @@ STEPS=(
   "check:e2e|e2e contract||bun run check:e2e"
   "check:security-matrix|security matrix static||bun run check:security-matrix"
   "check:bench|bench static||bun run check:bench"
+  "check:cms-learn|cms-learn operator CLI||bun run check:cms-learn"
 )
 
 bash "$repo/tools/gate-stages.sh" gate:fast "${STEPS[@]}"

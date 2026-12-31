@@ -10,9 +10,8 @@
 #   2. no lockfile from another package manager is among the repository's own files
 #   3. no script the repository runs invokes npm, npx, yarn or pnpm
 #
-# The dependency trees the build writes hold lockfiles of their own — vcpkg's checkout ships several —
-# and none of them is a file this repository tracks, so the scan prunes those trees the way it prunes
-# node_modules and the build output.
+# The dependency trees the build writes hold lockfiles of their own, and none of them is a file this
+# repository tracks, so the scan prunes those trees the way it prunes node_modules and the build output.
 #
 # The command names are matched as whole tokens, so a word such as "npmrc" in prose passes while an
 # actual `npm install` does not.
@@ -35,7 +34,7 @@ note "one root lockfile: bun.lock"
 
 strays="$(find . \
   \( -name .git -o -name node_modules -o -name build -o -name target -o -name dist -o -name .cache \
-     -o -name .vcpkg-root -o -name vcpkg -o -name vcpkg_installed \) -prune -o \
+     -o -name source-deps -o -name deps \) -prune -o \
   -type f \( -name package-lock.json -o -name yarn.lock -o -name pnpm-lock.yaml \) -print)"
 if [ -n "$strays" ]; then
   printf 'package-manager gate FAILED: another package manager lockfile is in the tree:\n' >&2

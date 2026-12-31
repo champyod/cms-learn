@@ -7,7 +7,8 @@
 FROM gcc@sha256:07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb
 
 # The clang-tidy version 0043 §6 records, as the exact package LLVM published, so an apt upgrade cannot move it either.
-ARG CLANG_TIDY_PACKAGE=1:23.1.8~++20261215074154+8bd1f7f0e771-1~exp1~20261215074216.107
+# The apt.llvm.org snapshot rotates; 23.1.9 is the recorded version at its current package build.
+ARG CLANG_TIDY_PACKAGE=1:23.1.9~++20261228023718+f0b172f3201d-1~exp1~20261228023834.110
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends wget gnupg ca-certificates \
@@ -23,7 +24,7 @@ RUN apt-get update \
     && ln -sf /usr/bin/clang-23 /usr/local/bin/clang++ \
     && rm -rf /var/lib/apt/lists/*
 
-# cmake, ninja and the vcpkg ports' own build tools, the same list the CI lanes install.
+# cmake, ninja and the source-dependency build tools, the same list the CI lanes install.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         cmake ninja-build make git curl zip unzip tar pkg-config \
@@ -45,12 +46,12 @@ RUN wget -qO /tmp/bun.zip "https://github.com/oven-sh/bun/releases/download/bun-
 RUN clang-tidy --version && g++ --version && bun --version
 
 # The gate executes the checkout's own code; it must not be able to write outside the tree it was handed.
-# UID and GID 1000 are the first user on a typical Linux host, so the checkout and the vcpkg cache mounted
-# from it stay writable without a chown; other hosts pass --user and mount a home they own (README).
+# UID and GID 1000 are the first user on a typical Linux host, so the checkout mounted from it stays
+# writable without a chown; other hosts pass --user and mount a home they own (README).
 RUN groupadd --gid 1000 runner \
     && useradd --uid 1000 --gid 1000 --create-home --home-dir /home/runner --shell /bin/bash runner \
     && mkdir -p /src/build /home/runner/.cache/ccache /home/runner/.cache/tmp \
-        /home/runner/.cache/bun /home/runner/.vcpkg \
+        /home/runner/.cache/bun /home/runner/deps \
     && chown -R runner:runner /home/runner /src
 
 # Every path the gate legitimately writes is named here rather than inherited from whoever runs the image.
@@ -58,8 +59,7 @@ ENV HOME=/home/runner \
     XDG_CACHE_HOME=/home/runner/.cache \
     CCACHE_DIR=/home/runner/.cache/ccache \
     BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun \
-    TMPDIR=/home/runner/.cache/tmp \
-    VCPKG_ROOT=/home/runner/.vcpkg
+    TMPDIR=/home/runner/.cache/tmp
 
 USER runner
 RUN id -un && test "$(id -u)" -ne 0

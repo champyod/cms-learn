@@ -1,4 +1,5 @@
 #include <cms/generate/specification.hpp>
+#include <cms/generate/executor.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -149,6 +150,7 @@ auto run_child(const std::vector<std::string>& arguments, const std::filesystem:
   auto limits = default_sandbox_limits();
   limits.wall_timeout = std::chrono::seconds{wall_seconds};
   limits.allow_file_writes = is_compile;
+  limits.enforce_process_limit = !is_compile;
   const auto io = SandboxIo{.working_directory = directory,
                             .stdin_path = input,
                             .stdout_path = output,
@@ -284,11 +286,17 @@ auto run_program_measured(std::string_view source, std::string_view input, std::
 
 auto run_program(std::string_view source, std::string_view input, std::int64_t time_limit_ms)
     -> Result<std::string> {
+  if (auto backend = active_program_backend(); backend != nullptr) {
+    return backend->run_program(source, input, time_limit_ms);
+  }
   return run_program_measured(source, input, time_limit_ms, nullptr);
 }
 
 auto run_program_over(std::string_view source, const std::vector<std::string>& inputs,
                       std::int64_t time_limit_ms) -> Result<std::vector<ProgramRun>> {
+  if (auto backend = active_program_backend(); backend != nullptr) {
+    return backend->run_program_over(source, inputs, time_limit_ms);
+  }
   if (source.find("int main") == std::string_view::npos) {
     return std::unexpected(Error::make(ErrorCode::invalid_argument,
                                        "the program is not a complete program: it has no int main"));
@@ -349,6 +357,9 @@ auto run_program_over(std::string_view source, const std::vector<std::string>& i
 /// could never pass for a small task.
 auto measure_program(std::string_view source, std::string_view input, std::int64_t time_limit_ms)
     -> Result<ProgramMeasurement> {
+  if (auto backend = active_program_backend(); backend != nullptr) {
+    return backend->measure_program(source, input, time_limit_ms);
+  }
   auto measurement = ProgramMeasurement{};
   const auto answer = run_program_measured(source, input, time_limit_ms, &measurement);
   if (!answer) {
@@ -359,6 +370,9 @@ auto measure_program(std::string_view source, std::string_view input, std::int64
 
 auto check_oracle(std::string_view source, std::string_view smallest_input, std::int64_t time_limit_ms)
     -> Result<OracleCheck> {
+  if (auto backend = active_program_backend(); backend != nullptr) {
+    return backend->check_oracle(source, smallest_input, time_limit_ms);
+  }
   auto answer = run_program(source, smallest_input, time_limit_ms);
   if (!answer) {
     return std::unexpected(answer.error());

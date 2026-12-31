@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -31,6 +32,8 @@ namespace {
 constexpr std::string_view CLEAN_PATH = "/usr/local/bin:/usr/bin:/bin";
 constexpr int EXTRA_OUTPUT_FD = 3;
 constexpr int NULL_FD = -1;
+constexpr std::uint64_t BYTES_PER_MEBIBYTE = 1024ULL * 1024ULL;
+constexpr std::uint64_t MAX_NSJAIL_MEBIBYTES = std::numeric_limits<std::uint64_t>::max() / BYTES_PER_MEBIBYTE;
 
 #if defined(__x86_64__)
 constexpr std::uint32_t NATIVE_AUDIT_ARCH = AUDIT_ARCH_X86_64;
@@ -301,7 +304,7 @@ auto resolve_executable(std::string_view program, const std::filesystem::path& w
     }
     return path;
   }
-  const auto found = executable_in_path(program);
+  auto found = executable_in_path(program);
   if (found.empty()) {
     return std::unexpected(Error::make(ErrorCode::unavailable,
                                        "the sandboxed executable \"" + std::string{program} +
@@ -340,15 +343,37 @@ auto resolve_nsjail(const SandboxLimits& limits) -> Result<std::optional<std::fi
   return std::optional<std::filesystem::path>{};
 }
 
+auto mebibytes_for_nsjail(std::string_view limit_name, std::uint64_t bytes) -> Result<std::uint64_t> {
+  const auto whole = bytes / BYTES_PER_MEBIBYTE;
+  const auto rounded = whole + (bytes % BYTES_PER_MEBIBYTE == 0 ? 0 : 1);
+  if (rounded > MAX_NSJAIL_MEBIBYTES) {
+    return std::unexpected(Error::make(
+        ErrorCode::invalid_argument,
+        "the sandbox " + std::string{limit_name} + " limit exceeds nsjail's MiB rlimit range"));
+  }
+  return std::max<std::uint64_t>(1, rounded);
+}
+
 auto nsjail_arguments(const std::filesystem::path& nsjail, const std::filesystem::path& executable,
                       const std::vector<std::string>& arguments, const SandboxLimits& limits,
-                      const SandboxIo& io) -> std::vector<std::string> {
+                      const SandboxIo& io) -> Result<std::vector<std::string>> {
+  // nsjail's --rlimit_as and --rlimit_fsize multiply their argument by 1024*1024, so they take MiB.
+  const auto address_space = mebibytes_for_nsjail("address space", limits.address_space_bytes);
+  if (!address_space.has_value()) {
+    return std::unexpected(address_space.error());
+  }
+  const auto file_size = mebibytes_for_nsjail("file size", limits.file_size_bytes);
+  if (!file_size.has_value()) {
+    return std::unexpected(file_size.error());
+  }
   auto wrapped = std::vector<std::string>{
       nsjail.string(),
       "--quiet",
       "--mode",
       "o",
       "--clone_newnet",
+      "--env",
+      std::string{"PATH="} + std::string{CLEAN_PATH},
       "--seccomp_string",
       sandbox_seccomp_policy(limits.allow_network, limits.allow_file_writes),
       "--chroot",
@@ -371,16 +396,18 @@ auto nsjail_arguments(const std::filesystem::path& nsjail, const std::filesystem
       std::to_string(std::max<std::int64_t>(
           1, std::chrono::duration_cast<std::chrono::seconds>(limits.wall_timeout).count())),
       "--rlimit_as",
-      std::to_string(limits.address_space_bytes),
+      std::to_string(*address_space),
       "--rlimit_fsize",
-      std::to_string(limits.file_size_bytes),
+      std::to_string(*file_size),
       "--rlimit_nofile",
       std::to_string(limits.open_files),
-      "--rlimit_nproc",
-      std::to_string(limits.process_limit),
-      "--",
-      executable.string(),
   };
+  if (limits.enforce_process_limit) {
+    wrapped.push_back("--rlimit_nproc");
+    wrapped.push_back(std::to_string(limits.process_limit));
+  }
+  wrapped.push_back("--");
+  wrapped.push_back(executable.string());
   for (std::size_t index = 1; index < arguments.size(); ++index) {
     wrapped.push_back(arguments[index]);
   }
@@ -549,9 +576,15 @@ auto run_sandboxed(const std::vector<std::string>& arguments, const SandboxLimit
     return std::unexpected(nsjail.error());
   }
   const auto using_nsjail = nsjail->has_value();
-  auto wrapped = using_nsjail ? nsjail_arguments(**nsjail, *executable, arguments, limits, io)
-                              : std::vector<std::string>{executable->string()};
-  if (!using_nsjail) {
+  auto wrapped = std::vector<std::string>{};
+  if (using_nsjail) {
+    auto nsjail_args = nsjail_arguments(**nsjail, *executable, arguments, limits, io);
+    if (!nsjail_args.has_value()) {
+      return std::unexpected(nsjail_args.error());
+    }
+    wrapped = std::move(*nsjail_args);
+  } else {
+    wrapped.push_back(executable->string());
     for (std::size_t index = 1; index < arguments.size(); ++index) {
       wrapped.push_back(arguments[index]);
     }
@@ -632,12 +665,14 @@ auto run_sandboxed(const std::vector<std::string>& arguments, const SandboxLimit
     }
     if (!make_limit(RLIMIT_AS, limits.address_space_bytes) ||
         !make_limit(RLIMIT_FSIZE, limits.file_size_bytes) ||
-        !make_limit(RLIMIT_NPROC, limits.process_limit) ||
         !make_limit(RLIMIT_NOFILE, limits.open_files) || !make_limit(RLIMIT_CORE, 0) ||
         !make_limit(RLIMIT_CPU, static_cast<std::uint64_t>(
                                     std::chrono::duration_cast<std::chrono::seconds>(limits.wall_timeout)
                                         .count()) +
                                     1ULL)) {
+      fail();
+    }
+    if (limits.enforce_process_limit && !make_limit(RLIMIT_NPROC, limits.process_limit)) {
       fail();
     }
     if (::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {

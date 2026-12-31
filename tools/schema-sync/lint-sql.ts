@@ -102,6 +102,24 @@ function lineOfIndex(text: string, index: number): number {
   return line;
 }
 
+function statementEnd(code: string, start: number): number {
+  let inString = false;
+  for (let i = start; i < code.length; i += 1) {
+    if (code[i] === "'") {
+      if (inString && code[i + 1] === "'") {
+        i += 1;
+        continue;
+      }
+      inString = !inString;
+      continue;
+    }
+    if (!inString && code[i] === ';') {
+      return i;
+    }
+  }
+  return code.length;
+}
+
 function migrationNumber(filename: string): number {
   const match = /^(\d+)_/.exec(filename);
   if (!match) {
@@ -179,14 +197,25 @@ function main(): void {
   const rolesRel = relative(root, rolesPath);
   lintCommonSql(rolesRel, rolesCode, violations);
 
-  const forbiddenRoleRe = /\bCREATE\s+ROLE\s+([A-Za-z0-9_"]*(?:gateway|judge)[A-Za-z0-9_"]*)/gi;
+  const forbiddenRoleRe = /\bCREATE\s+(ROLE|USER)\s+("(?:[^"]|"")*"|[A-Za-z0-9_]+)/gi;
   let roleMatch: RegExpExecArray | null;
   while ((roleMatch = forbiddenRoleRe.exec(rolesCode)) !== null) {
+    const roleName = (roleMatch[2] ?? '').replace(/^"|"$/g, '').replace(/""/g, '"');
+    if (!/(gateway|judge)/i.test(roleName)) {
+      continue;
+    }
+    const statement = rolesCode.slice(roleMatch.index, statementEnd(rolesCode, roleMatch.index));
+    const kind = (roleMatch[1] ?? '').toUpperCase();
+    const canLogin =
+      /\bLOGIN\b/i.test(statement) || (kind === 'USER' && !/\bNOLOGIN\b/i.test(statement));
+    if (!canLogin) {
+      continue;
+    }
     violations.push({
       file: rolesRel,
       line: lineOfIndex(rolesCode, roleMatch.index),
       rule: 'no-gateway-or-judge-role',
-      detail: `forbidden DB role '${roleMatch[1]}' created`,
+      detail: `forbidden DB role '${roleName}' can log in; gateway and judge hold no database credentials`,
     });
   }
 

@@ -372,7 +372,7 @@ auto run_pipeline(ModelClient& client, cms::db::connection& database, std::strin
   if (!claimed->has_value()) {
     return PipelineReport{};
   }
-  return run_claimed_job(client, database, worker, **claimed, ports, facts);
+  return run_claimed_job(client, database, worker, **claimed, std::move(ports), facts);
 }
 
 auto run_job(ModelClient& client, cms::db::connection& database, std::string_view worker,
@@ -387,7 +387,22 @@ auto run_job(ModelClient& client, cms::db::connection& database, std::string_vie
                                        "generation job " + std::to_string(job_id) +
                                            " is not claimable by worker \"" + std::string{worker} + "\""));
   }
-  return run_claimed_job(client, database, worker, **claimed, ports, facts);
+  return run_claimed_job(client, database, worker, **claimed, std::move(ports), facts);
+}
+
+auto run_resumed_job(ModelClient& client, cms::db::connection& database, std::string_view worker,
+                     std::int64_t job_id, PipelinePorts ports, const RunnerFacts& facts)
+    -> Result<PipelineReport> {
+  const auto claimed = resume_claim(database, worker, job_id);
+  if (!claimed) {
+    return std::unexpected(claimed.error());
+  }
+  if (!claimed->has_value()) {
+    return std::unexpected(Error::make(ErrorCode::conflict,
+                                       "generation job " + std::to_string(job_id) +
+                                           " is not held by worker \"" + std::string{worker} + "\""));
+  }
+  return run_claimed_job(client, database, worker, **claimed, std::move(ports), facts);
 }
 
 auto run_claimed_job(ModelClient& client, cms::db::connection& database, std::string_view worker,

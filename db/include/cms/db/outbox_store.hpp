@@ -53,6 +53,16 @@ struct OutboxStore {
   [[nodiscard]] static auto claim_due(PgTransaction& tx, std::int32_t batch_size)
       -> cms::Result<std::vector<OutboxRecord>>;
 
+  /// @brief Claims due unpublished rows with `FOR UPDATE SKIP LOCKED` and leases `next_attempt_at`.
+  /// @param tx Active database transaction.
+  /// @param batch_size Maximum number of rows to claim (must be positive).
+  /// @param lease_seconds Lease duration in seconds within [1, 3600].
+  /// @return Claimed and leased outbox rows ordered by `(next_attempt_at, id)`.
+  [[nodiscard]] static auto claim_due_leased(PgTransaction& tx,
+                                             std::int32_t batch_size,
+                                             std::int64_t lease_seconds)
+      -> cms::Result<std::vector<OutboxRecord>>;
+
   /// @brief Marks an unpublished outbox event as published at `now()`.
   /// @param tx Active database transaction.
   /// @param id UUID text of the event.

@@ -118,9 +118,20 @@ function invokedShellScripts(root: string, scripts: Readonly<Record<string, stri
   for (const body of Object.values(scripts)) {
     scan(body);
   }
-  const ci = join(root, ".github/workflows/ci.yml");
-  if (existsSync(ci)) {
-    scan(readFileSync(ci, "utf8"));
+  for (const workflow of [".github/workflows/ci.yml", ".github/workflows/nightly.yml"]) {
+    const file = join(root, workflow);
+    if (existsSync(file)) {
+      scan(readFileSync(file, "utf8"));
+    }
+  }
+  const caseDir = join(root, "tools/falsify/cases");
+  if (existsSync(caseDir)) {
+    for (const entry of readdirSync(caseDir).filter((name) => name.endsWith(".ts"))) {
+      const text = readFileSync(join(caseDir, entry), "utf8");
+      for (const match of text.matchAll(/args:\s*\[([^\]]*)\]/g)) {
+        scan(match[1] ?? "");
+      }
+    }
   }
   let grew = true;
   while (grew) {

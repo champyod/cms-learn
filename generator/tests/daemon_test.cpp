@@ -1,11 +1,17 @@
 #include <cms/generate/daemon.hpp>
+#include <cms/generate/claim.hpp>
+#include <cms/generate/config.hpp>
+#include <cms/generate/domain_events.hpp>
+#include <cms/generate/job_request.hpp>
 #include <cms/generate/judge_client.hpp>
 #include <cms/generate/quota.hpp>
+#include <cms/generate/service.hpp>
 #include <cms/generate/wire.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -22,9 +28,15 @@
 #include <utility>
 #include <vector>
 
+#include <unistd.h>
+
 #include <cms/bus/nats_bus.hpp>
+#include <cms/obs/observability.hpp>
+#include <cms/db/pg_pool.hpp>
 #include <cms/generate/bank.hpp>
 #include <cms/testing/scratch_directory.hpp>
+
+#include "live_database.hpp"
 
 namespace {
 
@@ -295,6 +307,23 @@ class FakeStateStore final : public cms::generate::JobStateStore {
     return true;
   }
 
+  [[nodiscard]] auto release_job(std::int64_t job_id, std::string_view worker)
+      -> cms::Result<bool> override {
+    (void)worker;
+    const auto lock = std::scoped_lock{mutex_};
+    const auto found = jobs_.find(job_id);
+    if (found == jobs_.end()) {
+      return false;
+    }
+    if (found->second.state != "running") {
+      return false;
+    }
+    found->second.state = "queued";
+    released_.push_back(job_id);
+    changed_.notify_all();
+    return true;
+  }
+
   [[nodiscard]] auto job_task(std::int64_t job_id)
       -> cms::Result<std::optional<cms::generate::JobTaskIdentity>> override {
     const auto lock = std::scoped_lock{mutex_};
@@ -341,6 +370,12 @@ class FakeStateStore final : public cms::generate::JobStateStore {
     return changed_.wait_for(lock, timeout, [this, count] { return failed_.size() >= count; });
   }
 
+  [[nodiscard]] auto wait_released(std::size_t count, std::chrono::milliseconds timeout = WAIT_LIMIT)
+      -> bool {
+    auto lock = std::unique_lock{mutex_};
+    return changed_.wait_for(lock, timeout, [this, count] { return released_.size() >= count; });
+  }
+
   [[nodiscard]] auto cancelled() const -> std::vector<std::int64_t> {
     const auto lock = std::scoped_lock{mutex_};
     return cancelled_;
@@ -351,6 +386,11 @@ class FakeStateStore final : public cms::generate::JobStateStore {
     return failed_;
   }
 
+  [[nodiscard]] auto released() const -> std::vector<std::int64_t> {
+    const auto lock = std::scoped_lock{mutex_};
+    return released_;
+  }
+
  private:
   mutable std::mutex mutex_;
   std::condition_variable changed_;
@@ -359,6 +399,7 @@ class FakeStateStore final : public cms::generate::JobStateStore {
   std::size_t cancel_failures_{0};
   std::vector<std::int64_t> cancelled_;
   std::vector<std::int64_t> failed_;
+  std::vector<std::int64_t> released_;
 };
 
 auto headers_for(std::string_view msg_id) -> std::vector<std::pair<std::string, std::string>> {
@@ -559,6 +600,45 @@ TEST_CASE("the daemon forks one child per job and acknowledges after it exits", 
   transport.jobs().interrupt();
   transport.cancels().interrupt();
   running.join();
+}
+
+TEST_CASE("the daemon records a generator.job span and RED sample on its exporter", "[daemon]") {
+  const auto scratch = cms::testing::scratch_directory("generator-daemon-otlp");
+  std::filesystem::create_directories(scratch);
+  const auto marker = scratch / "marker";
+  auto exporter = cms::obs::OtlpHttpExporter{
+      cms::obs::OtlpExporterConfig{.endpoint = "http://127.0.0.1:9", .service_name = "generator"}};
+  auto transport = FakeTransport{};
+  auto bank = cms::generate::MemoryBankClient{};
+  add_task(bank, "daemon-otlp-task", "org-otlp");
+  auto state = FakeStateStore{};
+  state.add_job(43, "daemon-otlp-task");
+  auto limits = cms::generate::DaemonLimits{
+      .worker_arguments = shell_arguments("echo $1 > '" + marker.string() + "'"),
+      .cancel_grace = std::chrono::milliseconds{500},
+      .poll_interval = std::chrono::milliseconds{10},
+      .quota = cms::generate::QuotaPolicy{.max_concurrent_jobs = 2,
+                                          .max_concurrent_jobs_per_org = 2,
+                                          .max_llm_calls_per_org = 1000},
+      .exporter = &exporter};
+  auto daemon = cms::generate::GeneratorDaemon{transport, bank, state, std::move(limits)};
+  auto running = std::thread{[&daemon] {
+    const auto result = daemon.run();
+    CHECK(result.has_value());
+  }};
+  transport.jobs().push(job_message(43, "daemon-otlp-task"));
+  REQUIRE(transport.jobs().wait_acked(1));
+  transport.jobs().interrupt();
+  transport.cancels().interrupt();
+  running.join();
+  const auto spans = exporter.span_queue().drain(10);
+  REQUIRE(spans.size() == 1);
+  CHECK(spans.front().name == "generator.job");
+  CHECK(spans.front().trace_id.size() == cms::obs::TRACE_ID_HEX_LENGTH);
+  const auto metrics = exporter.metrics().snapshot();
+  REQUIRE(metrics.size() == 1);
+  CHECK(metrics.front().operation == "generator.job");
+  CHECK(metrics.front().requests == 1);
 }
 
 TEST_CASE("a cancel broadcast terminates the child process group and marks the job cancelled", "[daemon]") {
@@ -860,7 +940,7 @@ TEST_CASE("a cancel is retried until persisted and only then acknowledged", "[da
   running.join();
 }
 
-TEST_CASE("shutdown releases the claim, fails the child job and does not acknowledge it", "[daemon]") {
+TEST_CASE("shutdown releases the lease back to queued and does not acknowledge it", "[daemon]") {
   const auto scratch = cms::testing::scratch_directory("generator-daemon-shutdown");
   std::filesystem::create_directories(scratch);
   const auto started = scratch / "started";
@@ -887,10 +967,85 @@ TEST_CASE("shutdown releases the claim, fails the child job and does not acknowl
   REQUIRE(wait_for_file(started));
   daemon.stop();
   running.join();
-  REQUIRE(state.wait_failed(1));
-  CHECK(state.failed().front() == 96);
+  REQUIRE(state.wait_released(1));
+  CHECK(state.released().front() == 96);
+  CHECK(state.failed().empty());
+  const auto settled = state.job_state(96);
+  REQUIRE(settled.has_value());
+  REQUIRE(settled->has_value());
+  CHECK(**settled == "queued");
   CHECK(transport.jobs().acked_count() == 0);
   CHECK(transport.jobs().nacked_count() >= 1);
+}
+
+TEST_CASE("a shutdown returns the leased job to queued so another worker can claim it",
+          "[daemon][live]") {
+  if (!cms::generate::test::has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  auto database = cms::generate::test::live_database();
+  const auto scratch = cms::testing::scratch_directory("generator-daemon-shutdown-live");
+  std::filesystem::create_directories(scratch);
+  const auto started = scratch / "started";
+  const auto suffix = std::to_string(::getpid());
+  const auto task_id = "daemon-shutdown-live-task-" + suffix;
+  const auto worker = std::string{"daemon-shutdown-live-worker"};
+  const auto job = cms::generate::enqueue_job(
+      database, cms::generate::GenerationJobRequest{.task_id = task_id,
+                                                    .task_version = 1,
+                                                    .brief = "",
+                                                    .description = ""});
+  REQUIRE(job.has_value());
+  database.execute_text(
+      "UPDATE generation_jobs SET state = 'running', claimed_by = $2, claimed_at = now(), "
+      "lease_expires_at = now() + interval '1 minute' WHERE id = $1",
+      {*job, worker});
+  auto store = cms::generate::SqlJobStateStore::open(*cms::generate::test::captured_live_dsn(), 4);
+  REQUIRE(store.has_value());
+  auto transport = FakeTransport{};
+  auto bank = cms::generate::MemoryBankClient{};
+  add_task(bank, task_id, "org-shutdown-live");
+  const auto script = "trap '' TERM; echo started > '" + started.string() + "'; sleep 30";
+  auto limits = cms::generate::DaemonLimits{
+      .worker_arguments = shell_arguments(script),
+      .worker_name = worker,
+      .cancel_grace = std::chrono::milliseconds{100},
+      .poll_interval = std::chrono::milliseconds{10},
+      .quota = cms::generate::QuotaPolicy{.max_concurrent_jobs = 64,
+                                          .max_concurrent_jobs_per_org = 64,
+                                          .max_llm_calls_per_org = 1000}};
+  auto daemon = cms::generate::GeneratorDaemon{transport, bank, *store, std::move(limits)};
+  auto running = std::thread{[&daemon] {
+    const auto result = daemon.run();
+    CHECK(result.has_value());
+  }};
+  transport.jobs().push(job_message(*job, task_id));
+  REQUIRE(wait_for_file(started));
+  daemon.stop();
+  running.join();
+
+  auto queued = false;
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{5};
+  while (std::chrono::steady_clock::now() < deadline) {
+    const auto state = store->job_state(*job);
+    if (state && state->has_value() && **state == "queued") {
+      queued = true;
+      break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds{10});
+  }
+  CHECK(queued);
+  auto found_reclaimed = false;
+  for (auto attempt = 0; attempt < 64 && !found_reclaimed; ++attempt) {
+    const auto reclaimed = cms::generate::claim_job(
+        database, "shutdown-reclaimer-" + std::to_string(attempt), std::chrono::seconds{60});
+    REQUIRE(reclaimed.has_value());
+    REQUIRE(reclaimed->has_value());
+    found_reclaimed = (*reclaimed)->id == *job;
+  }
+  CHECK(found_reclaimed);
+  transport.jobs().interrupt();
+  transport.cancels().interrupt();
 }
 
 TEST_CASE("the daemon holds jobs when the LLM budget cap is zero instead of treating it as unlimited",
@@ -1009,4 +1164,313 @@ TEST_CASE("a command deadline beyond the horizon is dead-lettered", "[daemon]") 
   transport.jobs().interrupt();
   transport.cancels().interrupt();
   running.join();
+}
+
+TEST_CASE("the generator database pool size is read from the environment inside its bounds",
+          "[daemon]") {
+  const auto parse = [](std::string value) {
+    return cms::generate::read_db_max_connections(
+        [value = std::move(value)](std::string_view name) {
+          return name == cms::generate::DB_MAX_CONNECTIONS_VARIABLE ? value : std::string{};
+        });
+  };
+  const auto unset =
+      cms::generate::read_db_max_connections([](std::string_view) { return std::string{}; });
+  REQUIRE(unset.has_value());
+  CHECK(*unset == cms::generate::DEFAULT_DB_MAX_CONNECTIONS);
+  CHECK(*unset == 8);
+
+  const auto smallest = parse("1");
+  REQUIRE(smallest.has_value());
+  CHECK(*smallest == 1);
+  const auto normal = parse("8");
+  REQUIRE(normal.has_value());
+  CHECK(*normal == 8);
+  const auto largest = parse("64");
+  REQUIRE(largest.has_value());
+  CHECK(*largest == 64);
+
+  for (const auto refused : {"0", "65", "-1", "8x", " 8", "8 ", "eight", "999999999999999999999999"}) {
+    const auto parsed = parse(refused);
+    REQUIRE_FALSE(parsed.has_value());
+    CHECK(parsed.error().code == cms::ErrorCode::invalid_argument);
+    CHECK(parsed.error().message.find("CMS_GENERATOR_DB_MAX_CONNECTIONS") != std::string::npos);
+  }
+}
+
+TEST_CASE("the job state store refuses a pool size outside its bound", "[daemon]") {
+  const auto no_dsn = cms::generate::SqlJobStateStore::open("", 8);
+  REQUIRE_FALSE(no_dsn.has_value());
+  CHECK(no_dsn.error().code == cms::ErrorCode::invalid_argument);
+  const auto zero = cms::generate::SqlJobStateStore::open("host=127.0.0.1 port=1 dbname=absent", 0);
+  REQUIRE_FALSE(zero.has_value());
+  CHECK(zero.error().code == cms::ErrorCode::invalid_argument);
+  const auto too_many =
+      cms::generate::SqlJobStateStore::open("host=127.0.0.1 port=1 dbname=absent", 65);
+  REQUIRE_FALSE(too_many.has_value());
+  CHECK(too_many.error().code == cms::ErrorCode::invalid_argument);
+}
+
+TEST_CASE("the job state store reuses one pooled connection across its operations",
+          "[daemon][live]") {
+  if (!cms::generate::test::has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  auto database = cms::generate::test::live_database();
+  const auto task_id = "daemon-pool-reuse-" + std::to_string(::getpid());
+  const auto job = cms::generate::enqueue_job(
+      database, cms::generate::GenerationJobRequest{.task_id = task_id,
+                                                    .task_version = 1,
+                                                    .brief = "brief",
+                                                    .description = "description"});
+  REQUIRE(job.has_value());
+
+  auto opened = cms::generate::SqlJobStateStore::open(*cms::generate::test::captured_live_dsn(), 4);
+  REQUIRE(opened.has_value());
+  auto& store = *opened;
+  CHECK(store.pool().config().min_connections == 1);
+  CHECK(store.pool().config().max_connections == 4);
+  CHECK(store.pool().total_count() == 1);
+
+  for (auto round = 0; round < 10; ++round) {
+    const auto state = store.job_state(*job);
+    REQUIRE(state.has_value());
+    REQUIRE(state->has_value());
+    CHECK(**state == "queued");
+
+    const auto identity = store.job_task(*job);
+    REQUIRE(identity.has_value());
+    REQUIRE(identity->has_value());
+    CHECK((*identity)->task_id == task_id);
+    CHECK((*identity)->task_version == 1);
+
+    const auto calls = store.org_llm_calls("org-" + task_id);
+    REQUIRE(calls.has_value());
+    CHECK(*calls == 0);
+  }
+  CHECK(store.pool().total_count() == 1);
+  CHECK(store.pool().idle_count() == 1);
+  CHECK(store.pool().active_count() == 0);
+}
+
+TEST_CASE("the job state store persists cancellations and failures through its pool",
+          "[daemon][live]") {
+  if (!cms::generate::test::has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  auto database = cms::generate::test::live_database();
+  const auto prefix = "daemon-pool-end-" + std::to_string(::getpid());
+  const auto cancelled_job = cms::generate::enqueue_job(
+      database, cms::generate::GenerationJobRequest{.task_id = prefix + "-cancel",
+                                                    .task_version = 1,
+                                                    .brief = "brief",
+                                                    .description = "description"});
+  REQUIRE(cancelled_job.has_value());
+  const auto failed_job = cms::generate::enqueue_job(
+      database, cms::generate::GenerationJobRequest{.task_id = prefix + "-fail",
+                                                    .task_version = 1,
+                                                    .brief = "brief",
+                                                    .description = "description"});
+  REQUIRE(failed_job.has_value());
+
+  auto opened = cms::generate::SqlJobStateStore::open(*cms::generate::test::captured_live_dsn(), 2);
+  REQUIRE(opened.has_value());
+  auto& store = *opened;
+
+  const auto cancelled = store.cancel_job(*cancelled_job);
+  REQUIRE(cancelled.has_value());
+  CHECK(*cancelled);
+  const auto cancelled_state = store.job_state(*cancelled_job);
+  REQUIRE(cancelled_state.has_value());
+  CHECK(cancelled_state->value_or(std::string{}) == "cancelled");
+  const auto again = store.cancel_job(*cancelled_job);
+  REQUIRE(again.has_value());
+  CHECK_FALSE(*again);
+  const auto fail_terminal = store.fail_job(*cancelled_job);
+  REQUIRE(fail_terminal.has_value());
+  CHECK_FALSE(*fail_terminal);
+
+  const auto failed = store.fail_job(*failed_job);
+  REQUIRE(failed.has_value());
+  CHECK(*failed);
+  const auto failed_state = store.job_state(*failed_job);
+  REQUIRE(failed_state.has_value());
+  CHECK(failed_state->value_or(std::string{}) == "failed");
+
+  const auto missing_state = store.job_state(0);
+  REQUIRE(missing_state.has_value());
+  CHECK_FALSE(missing_state->has_value());
+  const auto missing_task = store.job_task(0);
+  REQUIRE(missing_task.has_value());
+  CHECK_FALSE(missing_task->has_value());
+
+  const auto invalid_cancel = store.cancel_job(0);
+  REQUIRE_FALSE(invalid_cancel.has_value());
+  CHECK(invalid_cancel.error().code == cms::ErrorCode::invalid_argument);
+  CHECK(invalid_cancel.error().message == "a cancellation names a positive generation job id");
+  const auto invalid_fail = store.fail_job(0);
+  REQUIRE_FALSE(invalid_fail.has_value());
+  CHECK(invalid_fail.error().message == "a failure names a positive generation job id");
+
+  CHECK(store.pool().total_count() == 1);
+}
+
+TEST_CASE("the job state store never exceeds its configured connection bound", "[daemon][live]") {
+  if (!cms::generate::test::has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  const auto dsn = std::string{*cms::generate::test::captured_live_dsn()};
+  auto opened = cms::generate::SqlJobStateStore::open(dsn, 2);
+  REQUIRE(opened.has_value());
+  auto& store = *opened;
+
+  auto admin = cms::db::PgPool::create(cms::db::PoolConfig{
+      .dsn = dsn,
+      .min_connections = 1,
+      .max_connections = 1,
+      .acquire_timeout_ms = 5'000,
+      .statement_timeout_ms = 5'000,
+      .application_name = std::string{"cms-generator-pool-lock"}});
+  REQUIRE(admin.has_value());
+  auto blocker = (*admin)->acquire();
+  REQUIRE(blocker.has_value());
+  auto transaction = cms::db::PgTransaction::begin(*blocker);
+  REQUIRE(transaction.has_value());
+  const auto locked =
+      transaction->exec_params("LOCK TABLE llm_budget_usage IN ACCESS EXCLUSIVE MODE", {});
+  REQUIRE(locked.has_value());
+
+  constexpr auto CALLERS = 4;
+  auto succeeded = std::atomic<int>{0};
+  auto failed = std::atomic<int>{0};
+  auto callers = std::vector<std::thread>{};
+  callers.reserve(CALLERS);
+  for (auto index = 0; index < CALLERS; ++index) {
+    callers.emplace_back([&store, &succeeded, &failed, index] {
+      const auto calls = store.org_llm_calls("pool-bound-" + std::to_string(index));
+      if (calls.has_value()) {
+        succeeded.fetch_add(1);
+      } else {
+        failed.fetch_add(1);
+      }
+    });
+  }
+  const auto wait_for = [](const auto& ready) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{5};
+    while (!ready() && std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::sleep_for(std::chrono::milliseconds{10});
+    }
+    return ready();
+  };
+  const auto reached_bound = wait_for([&store] { return store.pool().active_count() == 2; });
+  CHECK(reached_bound);
+  if (reached_bound) {
+    CHECK(store.pool().total_count() == 2);
+    std::this_thread::sleep_for(std::chrono::milliseconds{150});
+    CHECK(store.pool().active_count() == 2);
+    CHECK(store.pool().total_count() == 2);
+  }
+  const auto released = transaction->rollback();
+  for (auto& caller : callers) {
+    caller.join();
+  }
+  REQUIRE(released.has_value());
+  CHECK(succeeded.load() == CALLERS);
+  CHECK(failed.load() == 0);
+  CHECK(store.pool().active_count() == 0);
+  CHECK(store.pool().idle_count() == 2);
+  CHECK(store.pool().total_count() == 2);
+}
+
+TEST_CASE("GeneratorService enqueues, reads and cancels jobs through the leased store",
+          "[daemon][live]") {
+  if (!cms::generate::test::has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  auto pool = cms::db::PgPool::create(cms::db::PoolConfig{
+      .dsn = *cms::generate::test::captured_live_dsn(),
+      .min_connections = 1,
+      .max_connections = 2,
+      .acquire_timeout_ms = 5000,
+      .statement_timeout_ms = 5000,
+      .application_name = std::string{"generator-service-test"}});
+  REQUIRE(pool.has_value());
+  auto service = cms::generate::GeneratorService{**pool};
+  const auto suffix = std::to_string(::getpid());
+  auto enqueue = cms::v1::EnqueueGenerationJobRequest{};
+  enqueue.set_idempotency_key("service-enqueue-" + suffix);
+  enqueue.mutable_task_ref()->set_task_id("service-task-" + suffix);
+  enqueue.mutable_task_ref()->set_task_version(1);
+  enqueue.set_brief("brief");
+  enqueue.set_description("description");
+  auto response = cms::v1::EnqueueGenerationJobResponse{};
+  auto context = grpc::ServerContext{};
+  const auto created = service.EnqueueGenerationJob(&context, &enqueue, &response);
+  REQUIRE(created.ok());
+  const auto job_id = response.job_id();
+  CHECK(job_id > 0);
+  CHECK(response.state() == cms::v1::GENERATION_JOB_STATE_QUEUED);
+
+  auto again = cms::v1::EnqueueGenerationJobResponse{};
+  const auto repeated = service.EnqueueGenerationJob(&context, &enqueue, &again);
+  REQUIRE(repeated.ok());
+  CHECK(again.job_id() == job_id);
+
+  auto get_request = cms::v1::GetGenerationJobRequest{};
+  get_request.set_job_id(job_id);
+  auto fetched = cms::v1::GetGenerationJobResponse{};
+  const auto got = service.GetGenerationJob(&context, &get_request, &fetched);
+  REQUIRE(got.ok());
+  CHECK(fetched.task_ref().task_id() == "service-task-" + suffix);
+  CHECK(fetched.task_ref().task_version() == 1);
+  CHECK(fetched.state() == cms::v1::GENERATION_JOB_STATE_QUEUED);
+  CHECK(fetched.attempts() == 0);
+
+  auto cancel_request = cms::v1::CancelGenerationJobRequest{};
+  cancel_request.set_job_id(job_id);
+  auto cancelled = cms::v1::CancelGenerationJobResponse{};
+  const auto cancel_status = service.CancelGenerationJob(&context, &cancel_request, &cancelled);
+  REQUIRE(cancel_status.ok());
+  CHECK(cancelled.cancelled());
+  auto fetched_again = cms::v1::GetGenerationJobResponse{};
+  REQUIRE(service.GetGenerationJob(&context, &get_request, &fetched_again).ok());
+  CHECK(fetched_again.state() == cms::v1::GENERATION_JOB_STATE_CANCELLED);
+  auto cancel_again = cms::v1::CancelGenerationJobResponse{};
+  REQUIRE(service.CancelGenerationJob(&context, &cancel_request, &cancel_again).ok());
+  CHECK_FALSE(cancel_again.cancelled());
+}
+
+TEST_CASE("account_closed erasure deletes generator approvals for the principal",
+          "[daemon][live]") {
+  if (!cms::generate::test::has_live_database()) {
+    SKIP("CMSLEAN_TEST_DSN is not set");
+  }
+  auto database = cms::generate::test::live_database();
+  const auto suffix = std::to_string(::getpid());
+  const auto job = cms::generate::enqueue_job(
+      database, cms::generate::GenerationJobRequest{.task_id = "erase-task-" + suffix,
+                                                    .task_version = 1,
+                                                    .brief = "brief",
+                                                    .description = "description"});
+  REQUIRE(job.has_value());
+  const auto principal = std::string{"11111111-1111-4111-8111-111111111111"};
+  database.execute_text(
+      "INSERT INTO generation_approvals (id, job_id, task_id, task_version, "
+      "approver_principal_id, approved) VALUES (gen_random_uuid(), $1, $2, 1, $3::uuid, true)",
+      {*job, "erase-task-" + suffix, principal});
+  auto pool = cms::db::PgPool::create(cms::db::PoolConfig{
+      .dsn = *cms::generate::test::captured_live_dsn(),
+      .min_connections = 1,
+      .max_connections = 1,
+      .acquire_timeout_ms = 5000,
+      .statement_timeout_ms = 5000,
+      .application_name = std::string{"generator-erase-test"}});
+  REQUIRE(pool.has_value());
+  const auto erased = cms::generate::erase_approvals_for_principal(**pool, principal);
+  REQUIRE(erased.has_value());
+  CHECK(*erased >= 1);
+  const auto remaining_rows = database.query_text(
+      "SELECT count(*)::text FROM generation_approvals WHERE approver_principal_id = $1::uuid",
+      {principal});
+  CHECK(remaining_rows.text(0) == "0");
 }

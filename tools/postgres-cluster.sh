@@ -13,6 +13,7 @@
 #   pg_cluster_init <dir>               create the data directory in <dir>
 #   pg_cluster_start <dir> <port> <log> start the server and wait until it accepts connections
 #   pg_cluster_stop <dir>               stop the server
+#   pg_cluster_roles_script <roles.sql> <out>  write a scratch \set + \i script for roles.sql
 #
 # The caller keeps its own error messages: prepare, init and start return non-zero and print the reason
 # on stderr, and the gate adds the log path a reader needs.
@@ -76,6 +77,27 @@ pg_cluster_start() {
   pg_cluster_run pg_ctl -D "$work/data" \
     -o "-c listen_addresses='' -c unix_socket_directories=$work -p $port" \
     -l "$log" -w start
+}
+
+# roles.sql takes one password variable per role; a gate's scratch cluster generates throwaway values
+# so the application roles exist with real passwords and no tracked file carries a credential.
+pg_cluster_roles_script() {
+  local roles="$1" script="$2" role password
+  local role_names=(
+    auth_migrator auth_app control_migrator control_app control_audit_writer
+    bank_migrator bank_app classroom_migrator classroom_app submission_migrator
+    submission_app generator_migrator generator_app
+  )
+  umask 077
+  {
+    printf '\\set ON_ERROR_STOP on\n'
+    for role in "${role_names[@]}"; do
+      password="$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')"
+      printf "\\set %s_password '%s'\n" "$role" "$password"
+    done
+    printf "\\i '%s'\n" "$roles"
+  } > "$script"
+  chmod 600 "$script"
 }
 
 pg_cluster_stop() {

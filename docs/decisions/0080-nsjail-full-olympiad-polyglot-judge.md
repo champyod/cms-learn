@@ -1,6 +1,6 @@
 # 0080 `nsjail` full-Olympiad polyglot judge with Kafel `seccomp-BPF`
 
-Status: accepted
+Status: accepted · partially superseded by 0086
 
 ## Context
 

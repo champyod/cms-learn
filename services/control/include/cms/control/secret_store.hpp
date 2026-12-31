@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include <cms/authz/policy.hpp>
+#include <cms/control/mutation_context.hpp>
 #include <cms/crypto/envelope.hpp>
 #include <cms/db/pg_pool.hpp>
 #include <cms/error.hpp>
@@ -49,7 +50,8 @@ class SecretStore {
   /// @param reason Non-empty audit reason.
   /// @return Stored non-secret metadata or error.
   [[nodiscard]] auto put_secret(const cms::authz::ActorContext& actor, std::string_view secret_key,
-                                std::string_view plaintext, std::string_view reason)
+                                std::string_view plaintext, std::string_view reason,
+                                const MutationCallContext& context = {})
       -> Result<SealedSecretMeta>;
 
   /// @brief Fetches and decrypts a sealed secret verifying canonical AAD metadata.
@@ -72,7 +74,9 @@ class SecretStore {
   /// @return Active master key id and count of re-wrapped secrets.
   [[nodiscard]] auto rotate_seal_key(const cms::authz::ActorContext& actor,
                                      const cms::crypto::MasterKeyRing& new_ring,
-                                     std::string_view reason) -> Result<RotateSealResult>;
+                                     std::string_view reason,
+                                     const MutationCallContext& context = {})
+      -> Result<RotateSealResult>;
 
   /// @brief Returns the identifier of the currently loaded primary master key.
   /// @return Active master key identifier copy.

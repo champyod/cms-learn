@@ -82,15 +82,17 @@ Task<Response> route_auth(RouterState& state, const Request& request) {
     }
     const std::string next = form_value(request, "next");
     const std::string email = form_value(request, "email");
-    auto outcome = co_await state.services.auth->password_sign_in(email,
-                                                                  form_value(request, "password"));
+    const RequestContext context = request_context(request, true);
+    auto outcome = co_await state.services.auth->password_sign_in(
+        email, form_value(request, "password"), context);
     if (!outcome.has_value()) {
       co_return auth_backend_error(outcome.error(), locale);
     }
     if (outcome->authenticated) {
       const std::string destination =
           next.empty() ? ui::localized_href("/tasks", locale) : safe_local_path_value(next);
-      co_return session_redirect(destination, outcome->actor.session_token, locale);
+      co_return session_redirect(destination, outcome->actor.session_token, locale,
+                                 outcome->actor.csrf_token);
     }
     if (outcome->requires_totp) {
       auto totp_cookie = named_cookie_header(TOTP_COOKIE_NAME, url_encode(outcome->challenge_id),
@@ -129,7 +131,9 @@ Task<Response> route_auth(RouterState& state, const Request& request) {
                                     public_error_message(origin.error()));
     }
     const std::string next = query_value(request, "next");
-    auto outcome = co_await state.services.auth->passkey_finish(request.body);
+    const std::string challenge_id = percent_decode(cookie_value(request, PASSKEY_COOKIE_NAME));
+    auto outcome = co_await state.services.auth->passkey_finish(
+        request.body, challenge_id, request_context(request, true));
     if (!outcome.has_value()) {
       co_return auth_backend_error(outcome.error(), locale);
     }
@@ -139,7 +143,9 @@ Task<Response> route_auth(RouterState& state, const Request& request) {
     }
     const std::string destination =
         next.empty() ? ui::localized_href("/tasks", locale) : safe_local_path_value(next);
-    co_return session_redirect(destination, outcome->actor.session_token, locale);
+    co_return session_redirect(destination, outcome->actor.session_token, locale,
+                               outcome->actor.csrf_token,
+                               clear_cookie_header(PASSKEY_COOKIE_NAME));
   }
 
   if (path == "/auth/passkey/options") {
@@ -157,13 +163,22 @@ Task<Response> route_auth(RouterState& state, const Request& request) {
     if (email.empty()) {
       email = form_value(request, "email");
     }
-    auto challenge = co_await state.services.auth->passkey_challenge(email);
+    auto challenge =
+        co_await state.services.auth->passkey_challenge(email, request_context(request, true));
     if (!challenge.has_value()) {
       co_return api_error_response(status_for(challenge.error().code),
                                    code_for(challenge.error().code),
                                    public_error_message(challenge.error()));
     }
-    co_return json_response(200, "{\"options\":" + *challenge + "}");
+    std::vector<Header> extra;
+    if (!challenge->challenge_id.empty()) {
+      auto cookie = named_cookie_header(PASSKEY_COOKIE_NAME, challenge->challenge_id,
+                                        TOTP_MAX_AGE_SECONDS);
+      if (!cookie.empty()) {
+        extra.push_back(cookie.front());
+      }
+    }
+    co_return json_response(200, "{\"options\":" + challenge->options_json + "}", extra);
   }
 
   if (path == "/auth/totp") {
@@ -193,8 +208,8 @@ Task<Response> route_auth(RouterState& state, const Request& request) {
                                     "Sign in again to start two-factor verification.");
     }
     const std::string next = form_value(request, "next");
-    auto outcome = co_await state.services.auth->verify_totp(challenge_id,
-                                                             form_value(request, "code"));
+    auto outcome = co_await state.services.auth->verify_totp(
+        challenge_id, form_value(request, "code"), request_context(request, true));
     if (!outcome.has_value()) {
       co_return auth_backend_error(outcome.error(), locale);
     }
@@ -205,6 +220,7 @@ Task<Response> route_auth(RouterState& state, const Request& request) {
     const std::string destination =
         next.empty() ? ui::localized_href("/tasks", locale) : safe_local_path_value(next);
     co_return session_redirect(destination, outcome->actor.session_token, locale,
+                               outcome->actor.csrf_token,
                                clear_cookie_header(TOTP_COOKIE_NAME));
   }
 
@@ -219,7 +235,8 @@ Task<Response> route_auth(RouterState& state, const Request& request) {
     if (!is_method(request, "GET")) {
       co_return method_not_allowed("GET", locale);
     }
-    auto url = co_await state.services.auth->oidc_authorize_url(query_value(request, "provider"));
+    auto url = co_await state.services.auth->oidc_authorize_url(
+        query_value(request, "provider"), request_context(request, false));
     if (!url.has_value()) {
       co_return auth_backend_error(url.error(), locale);
     }
@@ -234,8 +251,9 @@ Task<Response> route_auth(RouterState& state, const Request& request) {
     if (!is_method(request, "GET")) {
       co_return method_not_allowed("GET", locale);
     }
-    auto outcome = co_await state.services.auth->oidc_callback(query_value(request, "code"),
-                                                                query_value(request, "state"));
+    auto outcome = co_await state.services.auth->oidc_callback(
+        query_value(request, "code"), query_value(request, "state"),
+        request_context(request, false));
     if (!outcome.has_value()) {
       co_return auth_backend_error(outcome.error(), locale);
     }
@@ -243,7 +261,8 @@ Task<Response> route_auth(RouterState& state, const Request& request) {
       co_return html_response(401, pages::auth_oidc(anonymous, locale, "Single sign-on failed."));
     }
     co_return session_redirect(ui::localized_href("/tasks", locale),
-                               outcome->actor.session_token, locale);
+                               outcome->actor.session_token, locale,
+                               outcome->actor.csrf_token);
   }
 
   if (path == "/auth/step-up") {
@@ -283,7 +302,7 @@ Task<Response> route_auth(RouterState& state, const Request& request) {
     }
     const std::string next = form_value(request, "next");
     auto elevated = co_await state.services.auth->step_up(
-        current.session_token, form_value(request, "code"));
+        current.session_token, form_value(request, "code"), request_context(request, true));
     if (!elevated.has_value()) {
       const int status = status_for(elevated.error().code);
       if (status == 503 || status == 500) {
@@ -298,7 +317,8 @@ Task<Response> route_auth(RouterState& state, const Request& request) {
                                     "The session could not be refreshed. Sign in again.",
                                     &current, raw_query);
     }
-    co_return session_redirect(safe_local_path_value(next), elevated->session_token, page_locale);
+    co_return session_redirect(safe_local_path_value(next), elevated->session_token, page_locale,
+                               elevated->csrf_token);
   }
 
   if (path == "/auth/sign-out") {
@@ -317,7 +337,8 @@ Task<Response> route_auth(RouterState& state, const Request& request) {
         co_return error_page_response(403, page_locale, "Access denied",
                                       public_error_message(csrf.error()), &current, raw_query);
       }
-      auto signed_out = co_await state.services.auth->sign_out(current.session_token);
+      auto signed_out = co_await state.services.auth->sign_out(
+          current.session_token, request_context(request, true));
       if (!signed_out.has_value()) {
         co_return error_from_backend(signed_out.error(), page_locale, &current);
       }

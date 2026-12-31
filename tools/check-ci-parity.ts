@@ -14,53 +14,37 @@ import { join } from "node:path";
 
 const TIER = "tools/gate-fast.sh";
 const FULL_TIER = "tools/gate-all.sh";
-const WORKFLOW = ".github/workflows/ci.yml";
+const WORKFLOWS = [".github/workflows/ci.yml", ".github/workflows/nightly.yml"] as const;
 
 /** Commands the workflow runs that are not fast-tier steps, each with the lane that owns it. */
 const LANES: readonly { command: string; reason: string }[] = [
   { command: "validate:falsify", reason: "the content gate's falsification: the nightly jobs run the falsification half" },
   { command: "check:registry:falsify", reason: "the registry gate's falsification: the nightly jobs run the falsification half" },
   { command: "check:references:falsify", reason: "the reference gate's falsification: the nightly jobs run the falsification half" },
-  { command: "check:schema:falsify", reason: "the schema gate's falsification: the nightly jobs run the falsification half" },
   { command: "check:pm:falsify", reason: "the package-manager gate's falsification: the nightly jobs run the falsification half" },
   { command: "check:cli:falsify", reason: "the control-client gate's falsification: the nightly jobs run the falsification half" },
-  { command: "falsify:templates", reason: "the template gate's falsifier: the nightly jobs run it" },
   { command: "falsify:island", reason: "the island gate's falsifier: the nightly jobs run it" },
-  { command: "falsify:settings", reason: "the settings gate's falsifier: the nightly jobs run it" },
   { command: "check:stack:falsify", reason: "the stack gate's falsifier: the nightly jobs run it" },
   { command: "check:security:falsify", reason: "the security gate's falsifier: the nightly jobs run it" },
   { command: "check:security", reason: "the security scan: it needs the docker daemon, so the security job runs it and the gate container never can" },
   { command: "check:cli", reason: "the control client: checks the pure C++26 cmsctl target carries zero Rust manifests and zero database libraries" },
-  { command: "check:visibility:falsify", reason: "the visibility gate's falsifier: the full lane runs it" },
-  { command: "check:judge:falsify", reason: "the judge gate's falsifier: the full lane runs it" },
   { command: "check:pipeline:falsify", reason: "the pipeline gate's falsifier: the full lane runs it" },
   { command: "check:deploy", reason: "the deployment contract: it needs docker and lives in its own job" },
   { command: "check:deploy:falsify", reason: "the deployment contract's falsifier: its own job" },
   { command: "check:upgrade", reason: "the upgrade drill: it needs docker and lives in its own job" },
   { command: "check:upgrade:falsify", reason: "the upgrade drill's falsifier: its own job" },
-  { command: "check:isolation", reason: "the sandbox gate: it drives the judge container and lives in its own job" },
-  { command: "check:cpp", reason: "the full C++ gate: the fast tier runs check:cpp:fast; the full lane builds the api and runs clippy/tidy" },
+  { command: "check:cpp", reason: "the full C++ gate: the fast tier runs check:cpp:fast; the full lane builds the eight services and runs clippy/tidy" },
   { command: "check:cpp:falsify", reason: "the full C++ gate's falsifier: the full lane runs it" },
   { command: "build:css", reason: "the published static asset the render case reads: built before the gate container runs" },
   { command: "check:brief-leak", reason: "a whole-tier stage the full lane runs directly: the fast tier does not carry it" },
   { command: "check:algo-leak", reason: "a whole-tier stage the full lane runs directly: the fast tier does not carry it" },
-  { command: "check:claim", reason: "a whole-tier stage the full lane runs directly: the fast tier does not carry it" },
-  { command: "check:objects", reason: "a whole-tier stage the full lane runs directly: the fast tier does not carry it" },
   { command: "check:restore", reason: "a whole-tier stage the full lane runs directly: the fast tier does not carry it" },
   { command: "check:restore:falsify", reason: "the restore drill's falsifier: it refuses with the drill on a runner that has no key or archive" },
-  { command: "check:isolation:falsify", reason: "the sandbox gate's falsifier: the isolation job runs it" },
   { command: "falsify:runner-selfcheck", reason: "the runner's own refusal check: the gate matrix job runs it nightly" },
   { command: "check:db:falsify", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
-  { command: "falsify:content-db", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
-  { command: "falsify:unseen", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
-  { command: "falsify:generator", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
-  { command: "falsify:publish", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
-  { command: "falsify:render", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
-  { command: "falsify:claim", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
   { command: "check:live:falsify", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
   { command: "check:brief-leak:falsify", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
   { command: "check:algo-leak:falsify", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
-  { command: "check:objects:falsify", reason: "the falsification half of a whole-tier gate: the full lane runs it" },
 ];
 
 interface Options {
@@ -124,7 +108,7 @@ function wholeTierStages(root: string): string[] {
 
 function main(argv: readonly string[]): number {
   const { root } = options(argv);
-  for (const file of [TIER, FULL_TIER, WORKFLOW]) {
+  for (const file of [TIER, FULL_TIER, ...WORKFLOWS]) {
     if (!existsSync(join(root, file))) {
       console.error(`ci-parity FAILED: no ${file} at ${join(root, file)}`);
       return 2;
@@ -132,42 +116,44 @@ function main(argv: readonly string[]): number {
   }
   const tier = tierCommands(root);
   const lanes = new Map(LANES.map((entry) => [entry.command, entry.reason]));
-  const workflow = readFileSync(join(root, WORKFLOW), "utf8");
   const violations: string[] = [];
   let tierInvocations = 0;
   let laneInvocations = 0;
   let tierCall = false;
   const invokedNames = new Set<string>();
 
-  for (const [index, line] of workflow.split("\n").entries()) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith("#")) {
-      continue;
-    }
-    for (const match of line.matchAll(/bun run ([a-z][a-z0-9:_-]*)([^\n'"&;|]*)/g)) {
-      const name = match[1] ?? "";
-      const extra = (match[2] ?? "").trim();
-      invokedNames.add(name);
-      if (name === "gate:fast") {
-        tierCall = true;
+  for (const workflowFile of WORKFLOWS) {
+    const workflow = readFileSync(join(root, workflowFile), "utf8");
+    for (const [index, line] of workflow.split("\n").entries()) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith("#")) {
         continue;
       }
-      if (tier.names.has(name)) {
-        tierInvocations += 1;
-        if (extra !== "") {
-          violations.push(
-            `.github/workflows/ci.yml:${index + 1}: the workflow runs 'bun run ${name} ${extra}', but the fast tier declares 'bun run ${name}' — a step whose command differs is a divergence`,
-          );
+      for (const match of line.matchAll(/bun run ([a-z][a-z0-9:_-]*)([^\n'"&;|]*)/g)) {
+        const name = match[1] ?? "";
+        const extra = (match[2] ?? "").trim();
+        invokedNames.add(name);
+        if (name === "gate:fast") {
+          tierCall = true;
+          continue;
         }
-        continue;
+        if (tier.names.has(name)) {
+          tierInvocations += 1;
+          if (extra !== "") {
+            violations.push(
+              `${workflowFile}:${index + 1}: the workflow runs 'bun run ${name} ${extra}', but the fast tier declares 'bun run ${name}' — a step whose command differs is a divergence`,
+            );
+          }
+          continue;
+        }
+        if (lanes.has(name)) {
+          laneInvocations += 1;
+          continue;
+        }
+        violations.push(
+          `${workflowFile}:${index + 1}: the workflow runs 'bun run ${name}', which the fast tier does not declare and no lane reason lists`,
+        );
       }
-      if (lanes.has(name)) {
-        laneInvocations += 1;
-        continue;
-      }
-      violations.push(
-        `.github/workflows/ci.yml:${index + 1}: the workflow runs 'bun run ${name}', which the fast tier does not declare and no lane reason lists`,
-      );
     }
   }
 

@@ -180,4 +180,9 @@ struct RunnerFacts {
                            std::int64_t job_id, PipelinePorts ports, const RunnerFacts& facts)
     -> Result<PipelineReport>;
 
+/// @brief Drives a job the daemon already claimed under @p worker through all seven steps.
+[[nodiscard]] auto run_resumed_job(ModelClient& client, cms::db::connection& database,
+                                   std::string_view worker, std::int64_t job_id, PipelinePorts ports,
+                                   const RunnerFacts& facts) -> Result<PipelineReport>;
+
 }  // namespace cms::generate

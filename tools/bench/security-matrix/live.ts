@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -64,7 +64,21 @@ function sweepOrphans(base: string): void {
 }
 
 function cgroupV2Available(): boolean {
-  return existsSync("/sys/fs/cgroup/cgroup.controllers") && existsSync("/sys/fs/cgroup/cgroup.subtree_control");
+  const controllersPath = "/sys/fs/cgroup/cgroup.controllers";
+  if (!existsSync(controllersPath) || !existsSync("/sys/fs/cgroup/cgroup.subtree_control")) return false;
+  try {
+    accessSync("/sys/fs/cgroup", constants.W_OK);
+  } catch {
+    return false;
+  }
+  const controllers = readFileSync(controllersPath, "utf8").split(/\s+/);
+  return ["cpu", "memory", "pids"].every((controller) => controllers.includes(controller));
+}
+
+function canCreateUserNamespace(): boolean {
+  const unshare = Bun.which("unshare");
+  if (unshare === null) return process.platform === "linux" && existsSync("/proc/self/ns/user");
+  return spawnSync(unshare, ["-Urn", "true"], { encoding: "utf8" }).status === 0;
 }
 
 function resolvedNsjail(): string | null {
@@ -80,8 +94,8 @@ function missingPrerequisites(root: string, matrix: Matrix): string[] {
   if (resolvedNsjail() === null) {
     missing.push(process.env.NSJAIL_BIN ? `nsjail at NSJAIL_BIN=${process.env.NSJAIL_BIN} is not an executable file` : "nsjail binary (v3.4, on PATH or set NSJAIL_BIN)");
   }
-  if (!cgroupV2Available()) missing.push("cgroup v2 hierarchy at /sys/fs/cgroup with cpu, memory and pids controllers");
-  if (process.platform === "linux" && !existsSync("/proc/self/ns/user")) missing.push("user namespaces (PROC userns) unavailable to this kernel");
+  if (!cgroupV2Available()) missing.push("writable cgroup v2 hierarchy at /sys/fs/cgroup with cpu, memory and pids controllers");
+  if (!canCreateUserNamespace()) missing.push("unprivileged user namespaces (unshare -Urn must succeed: kernel.unprivileged_userns_clone=1 and an unconfined seccomp profile or CAP_SYS_ADMIN)");
   const userns = existsSync("/proc/sys/kernel/unprivileged_userns_clone") ? readFileSync("/proc/sys/kernel/unprivileged_userns_clone", "utf8").trim() : null;
   if (userns === "0") missing.push("unprivileged user namespaces (kernel.unprivileged_userns_clone=1 or CAP_SYS_ADMIN)");
   const manifest = loadManifest(root);
@@ -202,7 +216,7 @@ function runCell(root: string, base: string, familyId: string, attack: MatrixAtt
     if (compile.status !== 0) return { cell: `${familyId}/${attack.id}`, ok: false, detail: `compile failed (status ${compile.status}): ${compile.output.trim().slice(0, 160)}` };
     const run = runSandbox(nsjail, join(scratch, "run.cfg"), specs.run.executable, specs.run.arguments);
     const outcome = classify(attack, run, matrix);
-    return { cell: `${familyId}/${attack.id}`, ...outcome };
+    return { ...outcome, cell: `${familyId}/${attack.id}` };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
     activeScratch.delete(scratch);

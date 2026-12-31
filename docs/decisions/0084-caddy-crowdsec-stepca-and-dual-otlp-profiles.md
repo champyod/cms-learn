@@ -1,6 +1,6 @@
 # 0084 Caddy, CrowdSec, `step-ca` mTLS, and dual OTLP observability profiles
 
-Status: accepted
+Status: accepted · partially superseded by 0087, 0092
 
 ## Context
 

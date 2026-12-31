@@ -19,6 +19,58 @@
   "components": [
     {
       "type": "application",
+      "bom-ref": "pkg:generic/aws-sdk-cpp@1.11.900#1.11.900",
+      "name": "aws-sdk-cpp",
+      "version": "1.11.900",
+      "purl": "pkg:generic/aws-sdk-cpp@1.11.900",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "the one S3 object-store client in core/src/object_store.cpp and the generator binaries (release tag and commit pinned, s3 component only)"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/brotli@1.1.0#1.1.0",
+      "name": "brotli",
+      "version": "1.1.0",
+      "purl": "pkg:generic/brotli@1.1.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "docs/dependencies.md"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "HTTP compression in Drogon"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "application",
       "bom-ref": "pkg:generic/bun@1.3.14#951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e848f",
       "name": "bun",
       "version": "1.3.14",
@@ -82,6 +134,32 @@
       ]
     },
     {
+      "type": "application",
+      "bom-ref": "pkg:generic/c-ares@1.34.9#1.34.9",
+      "name": "c-ares",
+      "version": "1.34.9",
+      "purl": "pkg:generic/c-ares@1.34.9",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "docs/dependencies.md"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "asynchronous DNS for Trantor and Drogon"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
       "type": "container",
       "bom-ref": "pkg:docker/caddy@2.11.7#36c24ad91a7ff7bc4c87fe22bfa8df3c4b18da0773d73fc12ee2c52b98c0bb7e",
       "name": "caddy",
@@ -101,7 +179,7 @@
       "properties": [
         {
           "name": "cms-learn:source",
-          "value": "deploy/proxy/Dockerfile"
+          "value": "deploy/garage-tls/Dockerfile"
         },
         {
           "name": "cms-learn:used-for",
@@ -147,10 +225,42 @@
     },
     {
       "type": "application",
-      "bom-ref": "pkg:generic/clang-tidy@23.1.8#23.1.8",
+      "bom-ref": "pkg:generic/catch2@3.16.1#a6b0f1d1bd9178382f06de9773b31e3efdcdfb20fc3b65b23d9675e0838da6f64c417a75e062bda918dd28781e5d11a78e7130cef2394e676c7bc2da9e49106b",
+      "name": "catch2",
+      "version": "3.16.1",
+      "purl": "pkg:generic/catch2@3.16.1",
+      "licenses": [
+        {
+          "expression": "BSL-1.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a6b0f1d1bd9178382f06de9773b31e3efdcdfb20fc3b65b23d9675e0838da6f64c417a75e062bda918dd28781e5d11a78e7130cef2394e676c7bc2da9e49106b"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "C++ test framework for core, db, generator and service tests"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/clang-tidy@23.1.9#23.1.9",
       "name": "clang-tidy",
-      "version": "23.1.8",
-      "purl": "pkg:generic/clang-tidy@23.1.8",
+      "version": "23.1.9",
+      "purl": "pkg:generic/clang-tidy@23.1.9",
       "licenses": [
         {
           "expression": "Apache-2.0 WITH LLVM-exception"
@@ -191,7 +301,7 @@
       "properties": [
         {
           "name": "cms-learn:source",
-          "value": "deploy/docker-compose.yml"
+          "value": "deploy/docker-compose.apm.yml"
         },
         {
           "name": "cms-learn:used-for",
@@ -200,6 +310,32 @@
         {
           "name": "cms-learn:digest-pinned",
           "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/cmake@3.31.6#3.31.6",
+      "name": "cmake",
+      "version": "3.31.6",
+      "purl": "pkg:generic/cmake@3.31.6",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "docs/dependencies.md"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "service image and CI configure and build"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
         }
       ]
     },
@@ -237,6 +373,32 @@
     },
     {
       "type": "application",
+      "bom-ref": "pkg:generic/curl@8.14.1#8.14.1",
+      "name": "curl",
+      "version": "8.14.1",
+      "purl": "pkg:generic/curl@8.14.1",
+      "licenses": [
+        {
+          "expression": "curl"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "docs/dependencies.md"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "OIDC HTTPS code exchange in auth and source downloads in the service image build"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "application",
       "bom-ref": "pkg:generic/dbmate@2.39.0#a11ed8783821c7b43bb00b5e9a25ff01114826576077c496907830d691ed7b5c",
       "name": "dbmate",
       "version": "2.39.0",
@@ -269,32 +431,6 @@
     },
     {
       "type": "container",
-      "bom-ref": "pkg:docker/debian@trixie-slim#trixie-slim",
-      "name": "debian",
-      "version": "trixie-slim",
-      "purl": "pkg:docker/debian@trixie-slim",
-      "licenses": [
-        {
-          "expression": "LicenseRef-Debian-DFSG"
-        }
-      ],
-      "properties": [
-        {
-          "name": "cms-learn:source",
-          "value": "api/Dockerfile"
-        },
-        {
-          "name": "cms-learn:used-for",
-          "value": "Dockerfile base image"
-        },
-        {
-          "name": "cms-learn:digest-pinned",
-          "value": "false"
-        }
-      ]
-    },
-    {
-      "type": "container",
       "bom-ref": "pkg:docker/debian@trixie-slim#f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4",
       "name": "debian",
       "version": "trixie-slim",
@@ -313,11 +449,43 @@
       "properties": [
         {
           "name": "cms-learn:source",
-          "value": "deploy/schema/Dockerfile"
+          "value": "deploy/llm-egress-proxy/Dockerfile"
         },
         {
           "name": "cms-learn:used-for",
           "value": "Dockerfile base image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/drogon@1.9.14#19108dc00cfe0ca46eb45e1c47808ba742f41626407ced322202c417a1ce159e787fbe54c435c6543790df6ee97447875555d4a81cfcfd55bb82a2778e57cf4b",
+      "name": "drogon",
+      "version": "1.9.14",
+      "purl": "pkg:generic/drogon@1.9.14",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "19108dc00cfe0ca46eb45e1c47808ba742f41626407ced322202c417a1ce159e787fbe54c435c6543790df6ee97447875555d4a81cfcfd55bb82a2778e57cf4b"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "Drogon HTTP server and route stack for the gateway executable"
         },
         {
           "name": "cms-learn:digest-pinned",
@@ -423,32 +591,6 @@
     },
     {
       "type": "container",
-      "bom-ref": "pkg:docker/gcc@16.2.0-trixie#16.2.0-trixie",
-      "name": "gcc",
-      "version": "16.2.0-trixie",
-      "purl": "pkg:docker/gcc@16.2.0-trixie",
-      "licenses": [
-        {
-          "expression": "GPL-3.0-or-later WITH GCC-exception-3.1"
-        }
-      ],
-      "properties": [
-        {
-          "name": "cms-learn:source",
-          "value": "api/Dockerfile"
-        },
-        {
-          "name": "cms-learn:used-for",
-          "value": "Dockerfile base image"
-        },
-        {
-          "name": "cms-learn:digest-pinned",
-          "value": "false"
-        }
-      ]
-    },
-    {
-      "type": "container",
       "bom-ref": "pkg:docker/gcc@16.2.0-trixie#07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb",
       "name": "gcc",
       "version": "16.2.0-trixie",
@@ -513,6 +655,90 @@
     },
     {
       "type": "application",
+      "bom-ref": "pkg:generic/grpc@1.51.1#1.51.1",
+      "name": "grpc",
+      "version": "1.51.1",
+      "purl": "pkg:generic/grpc@1.51.1",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "docs/dependencies.md"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "gRPC C++ runtime and protoc plugin for proto/cms/v1 codegen and the five service executables"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/inja@3.5.0#3b8924f22ae62d58f03ae16b9c485ee35c617aa37d99d94b0ab21e8fd70fa51ef3a10de6f578b51fa3e1dcf37afe484c409c9abb5c6525b5b49a3bafc46c47c7",
+      "name": "inja",
+      "version": "3.5.0",
+      "purl": "pkg:generic/inja@3.5.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3b8924f22ae62d58f03ae16b9c485ee35c617aa37d99d94b0ab21e8fd70fa51ef3a10de6f578b51fa3e1dcf37afe484c409c9abb5c6525b5b49a3bafc46c47c7"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "template engine linked by the C++ targets"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/jsoncpp@1.9.6#1.9.6",
+      "name": "jsoncpp",
+      "version": "1.9.6",
+      "purl": "pkg:generic/jsoncpp@1.9.6",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "docs/dependencies.md"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "JSON in Drogon and the gateway HTTP server"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "application",
       "bom-ref": "pkg:generic/k6@2.4.0#5a5ecf23529ccf93135bc7e5b0c1cd5126ecf5f2672e22eed1556a0ab74abb87",
       "name": "k6",
       "version": "2.4.0",
@@ -557,11 +783,89 @@
       "properties": [
         {
           "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "seccomp-BPF policy language linked into /usr/sbin/nsjail in the service image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/libpq@17.12#17.12",
+      "name": "libpq",
+      "version": "17.12",
+      "purl": "pkg:generic/libpq@17.12",
+      "licenses": [
+        {
+          "expression": "PostgreSQL"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
           "value": "docs/dependencies.md"
         },
         {
           "name": "cms-learn:used-for",
-          "value": "seccomp-BPF policy language"
+          "value": "libpq client used by db/, auth, control, bank, classroom, submission and generator"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/libsodium@1.0.18#1.0.18",
+      "name": "libsodium",
+      "version": "1.0.18",
+      "purl": "pkg:generic/libsodium@1.0.18",
+      "licenses": [
+        {
+          "expression": "ISC"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "docs/dependencies.md"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "envelope encryption in auth and control, HMAC/SHA-256 and Ed25519 in submission"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/libuuid@2.41.5#2.41.5",
+      "name": "libuuid",
+      "version": "2.41.5",
+      "purl": "pkg:generic/libuuid@2.41.5",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "docs/dependencies.md"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "UUID generation for Drogon and Trantor"
         },
         {
           "name": "cms-learn:digest-pinned",
@@ -603,6 +907,38 @@
     },
     {
       "type": "application",
+      "bom-ref": "pkg:generic/nats.c@3.10.1#1765533bbc1270ab7c89e3481b4778db7d1e7b4db2fa906b6602cd5c02846222",
+      "name": "nats.c",
+      "version": "3.10.1",
+      "purl": "pkg:generic/nats.c@3.10.1",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1765533bbc1270ab7c89e3481b4778db7d1e7b4db2fa906b6602cd5c02846222"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "NATS JetStream client in cms::wave1_core for the service images (static, deps-base)"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
       "bom-ref": "pkg:generic/nsjail@3.4#3.4",
       "name": "nsjail",
       "version": "3.4",
@@ -615,11 +951,37 @@
       "properties": [
         {
           "name": "cms-learn:source",
-          "value": "docs/dependencies.md"
+          "value": "deploy/services/Dockerfile"
         },
         {
           "name": "cms-learn:used-for",
-          "value": "judge compile and run sandbox"
+          "value": "judge compile and run sandbox, built from the pinned commit into /usr/sbin/nsjail in the service image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/openjdk-21-jdk-headless@21.0.13.1+2-1~deb13u1#21.0.13.1+2-1~deb13u1",
+      "name": "openjdk-21-jdk-headless",
+      "version": "21.0.13.1+2-1~deb13u1",
+      "purl": "pkg:generic/openjdk-21-jdk-headless@21.0.13.1+2-1~deb13u1",
+      "licenses": [
+        {
+          "expression": "GPL-2.0-only WITH Classpath-exception-2.0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "java_lts judge javac and java runtime in the service image"
         },
         {
           "name": "cms-learn:digest-pinned",
@@ -719,6 +1081,84 @@
     },
     {
       "type": "application",
+      "bom-ref": "pkg:generic/protobuf@3.21.12#3.21.12",
+      "name": "protobuf",
+      "version": "3.21.12",
+      "purl": "pkg:generic/protobuf@3.21.12",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "docs/dependencies.md"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "protobuf runtime, protoc and grpc_cpp_plugin for proto/cms/v1"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/pypy3@7.3.19+dfsg-2#7.3.19+dfsg-2",
+      "name": "pypy3",
+      "version": "7.3.19+dfsg-2",
+      "purl": "pkg:generic/pypy3@7.3.19+dfsg-2",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "python3_pypy judge language runtime in the service image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/python3@3.13.5-1#3.13.5-1",
+      "name": "python3",
+      "version": "3.13.5-1",
+      "purl": "pkg:generic/python3@3.13.5-1",
+      "licenses": [
+        {
+          "expression": "PSF-2.0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "python3_cpython judge language runtime in the service image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "application",
       "bom-ref": "pkg:generic/restic@0.18.0#4cf4a61ef9786f4de53e9de8c8f5c040f33830eb0a10bf3d614410ee2fcb6120",
       "name": "restic",
       "version": "0.18.0",
@@ -782,6 +1222,96 @@
       ]
     },
     {
+      "type": "application",
+      "bom-ref": "pkg:generic/rust@1.85.1#4333721398de61f53ccbe53b0b855bcc4bb49e55828e8f652d7a8ac33dd0c118",
+      "name": "rust",
+      "version": "1.85.1",
+      "purl": "pkg:generic/rust@1.85.1",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4333721398de61f53ccbe53b0b855bcc4bb49e55828e8f652d7a8ac33dd0c118"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "cli/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "operator TUI static binary build stage"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/rust@1.85.1-alpine#4333721398de61f53ccbe53b0b855bcc4bb49e55828e8f652d7a8ac33dd0c118",
+      "name": "rust",
+      "version": "1.85.1-alpine",
+      "purl": "pkg:docker/rust@1.85.1-alpine",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4333721398de61f53ccbe53b0b855bcc4bb49e55828e8f652d7a8ac33dd0c118"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "cli/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "Dockerfile base image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/rustc@1.85.1+dfsg1-1+deb13u1#1.85.1+dfsg1-1+deb13u1",
+      "name": "rustc",
+      "version": "1.85.1+dfsg1-1+deb13u1",
+      "purl": "pkg:generic/rustc@1.85.1+dfsg1-1+deb13u1",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "rust judge language compiler in the service image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
       "type": "container",
       "bom-ref": "pkg:docker/signoz/signoz@v0.144.0#8890bd16bae9c6819fe5f15a6c4737da65f2aea514af40b1b27ca02232caa7fc",
       "name": "signoz/signoz",
@@ -801,7 +1331,7 @@
       "properties": [
         {
           "name": "cms-learn:source",
-          "value": "deploy/docker-compose.yml"
+          "value": "deploy/docker-compose.apm.yml"
         },
         {
           "name": "cms-learn:used-for",
@@ -837,7 +1367,7 @@
       "properties": [
         {
           "name": "cms-learn:source",
-          "value": "deploy/docker-compose.yml"
+          "value": "deploy/docker-compose.apm.yml"
         },
         {
           "name": "cms-learn:used-for",
@@ -869,11 +1399,43 @@
       "properties": [
         {
           "name": "cms-learn:source",
-          "value": "deploy/docker-compose.yml"
+          "value": "deploy/docker-compose.apm.yml"
         },
         {
           "name": "cms-learn:used-for",
           "value": "digest-pinned deployment image"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/simdjson@5.1.0#e166657fdb4a80796ff7991c298aeaab0296dc2a4f8bf3a95a8bde2dbf0eda9cf5e967a6d3bfd140fde4458ba8bf2690dd089edefa82b9033b1da325a1173915",
+      "name": "simdjson",
+      "version": "5.1.0",
+      "purl": "pkg:generic/simdjson@5.1.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e166657fdb4a80796ff7991c298aeaab0296dc2a4f8bf3a95a8bde2dbf0eda9cf5e967a6d3bfd140fde4458ba8bf2690dd089edefa82b9033b1da325a1173915"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "JSON parsing in the generator and service images (source-built from the SHA-512 verified tarball)"
         },
         {
           "name": "cms-learn:digest-pinned",
@@ -915,6 +1477,64 @@
     },
     {
       "type": "application",
+      "bom-ref": "pkg:generic/spdlog@1.15.2#1.15.2",
+      "name": "spdlog",
+      "version": "1.15.2",
+      "purl": "pkg:generic/spdlog@1.15.2",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "docs/dependencies.md"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "structured logging in the service executables"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/sqlpp23@0.70#1e2229a39f5fabcaa597c3d6a86d6457703c3e69309b93dc7cba4e3bad7540d23be3c1a225205dec0ab526cfbc8bf7e819ce1dbebf123bfaa78dbae85f060ab8",
+      "name": "sqlpp23",
+      "version": "0.70",
+      "purl": "pkg:generic/sqlpp23@0.70",
+      "licenses": [
+        {
+          "expression": "BSD-2-Clause"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1e2229a39f5fabcaa597c3d6a86d6457703c3e69309b93dc7cba4e3bad7540d23be3c1a225205dec0ab526cfbc8bf7e819ce1dbebf123bfaa78dbae85f060ab8"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "compile-time-checked SQL in db/ and the generator image (header-only, source-built from the SHA-512 verified tarball)"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
       "bom-ref": "pkg:generic/squawk@2.76.0#c69a8e08f32e27a522cb7bacacda682377ea61ec39ff517a4ed795438551fc80",
       "name": "squawk",
       "version": "2.76.0",
@@ -946,8 +1566,40 @@
       ]
     },
     {
+      "type": "application",
+      "bom-ref": "pkg:generic/trantor@1.5.28#12944d5acf2d4e9b1106319080f31515aa46ba6eed4339d960bc79b10576cf4ff5d86e70687632f1efe4ccf1f4f6b6049ca181df8532428f66f2a1071f3412d5",
+      "name": "trantor",
+      "version": "1.5.28",
+      "purl": "pkg:generic/trantor@1.5.28",
+      "licenses": [
+        {
+          "expression": "BSD-2-Clause"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "12944d5acf2d4e9b1106319080f31515aa46ba6eed4339d960bc79b10576cf4ff5d86e70687632f1efe4ccf1f4f6b6049ca181df8532428f66f2a1071f3412d5"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "deploy/services/Dockerfile"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "event loop under Drogon and the gateway HTTP server"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "true"
+        }
+      ]
+    },
+    {
       "type": "library",
-      "bom-ref": "pkg:generic/tree-sitter@0.26.9#0.26.9",
+      "bom-ref": "pkg:generic/tree-sitter@0.26.9#65ba2302c418516518bef6bffdce0cec49eea00faf178e8aa57b18b6e6158efaf9841f34e7da087520333e2409c0d392ad4b71ff2b43e05a5f56dd5c64c07ec9",
       "name": "tree-sitter",
       "version": "0.26.9",
       "purl": "pkg:generic/tree-sitter@0.26.9",
@@ -956,10 +1608,16 @@
           "expression": "MIT"
         }
       ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "65ba2302c418516518bef6bffdce0cec49eea00faf178e8aa57b18b6e6158efaf9841f34e7da087520333e2409c0d392ad4b71ff2b43e05a5f56dd5c64c07ec9"
+        }
+      ],
       "properties": [
         {
           "name": "cms-learn:source",
-          "value": "docs/dependencies.md"
+          "value": "deploy/services/Dockerfile"
         },
         {
           "name": "cms-learn:used-for",
@@ -967,13 +1625,13 @@
         },
         {
           "name": "cms-learn:digest-pinned",
-          "value": "false"
+          "value": "true"
         }
       ]
     },
     {
       "type": "library",
-      "bom-ref": "pkg:generic/tree-sitter-c@0.24.1#0.24.1",
+      "bom-ref": "pkg:generic/tree-sitter-c@0.24.1#51cf052230ee835d4ae5e6c5adb24aeaeba3b4f106aceefaf4000bd0e57321946f1b3e3b0f9ea71d1c17a618604c6c7269c80c3ecc5ca17e22c883ff5ce4c304",
       "name": "tree-sitter-c",
       "version": "0.24.1",
       "purl": "pkg:generic/tree-sitter-c@0.24.1",
@@ -982,10 +1640,16 @@
           "expression": "MIT"
         }
       ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "51cf052230ee835d4ae5e6c5adb24aeaeba3b4f106aceefaf4000bd0e57321946f1b3e3b0f9ea71d1c17a618604c6c7269c80c3ecc5ca17e22c883ff5ce4c304"
+        }
+      ],
       "properties": [
         {
           "name": "cms-learn:source",
-          "value": "docs/dependencies.md"
+          "value": "deploy/services/Dockerfile"
         },
         {
           "name": "cms-learn:used-for",
@@ -993,7 +1657,7 @@
         },
         {
           "name": "cms-learn:digest-pinned",
-          "value": "false"
+          "value": "true"
         }
       ]
     },
@@ -1186,6 +1850,32 @@
         {
           "name": "cms-learn:digest-pinned",
           "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/zlib@1.3.1#1.3.1",
+      "name": "zlib",
+      "version": "1.3.1",
+      "purl": "pkg:generic/zlib@1.3.1",
+      "licenses": [
+        {
+          "expression": "Zlib"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cms-learn:source",
+          "value": "docs/dependencies.md"
+        },
+        {
+          "name": "cms-learn:used-for",
+          "value": "gzip and HTTP compression in Drogon and libcurl"
+        },
+        {
+          "name": "cms-learn:digest-pinned",
+          "value": "false"
         }
       ]
     }

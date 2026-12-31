@@ -24,6 +24,7 @@ namespace {
 constexpr int BASE64_VARIANT = sodium_base64_VARIANT_URLSAFE_NO_PADDING;
 constexpr std::size_t MAX_PASETO_TOKEN_BYTES = 16384;
 constexpr std::size_t MAX_ASSERTION_CAPS = 128;
+constexpr std::size_t MAX_AUTH_METHOD_BYTES = 64;
 constexpr std::array<char, 16> HEX_DIGITS{'0', '1', '2', '3', '4', '5', '6', '7',
                                           '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'};
 
@@ -494,16 +495,33 @@ auto validate_claims_for_mint(const AssertionClaims& claims) -> Result<void> {
     return std::unexpected(
         Error::make(ErrorCode::invalid_argument, "assertion caps count exceeds 128"));
   }
+  if (claims.step_up_exp < 0) {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "assertion step_up_exp must be non-negative"));
+  }
+  if (claims.auth_method.size() > MAX_AUTH_METHOD_BYTES) {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "assertion auth_method exceeds 64 bytes"));
+  }
+  for (const char ch : claims.auth_method) {
+    const auto byte = static_cast<unsigned char>(ch);
+    if (byte < 0x20U || byte == 0x7FU) {
+      return std::unexpected(Error::make(ErrorCode::invalid_argument,
+                                         "assertion auth_method contains control characters"));
+    }
+  }
   return {};
 }
 
 auto encode_claims_json(const AssertionClaims& claims) -> std::string {
   std::string out;
-  out.reserve(256);
+  out.reserve(320);
   out.append("{\"actor_kind\":");
   append_json_string(out, claims.actor_kind);
   out.append(",\"aud\":");
   append_json_string(out, claims.aud);
+  out.append(",\"auth_method\":");
+  append_json_string(out, claims.auth_method);
   out.append(",\"caps\":[");
   for (std::size_t i = 0; i < claims.caps.size(); ++i) {
     if (i > 0) {
@@ -523,6 +541,8 @@ auto encode_claims_json(const AssertionClaims& claims) -> std::string {
   append_json_string(out, claims.kid);
   out.append(",\"peer_san\":");
   append_json_string(out, claims.peer_san);
+  out.append(",\"step_up_exp\":");
+  out.append(std::to_string(claims.step_up_exp));
   out.append(",\"sub\":");
   append_json_string(out, claims.sub);
   out.push_back('}');
@@ -766,6 +786,11 @@ auto paseto_v4_public_verify(std::span<const std::uint8_t> public_key, std::stri
   return PasetoVerifiedPayload{std::string{message}, std::move(footer)};
 }
 
+auto has_valid_step_up(const AssertionClaims& claims, std::int64_t now_epoch_seconds) noexcept
+    -> bool {
+  return claims.step_up_exp > now_epoch_seconds && claims.exp > now_epoch_seconds;
+}
+
 auto mint_assertion(const Ed25519Keypair& keypair, const AssertionClaims& claims,
                     std::string_view implicit_assertion) -> Result<std::string> {
   const auto valid = validate_claims_for_mint(claims);
@@ -829,12 +854,40 @@ auto verify_assertion(std::span<const std::uint8_t> public_key, std::string_view
   }
 
   static const std::set<std::string_view> allowed_keys{
-      "actor_kind", "aud", "caps", "exp", "iat", "iss", "jti", "kid", "peer_san", "sub"};
+      "actor_kind", "aud", "auth_method", "caps", "exp", "iat", "iss", "jti", "kid", "peer_san",
+      "step_up_exp", "sub"};
   for (const auto& [key, _] : *claims_obj) {
     if (!allowed_keys.contains(key)) {
       return std::unexpected(
           Error::make(ErrorCode::permission_denied, "unknown claim in assertion: " + key));
     }
+  }
+
+  std::int64_t step_up_exp = 0;
+  if (const auto step_it = claims_obj->find("step_up_exp"); step_it != claims_obj->end()) {
+    const auto* num = std::get_if<std::int64_t>(&step_it->second.data);
+    if (num == nullptr || *num < 0) {
+      return std::unexpected(Error::make(ErrorCode::permission_denied,
+                                         "assertion step_up_exp must be a non-negative integer"));
+    }
+    step_up_exp = *num;
+  }
+
+  std::string auth_method;
+  if (const auto method_it = claims_obj->find("auth_method"); method_it != claims_obj->end()) {
+    const auto* str = std::get_if<std::string>(&method_it->second.data);
+    if (str == nullptr || str->size() > MAX_AUTH_METHOD_BYTES) {
+      return std::unexpected(Error::make(ErrorCode::permission_denied,
+                                         "assertion auth_method must be a string <= 64 bytes"));
+    }
+    for (const char ch : *str) {
+      const auto byte = static_cast<unsigned char>(ch);
+      if (byte < 0x20U || byte == 0x7FU) {
+        return std::unexpected(Error::make(ErrorCode::permission_denied,
+                                           "assertion auth_method contains control characters"));
+      }
+    }
+    auth_method = *str;
   }
 
   auto iss = get_string_claim(*claims_obj, "iss");
@@ -922,7 +975,7 @@ auto verify_assertion(std::span<const std::uint8_t> public_key, std::string_view
         Error::make(ErrorCode::permission_denied, "assertion issuer mismatch"));
   }
 
-  return AssertionClaims{
+  AssertionClaims parsed{
       .iss = std::move(*iss),
       .aud = std::move(*aud),
       .sub = std::move(*sub),
@@ -933,7 +986,14 @@ auto verify_assertion(std::span<const std::uint8_t> public_key, std::string_view
       .jti = std::move(*jti),
       .peer_san = std::move(*peer_san),
       .kid = std::move(*kid),
+      .step_up_exp = step_up_exp,
+      .auth_method = std::move(auth_method),
   };
+  if (options.require_step_up && !has_valid_step_up(parsed, options.now_epoch_seconds)) {
+    return std::unexpected(
+        Error::make(ErrorCode::permission_denied, "assertion lacks live step_up_exp elevation"));
+  }
+  return parsed;
 }
 
 }  // namespace cms::crypto

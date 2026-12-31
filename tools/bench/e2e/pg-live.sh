@@ -139,7 +139,7 @@ pass=0
 ok() { printf '  [ok]   %s\n' "$1"; pass=$((pass + 1)); }
 bad() { printf '  [!!]   %s - %s\n' "$1" "$2"; fail=$((fail + 1)); }
 
-role_query="SELECT rolname || '|' || rolconnlimit FROM pg_roles WHERE rolname LIKE 'cms_%' ORDER BY 1;"
+role_query="SELECT rolname || '|' || rolconnlimit FROM pg_roles WHERE rolname ~ '^cms_(auth|control|bank|classroom|submission|generator)_(app|migrator)\$' OR rolname = 'cms_control_audit_writer' ORDER BY 1;"
 role_lines="$(printf '%s\n' "$role_query" | psql_as postgres postgres "${pw[postgres]}")" \
   || { echo "e2e pg FAILED: could not list roles" >&2; exit 1; }
 expected_roles="$(for index in "${!services[@]}"; do
@@ -156,11 +156,56 @@ else
   bad "the role table matches the spec" "expected $(printf '%s' "$expected_roles" | tr '\n' ' '); got $(printf '%s' "$actual_roles" | tr '\n' ' ')"
 fi
 
+template_query="SELECT rolname || '|' || CASE WHEN rolcanlogin THEN 'login' ELSE 'nologin' END FROM pg_roles WHERE rolname LIKE 'cmslearn_%' ORDER BY 1;"
+template_lines="$(printf '%s\n' "$template_query" | psql_as postgres postgres "${pw[postgres]}")" \
+  || { echo "e2e pg FAILED: could not list template roles" >&2; exit 1; }
+expected_templates="$(printf '%s\n' \
+  'cmslearn_app|nologin' \
+  'cmslearn_backup|nologin' \
+  'cmslearn_certifier|nologin' \
+  'cmslearn_generator|nologin' \
+  'cmslearn_judge|nologin' \
+  'cmslearn_migrate|nologin' | sort -u)"
+actual_templates="$(printf '%s\n' "$template_lines" | sort -u)"
+if [ "$actual_templates" = "$expected_templates" ]; then
+  ok "six cmslearn_* template roles exist NOLOGIN (no login credential)"
+else
+  bad "the template role table matches the spec" "expected $(printf '%s' "$expected_templates" | tr '\n' ' '); got $(printf '%s' "$actual_templates" | tr '\n' ' ')"
+fi
+
 extract_up() { awk '/^-- migrate:up/{flag=1;next}/^-- migrate:down/{flag=0}flag' "$1"; }
 extract_down() { awk '/^-- migrate:down/{flag=1;next}/^-- migrate:up/{flag=0}flag' "$1"; }
-schema_fingerprint() {  # db, role, password -> md5 of ordered public table.column names
+schema_fingerprint() {  # db, role, password -> md5 of ordered schema objects (columns, constraints, indexes, functions, triggers)
   local db="$1" role="$2" password="$3"
-  printf "SELECT coalesce(md5(string_agg(table_name || '.' || column_name, ',' ORDER BY table_name, column_name)), 'empty') FROM information_schema.columns WHERE table_schema='public';" \
+  printf '%s\n' "SELECT coalesce(md5(string_agg(entry, ',' ORDER BY entry)), 'empty') FROM (
+  SELECT 'column:' || n.nspname || '.' || c.relname || '.' || a.attname AS entry
+    FROM pg_attribute a
+    JOIN pg_class c ON c.oid = a.attrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+     AND n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema'
+  UNION ALL
+  SELECT 'constraint:' || n.nspname || '.' || c.conname || ':' || pg_get_constraintdef(c.oid)
+    FROM pg_constraint c
+    JOIN pg_namespace n ON n.oid = c.connamespace
+   WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema'
+  UNION ALL
+  SELECT 'index:' || n.nspname || '.' || i.relname || ':' || pg_get_indexdef(i.oid)
+    FROM pg_class i
+    JOIN pg_namespace n ON n.oid = i.relnamespace
+   WHERE i.relkind = 'i' AND n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema'
+  UNION ALL
+  SELECT 'function:' || n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || '):' || pg_get_functiondef(p.oid)
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE p.prokind IN ('f', 'p') AND n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema'
+  UNION ALL
+  SELECT 'trigger:' || n.nspname || '.' || c.relname || '.' || t.tgname || ':' || pg_get_triggerdef(t.oid)
+    FROM pg_trigger t
+    JOIN pg_class c ON c.oid = t.tgrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE NOT t.tgisinternal AND n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema'
+) AS entries;" \
     | psql_as "$role" "$db" "$password" 2>/dev/null
 }
 
@@ -193,7 +238,7 @@ for index in "${!services[@]}"; do
       else
         after_up="$(schema_fingerprint "$db" "$migrator" "$mig_pw")"
         if [ "$after_down" = "$before" ]; then
-          bad "$db rollback of $name" "down migration changed nothing in the public schema"
+          bad "$db rollback of $name" "down migration changed nothing in the database schema"
         elif [ "$after_up" != "$before" ]; then
           bad "$db rollback of $name" "re-applying the migration produced a different schema"
         else

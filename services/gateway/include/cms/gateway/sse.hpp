@@ -25,6 +25,7 @@ struct SseEvent {
   std::string event;
   std::string data;
   std::string id;
+  std::int64_t seq{0};
 };
 
 /// @brief Encodes an event as an SSE frame.
@@ -48,26 +49,29 @@ class JudgeStreamHub {
                           std::size_t max_bytes = MAX_STREAM_BYTES);
   ~JudgeStreamHub();
 
-  /// @brief Checks capacity and topic ownership without opening a stream.
+  /// @brief Checks capacity without opening a stream.
   [[nodiscard]] Result<void> check_subscription(const std::string& session_key,
                                                 const std::string& topic,
                                                 std::int64_t now_ms) const;
 
-  /// @brief Reserves a stream slot and topic ownership before HTTP headers are sent.
+  /// @brief Reserves a stream slot and per-viewer cursor before HTTP headers are sent.
   [[nodiscard]] Result<std::uint64_t> reserve(const std::string& session_key,
-                                              const std::string& topic, std::int64_t now_ms);
+                                              const std::string& topic, std::int64_t now_ms,
+                                              std::int64_t after_seq = 0);
 
   /// @brief Attaches a sink to a reservation created by reserve().
   [[nodiscard]] Result<std::uint64_t> attach(std::uint64_t reservation_id,
-                                             std::shared_ptr<SseSink> sink,
-                                             std::int64_t now_ms);
+                                             const std::shared_ptr<SseSink>& sink,
+                                             std::int64_t now_ms,
+                                             std::string_view initial_frame = {});
 
   /// @brief Releases a reservation that never attached a sink.
   void release(std::uint64_t reservation_id);
 
   /// @brief Attaches a sink to a topic; fails when either stream cap is reached.
   Result<std::uint64_t> subscribe(const std::string& session_key, const std::string& topic,
-                                  std::shared_ptr<SseSink> sink, std::int64_t now_ms);
+                                  std::shared_ptr<SseSink> sink, std::int64_t now_ms,
+                                  std::int64_t after_seq = 0);
 
   /// @brief Detaches and closes one stream.
   void unsubscribe(std::uint64_t stream_id);
@@ -78,11 +82,17 @@ class JudgeStreamHub {
   /// @brief Closes streams whose lifetime has elapsed.
   void tick(std::int64_t now_ms);
 
+  /// @brief Closes every stream and clears reservations during shutdown.
+  void shutdown();
+
   /// @brief Number of streams currently attached.
   [[nodiscard]] std::size_t active_streams() const;
 
   /// @brief Number of streams attached for one session key.
   [[nodiscard]] std::size_t session_streams(const std::string& session_key) const;
+
+  /// @brief Number of reserved or attached streams for one topic.
+  [[nodiscard]] std::size_t topic_streams(const std::string& topic) const;
 
  private:
   struct Stream {
@@ -95,6 +105,10 @@ class JudgeStreamHub {
     std::size_t events_sent{0};
     std::size_t bytes_sent{0};
     bool reserved{false};
+    std::vector<std::string> pending_frames;
+    std::size_t pending_bytes{0};
+    bool overflowed{false};
+    std::int64_t last_seq{0};
   };
   [[nodiscard]] Result<void> check_locked(const std::string& session_key,
                                           const std::string& topic) const;

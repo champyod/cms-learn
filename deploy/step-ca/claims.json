@@ -1,6 +1,6 @@
 {
-  "schema_version": 1,
-  "description": "Internal mTLS contract (ADR 0084, backend-spec section 4). The CA config is generated at runtime by init.sh; no key material is tracked.",
+  "schema_version": 2,
+  "description": "Internal mTLS contract (ADR 0084, ADR 0087). The CA config is generated at runtime by init.sh; no key material is tracked.",
   "leaf_ttl_hours": 24,
   "renew_interval_hours": 12,
   "claims": {
@@ -17,5 +17,24 @@
     "submission": "cms-submission",
     "judge": "cms-judge",
     "generator": "cms-generator"
+  },
+  "infrastructure": {
+    "database": "database",
+    "nats": "nats",
+    "valkey": "valkey",
+    "garage-tls": "garage-tls",
+    "backup": "backup",
+    "stack-init": "stack-init"
+  },
+  "operators": {
+    "san_pattern": "cms-ops-<name>",
+    "roles": {
+      "ops-ro": ["WhoAmI", "DiffConfig", "VerifyAuditChain", "GetServiceHealth"],
+      "ops-admin": ["PlanConfig", "ApplyConfig", "RollbackConfig", "RotateSealKey", "CreateAuditCheckpoint"]
+    },
+    "role_env": {
+      "ops-ro": "CMS_ADMIN_MTLS_OPS_RO_SANS",
+      "ops-admin": "CMS_ADMIN_MTLS_OPS_ADMIN_SANS"
+    }
   }
 }

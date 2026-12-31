@@ -29,4 +29,12 @@ if(Catch2_FOUND)
   cms_apply_warnings(cms_generate_privilege_tests PRIVATE)
   cms_apply_hardening(cms_generate_privilege_tests)
   cms_apply_sanitizers(cms_generate_privilege_tests)
+
+  add_executable(cms_generate_transport_tests transport_test.cpp)
+  target_link_libraries(cms_generate_transport_tests PRIVATE cms::generate_model cms::object_store
+                                                                Catch2::Catch2WithMain)
+  cms_apply_warnings(cms_generate_transport_tests PRIVATE)
+  cms_apply_hardening(cms_generate_transport_tests)
+  cms_apply_sanitizers(cms_generate_transport_tests)
+  catch_discover_tests(cms_generate_transport_tests)
 endif()

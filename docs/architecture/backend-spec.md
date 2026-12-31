@@ -3,7 +3,8 @@
 Status: accepted · authoritative contract superseding pre-0075 plans, `FEATURES.md`, and ADRs `0001`–`0074`
 
 > [!IMPORTANT]
-> This specification and ADRs `0075`–`0085` replace all prior backend design plans, `FEATURES.md`
+> This specification and ADRs `0075`–`0085`, as amended by Architecture Council ADRs
+> `0086`–`0092` and `0094`, replace all prior backend design plans, `FEATURES.md`
 > status projections, and pre-`0075` ADRs where they conflict. The only pre-existing component
 > preserved verbatim is the 7-step `generator/` pipeline (`services/generator/migrations/0001_init.sql`
 > keeps compatibility with `bigint` identity PKs and restores all 4 intra-DB triggers; `generation_approvals`
@@ -11,8 +12,12 @@ Status: accepted · authoritative contract superseding pre-0075 plans, `FEATURES
 
 ## 1. Service Topology (Pure CMake + C++26)
 
-Eight C++26 services run behind Caddy, retiring the Rust `Cargo.toml` / Rust `cmsctl` tooling in favor
-of a single CMake + C++26 toolchain across services, `testlib` checkers, and `cmsctl`:
+Eight C++26 services run behind Caddy (with `judge` split into unprivileged `judge-broker` plus
+networkless `judge-runner`, and generator LLM HTTP routed through `llm-egress-proxy` per ADR 0086).
+The legacy monolith (`api/`, `bank/`, `judge/`, `deploy/schema/`, `api/vcpkg.json`) is retired per
+ADR 0092: its trees and the quarantined `services/api`, `services/{bank,judge}/legacy` and `db/schema`
+paths are deleted, the service migrations are under `services/*/migrations/`, and the unified CMake
+preset matrix is `safety`, `release` and `tidy`.
 
 | Service | Role | Database | Direct DB Access | Connection Limit |
 |---|---|---|---|---|
@@ -28,32 +33,32 @@ of a single CMake + C++26 toolchain across services, `testlib` checkers, and `cm
 ### Transport Contracts
 
 - **East-West Sync**: gRPC + Protobuf (`proto/cms/v1/*.proto`) over HTTP/2 with `step-ca` 24h mTLS
-  (`grpc++` `FileWatcherCertificateProvider`; zero `docker.sock` mounting). Every RPC carries
-  `x-cms-assertion` (`PASETO v4.public` Ed25519 via `libsodium` + audited v4 framing module with
-  claims `{iss, aud, sub, iat, exp, jti, peer_san, kid}`), `x-request-id`, and `traceparent`.
+  (`grpc++` `FileWatcherCertificateProvider`; zero `docker.sock` mounting). Unauthenticated RPCs are
+  rejected before handler execution (`AuthMetadataProcessor`), and `allowed_peer_sans` defaults empty
+  (fail-closed, ADR 0087). Every RPC carries session-bound `x-cms-assertion` (`PASETO v4.public`
+  Ed25519 via `libsodium` with claims `{iss, aud, sub, actor_kind, caps, iat, exp, jti, peer_san,
+  kid, step_up_exp, auth_method}`, TTL <= 300s, max clock skew 5s), `x-request-id`, and `traceparent`.
   Every mutating RPC carries an `idempotency_key` persisted in the service's `idempotency_keys`
   table (with `expires_at` bounded TTL pruning every 24h, default retention 7 days) inside the same
   PostgreSQL transaction as the domain write.
-- **East-West Async**: NATS JetStream (`deploy/nats/streams.json`, 7 streams: `CMS_JUDGE_JOBS`,
-  `CMS_JUDGE_EVENTS`, `CMS_CONTROL_EVENTS`, `CMS_DOMAIN_EVENTS`, `CMS_GENERATOR_JOBS`,
-  `CMS_GENERATOR_CANCEL`, `CMS_DLQ`). Wire framing is **raw serialized `cms.v1.<Message>` bytes**
-  accompanied by mandatory NATS headers: `Nats-Msg-Id` (`outbox_events.id`, `<job_id>:<event_seq>`,
-  `<job_id>`, or `cancel:<job_id>:<idempotency_key>`), `traceparent`, `x-request-id`, and
-  `x-cms-proto-type`.
-  - Workqueue streams (`CMS_JUDGE_JOBS`, `CMS_GENERATOR_JOBS`) use `discard: "new"` to prevent
-    silent job eviction.
-  - `CMS_CONTROL_EVENTS` sets `allow_rollup_hdrs: false` and uses per-instance durable templates
-    (`service-config-watcher-<service>-<instance>`, `deliver_policy: "last_per_subject"`).
-  - `CMS_DOMAIN_EVENTS` uses per-service durable names (`domain-event-<service>`).
-  - `CMS_JUDGE_EVENTS` routes to `cms.judge.events.<job_kind>.<job_id>` (never empty
-    `<submission_id>`).
-  - `CMS_GENERATOR_CANCEL` broadcasts cancels independently of full generator workqueue slots.
-  - `CMS_DLQ` captures consumer-rejected poison messages and `$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.>`
-    exhausted-delivery advisories.
-- **Local Operator Plane**: C++26 `cmsctl` communicates strictly over Unix domain socket
-  `/run/cmslearn/admin.sock` (directory `0750`, socket `0660`, `root:cmslearn-ops`,
-  `proto/cms/v1/admin_uds.proto`). The server derives `PeerIdentity` from Linux kernel `SO_PEERCRED`
-  (`uid`/`gid`/`pid`) against a fail-closed allowlist and rejects caller-supplied identity fields.
+- **East-West Async**: NATS JetStream over native TLS with per-service ACL credentials via one
+  shared Apache-2.0 `nats.c` wrapper in `core/` (JetStream `PubAck` confirmed before marking
+  `outbox_events.published_at`, ADR 0088). `nats-bootstrap` provisions streams declaratively from
+  `deploy/nats/streams.json` and wires the DLQ advisory bridge. Active post-Wave-3 streams cover
+  `CMS_JUDGE_JOBS`, `CMS_JUDGE_EVENTS`, `CMS_CONTROL_EVENTS`, `CMS_DOMAIN_EVENTS` (including
+  `cms.domain.submission.source_delete`), and `CMS_DLQ`; `CMS_GENERATOR_JOBS` and
+  `CMS_GENERATOR_CANCEL` were retired by ADR 0091 in favor of Postgres `FOR UPDATE SKIP LOCKED` +
+  `LISTEN/NOTIFY`.
+- **Data-Plane TLS & Network Segmentation (ADR 0087)**: PostgreSQL (`ssl=on`, `hostssl`,
+  `sslmode=verify-full`), NATS, Valkey, and Garage (via internal TLS proxy) all require TLS and
+  per-service credentials across segmented networks (`edge`, `app-net`, `data-net`, `judge-net`,
+  `obs-net`). `gateway` never joins `data-net`; `database` has zero egress.
+- **Local Operator Plane (ADR 0090)**: C++26 `cmsctl` connects to `control` over loopback mTLS
+  `127.0.0.1:8444` (`proto/cms/v1/admin_uds.proto`) using short-lived per-operator `step-ca` client
+  certificates (`cms-ops-<name>`, distinct read-only vs admin/rotate SAN roles), replacing the
+  container-trapped `/run/cmslearn/admin.sock` UDS path. `CMS_AUTH_SEAL_MASTER_KEY` and
+  `CMS_CONTROL_SEAL_MASTER_KEY` name the separate secret files, and `audit_checkpoint_signing_key`
+  is isolated from `control` via a separate signer or offsite WORM anchor.
 
 ## 2. Data Stores and Migration Discipline
 
@@ -283,21 +288,33 @@ sequenceDiagram
   signed checkpoints.
 - **`generator`**: Existing 7-step pipeline preserved in `cms_generator` (4 legacy triggers restored;
   `CANCELLED` state added; `generation_approvals` isolates ADR `0073` gate; zero cross-DB FK to
-  `bank.tasks`). NATS daemon spawns one fresh fork/exec child (`setpgid`, `PR_SET_PDEATHSIG`, `waitpid`)
-  per job; `CMS_GENERATOR_CANCEL` broadcasts cancellation independently of workqueue load.
+  `bank.tasks`). The daemon claims jobs from the Postgres `FOR UPDATE SKIP LOCKED` lease queue
+  (`LISTEN/NOTIFY generator_wake`), serves `GeneratorService` on `:8443`, and runs
+  `CMS_GENERATOR_EXECUTION_MODE=delegate` by default.
 
 ## 8. Observability, Backups, Licensing, and Proof Bar
 
-- **Observability**: `opentelemetry-cpp` + JSON `spdlog` (`trace_id`/`span_id`) -> `otel-collector:4317`
-  with bounded non-blocking export queue (drop oldest span with counter increment when collector is
-  down). `COMPOSE_PROFILES` guard matrix:
-  - `obs-lean`: allowed (VictoriaMetrics/Logs/Traces Community Edition [Apache-2.0] + Grafana OSS [AGPL-3.0]; target <= 2.5 GiB RAM, 14d logs/traces, 30d metrics)
-  - `obs-apm`: allowed (SigNoz + ClickHouse; target <= 8 GiB RAM, 14d traces/logs, 30d metrics)
-  - both enabled, unknown profile name, or empty value in production: **fail loudly on startup**
-- **Backups & PITR**: `WAL-G` continuous PostgreSQL PITR (RPO <= 5 min via `archive_timeout=300s`,
-  RTO <= 30 min) encrypted with an offline-private-key PGP public key; `restic` encrypted backups of
-  Garage S3 to a distinct offsite target. Weekly restore drill runs on an isolated verifier host
-  with operator-unlocked offline key gate (never storing the private key on the production/backup host).
+- **Web/BFF & Solver UX (`gateway`, ADRs 0089, 0094)**:
+  - Drogon HTTP server with bounded read/write shedding pools (`503 Retry-After`) and async gRPC
+    callbacks, plus one multiplexed read-only `nats.c` consumer on `cms.judge.events.submission.>`
+    bootstrapped with a unary `GetSubmission` Postgres snapshot for multi-viewer live SSE.
+  - Official CodeMirror 6 Lezer language packages (`@codemirror/lang-{cpp,python,java,rust}`,
+    `@codemirror/commands`, `@codemirror/language`) mapped to all 10 `deploy/nsjail/languages.json`
+    tokens (`<textarea>` fallback preserved; unused `react`/`react-dom` removed).
+  - Compiled EN/TH UI chrome message catalog and server-side HTMX Markdown/LaTeX -> sanitized
+    Native MathML `PreviewStatement` endpoint.
+- **Observability (ADR 0092)**: Thin `core/` OTLP/HTTP protobuf exporter reusing `libcurl` +
+  `protobuf` (draining `SpanQueue` + RED metrics/logs to `otel-collector:4318`). `COMPOSE_PROFILES`
+  guard accepts `obs-lean` (core Compose) and ignores `bootstrap`; `obs-apm` (SigNoz + ClickHouse,
+  ~6.8 GiB) lives in opt-in `deploy/docker-compose.apm.yml`.
+- **Backups & PITR (ADR 0090)**: Air-gapped `database` writes `WAL-G` PGP-encrypted segments to a
+  local spool volume; `backup` mirrors new WAL segments offsite every 1–5 min (`RPO <= 5 min`,
+  `RTO <= 30 min`) and runs Garage `restic` every 15–30 min, matching `restore-drill.sh`'s
+  offsite-first restore sequence.
+- **Edge & Rate Limits (ADR 0092)**: Direct-edge Caddy removes `private_ranges`, overwrites
+  incoming `X-Forwarded-For` with `{remote_host}`, and `gateway` pins `CMS_GATEWAY_TRUSTED_PROXIES`
+  strictly to Caddy's subnet/IP. `auth` login and step-up rate limiters run in TLS Valkey without
+  unauthenticated IP-rotatable victim-account hard lockouts.
 - **Licensing Boundary**: Unmodified standalone containers/CLIs under AGPL-3.0 (Garage S3, Grafana
   OSS, `k6`) are isolated by network/process boundaries; OpenJDK (`GPLv2+CE`) runs inside judge
   sandbox images; CrowdSec uses MIT engine + free community Hub rules only; Valkey is BSD-3.
@@ -309,8 +326,10 @@ sequenceDiagram
 
 ## 9. Companion ADRs and Contract Files
 
-- ADRs: `docs/decisions/0075` through `docs/decisions/0085`
-- Protobuf v1 contracts: `proto/cms/v1/*.proto` (9 files)
-- NATS JetStream topology: `deploy/nats/streams.json` (7 streams)
+- ADRs: `docs/decisions/0075` through `docs/decisions/0085`, plus Architecture Council ADRs `0086`
+  through `0092` and `0094` (`0093` reserved by `wave-scheduler`)
+- Protobuf v1 contracts: `proto/cms/v1/*.proto` (9 files); Wave 7 additive amendments are
+  documented in `docs/architecture/wave7-proto-deltas.md`
+- NATS JetStream topology: `deploy/nats/streams.json` (5 streams)
 - PostgreSQL bootstrap roles: `deploy/postgres/roles.sql`
 - Initial `dbmate` migrations: `services/{auth,control,bank,classroom,submission,generator}/migrations/0001_init.sql`

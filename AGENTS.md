@@ -20,7 +20,7 @@ report, or a chat answer carries.
 ## What this repo is
 
 A learning platform for competitive programming: one shared task bank, two student-chosen paths
-(USACO ladder, IOI path), its own `isolate`-based judge. It is **not** the contest system — nothing
+(USACO ladder, IOI path), its own eight-service backend and judge. It is **not** the contest system — nothing
 here reads or writes contest data.
 
 `content/` is the single source of truth. Services render it; none of them may hardcode a module, a
@@ -38,9 +38,7 @@ bun run check:deploy       # compose contract: exposure, isolation, pinning, Cad
 bun run check:deploy:falsify
 bun run check:cpp          # CMake presets build under ASan+UBSan, ctest runs the examples, clang-tidy analyses
 bun run check:cpp:falsify  # proves the gate catches a use-after-free, an overflow, a warning and a tidy-only defect
-bun run check:live         # every [live] case against a scratch PostgreSQL cluster, and an empty selection fails
-bun run check:judge        # a claimed submission becomes one verdict through compile, run and checker
-bun run check:visibility   # the serving query hides a task visible to nobody and serves a granted one
+bun run check:live         # the [live] Catch2 cases and the 12 Wave 7 service suites against a scratch PostgreSQL cluster; a skipped or empty selection fails
 bun run gate               # content + references, in that order — the same gates CI's content and reference jobs run
 bun run gate:all           # the above plus the deployment contract (needs docker) and C++ safety
 ```
@@ -287,7 +285,7 @@ fall back to the pinned release binary for the detected OS and architecture.
 | `cmake/` | compiler options and sanitizer configuration, declared once |
 | `tools/cpp/gate.ts` | the C++ gate: presets, ASan + UBSan, ctest, clang-tidy |
 | `tools/cpp/falsify.ts` | proof the C++ gate catches a use-after-free, an overflow, a warning and a tidy defect |
-| `deploy/schema/` | the only DDL, linked by `main.sql`; `docs/schema.md` holds its invariants |
+| `services/*/migrations/` | per-service schema migrations; `docs/schema.md` holds the database invariants |
 | `docs/plan.md` | the build order: epics, steps, gates |
 | `docs/dependencies.md` | every package, image and tool with its version and licence |
 | `deploy/` | single-server compose, Caddyfile, CrowdSec, backup + restore drill, runbook |

@@ -1,6 +1,6 @@
 # 0082 Control plane envelope encryption, hash-chained audit, and C++26 `cmsctl`
 
-Status: accepted
+Status: accepted · partially superseded by 0090
 
 ## Context
 

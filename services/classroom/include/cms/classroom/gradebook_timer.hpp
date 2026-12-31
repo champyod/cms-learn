@@ -140,10 +140,12 @@ struct GradebookCell {
   double upsolve_score{0.0};
   double final_score{0.0};
   bool is_late{false};
+  double max_score{100.0};
 };
 
 struct GradebookRow {
   std::string principal_id;
+  std::string display_name;
   std::vector<GradebookCell> cells;
 };
 
@@ -175,5 +177,31 @@ struct GradebookCsv {
 /// @return CSV text and a filename derived from the classroom slug.
 [[nodiscard]] auto export_gradebook_csv(db::PgTransaction& tx, const authz::ActorContext& actor,
                                         std::string_view classroom_id) -> Result<GradebookCsv>;
+
+/// @brief Server-UTC eligibility verdict for one learner and assignment.
+struct SubmissionEligibility {
+  bool allowed{false};
+  bool in_olympiad_window{false};
+  LatePolicy late_policy{LatePolicy::allow_full};
+  std::optional<std::int64_t> deadline_at_us{};
+  std::int32_t extra_time_seconds{0};
+  std::optional<std::int64_t> extended_due_at_us{};
+  std::string denial_code{"ok"};
+};
+
+/// @brief Evaluates whether a learner may submit to an assignment at server-UTC now.
+/// @param tx Active transaction.
+/// @param actor Submission service, classroom manager, or the learner themself.
+/// @param classroom_id Classroom UUID text the assignment must belong to.
+/// @param assignment_id Assignment UUID text.
+/// @param principal_id Learner principal UUID text.
+/// @return Eligibility verdict naming `not_open`, `timer_not_started`, `late_disallowed`,
+///         `assignment_mismatch`, `not_member`, or `ok` in `denial_code`.
+[[nodiscard]] auto evaluate_submission_eligibility(db::PgTransaction& tx,
+                                                   const authz::ActorContext& actor,
+                                                   std::string_view classroom_id,
+                                                   std::string_view assignment_id,
+                                                   std::string_view principal_id)
+    -> Result<SubmissionEligibility>;
 
 }  // namespace cms::classroom

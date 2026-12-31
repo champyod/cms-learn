@@ -1,14 +1,34 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <string_view>
 
 #include <cms/error.hpp>
+#include <cms/rpc/config.hpp>
 
 namespace cms::generate {
 
-inline constexpr std::string_view LLM_BUDGET_VARIABLE = "CMSLEARN_GENERATOR_MAX_LLM_CALLS_PER_ORG";
+inline constexpr std::string_view LLM_BUDGET_VARIABLE = "CMS_GENERATOR_MAX_LLM_CALLS_PER_ORG";
+inline constexpr std::string_view EXECUTION_MODE_VARIABLE = "CMS_GENERATOR_EXECUTION_MODE";
+
+/// @brief Where untrusted compilation and execution of model-written programs runs (ADR 0086).
+enum class ExecutionMode : std::uint8_t { delegate, local };
+
+/// @brief Reads CMS_GENERATOR_EXECUTION_MODE: `delegate` (default) or `local` (explicit dev mode).
+[[nodiscard]] auto parse_execution_mode(std::string_view value) -> Result<ExecutionMode>;
+
+/// @brief The configuration spelling of @p mode.
+[[nodiscard]] auto execution_mode_name(ExecutionMode mode) -> std::string_view;
+
+/// The bounded pool of PostgreSQL connections the daemon keeps for its job state. The deployment
+/// role caps the same service at eight connections, so eight is the default and 64 the ceiling.
+inline constexpr std::string_view DB_MAX_CONNECTIONS_VARIABLE = "CMS_GENERATOR_DB_MAX_CONNECTIONS";
+inline constexpr std::size_t DEFAULT_DB_MAX_CONNECTIONS = 8;
+inline constexpr std::size_t MIN_DB_MAX_CONNECTIONS = 1;
+inline constexpr std::size_t MAX_DB_MAX_CONNECTIONS = 64;
 
 /// @brief The deployer's configuration (ADR 0028): the database the record is written to; the certifier's own connection;
 /// the object store every artefact's bytes go to; the content root the vocabulary is read from; the commit the
@@ -21,12 +41,16 @@ inline constexpr std::string_view LLM_BUDGET_VARIABLE = "CMSLEARN_GENERATOR_MAX_
 /// it every job would fail at its first step while the record looked correct. No member has a default, because a
 /// default chosen in our environment is a product that works where we work.
 struct ModelConfig {
+  /// The shared East-West runtime configuration read through cms::rpc::RuntimeConfig.
+  cms::rpc::RuntimeConfig runtime;
   std::string database_url;
   std::string store_endpoint;
   std::string store_region;
   std::string store_bucket;
   std::string store_access_key_id;
   std::string store_secret_access_key;
+  /// The CA bundle the HTTPS object store endpoint verifies against (CMS_S3_CA_FILE).
+  std::string store_ca_file;
   std::string content_root;
   std::string commit_id;
   std::string seal_key;
@@ -43,13 +67,30 @@ struct ModelConfig {
   std::string control_endpoint;
   /// The NATS endpoint the worker and its daemon speak to judge probes on.
   std::string nats_url;
+  /// The Auth service endpoint the client channels mint their East-West assertions from.
+  std::string auth_endpoint;
+  /// The mTLS files the client channels present and verify the service peers with.
+  std::string mtls_cert_file;
+  std::string mtls_key_file;
+  std::string mtls_ca_file;
+  /// The CA bundle the TLS NATS connection verifies against; empty uses mtls_ca_file.
+  std::string nats_ca_file;
+  /// The certificate identity the generator presents on an East-West channel.
+  std::string mtls_identity;
   /// The per-organization monthly LLM call budget; must be positive (zero is never unlimited).
   std::uint64_t llm_budget_per_org{0};
+  /// Untrusted code execution placement; delegate is the production default (ADR 0086).
+  ExecutionMode execution_mode{ExecutionMode::delegate};
 };
 
 /// @brief Reads the required positive per-organization LLM call cap, naming the key on any other value.
 [[nodiscard]] auto read_llm_budget_cap(const std::function<std::string(std::string_view)>& lookup)
     -> Result<std::uint64_t>;
+
+/// @brief Reads the daemon's bounded database pool size; unset or empty keeps the default of eight.
+/// @return A value in [1, 64], or a refusal naming the key and the accepted range.
+[[nodiscard]] auto read_db_max_connections(const std::function<std::string(std::string_view)>& lookup)
+    -> Result<std::size_t>;
 
 /// @brief Reads the worker's configuration from the environment.
 ///

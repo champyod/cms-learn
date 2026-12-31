@@ -1,0 +1,11 @@
+{
+	auto_https off
+	admin 127.0.0.1:2019
+}
+
+https://garage-tls:3900 {
+	tls /var/lib/cms-learn/tls/current/tls.crt /var/lib/cms-learn/tls/current/tls.key {
+		protocols tls1.3
+	}
+	reverse_proxy http://garage:3900
+}

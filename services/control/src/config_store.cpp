@@ -18,6 +18,7 @@
 #include <cms/store/garage_keys.hpp>
 
 #include "json_util.hpp"
+#include "idempotency.hpp"
 
 namespace cms::control {
 namespace {
@@ -152,70 +153,6 @@ void append_proto_bool(std::vector<std::byte>& out, std::uint32_t field_number, 
     }
   }
   return std::unexpected(Error::make(ErrorCode::internal, "unknown setting type"));
-}
-
-[[nodiscard]] auto load_idempotency_ref(cms::db::PgTransaction& tx,
-                                        std::string_view caller_service, std::string_view rpc_name,
-                                        std::string_view idempotency_key)
-    -> Result<std::optional<std::string>> {
-  if (idempotency_key.empty()) {
-    return std::optional<std::string>{std::nullopt};
-  }
-  const std::array<cms::db::PgParam, 3> params{
-      cms::db::PgParam::text(caller_service),
-      cms::db::PgParam::text(rpc_name),
-      cms::db::PgParam::text(idempotency_key),
-  };
-  auto res = tx.exec_params(
-      "SELECT response_ref FROM idempotency_keys"
-      " WHERE caller_service = $1 AND rpc_name = $2 AND idempotency_key = $3"
-      "   AND expires_at > now()",
-      params);
-  if (!res.has_value()) {
-    return std::unexpected(res.error());
-  }
-  if (res->row_count() == 0) {
-    return std::optional<std::string>{std::nullopt};
-  }
-  return std::optional<std::string>{std::string{res->text(0, 0)}};
-}
-
-[[nodiscard]] auto store_idempotency_ref(cms::db::PgTransaction& tx,
-                                         std::string_view caller_service, std::string_view rpc_name,
-                                         std::string_view idempotency_key,
-                                         std::string_view response_ref) -> Result<void> {
-  if (idempotency_key.empty()) {
-    return {};
-  }
-  const std::array<cms::db::PgParam, 3> delete_params{
-      cms::db::PgParam::text(caller_service),
-      cms::db::PgParam::text(rpc_name),
-      cms::db::PgParam::text(idempotency_key),
-  };
-  auto deleted = tx.exec_params(
-      "DELETE FROM idempotency_keys"
-      " WHERE caller_service = $1 AND rpc_name = $2 AND idempotency_key = $3"
-      "   AND expires_at <= now()",
-      delete_params);
-  if (!deleted.has_value()) {
-    return std::unexpected(deleted.error());
-  }
-  const std::array<cms::db::PgParam, 5> params{
-      cms::db::PgParam::text(caller_service),
-      cms::db::PgParam::text(rpc_name),
-      cms::db::PgParam::text(idempotency_key),
-      cms::db::PgParam::text(response_ref),
-      cms::db::PgParam::int64(DEFAULT_IDEMPOTENCY_TTL_HOURS),
-  };
-  auto res = tx.exec_params(
-      "INSERT INTO idempotency_keys ("
-      "  caller_service, rpc_name, idempotency_key, response_ref, expires_at"
-      ") VALUES ($1, $2, $3, $4, now() + make_interval(hours => $5::int))",
-      params);
-  if (!res.has_value()) {
-    return std::unexpected(res.error());
-  }
-  return {};
 }
 
 [[nodiscard]] auto load_active_version_in_tx(cms::db::PgTransaction& tx)
@@ -368,6 +305,28 @@ void append_proto_bool(std::vector<std::byte>& out, std::uint32_t field_number, 
   return keys;
 }
 
+[[nodiscard]] auto enqueue_cache_invalidation_events(cms::db::PgTransaction& tx,
+                                                     std::string_view aggregate_id,
+                                                     std::string_view request_id,
+                                                     std::string_view traceparent)
+    -> Result<void> {
+  constexpr std::array<std::string_view, 2> CACHE_NAMESPACES{"bank", "bank.task"};
+  for (const auto cache_namespace : CACHE_NAMESPACES) {
+    cms::db::OutboxRecord event;
+    event.aggregate_type = "config_version";
+    event.aggregate_id = std::string{aggregate_id};
+    event.subject = std::string{CACHE_INVALIDATE_SUBJECT};
+    event.payload_proto_type = std::string{CACHE_INVALIDATE_PROTO_TYPE};
+    event.payload_bytes = encode_cache_invalidate_event(cache_namespace, {});
+    event.request_id = std::string{request_id};
+    event.traceparent = std::string{traceparent};
+    if (auto enqueued = cms::db::OutboxStore::enqueue(tx, event); !enqueued.has_value()) {
+      return std::unexpected(enqueued.error());
+    }
+  }
+  return {};
+}
+
 }  // namespace
 
 auto default_setting_registry() -> const std::vector<SettingSpec>& {
@@ -501,6 +460,40 @@ auto validate_config_snapshot(std::string_view desired_config_json,
   };
 }
 
+auto expand_snapshot_settings(std::string_view snapshot_json,
+                              const std::vector<SettingSpec>& registry)
+    -> Result<std::vector<SnapshotSettingValue>> {
+  auto parsed = detail::parse_json_strict(snapshot_json);
+  if (!parsed.has_value()) {
+    return std::unexpected(parsed.error());
+  }
+  if (!parsed->is_object()) {
+    return std::unexpected(
+        Error::make(ErrorCode::internal, "stored configuration snapshot is not a JSON object"));
+  }
+  std::vector<SnapshotSettingValue> settings;
+  settings.reserve(parsed->as_object().size());
+  for (const auto& [key, value] : parsed->as_object()) {
+    const auto* spec = find_spec(registry, key);
+    if (spec == nullptr) {
+      return std::unexpected(
+          Error::make(ErrorCode::internal, "stored snapshot has unknown setting key: " + key));
+    }
+    if (auto valid = validate_setting_value(*spec, value); !valid.has_value()) {
+      return std::unexpected(Error::make(
+          ErrorCode::internal, "stored snapshot setting '" + key + "' is invalid: " +
+                                   valid.error().message));
+    }
+    settings.push_back(SnapshotSettingValue{
+        .key = key,
+        .value_json = detail::to_canonical_json(value),
+        .tier = spec->tier,
+        .hot_reloadable = spec->hot_reloadable,
+    });
+  }
+  return settings;
+}
+
 auto compute_config_diff(std::string_view base_json, std::string_view desired_json,
                          const std::vector<SettingSpec>& registry)
     -> Result<std::vector<ConfigDiffEntry>> {
@@ -603,6 +596,16 @@ auto encode_control_snapshot_event(std::int64_t active_version,
     append_proto_string(out, 3, key);
   }
   append_proto_bool(out, 4, rollback);
+  return out;
+}
+
+auto encode_cache_invalidate_event(std::string_view cache_namespace,
+                                   std::span<const std::string> keys) -> std::vector<std::byte> {
+  std::vector<std::byte> out;
+  append_proto_string(out, 1, cache_namespace);
+  for (const auto& key : keys) {
+    append_proto_string(out, 2, key);
+  }
   return out;
 }
 
@@ -757,7 +760,7 @@ auto ConfigStore::plan_config(const cms::authz::ActorContext& actor,
   }
 
   const std::string caller = resolve_caller_service(actor, context);
-  auto replayed = load_idempotency_ref(*tx, caller, "PlanConfig", context.idempotency_key);
+  auto replayed = detail::load_idempotency_response(*tx, caller, "PlanConfig", context.idempotency_key);
   if (!replayed.has_value()) {
     return std::unexpected(replayed.error());
   }
@@ -811,7 +814,7 @@ auto ConfigStore::plan_config(const cms::authz::ActorContext& actor,
   if (!inserted.has_value()) {
     return std::unexpected(inserted.error());
   }
-  if (auto saved = store_idempotency_ref(*tx, caller, "PlanConfig", context.idempotency_key,
+  if (auto saved = detail::store_idempotency_response(*tx, caller, "PlanConfig", context.idempotency_key,
                                          plan_id);
       !saved.has_value()) {
     return std::unexpected(saved.error());
@@ -894,7 +897,7 @@ auto ConfigStore::apply_config(const cms::authz::ActorContext& actor, std::strin
   }
 
   const std::string caller = resolve_caller_service(actor, context);
-  auto replayed = load_idempotency_ref(*tx, caller, "ApplyConfig", context.idempotency_key);
+  auto replayed = detail::load_idempotency_response(*tx, caller, "ApplyConfig", context.idempotency_key);
   if (!replayed.has_value()) {
     return std::unexpected(replayed.error());
   }
@@ -1020,8 +1023,14 @@ auto ConfigStore::apply_config(const cms::authz::ActorContext& actor, std::strin
   if (auto enqueued = cms::db::OutboxStore::enqueue(*tx, event); !enqueued.has_value()) {
     return std::unexpected(enqueued.error());
   }
+  if (auto invalidated = enqueue_cache_invalidation_events(*tx, std::to_string(next_version),
+                                                            context.request_id,
+                                                            context.traceparent);
+      !invalidated.has_value()) {
+    return std::unexpected(invalidated.error());
+  }
 
-  if (auto saved = store_idempotency_ref(*tx, caller, "ApplyConfig", context.idempotency_key,
+  if (auto saved = detail::store_idempotency_response(*tx, caller, "ApplyConfig", context.idempotency_key,
                                          std::to_string(next_version));
       !saved.has_value()) {
     return std::unexpected(saved.error());
@@ -1069,7 +1078,7 @@ auto ConfigStore::rollback_config(const cms::authz::ActorContext& actor,
   }
 
   const std::string caller = resolve_caller_service(actor, context);
-  auto replayed = load_idempotency_ref(*tx, caller, "RollbackConfig", context.idempotency_key);
+  auto replayed = detail::load_idempotency_response(*tx, caller, "RollbackConfig", context.idempotency_key);
   if (!replayed.has_value()) {
     return std::unexpected(replayed.error());
   }
@@ -1174,8 +1183,14 @@ auto ConfigStore::rollback_config(const cms::authz::ActorContext& actor,
   if (auto enqueued = cms::db::OutboxStore::enqueue(*tx, event); !enqueued.has_value()) {
     return std::unexpected(enqueued.error());
   }
+  if (auto invalidated = enqueue_cache_invalidation_events(*tx, std::to_string(next_version),
+                                                            context.request_id,
+                                                            context.traceparent);
+      !invalidated.has_value()) {
+    return std::unexpected(invalidated.error());
+  }
 
-  if (auto saved = store_idempotency_ref(*tx, caller, "RollbackConfig", context.idempotency_key,
+  if (auto saved = detail::store_idempotency_response(*tx, caller, "RollbackConfig", context.idempotency_key,
                                          std::to_string(next_version));
       !saved.has_value()) {
     return std::unexpected(saved.error());

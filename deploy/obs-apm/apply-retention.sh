@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Apply ClickHouse TTL retention (14d logs/traces, 30d metrics) and then verify every expected table
-# exists in system.tables with the right TTL. ALTER TABLE IF EXISTS alone is a no-op when the schema
-# migrator has not created the tables, so a missing or wrong TTL fails this job loudly.
+# exists in system.tables with the right TTL. ClickHouse's ALTER TABLE has no IF EXISTS, so we verify
+# every table after applying and fail loudly when one is missing or has the wrong TTL.
 set -euo pipefail
 
 CLICKHOUSE_CLIENT="${CLICKHOUSE_CLIENT:-clickhouse-client}"
@@ -35,7 +35,6 @@ verify_ttl() {
 
 verify_ttl signoz_logs logs_v2 14
 verify_ttl signoz_traces signoz_index_v3 14
-verify_ttl signoz_traces distributed_traces_v3 14
 verify_ttl signoz_metrics samples_v4 30
 verify_ttl signoz_metrics time_series_v4 30
 

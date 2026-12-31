@@ -4,11 +4,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <cms/authz/policy.hpp>
+#include <cms/control/mutation_context.hpp>
 #include <cms/crypto/paseto.hpp>
 #include <cms/db/pg_pool.hpp>
 #include <cms/error.hpp>
@@ -17,6 +20,8 @@ namespace cms::control {
 
 inline constexpr std::size_t AUDIT_HASH_BYTES = 32;
 inline constexpr std::size_t AUDIT_SIGNATURE_BYTES = 64;
+inline constexpr std::int32_t DEFAULT_AUDIT_PAGE_SIZE = 50;
+inline constexpr std::int32_t MAX_AUDIT_PAGE_SIZE = 200;
 
 /// @brief Canonical input fields covered by one entry in the hash-chained audit ledger.
 struct AuditEntryFields {
@@ -42,6 +47,7 @@ struct AppendAuditInput {
   std::string outcome;
   std::string metadata_json;
   std::string request_id;
+  std::string idempotency_key;
 };
 
 /// @brief Stored audit entry returned after append.
@@ -70,6 +76,42 @@ struct AuditCheckpoint {
   std::string ed25519_signature_base64;
   std::string signing_key_id;
   std::string created_at;
+};
+
+/// @brief Filter and pagination inputs for listing `audit.audit_log` entries.
+struct AuditListFilter {
+  std::optional<std::int64_t> from_unix_micros;
+  std::optional<std::int64_t> to_unix_micros;
+  std::string actor_id;
+  std::string action;
+  std::string source_service;
+  std::string outcome;
+  std::int32_t page_size{0};
+  std::string page_token;
+};
+
+/// @brief One stored audit entry returned by a paginated listing.
+struct AuditListedEntry {
+  std::int64_t seq{0};
+  std::string source_service;
+  std::string actor_kind;
+  std::string actor_id;
+  std::string action;
+  std::string target_kind;
+  std::string target_id;
+  std::string outcome;
+  std::string metadata_json;
+  std::string prev_hash_hex;
+  std::string entry_hash_hex;
+  std::string recorded_at;
+};
+
+/// @brief One page of audit entries plus opaque continuation token and filtered total.
+struct AuditListPage {
+  std::vector<AuditListedEntry> entries;
+  std::string next_page_token;
+  bool has_more{false};
+  std::int64_t total{0};
 };
 
 /// @brief Redacts sensitive keys recursively inside a JSON object and emits canonical JSON.
@@ -139,6 +181,11 @@ class AuditLedger {
   [[nodiscard]] auto verify_chain(std::int64_t from_seq = 0, std::int64_t to_seq = 0) const
       -> Result<AuditVerifyResult>;
 
+  /// @brief Lists audit entries newest-first with exact filters and keyset pagination using `app_pool`.
+  /// @param filter Time range (inclusive, Unix microseconds), exact filters, page size, and page token.
+  /// @return One page of entries, next page token when more exist, and filtered total count.
+  [[nodiscard]] auto list_entries(const AuditListFilter& filter) const -> Result<AuditListPage>;
+
   /// @brief Signs and persists an Ed25519 checkpoint covering entries through `up_to_seq`.
   /// @param actor Privileged actor holding `audit:read`.
   /// @param signing_keypair Ed25519 keypair used to sign the checkpoint tuple.
@@ -148,7 +195,9 @@ class AuditLedger {
   [[nodiscard]] auto create_checkpoint(const cms::authz::ActorContext& actor,
                                        const cms::crypto::Ed25519Keypair& signing_keypair,
                                        std::string_view signing_key_id,
-                                       std::int64_t up_to_seq = 0) -> Result<AuditCheckpoint>;
+                                       std::int64_t up_to_seq = 0,
+                                       const MutationCallContext& context = {})
+      -> Result<AuditCheckpoint>;
 
   /// @brief Counts rows routed to the catch-all `audit.audit_log_default` partition.
   /// @return Row count in `audit.audit_log_default`.

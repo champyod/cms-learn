@@ -68,6 +68,11 @@ require_tools() {
 
 require_drill_env() {
   : "${WALG_S3_PREFIX:?restore drill refused: WALG_S3_PREFIX is required}"
+  case "$WALG_S3_PREFIX" in
+    *garage:3900*|*garage-tls:3900*)
+      fail "WALG_S3_PREFIX must point to the offsite WAL mirror, not the local Garage cluster"
+      ;;
+  esac
   : "${RESTORE_DRILL_TARGET_TIME:?restore drill refused: RESTORE_DRILL_TARGET_TIME is required}"
   : "${GARAGE_RPC_SECRET_FILE:?restore drill refused: GARAGE_RPC_SECRET_FILE is required}"
   : "${GARAGE_ADMIN_TOKEN_FILE:?restore drill refused: GARAGE_ADMIN_TOKEN_FILE is required}"

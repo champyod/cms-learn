@@ -4,7 +4,9 @@
 #include <vector>
 
 #include <cms/gateway/api.hpp>
+#include <cms/gateway/html.hpp>
 #include <cms/gateway/json.hpp>
+#include <cms/gateway/messages.hpp>
 
 #include "routes_internal.hpp"
 
@@ -45,6 +47,7 @@ Task<Response> route_api(RouterState& state, const Request& request) {
   }
   const SessionActor& actor = *auth.actor;
   const std::string locale = locale_of(request, &actor, state.config);
+  const std::string locale_tag = locale_tag_of(request, &actor, state.config);
   state.content_language = locale;
   const std::string_view rest = std::string_view(request.path).substr(7);
   const std::vector<std::string> segments = path_segments(rest);
@@ -53,23 +56,84 @@ Task<Response> route_api(RouterState& state, const Request& request) {
   }
 
   if (segments[0] == "tasks") {
+    if (segments.size() == 4 && segments[2] == "statement" && segments[3] == "preview") {
+      if (!is_method(request, "POST")) {
+        co_return method_not_allowed_api("POST");
+      }
+      if (request.body.size() > state.config.max_form_bytes) {
+        co_return api_error_response(413, "payload_too_large",
+                                     "The request exceeds the size limit.");
+      }
+      if (auto csrf = check_csrf(request, actor, state.config, auth.via_bearer);
+          !csrf.has_value()) {
+        co_return api_error_response(403, "permission_denied",
+                                     public_error_message(csrf.error()));
+      }
+      std::string markdown_source;
+      std::string explicit_locale_tag;
+      const std::string_view body = request.body;
+      const bool looks_json = !body.empty() && body.front() == '{';
+      if (looks_json) {
+        std::vector<std::pair<std::string, std::string>> fields;
+        if (!parse_flat_json_strings(body, fields)) {
+          co_return api_error_response(400, "invalid_json",
+                                       "The request body is not a JSON object.");
+        }
+        for (const auto& [key, value] : fields) {
+          if (key == "markdown_source") {
+            markdown_source = value;
+          } else if (key == "locale_tag") {
+            explicit_locale_tag = value;
+          }
+        }
+      } else {
+        markdown_source = form_value(request, "markdown_source");
+        explicit_locale_tag = form_value(request, "locale_tag");
+      }
+      if (markdown_source.empty()) {
+        co_return api_error_response(400, "invalid_argument", "The statement source is empty.");
+      }
+      const std::string preview_tag =
+          locale_tag_of(request, &actor, state.config, explicit_locale_tag);
+      state.content_language = ui::catalog_locale(preview_tag).empty()
+                                   ? locale
+                                   : std::string(ui::catalog_locale(preview_tag));
+      auto preview =
+          co_await state.services.bank->preview_statement(actor, markdown_source, preview_tag);
+      if (!preview.has_value()) {
+        co_return backend_api_error(preview.error());
+      }
+      const auto trusted = html::TrustedHtml::from_sanitized(
+          html::SanitizedSource::statement_html, preview->html);
+      if (!trusted.has_value()) {
+        co_return api_error_response(502, "invalid_statement",
+                                     "The statement preview could not be rendered.");
+      }
+      const html::Html fragment = html::element(
+          "div",
+          {html::attr("class", "statement mt-6"),
+           html::attr("lang", std::string(ui::catalog_locale(preview_tag)))},
+          {html::Html(*trusted)});
+      co_return html_response(200, fragment);
+    }
     if (!is_method(request, "GET")) {
       co_return method_not_allowed_api("GET");
     }
     if (segments.size() == 1) {
       TaskQuery query;
       query.locale = locale;
+      query.locale_tag = locale_tag;
       query.search = query_value(request, "q");
       query.track = query_value(request, "track");
       query.cursor = query_value(request, "cursor");
-      auto page = co_await state.services.bank->list_tasks(query);
+      auto page = co_await state.services.bank->list_tasks(actor, query);
       if (!page.has_value()) {
         co_return backend_api_error(page.error());
       }
       co_return json_response(200, api::task_page_json(*page));
     }
     if (segments.size() == 2) {
-      auto task = co_await state.services.bank->get_task(segments[1], locale);
+      auto task = co_await state.services.bank->get_task(actor, segments[1], locale_tag);
       if (!task.has_value()) {
         co_return backend_api_error(task.error());
       }
@@ -160,7 +224,8 @@ Task<Response> route_api(RouterState& state, const Request& request) {
       if (!status.has_value()) {
         co_return backend_api_error(status.error());
       }
-      co_return sse_response(status->stream_topic, api_session_key(actor));
+      co_return sse_response(status->stream_topic, api_session_key(actor), actor, segments[1],
+                             parse_stream_cursor(request, status->run_id), &*status);
     }
     co_return api_error_response(404, "not_found", "No such API route.");
   }

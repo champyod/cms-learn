@@ -9,7 +9,7 @@ three sentences are not settings, and the second section says where they live in
 
 | Not a setting | Where it lives | Why not |
 |---|---|---|
-| table and column definitions | `deploy/schema/`, rendered into `deploy/plan/` | a change needs a migration, and a migration needs review |
+| table and column definitions | `db/schema/`, rendered into `deploy/plan/` | a change needs a migration, and a migration needs review |
 | image tags and digests, container CPU and memory | `deploy/docker-compose.yml`, pinned by digest | the value describes a release, and two servers on one release must agree |
 | the plan integrity digest | `deploy/plan/CHECKSUMS`, checked by `tools/apply-plan.sh` | a value that can switch the check off is not a control |
 | the database connection and its credentials | a root-owned file read at startup | a compromised admin session must not be able to point the application at another database |
@@ -22,7 +22,7 @@ image it runs, or whether the migration is the reviewed one is not.
 
 ## The three tiers
 
-`setting_tier` is already a closed vocabulary in `deploy/schema/settings.sql`.
+`setting_tier` is already a closed vocabulary in `db/schema/settings.sql`.
 
 | Tier | Readable by | Appears in | Example |
 |---|---|---|---|

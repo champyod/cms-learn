@@ -82,6 +82,7 @@ auto enqueue_job(cms::db::connection& database, const GenerationJobRequest& requ
       return std::unexpected(Error::make(ErrorCode::unavailable,
                                          "the generation job was written but its id could not be read back"));
     }
+    database.execute_text("SELECT pg_notify('generator_wake', 'enqueue')", {});
     return rows.front().id;
   } catch (const std::exception& failure) {
     return std::unexpected(Error::make(ErrorCode::unavailable, failure.what()));

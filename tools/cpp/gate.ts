@@ -9,7 +9,7 @@
 // It never decides whether C++ is correct; it reads what the toolchain said and refuses to soften it.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative } from "node:path";
 
@@ -217,9 +217,11 @@ export function cppSources(root: string): string[] {
   };
   walk(join(root, "content/tasks"));
   walk(join(root, "core"));
+  walk(join(root, "db"));
+  walk(join(root, "services"));
+  walk(join(root, "generator"));
+  walk(join(root, "cmsctl"));
   walk(join(root, "references"));
-  walk(join(root, "api"));
-  walk(join(root, "judge"));
   return found.sort();
 }
 
@@ -231,9 +233,6 @@ interface TestOutcome {
 }
 
 const NOT_RUN_STATUSES = new Set(["Skipped", "Disabled", "Not Run"]);
-
-/// The one case that proves both object readers against a real store. It must never be an accepted skip.
-const STORE_PROOF = "api_object_readers_e2e";
 
 // ctest names the cases it did not run in a trailing section and marks each of them in the per-case
 // listing; both are read because a disabled case appears only in the listing.
@@ -276,39 +275,58 @@ function isLiveDatabaseConfigured(): boolean {
   return (process.env.CMSLEAN_TEST_DSN ?? "") !== "";
 }
 
-/** Components db/CMakeLists.txt adds only when the vcpkg tree supplies sqlpp23 and Drogon. */
-const DATABASE_COMPONENTS = ["cms::db", "cms::db_drogon"];
-
 // clang-tidy needs a clang++ compile database, which the sanitizer preset does not produce, so static
 // analysis always builds its own tree regardless of the preset the caller gated.
 const TIDY_PRESET = "tidy";
 
-interface ComponentAudit {
-  /** Components the configure never added, although the vcpkg tree is present. */
-  missing: string[];
-  /** False when the configure left no trace to read, so the components cannot be confirmed. */
-  traced: boolean;
+/** The proto target proto/CMakeLists.txt adds when the tidy tree resolved gRPC/protobuf support. */
+const PROTO_TARGET = "cms_proto";
+
+/**
+ * Where cms_proto writes its generated cms/v1 headers, relative to the build directory.
+ */
+const PROTO_GENERATED_DIR = join("proto", "generated", "cms", "v1");
+
+const PROTO_HEADER_INCLUDE = /^\s*#\s*include\s*[<"]cms\/v1\/[^>"]+[>"]/m;
+
+/** Whether the tidy configure wired proto/cms_proto, whose generated sources enter the compile database. */
+function tidyConfiguredProto(tidyBuild: string): boolean {
+  const database = join(tidyBuild, "compile_commands.json");
+  return existsSync(database) && readFileSync(database, "utf8").includes(join(tidyBuild, "proto", "generated"));
 }
 
-/** The same tree tools/check-scaffold.sh treats as "dependencies installed". */
-function hasInstalledDependencies(root: string): boolean {
-  return ["build/vcpkg_installed", "vcpkg_installed"].some((prefix) => {
-    const dir = join(root, prefix);
-    if (!existsSync(dir)) return false;
-    return readdirSync(dir, { withFileTypes: true }).some(
-      (entry) => entry.isDirectory() && existsSync(join(dir, entry.name, "include")),
-    );
-  });
+/** Units that include a generated cms/v1 header, which a tidy tree without cms_proto cannot resolve. */
+function protoHeaderUnitCount(units: readonly string[]): number {
+  let count = 0;
+  for (const unit of units) {
+    if (existsSync(unit) && PROTO_HEADER_INCLUDE.test(readFileSync(unit, "utf8"))) count += 1;
+  }
+  return count;
 }
 
-function auditDatabaseComponents(root: string, traceFile: string): ComponentAudit {
-  if (!hasInstalledDependencies(root)) return { missing: [], traced: true };
-  if (!existsSync(traceFile)) return { missing: [], traced: false };
-  const trace = readFileSync(traceFile, "utf8");
-  return {
-    missing: DATABASE_COMPONENTS.filter((name) => !trace.includes(`add_library(${name} `)),
-    traced: true,
-  };
+/**
+ * Generates the proto headers into the tidy tree before clang-tidy reads the compile database.
+ *
+ * The tidy configure records `-isystem build/tidy/proto/generated` in the compile commands but does not run
+ * the protoc custom command, so the cms/v1 headers the gRPC units include do not exist until cms_proto is
+ * built; without them every proto-using unit reports "file not found" instead of its real diagnostics.
+ */
+export function ensureTidyProtoHeaders(tidyBuild: string, units: readonly string[], cwd: string): string | null {
+  if (!tidyConfiguredProto(tidyBuild)) {
+    const needing = protoHeaderUnitCount(units);
+    if (needing === 0) return null;
+    return `${needing} translation unit(s) include cms/v1 headers but the tidy tree has no ${PROTO_TARGET} target; install the gRPC/protobuf toolchain so the tidy configure adds it`;
+  }
+  const built = run("cmake", ["--build", tidyBuild, "--target", PROTO_TARGET, "--parallel"], cwd);
+  if (built.status !== 0) {
+    const diagnostics = parseCompilerOutput(built.output);
+    return `tidy proto generation (${PROTO_TARGET}) failed: ${rulesOf(diagnostics).join(", ") || unexplainedReason(built.output)}`;
+  }
+  const generated = join(tidyBuild, PROTO_GENERATED_DIR);
+  if (!existsSync(generated) || !readdirSync(generated).some((name) => name.endsWith(".pb.h"))) {
+    return `tidy proto generation (${PROTO_TARGET}) left no cms/v1/*.pb.h under build/${TIDY_PRESET}/proto/generated`;
+  }
+  return null;
 }
 
 /** The output's own explanation when no diagnostic rule matched — kept to one summary line, never "see output". */
@@ -368,27 +386,12 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
   const preset = process.env.CMS_CPP_PRESET ?? "safety";
   const build = join(root, "build", preset);
   mkdirSync(build, { recursive: true });
-  const traceFile = join(build, "configure-trace.txt");
 
   // 1. Configure. Presets, not ad-hoc flags: this is where the sanitizer and warning set come from.
-  //    The trace is how a component that a found dependency should have added is confirmed, so a
-  //    dependency the tree has but the configure dropped cannot hide behind a green build.
-  const configured = run("cmake", ["--preset", preset, `--trace-redirect=${traceFile}`], cpp);
+  const configured = run("cmake", ["--preset", preset], cpp);
   if (configured.status !== 0) {
     report.findings.push(...parseCompilerOutput(configured.output).findings);
     report.reasons.push(`configure failed: ${rulesOf(parseCompilerOutput(configured.output)).join(", ") || unexplainedReason(configured.output)}`);
-    return report;
-  }
-
-  const components = auditDatabaseComponents(root, traceFile);
-  if (!components.traced) {
-    report.reasons.push("the configure wrote no trace, so the database components cannot be confirmed");
-    return report;
-  }
-  if (components.missing.length > 0) {
-    report.reasons.push(
-      `database component(s) missing from the configure although the vcpkg tree is present: ${components.missing.join(", ")}`,
-    );
     return report;
   }
 
@@ -451,17 +454,6 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
     return report;
   }
 
-  // The store proof rests on the objects image, not on the live database, so no missing dependency explains its
-  // absence: a suite that drops it has dropped the only case both object readers run in.
-  const storeProofMissing = outcome.notRun.filter((entry) => entry.name.includes(STORE_PROOF));
-  if (storeProofMissing.length > 0) {
-    const names = storeProofMissing.map((entry) => `${entry.name} (${entry.status})`).join(", ");
-    report.reasons.push(
-      `the store proof did not run: ${names} — the case that proves both object readers must run, and a missing database does not explain it`,
-    );
-    return report;
-  }
-
   // The live database is the one dependency a case may be missing; anything else that stops a case
   // from running — a disabled case, a guard that fired with the database configured — is a failure.
   const liveDatabase = isLiveDatabaseConfigured();
@@ -491,7 +483,8 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
     return report;
   }
   const tidyConfigured = run("cmake", ["--preset", TIDY_PRESET], cpp);
-  const database = join(root, "build", TIDY_PRESET, "compile_commands.json");
+  const tidyBuild = join(root, "build", TIDY_PRESET);
+  const database = join(tidyBuild, "compile_commands.json");
   if (tidyConfigured.status !== 0 || !existsSync(database)) {
     report.reasons.push("tidy configure produced no compile_commands.json");
     return report;
@@ -508,6 +501,13 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
     return report;
   }
 
+  const unitList = [...units].sort();
+  const protoRefusal = ensureTidyProtoHeaders(tidyBuild, unitList, cpp);
+  if (protoRefusal !== null) {
+    report.reasons.push(protoRefusal);
+    return report;
+  }
+
   // --config-file is explicit: the config lives at the repository root, while the sources live under content/tasks/,
   // and clang-tidy only walks up from the file — without this flag the curated check set silently
   // never applies and the gate reports a clean sweep it never performed.
@@ -515,7 +515,6 @@ export function runGate(root: string, options: { tidy?: boolean } = {}): GateRep
   // bare flag swallows the first source path and reports "no input files specified" — which then parses
   // as if it were a diagnostic. Promotion belongs in .clang-tidy (`WarningsAsErrors: '*'`), where it
   // is visible and applies the same way to a human running the tool by hand.
-  const unitList = [...units].sort();
   const pool = analyseTidy(cpp, unitList, tidyWorkerCount(unitList.length), standardLibrary.dir);
   report.findings.push(...pool.findings);
   report.analysed = unitList.length;

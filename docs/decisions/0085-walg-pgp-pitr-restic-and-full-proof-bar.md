@@ -1,6 +1,6 @@
 # 0085 `WAL-G` PGP PITR, `restic` Garage backups, and full proof bar
 
-Status: accepted
+Status: accepted · partially superseded by 0090
 
 ## Context
 

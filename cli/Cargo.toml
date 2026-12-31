@@ -1,0 +1,13 @@
+[package]
+name = "cms-learn-cli"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "cms_learn_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "cms-learn-cli"
+path = "src/main.rs"

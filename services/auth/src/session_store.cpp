@@ -1,5 +1,7 @@
 #include <cms/auth/session_store.hpp>
 
+#include <cms/auth/actor_kind.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -353,9 +355,9 @@ auto create_session(db::PgTransaction& tx, std::string_view principal_id,
   if (p_res->text(0, 1) != "active") {
     return std::unexpected(Error::make(ErrorCode::permission_denied, "principal is not active"));
   }
-  auto actor_kind = authz::parse_actor_kind(p_res->text(0, 0));
-  if (!actor_kind) {
-    return std::unexpected(actor_kind.error());
+  const auto actor_kind = actor_kind_for_principal(p_res->text(0, 0));
+  if (actor_kind == authz::ActorKind::unspecified) {
+    return std::unexpected(Error::make(ErrorCode::internal, "unknown principals.kind value"));
   }
   const auto cap_names = parse_pg_text_array(p_res->text(0, 2));
   auto caps = authz::parse_capability_mask(cap_names);
@@ -406,7 +408,7 @@ auto create_session(db::PgTransaction& tx, std::string_view principal_id,
   ctx.session_id = *session_id;
   ctx.family_id = *family_id;
   ctx.principal_id = std::string(principal_id);
-  ctx.actor_kind = *actor_kind;
+  ctx.actor_kind = actor_kind;
   ctx.effective_caps = *caps;
   ctx.expires_at_epoch = *expires_epoch;
   ctx.rotation_recommended = false;
@@ -520,9 +522,9 @@ auto verify_session(db::PgTransaction& tx, std::string_view opaque_session_token
     return outcome;
   }
 
-  auto actor_kind = authz::parse_actor_kind(res->text(0, 12));
-  if (!actor_kind) {
-    return std::unexpected(actor_kind.error());
+  const auto actor_kind = actor_kind_for_principal(res->text(0, 12));
+  if (actor_kind == authz::ActorKind::unspecified) {
+    return std::unexpected(Error::make(ErrorCode::internal, "unknown principals.kind value"));
   }
   const auto cap_names = parse_pg_text_array(res->text(0, 14));
   auto caps = authz::parse_capability_mask(cap_names);
@@ -535,7 +537,7 @@ auto verify_session(db::PgTransaction& tx, std::string_view opaque_session_token
   outcome.session.session_id = session_id;
   outcome.session.family_id = family_id;
   outcome.session.principal_id = principal_id;
-  outcome.session.actor_kind = *actor_kind;
+  outcome.session.actor_kind = actor_kind;
   outcome.session.effective_caps = *caps;
   outcome.session.expires_at_epoch = *expires_epoch;
   if (!res->is_null(0, 6)) {
@@ -605,9 +607,9 @@ auto rotate_session(db::PgTransaction& tx, std::string_view opaque_session_token
         Error::make(ErrorCode::permission_denied, "session is no longer active"));
   }
 
-  auto actor_kind = authz::parse_actor_kind(res->text(0, 10));
-  if (!actor_kind) {
-    return std::unexpected(actor_kind.error());
+  const auto actor_kind = actor_kind_for_principal(res->text(0, 10));
+  if (actor_kind == authz::ActorKind::unspecified) {
+    return std::unexpected(Error::make(ErrorCode::internal, "unknown principals.kind value"));
   }
   const auto cap_names = parse_pg_text_array(res->text(0, 12));
   auto caps = authz::parse_capability_mask(cap_names);
@@ -620,7 +622,7 @@ auto rotate_session(db::PgTransaction& tx, std::string_view opaque_session_token
     out.session.session_id = old_id;
     out.session.family_id = family_id;
     out.session.principal_id = principal_id;
-    out.session.actor_kind = *actor_kind;
+    out.session.actor_kind = actor_kind;
     out.session.effective_caps = *caps;
     out.session.expires_at_epoch = *expires_epoch;
     if (in_grace) {
@@ -714,7 +716,7 @@ auto rotate_session(db::PgTransaction& tx, std::string_view opaque_session_token
   out.session.session_id = *new_id;
   out.session.family_id = family_id;
   out.session.principal_id = principal_id;
-  out.session.actor_kind = *actor_kind;
+  out.session.actor_kind = actor_kind;
   out.session.effective_caps = *caps;
   out.session.expires_at_epoch = *new_expires;
   out.session.step_up_expires_at_epoch = inherited_step_up;
@@ -786,6 +788,99 @@ auto elevate_step_up(db::PgTransaction& tx, std::string_view session_id, std::in
         Error::make(ErrorCode::permission_denied, "active unrotated session not found for step-up"));
   }
   return parse_int64_field(res->text(0, 0));
+}
+
+auto elevate_step_up_rotated(db::PgTransaction& tx, std::string_view session_id,
+                             std::int64_t ttl_seconds, std::string_view user_agent,
+                             std::optional<std::string_view> client_ip)
+    -> Result<ElevateStepUpResult> {
+  if (!is_valid_uuid_text(session_id)) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument, "invalid session_id UUID"));
+  }
+  if (ttl_seconds < MIN_STEP_UP_TTL_SECONDS || ttl_seconds > MAX_STEP_UP_TTL_SECONDS) {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "step-up ttl_seconds must be in [600, 900]"));
+  }
+  constexpr std::string_view lock_sql =
+      "SELECT s.principal_id::text, s.family_id::text,"
+      "       EXTRACT(EPOCH FROM s.expires_at)::bigint::text,"
+      "       (s.revoked_at IS NOT NULL OR s.rotated_at IS NOT NULL)::text,"
+      "       (s.expires_at <= now())::text,"
+      "       p.kind, p.status, p.capabilities::text"
+      " FROM browser_sessions s"
+      " JOIN principals p ON p.id = s.principal_id"
+      " WHERE s.id = $1::uuid"
+      " FOR UPDATE OF s";
+  const std::array<db::PgParam, 1> lock_params{db::PgParam::text(session_id)};
+  auto locked = tx.exec_params(lock_sql, lock_params);
+  if (!locked) {
+    return std::unexpected(locked.error());
+  }
+  if (locked->row_count() != 1) {
+    return std::unexpected(
+        Error::make(ErrorCode::permission_denied, "active unrotated session not found for step-up"));
+  }
+  const bool unavailable = (locked->text(0, 3) == "t" || locked->text(0, 3) == "true") ||
+                           (locked->text(0, 4) == "t" || locked->text(0, 4) == "true") ||
+                           locked->text(0, 6) != "active";
+  if (unavailable) {
+    return std::unexpected(
+        Error::make(ErrorCode::permission_denied, "session is no longer active"));
+  }
+  const auto actor_kind = actor_kind_for_principal(locked->text(0, 5));
+  const auto cap_names = parse_pg_text_array(locked->text(0, 7));
+  auto caps = authz::parse_capability_mask(cap_names);
+  auto expires_epoch = parse_int64_field(locked->text(0, 2));
+  if (actor_kind == authz::ActorKind::unspecified || !caps || !expires_epoch) {
+    return std::unexpected(Error::make(ErrorCode::internal, "corrupt session or principal row"));
+  }
+  auto new_token = random_b64url_token(SESSION_TOKEN_BYTES);
+  auto new_csrf = random_b64url_token(SESSION_TOKEN_BYTES);
+  if (!new_token || !new_csrf) {
+    return std::unexpected(Error::make(ErrorCode::unavailable, "session token generation failed"));
+  }
+  const auto token_hash = sha256_string(*new_token);
+  const auto csrf_hash = sha256_string(*new_csrf);
+  constexpr std::string_view update_sql =
+      "UPDATE browser_sessions"
+      " SET token_hash = $2::bytea, csrf_token_hash = $3::bytea,"
+      "     user_agent = $4, client_ip = $5::inet,"
+      "     step_up_expires_at = now() + make_interval(secs => $6::double precision)"
+      " WHERE id = $1::uuid AND revoked_at IS NULL AND rotated_at IS NULL AND expires_at > now()"
+      " RETURNING EXTRACT(EPOCH FROM step_up_expires_at)::bigint::text";
+  const db::PgParam ip_param =
+      (client_ip && !client_ip->empty()) ? db::PgParam::text(*client_ip) : db::PgParam::null();
+  const std::array<db::PgParam, 6> params{
+      db::PgParam::text(session_id),
+      db::PgParam::binary(as_bytes(std::span<const std::uint8_t>(token_hash))),
+      db::PgParam::binary(as_bytes(std::span<const std::uint8_t>(csrf_hash))),
+      db::PgParam::text(user_agent),
+      ip_param,
+      db::PgParam::int64(ttl_seconds),
+  };
+  auto res = tx.exec_params(update_sql, params);
+  if (!res) {
+    return std::unexpected(res.error());
+  }
+  if (res->row_count() != 1) {
+    return std::unexpected(
+        Error::make(ErrorCode::permission_denied, "session is no longer active"));
+  }
+  auto step_up_epoch = parse_int64_field(res->text(0, 0));
+  if (!step_up_epoch) {
+    return std::unexpected(step_up_epoch.error());
+  }
+  ElevateStepUpResult out;
+  out.rotated_session_token = std::move(*new_token);
+  out.rotated_csrf_token = std::move(*new_csrf);
+  out.session.session_id = std::string(session_id);
+  out.session.family_id = std::string(locked->text(0, 1));
+  out.session.principal_id = std::string(locked->text(0, 0));
+  out.session.actor_kind = actor_kind;
+  out.session.effective_caps = *caps;
+  out.session.expires_at_epoch = *expires_epoch;
+  out.session.step_up_expires_at_epoch = *step_up_epoch;
+  return out;
 }
 
 }  // namespace cms::auth

@@ -6,6 +6,7 @@
 #include <cms/generate/claim.hpp>
 #include <cms/generate/config.hpp>
 #include <cms/generate/control_client.hpp>
+#include <cms/generate/executor.hpp>
 #include <cms/generate/pipeline.hpp>
 #include <cms/generate/proof.hpp>
 #include <cms/generate/specification.hpp>
@@ -14,6 +15,7 @@
 #include <array>
 #include <charconv>
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <memory>
@@ -70,10 +72,11 @@ auto database_answers(const std::shared_ptr<::drogon::orm::DbClient>& client) ->
   return handle.ping_server();
 }
 
-auto run(const cms::generate::ModelConfig& config, std::optional<std::int64_t> job_id) -> int {
+auto run(const cms::generate::ModelConfig& config, std::optional<std::int64_t> job_id,
+         std::string_view worker_override = {}) -> int {
   const auto client = client_from(config.database_url);
   if (!database_answers(client)) {
-    return fail("the database named by CMSLEARN_DATABASE_URL did not answer");
+    return fail("the database named by DATABASE_URL did not answer");
   }
   auto control_client = cms::generate::make_control_client(config);
   if (!control_client) {
@@ -90,9 +93,18 @@ auto run(const cms::generate::ModelConfig& config, std::optional<std::int64_t> j
                                                     .bucket = config.store_bucket,
                                                     .access_key_id = config.store_access_key_id,
                                                     .secret_access_key = config.store_secret_access_key};
+  if (!config.store_ca_file.empty()) {
+    // The AWS SDK reads its CA bundle from AWS_CA_BUNDLE; StoreConfig has no CA field.
+    ::setenv("AWS_CA_BUNDLE", config.store_ca_file.c_str(), 1);
+  }
   const auto store = cms::store::make_store(store_config);
   if (!store) {
     return fail(store.error().message);
+  }
+  if (config.execution_mode == cms::generate::ExecutionMode::delegate) {
+    cms::generate::install_program_backend(cms::generate::make_judge_program_backend(config, **store));
+  } else {
+    cms::generate::install_program_backend(nullptr);
   }
 
   const auto config_ptr = std::make_shared<const cms::db::connection_config>(
@@ -126,7 +138,7 @@ auto run(const cms::generate::ModelConfig& config, std::optional<std::int64_t> j
     auto inner = cms::generate::RecordBackedClient::with_model(
         control, std::string{cms::generate::PROMPT_VERSION}, MODEL_CALL_SEED, config.proof_model);
     if (!inner) {
-      return fail("CMSLEARN_PROOF_MODEL \"" + config.proof_model + "\" cannot be used: " +
+      return fail("CMS_GENERATOR_PROOF_MODEL \"" + config.proof_model + "\" cannot be used: " +
                   inner.error().message);
     }
     proof_model = std::make_unique<cms::generate::BudgetedModelClient>(std::move(*inner), budget);
@@ -164,9 +176,14 @@ auto run(const cms::generate::ModelConfig& config, std::optional<std::int64_t> j
   // language is decided in this binary.
   const auto facts = cms::generate::RunnerFacts{.content_root = std::filesystem::path{config.content_root}};
 
-  const auto report = job_id.has_value()
-                          ? cms::generate::run_job(budgeted_model, connection, worker_name(), *job_id, ports, facts)
-                          : cms::generate::run_pipeline(budgeted_model, connection, worker_name(), ports, facts);
+  const auto worker = worker_override.empty() ? worker_name() : std::string{worker_override};
+  const auto report =
+      job_id.has_value()
+          ? (worker_override.empty()
+                 ? cms::generate::run_job(budgeted_model, connection, worker, *job_id, ports, facts)
+                 : cms::generate::run_resumed_job(budgeted_model, connection, worker, *job_id, ports,
+                                                  facts))
+          : cms::generate::run_pipeline(budgeted_model, connection, worker, ports, facts);
   if (!report) {
     return fail(report.error().message);
   }
@@ -188,7 +205,7 @@ auto run(const cms::generate::ModelConfig& config, std::optional<std::int64_t> j
 auto certify_content(const cms::generate::ModelConfig& config, std::string_view task_id) -> int {
   const auto client = client_from(config.database_url);
   if (!database_answers(client)) {
-    return fail("the database named by CMSLEARN_DATABASE_URL did not answer");
+    return fail("the database named by DATABASE_URL did not answer");
   }
   const auto bank = cms::generate::make_bank_client(config);
   if (!bank) {
@@ -231,6 +248,14 @@ auto worker(int argc, char** argv) -> int {
     }
     return std::nullopt;
   }();
+  const auto worker_index = [&]() -> std::optional<std::size_t> {
+    for (auto index = std::size_t{1}; index < arguments.size(); ++index) {
+      if (arguments[index] == "--worker") {
+        return index;
+      }
+    }
+    return std::nullopt;
+  }();
   const auto config = cms::generate::read_model_config(cms::generate::environment_lookup());
   if (!config) {
     std::fprintf(stderr, "cms-generate: %s\n", config.error().message.c_str());
@@ -253,6 +278,13 @@ auto worker(int argc, char** argv) -> int {
     return certify_content(*config, arguments[*certify_index + 1]);
   }
   auto job_id = std::optional<std::int64_t>{};
+  auto worker_override = std::string{};
+  if (worker_index.has_value()) {
+    if (*worker_index + 1 >= arguments.size() || arguments[*worker_index + 1].empty()) {
+      return fail("--worker needs a non-empty worker name");
+    }
+    worker_override = arguments[*worker_index + 1];
+  }
   if (job_index.has_value()) {
     if (*job_index + 1 >= arguments.size()) {
       return fail("--job needs a job id: cms-generate --job <id>");
@@ -265,7 +297,7 @@ auto worker(int argc, char** argv) -> int {
     }
     job_id = id;
   }
-  return run(*config, job_id);
+  return run(*config, job_id, worker_override);
 }
 
 }  // namespace

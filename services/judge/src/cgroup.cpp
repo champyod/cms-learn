@@ -289,6 +289,18 @@ auto CgroupV2::path() const noexcept -> const std::filesystem::path& {
   return directory_;
 }
 
+auto CgroupV2::attach_process(std::int32_t pid) const -> Result<void> {
+  if (!owned_ || directory_.empty()) {
+    return std::unexpected(
+        Error::make(ErrorCode::unavailable, "cannot attach process to inactive cgroup"));
+  }
+  if (pid <= 0) {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "cgroup process id must be positive"));
+  }
+  return write_text_file(directory_ / "cgroup.procs", std::to_string(pid) + "\n");
+}
+
 auto CgroupV2::read_accounting() const -> Result<CgroupAccounting> {
   auto cpu_text = read_text_file(directory_ / "cpu.stat");
   auto peak_text = read_text_file(directory_ / "memory.peak");

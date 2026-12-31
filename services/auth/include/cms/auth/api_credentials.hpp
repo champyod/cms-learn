@@ -49,6 +49,15 @@ struct UnsealedSigningKey {
   crypto::Ed25519Keypair keypair;
 };
 
+/// @brief Outcome of storing a new signing key under an existing-or-new kid.
+struct SigningKeyInsert {
+  /// @brief True when this call wrote the row, false when a row for the kid already existed.
+  bool inserted{false};
+  std::string kid;
+  /// @brief Public JWK JSON now stored for the kid (newly written or pre-existing).
+  std::string public_jwk_json;
+};
+
 /// @brief Public JWKS document backing OAuth 2.1 token verification.
 struct JwksDocument {
   std::string jwks_json;
@@ -137,9 +146,30 @@ struct OAuthExchangeResult {
 /// @param kid Unique key identifier without '|' or null bytes.
 /// @param key_version Positive key version (>= 1).
 /// @return Newly stored key identifier and public JWK JSON string.
+/// @note A kid that already exists is a conflict, never an overwrite; use
+///       create_signing_key_if_absent for a restart-safe bootstrap.
 [[nodiscard]] auto create_signing_key(db::PgTransaction& tx, const crypto::EnvelopeSealer& sealer,
                                       std::string_view kid, std::uint64_t key_version = 1)
     -> Result<std::pair<std::string, std::string>>;
+
+/// @brief Stores a freshly generated Ed25519 signing key unless @p kid already holds a key.
+///
+/// The insert uses `ON CONFLICT (kid) DO NOTHING`, so a concurrent or repeated bootstrap cannot
+/// fail on the primary key. When the kid is already present the stored row is left untouched and
+/// reported as `inserted = false`; a kid that disappears between the insert and the follow-up read
+/// is an internal error rather than a silent success. Key-material consistency is checked when the
+/// row is unsealed, so a row whose public JWK does not match its sealed private key still fails
+/// loudly on every load.
+/// @param tx Active cms_auth database transaction.
+/// @param sealer Envelope sealer holding the active master key ring.
+/// @param kid Unique key identifier without '|' or null bytes.
+/// @param key_version Positive key version (>= 1).
+/// @return Whether this call inserted the row, plus the stored kid and public JWK JSON.
+[[nodiscard]] auto create_signing_key_if_absent(db::PgTransaction& tx,
+                                                const crypto::EnvelopeSealer& sealer,
+                                                std::string_view kid,
+                                                std::uint64_t key_version = 1)
+    -> Result<SigningKeyInsert>;
 
 /// @brief Loads and unseals the active Ed25519 signing key from signing_keys.
 /// @param tx Active cms_auth database transaction.

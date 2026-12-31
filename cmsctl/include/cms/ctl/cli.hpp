@@ -13,6 +13,11 @@ namespace cms::ctl {
 /// @brief Parsed command-line invocation ready to dispatch over the admin UDS socket.
 struct ParsedCommand {
   std::string socket_path{DEFAULT_ADMIN_SOCKET_PATH};
+  std::string admin_endpoint;
+  std::string cert_file;
+  std::string key_file;
+  std::string ca_file;
+  std::string server_san;
   bool json_output{false};
   bool show_help{false};
   bool show_version{false};

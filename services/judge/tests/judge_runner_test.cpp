@@ -9,6 +9,7 @@
 #include <cms/judge/worker.hpp>
 #include <cms/judge/wire_protocol.hpp>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -25,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace {
@@ -40,6 +42,18 @@ void expect(bool condition, std::string_view label) {
 
 auto deploy_dir() -> std::filesystem::path {
   return std::filesystem::path{CMS_NSJAIL_DEPLOY_DIR};
+}
+
+auto test_sandbox_uid() -> std::uint32_t {
+  const auto uid = ::geteuid();
+  return uid == 0 ? cms::judge::nsjail::DEFAULT_SANDBOX_OUTSIDE_UID
+                  : static_cast<std::uint32_t>(uid);
+}
+
+auto test_sandbox_gid() -> std::uint32_t {
+  const auto gid = ::getegid();
+  return gid == 0 ? cms::judge::nsjail::DEFAULT_SANDBOX_OUTSIDE_GID
+                  : static_cast<std::uint32_t>(gid);
 }
 
 struct TempDirectory {
@@ -365,7 +379,10 @@ void test_kafel_and_manifest() {
   const auto pypy = find_profile(*manifest, cms::judge::wire::LanguageId::python3_pypy);
   expect(pypy.has_value() && pypy.value()->run_argv[0] == "pypy3", "PyPy3 run profile");
   const auto java = find_profile(*manifest, cms::judge::wire::LanguageId::java_lts);
-  expect(java.has_value() && java.value()->run_argv[0] == "java", "Java LTS run profile");
+  expect(java.has_value() && java.value()->run_argv[0] == "java" &&
+             std::find(java.value()->run_argv.begin(), java.value()->run_argv.end(),
+                       "-XX:-UseContainerSupport") != java.value()->run_argv.end(),
+         "Java LTS run profile suppresses the cgroup container warning");
   const auto rust = find_profile(*manifest, cms::judge::wire::LanguageId::rust);
   expect(rust.has_value() && rust.value()->compile_argv[0] == "rustc", "Rust compile profile");
 
@@ -394,14 +411,30 @@ void test_kafel_and_manifest() {
              !kafel_permits(interactor->text, "clone") && kafel_forbids_network(interactor->text),
          "interactor policy covers two-pipe polling and forbids clone/network");
 
-  expect(!validate_kafel_policy("POLICY p { ALLOW { socket, read } } USE p DEFAULT").has_value() ||
-             kafel_forbids_network("POLICY p { ALLOW { socket, read } } USE p DEFAULT") == false,
+  expect(validate_kafel_policy("POLICY p { ALLOW { read } } USE p DEFAULT KILL").has_value(),
+         "default-deny policy with a KILL default accepted");
+  expect(validate_kafel_policy("#define clone3 435\nPOLICY p { ALLOW { clone3, read } } USE p DEFAULT KILL_PROCESS")
+             .has_value(),
+         "a #define for a syscall the bundled Kafel table predates is accepted");
+  const auto denied = std::string_view{"POLICY p { ERRNO(1) { socket, connect }, ALLOW { read } } USE p DEFAULT KILL"};
+  expect(validate_kafel_policy(denied).has_value() && kafel_permits(denied, "read") &&
+             !kafel_permits(denied, "socket") && kafel_forbids_network(denied),
+         "a deny block keeps socket out of the allowlist");
+  expect(!kafel_forbids_network("POLICY p { ALLOW { socket, read } } USE p DEFAULT KILL"),
          "socket in allowlist is detected");
   expect(!validate_kafel_policy("").has_value(), "empty policy rejected");
-  expect(!validate_kafel_policy("POLICY p { ALLOW { } } USE p DEFAULT").has_value(),
+  expect(!validate_kafel_policy("POLICY p { ALLOW { } } USE p DEFAULT KILL").has_value(),
          "empty ALLOW block rejected");
-  expect(!validate_kafel_policy("POLICY p { ALLOW { read } } USE q DEFAULT").has_value(),
+  expect(!validate_kafel_policy("POLICY p { ALLOW { read } } USE q DEFAULT KILL").has_value(),
          "USE must match declared policy");
+  expect(!validate_kafel_policy("POLICY p { ALLOW { read } } USE p DEFAULT").has_value(),
+         "DEFAULT without an action rejected");
+  expect(!validate_kafel_policy("POLICY p { ALLOW { read } } USE p DEFAULT ALLOW").has_value(),
+         "DEFAULT ALLOW rejected");
+  expect(!validate_kafel_policy("POLICY p { ALLOW { read } } USE p DEFAULT KILL extra").has_value(),
+         "trailing tokens after the DEFAULT action rejected");
+  expect(validate_kafel_policy("POLICY p { ALLOW { read } } USE p DEFAULT KILL\n").has_value(),
+         "a trailing newline is accepted");
   expect(!parse_polyglot_manifest("{\"schema_version\": 2}").has_value(),
          "manifest rejects wrong schema version");
   expect(!parse_polyglot_manifest("{duplicate: 1}").has_value(),
@@ -442,11 +475,12 @@ void test_nsjail_sandbox() {
            "rootfs bind is read-only");
     expect(config->find("dst: \"/work\" is_bind: true rw: true") != std::string::npos,
            "scratch mount is the only writable mount");
-    expect(config->find("rlimit_as: ") != std::string::npos &&
-               config->find("rlimit_nproc: 32") != std::string::npos &&
-               config->find("rlimit_fsize: ") != std::string::npos &&
-               config->find("rlimit_nofile: 64") != std::string::npos,
-           "RLIMIT_AS/NPROC/FSIZE/NOFILE are present");
+    expect(config->find("rlimit_as: 512\n") != std::string::npos &&
+               config->find("rlimit_nproc: 32\n") != std::string::npos &&
+               config->find("rlimit_nproc_type: VALUE\n") != std::string::npos &&
+               config->find("rlimit_fsize: 64\n") != std::string::npos &&
+               config->find("rlimit_nofile: 64\n") != std::string::npos,
+           "RLIMIT_AS/NPROC/FSIZE/NOFILE are rendered in nsjail's units and rlimit_nproc is enforced");
     expect(config->find("use_cgroupv2: true") != std::string::npos &&
                config->find("cgroup_mem_max: ") != std::string::npos &&
                config->find("cgroup_pids_max: ") != std::string::npos,
@@ -455,15 +489,43 @@ void test_nsjail_sandbox() {
            "Kafel seccomp policy is embedded");
     expect(config->find("time_limit: 2") != std::string::npos, "wall clock limit rendered");
     expect(config->find("keep_env: false") != std::string::npos, "environment is not inherited");
+    expect(config->find("envar: \"PATH=/usr/local/bin:/usr/bin:/bin\"") != std::string::npos &&
+               config->find("envar: \"TMPDIR=/work\"") != std::string::npos &&
+               config->find("envar: \"HOME=/work\"") != std::string::npos,
+           "toolchains get PATH, TMPDIR and HOME while no other environment is inherited");
     expect(config->find("clone_newuser: true") != std::string::npos &&
-               config->find("uidmap { inside_id: \"99999\" outside_id: \"\" count: 1 }") !=
+               config->find("uidmap { inside_id: \"99999\" outside_id: \"65534\" count: 1 }") !=
                    std::string::npos &&
-               config->find("gidmap { inside_id: \"99999\" outside_id: \"\" count: 1 }") !=
-                   std::string::npos,
-           "user namespace maps an explicit inside uid/gid to the invoking judge identity");
+               config->find("gidmap { inside_id: \"99999\" outside_id: \"65534\" count: 1 }") !=
+                   std::string::npos &&
+               config->find("outside_id: \"\"") == std::string::npos,
+           "user namespace maps an explicit non-zero outside uid/gid");
     expect(config->find("cgroup_mount") == std::string::npos,
            "no unverified cgroup_mount field is rendered");
   }
+  auto cgroup_spec = spec;
+  cgroup_spec.cgroupv2_mount = "/sys/fs/cgroup/cms-judge";
+  cgroup_spec.cgroup_mem_parent = "job-42-run";
+  const auto cgroup_cfg = render_nsjail_config(cgroup_spec);
+  expect(cgroup_cfg.has_value() &&
+             cgroup_cfg->find("cgroupv2_mount: \"/sys/fs/cgroup/cms-judge\"") != std::string::npos &&
+             cgroup_cfg->find("cgroup_mem_parent: \"job-42-run\"") != std::string::npos,
+         "delegated cgroupv2_mount and cgroup_mem_parent are rendered when set");
+  auto no_nsjail_cg = spec;
+  no_nsjail_cg.use_cgroupv2 = false;
+  const auto no_cg_cfg = render_nsjail_config(no_nsjail_cg);
+  expect(no_cg_cfg.has_value() && no_cg_cfg->find("use_cgroupv2: true") == std::string::npos,
+         "use_cgroupv2 omitted when parent manages the delegated cgroup directly");
+  auto bad_uid = spec;
+  bad_uid.outside_uid = 0;
+  expect(!render_nsjail_config(bad_uid).has_value(), "outside_uid=0 is rejected");
+  auto bad_gid = spec;
+  bad_gid.outside_gid = 0;
+  expect(!render_nsjail_config(bad_gid).has_value(), "outside_gid=0 is rejected");
+  auto bad_cg_parent = spec;
+  bad_cg_parent.cgroup_mem_parent = "../escape";
+  expect(!render_nsjail_config(bad_cg_parent).has_value(),
+         "cgroup_mem_parent traversal is rejected");
   const auto argv = build_nsjail_argv("/run/config.pb", spec);
   expect(argv.has_value() && argv->size() == 6 && (*argv)[0] == "nsjail" &&
              (*argv)[1] == "--config" && (*argv)[2] == "/run/config.pb" && (*argv)[3] == "--" &&
@@ -474,7 +536,7 @@ void test_nsjail_sandbox() {
   bad.network_isolated = false;
   expect(!render_nsjail_config(bad).has_value(), "network_isolated=false rejected");
   bad = spec;
-  bad.kafel_policy = "POLICY p { ALLOW { read, socket, connect } } USE p DEFAULT";
+  bad.kafel_policy = "POLICY p { ALLOW { read, socket, connect } } USE p DEFAULT KILL";
   expect(!render_nsjail_config(bad).has_value(), "Kafel policy with network syscall rejected");
   bad = spec;
   bad.extra_mounts.push_back(MountSpec{.source = "/data", .target = "/data", .read_only = false});
@@ -482,6 +544,9 @@ void test_nsjail_sandbox() {
   bad = spec;
   bad.limits.processes = 0;
   expect(!render_nsjail_config(bad).has_value(), "zero rlimit rejected");
+  bad = spec;
+  bad.stdin_file = "relative/input";
+  expect(!render_nsjail_config(bad).has_value(), "relative stdin file rejected");
   bad = std::move(spec);
   bad.scratch_dir = "relative/path";
   expect(!render_nsjail_config(bad).has_value(), "relative scratch path rejected");
@@ -616,6 +681,15 @@ void test_cgroup() {
              std::filesystem::exists(root.path / "job-7" / "cpu.max") &&
              std::filesystem::exists(root.path / "job-7" / "pids.max"),
          "memory, cpu, and pids limits written");
+  expect(cgroup->attach_process(12345).has_value(), "attach_process writes cgroup.procs");
+  {
+    auto procs = std::ifstream{cgroup->path() / "cgroup.procs"};
+    auto pid_text = std::string{};
+    std::getline(procs, pid_text);
+    expect(pid_text == "12345", "cgroup.procs records the attached process id");
+  }
+  expect(!cgroup->attach_process(0).has_value() && !cgroup->attach_process(-7).has_value(),
+         "attach_process rejects non-positive pids");
   {
     std::ofstream{cgroup->path() / "cpu.stat"}
         << "usage_usec 500\nuser_usec 400\nsystem_usec 100\nthrottled_usec 0\n"
@@ -869,6 +943,8 @@ class FakeStream : public cms::judge::nsjail::MessageStream {
   std::vector<cms::judge::nsjail::StreamMessage> messages;
   std::size_t cursor{0};
   std::size_t acknowledged{0};
+  std::size_t nacked{0};
+  std::int64_t last_nak_delay_ms{-1};
   std::uint64_t extended{0};
 
   auto next_message() -> cms::Result<std::optional<cms::judge::nsjail::StreamMessage>> override {
@@ -885,13 +961,22 @@ class FakeStream : public cms::judge::nsjail::MessageStream {
     ++extended;
     return {};
   }
+  auto negative_acknowledge(std::string_view, std::int64_t delay_ms) -> cms::Result<void> override {
+    ++nacked;
+    last_nak_delay_ms = delay_ms;
+    return {};
+  }
 };
 
 class FakeBundles : public cms::judge::nsjail::BundleReader {
  public:
   std::map<std::string, std::string> blobs;
+  std::optional<cms::Error> fail_error;
 
   auto read_bundle(const cms::judge::wire::ObjectRef& ref) -> cms::Result<std::string> override {
+    if (fail_error.has_value()) {
+      return std::unexpected(*fail_error);
+    }
     const auto found = blobs.find(ref.bucket + "/" + ref.key);
     if (found == blobs.end()) {
       return std::unexpected(cms::Error::make(cms::ErrorCode::not_found, "missing fake bundle"));
@@ -920,10 +1005,15 @@ class FakeExecutor : public cms::judge::nsjail::SandboxExecutor {
   std::string checker_stderr{"ok"};
   int calls{0};
   bool fail_tick{false};
+  bool create_compile_binary{true};
+  std::vector<cms::judge::nsjail::SandboxRole> roles;
+  std::vector<std::string> stdin_files;
 
   auto execute(const cms::judge::nsjail::SandboxSpec& spec, const Tick& tick)
       -> cms::Result<cms::judge::nsjail::ProcessOutcome> override {
     ++calls;
+    roles.push_back(spec.role);
+    stdin_files.push_back(spec.stdin_file);
     for (int index = 0; index < 2; ++index) {
       auto ticked = tick();
       if (!ticked.has_value()) {
@@ -940,7 +1030,7 @@ class FakeExecutor : public cms::judge::nsjail::SandboxExecutor {
     if (spec.role == cms::judge::nsjail::SandboxRole::compile) {
       outcome.exit_code = compile_exit;
       outcome.stderr_text = compile_stderr;
-      if (compile_exit == 0) {
+      if (compile_exit == 0 && create_compile_binary) {
         std::error_code error;
         std::filesystem::create_directories(spec.scratch_dir, error);
         std::ofstream{std::filesystem::path{spec.scratch_dir} / "solution"} << "binary";
@@ -1028,7 +1118,9 @@ void test_worker_job_id_validation() {
   auto config = WorkerConfig{.ack_wait_ns = 3,
                              .scratch_root = scratch_root.string(),
                              .deploy_dir = deploy_dir().string(),
-                             .manifest = *manifest};
+                             .manifest = *manifest,
+                             .outside_uid = test_sandbox_uid(),
+                             .outside_gid = test_sandbox_gid()};
   const auto source = std::string{"int main() { return 0; }\n"};
   const auto archive = tar_archive({tar_entry("input.txt", "1\n", '0'),
                                     tar_entry("answer.txt", "1\n", '0')});
@@ -1097,7 +1189,9 @@ void test_worker_lifecycle() {
   auto config = WorkerConfig{.ack_wait_ns = 3,
                              .scratch_root = scratch_root,
                              .deploy_dir = deploy_dir().string(),
-                             .manifest = *manifest};
+                             .manifest = *manifest,
+                             .outside_uid = test_sandbox_uid(),
+                             .outside_gid = test_sandbox_gid()};
   const auto source = std::string{"int main() { return 0; }\n"};
   const auto archive = tar_archive({tar_entry("input.txt", "1\n", '0'),
                                     tar_entry("answer.txt", "1\n", '0'),
@@ -1127,6 +1221,41 @@ void test_worker_lifecycle() {
            "worker completes lifecycle and acknowledges after publishing five events");
   }
   expect(stream.extended >= 2, "InProgress heartbeat extends during compile and run");
+  const auto expected_stdin =
+      (std::filesystem::path{scratch_root} / "job-w1" / "task" / "input.txt").string();
+  expect(executor.stdin_files == std::vector<std::string>{"", expected_stdin, ""},
+         "run sandbox binds task input.txt to stdin while compile and checker inherit none");
+  const auto job_scratch = std::filesystem::path{scratch_root} / "job-w1";
+  auto owned_by_sandbox = [&](const std::filesystem::path& path) -> bool {
+    struct stat info{};
+    if (::stat(path.c_str(), &info) != 0) {
+      return false;
+    }
+    return static_cast<std::uint32_t>(info.st_uid) == test_sandbox_uid() &&
+           static_cast<std::uint32_t>(info.st_gid) == test_sandbox_gid();
+  };
+  auto mode_of = [](const std::filesystem::path& path) -> unsigned {
+    struct stat info{};
+    if (::stat(path.c_str(), &info) != 0) {
+      return 0;
+    }
+    return static_cast<unsigned>(info.st_mode) & 07777U;
+  };
+  expect(owned_by_sandbox(job_scratch) && owned_by_sandbox(job_scratch / "student") &&
+             owned_by_sandbox(job_scratch / "task") &&
+             owned_by_sandbox(job_scratch / "student" / "solution.cpp") &&
+             owned_by_sandbox(job_scratch / "student" / "output.txt") &&
+             owned_by_sandbox(job_scratch / "task" / "input.txt") &&
+             owned_by_sandbox(job_scratch / "task" / "checker"),
+         "scratch dirs, task files and student files are owned by the mapped sandbox uid");
+  expect((mode_of(job_scratch / "student") & 0700U) == 0700U &&
+             (mode_of(job_scratch / "student") & 0002U) == 0U &&
+             (mode_of(job_scratch / "task") & 0700U) == 0700U &&
+             (mode_of(job_scratch / "task" / "checker") & 0500U) == 0500U &&
+             (mode_of(job_scratch / "student" / "solution.cpp") & 0400U) == 0400U &&
+             (mode_of(job_scratch / "task" / "input.txt") & 0400U) == 0400U &&
+             (mode_of(job_scratch / "task" / "input.txt") & 0002U) == 0U,
+         "scratch modes let the mapped outside uid read, execute checkers and write /work");
   expect(publisher.events.size() == 5, "five judge events published");
   auto kinds = std::vector<JudgeEventKind>{};
   for (std::size_t index = 0; index < publisher.events.size(); ++index) {
@@ -1242,6 +1371,68 @@ void test_worker_lifecycle() {
              poison_poll->value().system_failed && poison_stream.acknowledged == 1,
          "missing source bundle fails closed with system_failed");
 
+  // ADR 0088: retryable ErrorCode::unavailable sends delayed -NAK up to max_deliver, then fails.
+  {
+    auto retry_bundles = FakeBundles{};
+    retry_bundles.fail_error = cms::Error::make(cms::ErrorCode::unavailable, "garage timeout");
+    auto retry_stream = FakeStream{};
+    retry_stream.messages.push_back(StreamMessage{
+        .subject = "cms.judge.jobs.submission",
+        .payload = encode_judge_job(make_worker_job("job-retry-1", source, archive_text)),
+        .ack_token = "ack-r1",
+        .delivery_count = 1});
+    retry_stream.messages.push_back(StreamMessage{
+        .subject = "cms.judge.jobs.submission",
+        .payload = encode_judge_job(make_worker_job("job-retry-2", source, archive_text)),
+        .ack_token = "ack-r2",
+        .delivery_count = 2});
+    retry_stream.messages.push_back(StreamMessage{
+        .subject = "cms.judge.jobs.submission",
+        .payload = encode_judge_job(make_worker_job("job-retry-3", source, archive_text)),
+        .ack_token = "ack-r3",
+        .delivery_count = 3});
+    auto retry_publisher = FakePublisher{};
+    auto retry_config = config;
+    retry_config.max_deliver = 3;
+    retry_config.retry_delay_ms = 2000;
+    auto retry_worker =
+        JudgeWorker{retry_config, retry_stream, retry_bundles, executor, retry_publisher};
+    const auto attempt1 = retry_worker.poll_once();
+    expect(attempt1.has_value() && attempt1->has_value() && attempt1->value().retried &&
+               !attempt1->value().system_failed && retry_stream.nacked == 1 &&
+               retry_stream.last_nak_delay_ms == 2000 && retry_stream.acknowledged == 0 &&
+               retry_publisher.events.empty(),
+           "transient unavailable on attempt 1 sends delayed -NAK without system_failed");
+    const auto attempt2 = retry_worker.poll_once();
+    expect(attempt2.has_value() && attempt2->has_value() && attempt2->value().retried &&
+               retry_stream.nacked == 2 && retry_stream.last_nak_delay_ms == 4000 &&
+               retry_stream.acknowledged == 0,
+           "transient unavailable on attempt 2 backs off exponentially");
+    const auto attempt3 = retry_worker.poll_once();
+    expect(attempt3.has_value() && attempt3->has_value() && !attempt3->value().retried &&
+               attempt3->value().system_failed && retry_stream.acknowledged == 1 &&
+               retry_publisher.events.size() == 1,
+           "transient unavailable at max_deliver publishes system_failed and acknowledges");
+
+    auto corrupt_bundles = FakeBundles{};
+    corrupt_bundles.blobs["submissions/source"] = "corrupted-bytes";
+    corrupt_bundles.blobs["tasks/bundle.tar"] = archive_text;
+    auto corrupt_stream = FakeStream{};
+    corrupt_stream.messages.push_back(StreamMessage{
+        .subject = "cms.judge.jobs.submission",
+        .payload = encode_judge_job(make_worker_job("job-corrupt", source, archive_text)),
+        .ack_token = "ack-corrupt",
+        .delivery_count = 1});
+    auto corrupt_publisher = FakePublisher{};
+    auto corrupt_worker =
+        JudgeWorker{retry_config, corrupt_stream, corrupt_bundles, executor, corrupt_publisher};
+    const auto corrupt = corrupt_worker.poll_once();
+    expect(corrupt.has_value() && corrupt->has_value() && !corrupt->value().retried &&
+               corrupt->value().system_failed && corrupt_stream.acknowledged == 1 &&
+               corrupt_stream.nacked == 0,
+           "terminal SHA-256 conflict fails immediately with system_failed and +ACK");
+  }
+
   auto bad_payload_stream = FakeStream{};
   bad_payload_stream.messages.push_back(StreamMessage{
       .subject = "cms.judge.jobs.submission",
@@ -1277,23 +1468,42 @@ void test_worker_lifecycle() {
   expect(!missing_binary.has_value() && missing_binary.error().code == cms::ErrorCode::unavailable,
          "missing configured nsjail binary fails closed");
 
+  auto zero_uid = NsjailExecutor::create(NsjailExecutorConfig{
+      .nsjail_path = "/bin/sh",
+      .cgroup_root = root.path.string(),
+      .config_directory = (root.path / "config").string(),
+      .cgroup_cpu_percent = 100,
+      .outside_uid = 0,
+      .outside_gid = 10001});
+  expect(!zero_uid.has_value() && zero_uid.error().code == cms::ErrorCode::invalid_argument,
+         "NsjailExecutor rejects outside_uid=0");
+
+  const auto cgroup_root = root.path / "cgroup";
+  std::filesystem::create_directories(cgroup_root);
   const auto fake_nsjail = root.path / "fake-nsjail.sh";
   {
     std::ofstream script{fake_nsjail};
-    script << "#!/bin/sh\necho hello-from-sandbox\nexit 0\n";
+    script << "#!/bin/sh\n"
+           << "PROCS=\"" << (cgroup_root / "job-exec-run" / "cgroup.procs").string() << "\"\n"
+           << "if [ -f \"$PROCS\" ]; then cat \"$PROCS\"; else echo missing-procs; fi\n"
+           << "cat\n"
+           << "if grep -q 'outside_id: \"10001\"' \"$2\" && ! grep -q 'use_cgroupv2: true' \"$2\"; then\n"
+           << "  echo config-ok\n"
+           << "fi\n"
+           << "exit 0\n";
   }
   std::filesystem::permissions(fake_nsjail,
                                std::filesystem::perms::owner_all |
                                    std::filesystem::perms::group_read |
                                    std::filesystem::perms::group_exec,
                                std::filesystem::perm_options::replace);
-  const auto cgroup_root = root.path / "cgroup";
-  std::filesystem::create_directories(cgroup_root);
   auto real_executor = NsjailExecutor::create(NsjailExecutorConfig{
       .nsjail_path = fake_nsjail.string(),
       .cgroup_root = cgroup_root.string(),
       .config_directory = (root.path / "nsjail-config").string(),
-      .cgroup_cpu_percent = 100});
+      .cgroup_cpu_percent = 100,
+      .outside_uid = 10001,
+      .outside_gid = 10001});
   expect(real_executor.has_value(), "NsjailExecutor accepts an absolute executable path");
   if (real_executor.has_value()) {
     auto policy = load_kafel_policy(deploy_dir() / "kafel", "cpp.run.kafel");
@@ -1305,6 +1515,11 @@ void test_worker_lifecycle() {
       spec.scratch_dir = (root.path / "exec-scratch").string();
       std::filesystem::create_directories(spec.scratch_dir);
       spec.executable = "/work/solution";
+      const auto stdin_file = root.path / "input.txt";
+      {
+        std::ofstream{stdin_file} << "stdin-line\n";
+      }
+      spec.stdin_file = stdin_file.string();
       spec.limits = ResourceLimits{.address_space_bytes = 64LL * BYTES_PER_MIB,
                                    .processes = 4,
                                    .file_size_bytes = 1024,
@@ -1321,14 +1536,134 @@ void test_worker_lifecycle() {
         return {};
       });
       expect(outcome.has_value() && outcome->exit_code == 0 &&
-                 outcome->stdout_text == "hello-from-sandbox\n" && ticks >= 1,
-             "NsjailExecutor forks the configured absolute binary and captures output");
+                 outcome->stdout_text.find("missing-procs") == std::string::npos &&
+                 outcome->stdout_text.find("stdin-line") != std::string::npos &&
+                 outcome->stdout_text.find("config-ok") != std::string::npos && ticks >= 1,
+             "NsjailExecutor attaches child PID to cgroup.procs, binds stdin and disables implicit "
+             "UID 0/nested cgroup");
       expect(!std::filesystem::exists(cgroup_root / "job-exec-run"),
              "NsjailExecutor removes its cgroup child directory after the phase");
       expect(!std::filesystem::exists(root.path / "nsjail-config" / "cms-run-job-exec.cfg"),
              "NsjailExecutor removes the rendered config after the phase");
     }
   }
+}
+
+void test_worker_interpreted_and_binary_check() {
+  using namespace cms::judge::nsjail;
+  using namespace cms::judge::wire;
+  expect(sodium_init() >= 0, "libsodium initializes for interpreted worker tests");
+  TempDirectory root("worker-interpreted");
+  auto manifest = load_polyglot_manifest(deploy_dir() / "languages.json");
+  expect(manifest.has_value(), "interpreted worker manifest loads");
+  if (!manifest.has_value()) {
+    return;
+  }
+  const auto scratch_root = (root.path / "scratch").string();
+  auto config = WorkerConfig{.ack_wait_ns = 3,
+                             .scratch_root = scratch_root,
+                             .deploy_dir = deploy_dir().string(),
+                             .manifest = *manifest,
+                             .outside_uid = test_sandbox_uid(),
+                             .outside_gid = test_sandbox_gid()};
+  const auto source = std::string{"print(42)\n"};
+  const auto archive = tar_archive({tar_entry("input.txt", "1\n", '0'),
+                                    tar_entry("answer.txt", "42\n", '0'),
+                                    tar_entry("checker", "#!/bin/sh\nexit 0\n", '0'),
+                                    tar_entry("score.txt", "50\n", '0')});
+  const auto archive_text =
+      std::string{reinterpret_cast<const char*>(archive.data()), archive.size()};
+  auto bundles = FakeBundles{};
+  bundles.blobs["submissions/source"] = source;
+  bundles.blobs["tasks/bundle.tar"] = archive_text;
+
+  auto python_job = make_worker_job("job-py1", source, archive_text);
+  python_job.language = LanguageId::python3_cpython;
+  auto python_stream = FakeStream{};
+  python_stream.messages.push_back(StreamMessage{
+      .subject = "cms.judge.jobs.submission",
+      .payload = encode_judge_job(python_job),
+      .ack_token = "ack-py1",
+      .delivery_count = 1});
+  auto python_executor = FakeExecutor{};
+  auto python_publisher = FakePublisher{};
+  auto python_worker =
+      JudgeWorker{config, python_stream, bundles, python_executor, python_publisher};
+  auto python_poll = python_worker.poll_once();
+  expect(python_poll.has_value() && python_poll->has_value(), "interpreted job processes once");
+  if (python_poll.has_value() && python_poll->has_value()) {
+    expect(!python_poll->value().system_failed && python_poll->value().events_published == 5 &&
+               python_poll->value().acknowledged,
+           "interpreted job without binary_name completes the full lifecycle");
+  }
+  expect(python_executor.roles ==
+             std::vector<SandboxRole>{SandboxRole::compile, SandboxRole::run,
+                                      SandboxRole::checker},
+         "interpreted job compiles, runs and checks without a compiled binary");
+  expect(python_publisher.events.size() == 5, "interpreted job publishes five events");
+  if (!python_publisher.events.empty()) {
+    const auto last = decode_judge_event(python_publisher.events.back().payload);
+    expect(last.has_value() && last->event_kind == JudgeEventKind::run_finished &&
+               last->verdict == Verdict::ok,
+           "interpreted run finishes ok");
+  }
+
+  auto native_job = make_worker_job("job-native1", source, archive_text);
+  auto native_stream = FakeStream{};
+  native_stream.messages.push_back(StreamMessage{
+      .subject = "cms.judge.jobs.submission",
+      .payload = encode_judge_job(native_job),
+      .ack_token = "ack-native1",
+      .delivery_count = 1});
+  auto missing_executor = FakeExecutor{};
+  missing_executor.create_compile_binary = false;
+  auto missing_publisher = FakePublisher{};
+  auto missing_worker =
+      JudgeWorker{config, native_stream, bundles, missing_executor, missing_publisher};
+  auto missing_poll = missing_worker.poll_once();
+  expect(missing_poll.has_value() && missing_poll->has_value() &&
+             missing_poll->value().system_failed && missing_poll->value().acknowledged,
+         "native job with no compiled binary fails with system_failed");
+  expect(missing_executor.roles == std::vector<SandboxRole>{SandboxRole::compile},
+         "native missing binary stops before running the student");
+  expect(missing_publisher.events.size() == 3, "native missing binary publishes three events");
+  if (!missing_publisher.events.empty()) {
+    const auto last = decode_judge_event(missing_publisher.events.back().payload);
+    expect(last.has_value() && last->event_kind == JudgeEventKind::system_failed &&
+               last->message == "compilation produced no binary",
+           "native missing binary event names the failure");
+  }
+}
+
+void test_scratch_root_access() {
+  using namespace cms::judge::nsjail;
+  TempDirectory root("scratch-root");
+  const auto scratch = root.path / "scratch";
+  std::filesystem::create_directories(scratch);
+  std::filesystem::permissions(scratch,
+                               std::filesystem::perms::owner_all |
+                                   std::filesystem::perms::group_read |
+                                   std::filesystem::perms::group_exec,
+                               std::filesystem::perm_options::replace);
+  const auto prepared = ensure_scratch_root_access(scratch.string());
+  auto error = std::error_code{};
+  const auto perms = std::filesystem::status(scratch, error).permissions();
+  expect(prepared.has_value() && !error &&
+             (perms & std::filesystem::perms::others_read) ==
+                 std::filesystem::perms::others_read &&
+             (perms & std::filesystem::perms::others_exec) ==
+                 std::filesystem::perms::others_exec &&
+             (perms & std::filesystem::perms::owner_all) == std::filesystem::perms::owner_all &&
+             (perms & std::filesystem::perms::others_write) == std::filesystem::perms::none,
+         "scratch root becomes traversable by the mapped sandbox uid without world write");
+  expect(!ensure_scratch_root_access("relative/scratch").has_value(),
+         "relative scratch root is rejected when preparing access");
+  const auto file = root.path / "not-dir";
+  {
+    std::ofstream{file} << "x";
+  }
+  expect(!ensure_scratch_root_access(file.string()).has_value(),
+         "non-directory scratch root is rejected when preparing access");
 }
 
 }  // namespace
@@ -1343,6 +1678,8 @@ auto main() -> int {
     test_olympiad_and_heartbeat();
     test_job_plan();
     test_worker_lifecycle();
+    test_scratch_root_access();
+    test_worker_interpreted_and_binary_check();
     test_worker_job_id_validation();
   } catch (const std::exception& error) {
     std::cerr << "uncaught exception: " << error.what() << '\n';

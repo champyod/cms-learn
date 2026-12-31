@@ -266,6 +266,39 @@ async function testVerdictJs(): Promise<void> {
   assert.doesNotMatch(status?.textContent ?? "", /reconnecting/);
 }
 
+async function testVerdictLocalization(): Promise<void> {
+  FakeEventSource.instances = [];
+  const document = new MockDocument();
+  const panel = new HTMLElement("section");
+  panel.setAttribute("id", "verdict-panel");
+  panel.dataset.stream = "/submissions/sub-1/stream";
+  panel.dataset.locale = "th";
+  document.appendChild(panel);
+  runScript("verdict.js", document, {
+    window: { EventSource: FakeEventSource },
+    fetch: async () => ({ status: 204, ok: true }),
+  });
+  assert.equal(FakeEventSource.instances.length, 1, "thai panel connects");
+  const events = FakeEventSource.instances[0];
+  events.emit("snapshot", {
+    data: JSON.stringify({
+      state: "finished",
+      tests: [{ index: 1, verdict: "ok", time_ms: 3, memory_kb: 4 }],
+    }),
+  });
+  const status = panel.querySelector("[data-verdict-status]");
+  assert.equal(status?.textContent, "เสร็จแล้ว", "thai snapshot state label");
+  const rows = panel.querySelectorAll("tbody");
+  assert.equal(rows.length, 1, "snapshot builds the verdict table");
+  assert.deepEqual(
+    rows[0].querySelectorAll("td").map((cell) => cell.textContent),
+    ["ชุดที่ 1", "ผ่าน", "3", "4"],
+    "thai verdict labels and columns",
+  );
+  events.emit("run", { data: JSON.stringify({ run_state: "running" }) });
+  assert.equal(status?.textContent, "กำลังตรวจ", "thai run state label");
+}
+
 function testFormsJs(): void {
   const document = new MockDocument();
   const form = new HTMLFormElement();
@@ -435,6 +468,7 @@ async function testAuthHappyAndCancel(): Promise<void> {
 }
 
 await testVerdictJs();
+await testVerdictLocalization();
 testFormsJs();
 testAuthUnsupported();
 await testAuthHappyAndCancel();

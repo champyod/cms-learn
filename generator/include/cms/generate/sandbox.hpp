@@ -19,6 +19,11 @@ struct SandboxLimits {
   std::uint64_t address_space_bytes{1024ULL * 1024ULL * 1024ULL};
   std::uint64_t file_size_bytes{64ULL * 1024ULL * 1024ULL};
   std::uint64_t process_limit{64};
+  /// @brief Whether `process_limit` is installed as `RLIMIT_NPROC`. `RLIMIT_NPROC` counts every task of the
+  /// calling user, not this run's process tree, so a trusted tool that spawns its own helpers (the C++ compiler
+  /// runs cc1plus, the assembler and the linker) clears it: on a uid that already owns more tasks than the limit
+  /// (a CI runner account, a shared host) installing it makes the tool's own spawn fail with EAGAIN.
+  bool enforce_process_limit{true};
   std::uint64_t open_files{64};
   bool allow_file_writes{false};
   bool allow_network{false};

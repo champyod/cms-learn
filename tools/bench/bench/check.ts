@@ -51,7 +51,7 @@ function scriptErrors(root: string): string[] {
   const errors: string[] = [];
   const cases: readonly { file: string; needles: readonly string[] }[] = [
     { file: READ_SCRIPT, needles: ["'p(95)<=50'", "'p(99)<=120'", "'rate<0.001'", "constant-vus", "BASE_URL", "TOKEN"] },
-    { file: SUBMIT_SCRIPT, needles: ["'p(99)<=250'", "'rate<0.001'", "constant-vus", "BASE_URL", "TOKEN", "TASK_ID", "/api/v1/submissions"] },
+    { file: SUBMIT_SCRIPT, needles: ["'p(99)<=250'", "'rate<0.001'", "constant-vus", "BASE_URL", "TOKEN", "TASK_ID", "task_slug", "/api/v1/submissions"] },
   ];
   for (const entry of cases) {
     const path = join(root, entry.file);

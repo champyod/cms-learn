@@ -16,12 +16,12 @@ the wall time is the half nobody saw.
 
 | The gate needs | Where it comes from |
 |---|---|
-| g++ 16.2.0, clang 23.1.8, clang-tidy 23.1.8, cmake, ninja, bun 1.3.14 | the image |
+| g++ 16.2.0, clang 23.1.9, clang-tidy 23.1.9, cmake, ninja, bun 1.3.14 | the image |
 | `pgschema` 1.13.4 — every `api_*_e2e` case applies `deploy/plan` through `tools/apply-plan.sh`, which refuses any other version | this recipe: the pinned release binary, digest checked, on `PATH` |
 | `initdb`, `pg_ctl`, `psql` for those same cases | this recipe: `apt-get install postgresql postgresql-client` in a root phase |
-| a reachable object store for the store proof (`api_object_readers_e2e`) | this recipe: the store runs on the **host** (`docker run -d -p 8333:8333 chrislusf/seaweedfs:4.51 server -s3 -dir=/data`), and the gate reaches it by address through `CMSLEARN_S3_ENDPOINT=http://host.docker.internal:8333`. The gate container gets no docker CLI and no socket |
+| a reachable object store for the store proof (`api_object_readers_e2e`) | `check-objects` and `tools/cpp/gate.ts` start `tools/fake-store.ts` inside the container and pass its loopback URL as `CMSLEARN_S3_ENDPOINT`; the gate container needs no docker CLI and no socket |
 | the published static asset `web/public/app.css` — `api_render_e2e` asserts `/static/app.css` is served with the published bytes, and that file is generated, not committed | this recipe: `bun install --frozen-lockfile && bun run build:css` before the gate, with `bunx` on `PATH` |
-| a vcpkg checkout (`VCPKG_ROOT`) and the installed package tree | cache volumes **this image** built, at `/home/runner/.vcpkg` and `<tree>/build/vcpkg_installed` |
+| the source-pinned dependencies | a prefix built by `tools/bench/supply-chain/install-source-deps.sh`, mounted at `/home/runner/deps` and named by `CMAKE_PREFIX_PATH` |
 
 The rule the two phases keep: the root phase adds only tools, and the ones it adds are the tools the
 gates resolve outside the image (`deploy/runner/README.md` names them and why they are not in it).
@@ -29,13 +29,10 @@ Everything the verdict is a claim about — compiler, analyser, runtime — is t
 
 ## The recipe
 
-Start the object store on the host, and prepare the one tool a volume carries once:
+Prepare the one tool a volume carries once:
 
 ```sh
-# the store the proof reads and writes, on the host, serving S3 on a published port
-docker run -d --rm --name cms-store -p 8333:8333 chrislusf/seaweedfs:4.51 server -s3 -dir=/data
-
-# the pinned schema tool, digest-checked against deploy/schema/Dockerfile
+# the pinned schema tool, digest-checked against db/schema/Dockerfile
 docker run --rm --network host -v cms-runner-tools:/out alpine sh -c '
   apk add --no-cache curl >/dev/null
   curl -fsSL -o /out/pgschema \
@@ -53,23 +50,20 @@ that is 1000, the uid the image names):
 docker run --rm -i --name cms-gate --network host --group-add 0 --user 0 \
   -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
   -v <tree>:/src \
-  -v <vcpkg-installed>:/src/build/vcpkg_installed \
-  -v <vcpkg-checkout>:/home/runner/.vcpkg \
+  -v <deps>:/home/runner/deps:ro \
   -v <cache>:/home/runner/.cache \
   -v cms-runner-tools:/home/runner/bin \
-  --add-host host.docker.internal:host-gateway \
-  -e CMSLEARN_S3_ENDPOINT=http://host.docker.internal:8333 \
   -w /src cms-runner:gcc16 bash -s <<'IN'
 apt-get update -qq && apt-get install -y -qq postgresql postgresql-client curl
 ln -sf /opt/bun-linux-x64/bun /usr/local/bin/bunx
 getent group "$HOST_GID" >/dev/null || groupadd -g "$HOST_GID" cms
 getent passwd "$HOST_UID" >/dev/null || useradd -u "$HOST_UID" -g "$HOST_GID" -M -d /home/runner -s /bin/bash cms
 mkdir -p /home/runner/.cache/{tmp,ccache,bun}
-chown -R "$HOST_UID:$HOST_GID" /src /home/runner/.cache /home/runner/.vcpkg
+chown -R "$HOST_UID:$HOST_GID" /src /home/runner/.cache
 exec setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --groups=0 --inh-caps=-all --bounding-set=-all \
   env HOME=/home/runner XDG_CACHE_HOME=/home/runner/.cache \
       CCACHE_DIR=/home/runner/.cache/ccache BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun \
-      TMPDIR=/home/runner/.cache/tmp VCPKG_ROOT=/home/runner/.vcpkg \
+      TMPDIR=/home/runner/.cache/tmp CMAKE_PREFIX_PATH=/home/runner/deps \
       PATH=/home/runner/bin:/usr/local/bin:/usr/bin:/bin \
   bash -c 'cd /src && if [ ! -s web/public/app.css ]; then
              bun install --frozen-lockfile && bun run build:css
@@ -77,14 +71,13 @@ exec setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --groups=0 --inh-caps=-all 
 IN
 ```
 
-`<tree>`, `<cache>`, `<vcpkg-checkout>` and `<vcpkg-installed>` are volumes or directories owned by
-the host's uid/gid. The recipe carries the host `HOST_UID`/`HOST_GID` into the container and the
+`<tree>`, `<cache>` and `<deps>` are directories owned by the host's uid/gid. The recipe carries the
+host `HOST_UID`/`HOST_GID` into the container and the
 root phase creates that passwd entry when the image has no user with that id (`runner` is 1000): the
 scratch PostgreSQL cluster's owner is resolved with `id -un`, so a uid with no entry fails
-`initdb` with `id: cannot find name for user ID <uid>` and `[!!] initdb failed`. A fresh vcpkg
-cache builds the whole package tree inside the container on the first run; later runs reuse it. The
-store is started before the gate and reached at `host.docker.internal`, so the container needs no
-daemon access of any kind.
+`initdb` with `id: cannot find name for user ID <uid>` and `[!!] initdb failed`. Build the
+source-deps prefix on the host with `install-source-deps.sh`, then mount it read-only. The store is
+started inside the container by the gate, so the container needs no daemon access of any kind.
 
 Prove which tree the gate is about to judge. `<tree>` may be a volume with no `.git`, so compare
 hashes rather than trust the copy date: make a manifest from the commit on the side that has git, and
@@ -101,17 +94,15 @@ a tree nobody can name is a verdict about nothing.
 
 ## The traps, and why the shape is this shape
 
-- **The gate container never holds the docker socket, and the store is why.** A container handed
-  `/var/run/docker.sock` can start a privileged container and mount the host's filesystem, so a lane
-  that is otherwise isolated stops being isolated the moment it is given the socket. The endpoint
-  shape costs one host step and keeps that capability out of the container: the store runs on the
-  host, the case is given `CMSLEARN_S3_ENDPOINT`, and it starts its own store only when no endpoint
-  is set. A `permission denied while trying to connect to the docker API` message in this shape means
-  someone restored the socket, not that a group is missing.
+- **The gate container never holds the docker socket.** A container handed `/var/run/docker.sock`
+  can start a privileged container and mount the host's filesystem, so a lane that is otherwise
+  isolated stops being isolated the moment it is given the socket. `tools/fake-store.ts` runs inside
+  the container and the case is given its loopback `CMSLEARN_S3_ENDPOINT`; the store proof needs no
+  daemon access.
 - **The schema tool is pinned too.** Without `pgschema` 1.13.4 on `PATH` every `api_*_e2e` case fails
   with `apply-plan failed — the committed plan in deploy/plan was rendered by 1.13.4, and a different
   version renders a different plan`, and that message points at `docs/dependencies.md`. The digest to
-  check against is the one `deploy/schema/Dockerfile` builds the deploy image from.
+  check against is the one `db/schema/Dockerfile` builds the deploy image from.
 - **Both phases name their user; the image's default is not a decision.** The container starts with
   `--user 0`, the root phase proves `id -u` is 0 before it touches dpkg and creates the host uid's
   passwd entry when the image has no user with that id, and the gate runs as that uid (`setpriv` drop
@@ -123,9 +114,9 @@ a tree nobody can name is a verdict about nothing.
 - **`/src` must belong to 1000.** The root phase runs `apt-get` as root; anything it creates under the
   tree (a log directory, for instance) would be refused to the gate afterwards. Chown the tree after
   the install, in the same container.
-- **The vcpkg tree must be one this image built.** vcpkg's ABI hash mixes the compiler, and a tree
-  built by a host compiler links symbols the image's glibc may not export (`libcurl` built on a newer
-  host references `memset_explicit`). Mount a cache the image produced.
+- **The source-deps prefix must be built against this image's libc.** The service image's trixie
+  libc is older than a rolling host's; build the prefix on a trixie host or in the container so the
+  static libraries do not reference symbols the image's glibc cannot export.
 - **The tree path must stay `/src`.** CMake records the configure directory in its cache; a tree
   configured at another path is refused as a moved tree rather than rebuilt.
 - **The sanitizer build tree is the disk cost.** The build tree plus the analysis database is several
@@ -138,14 +129,11 @@ a tree nobody can name is a verdict about nothing.
 - **The published static asset is generated, not committed.** `web/public/app.css` comes from
   `bun install --frozen-lockfile && bun run build:css`; a tree taken from `git archive` does not carry
   it.
-- **`--network host` is what lets the store proof reach its sibling.** `api_object_readers_e2e`
-  starts the object store as a container of the engine's, then talks to it at `127.0.0.1:` plus the
-  port that container published. In a bridged gate container that address is the gate's own loopback,
-  so three assertions fail with `Could not connect to server … 127.0.0.1:25571` while the sibling
-  container is running, and the api process is killed. Measured: a default-bridge run failed exactly
-  that way, and the host-network run of the same tree passed the case.
+- **The store proof uses the loopback address it is given.** `api_object_readers_e2e` reads
+  `CMSLEARN_S3_ENDPOINT` from the gate; when a gate starts `tools/fake-store.ts` on a loopback port,
+  the case must run in the same network namespace as the store (it does, inside the gate container).
 - **A tree volume is only the commit it was copied from.** Two measured failures come from trusting
-  the path. A snapshot of an older tree reported `api/src/generation_page.cpp:122
+  the path. A snapshot of an older tree reported `services/api/src/generation_page.cpp:122
   performance-string-view-conversions`, which the tree's own commit does not have: red at `beccd34`,
   clean at `7c7b544` — a red gate that says nothing about the tree the page names. And a volume
   shared with another writer was overwritten mid-run with part of a newer commit, so the build failed
@@ -218,10 +206,8 @@ before the gate can judge anything, and each one fails in a way that names somet
   `error getting credentials … A specified logon session does not exist`, from the Windows
   credential store rather than from the registry. Point the CLI at an empty configuration with
   `--config %TEMP%\dc-empty`; the pulls then run unauthenticated and succeed.
-- **The vcpkg checkout.** `VCPKG_ROOT` must name a checkout, not a binary and its installed tree.
-  Clone it inside the volume and check it out at the baseline `docs/dependencies.md` records, and
-  copy the **whole** checkout: `.vcpkg-root` and `LICENSE.txt` are consulted by the first port and
-  their absence fails as `vcpkg-cmake BUILD_FAILED`, two levels away from the missing file.
+- **The source-deps prefix.** Rebuild it with `tools/bench/supply-chain/install-source-deps.sh` at
+  the pins `docs/dependencies.md` and `tools/bench/supply-chain/pins.json` record.
 - **`make`.** The image carries the compiler and the analyser and not the build program, so a
   preset that names Unix Makefiles dies with `CMAKE_MAKE_PROGRAM is not set` after the dependency
   install has already succeeded.
@@ -247,6 +233,6 @@ once more after the job, so a run that shrinks the disk leaves both numbers in t
 write error naming a file. Before the build it prunes dangling images and stopped containers and then
 asserts a 10 GiB floor: a shortfall is reported as "N GiB short" with the cleanup that fixes it.
 
-The vcpkg archive cache is deliberately kept: it is what stops the next run from building every port from
-source. Deleting it to "free space" costs more disk and more time, not less. `check:ci-disk` fails by name
-if the measurement, the floor, the cleanup or this reason disappears from the workflow.
+The source-deps prefix is installed outside the tree and reused between runs; deleting it to "free
+space" costs more disk and more time, not less. `check:ci-disk` fails by name if the measurement, the
+floor or the cleanup disappears from the workflow.

@@ -1,16 +1,17 @@
-# cms-learn single-server topology (backend-spec section 8, ADR 0084, ADR 0085).
+# cms-learn single-server topology (ADRs 0084-0092).
 #
 # Rules encoded here and asserted by tools/check-deploy.sh:
 #   - every third-party image is pinned by digest; built services carry no image tag and their
 #     Dockerfile FROM lines are digest-pinned
-#   - only proxy publishes public ports; operator surfaces bind 127.0.0.1
-#   - the internal network has no gateway; judge is internal-only; gateway and judge hold zero
-#     database credentials
-#   - every service drops all capabilities, sets no-new-privileges and has CPU/memory/process limits
-#   - no service mounts the container-runtime socket; step-ca issues per-service 24h mTLS leaves
-#   - COMPOSE_PROFILES is guarded by obs-guard; every service waits for it to exit 0
-#   - PostgreSQL archives WAL through WAL-G with the offline PGP public key only
-#   - Garage S3 (data + meta) snapshots with restic to a distinct offsite target before PG backup
+#   - only proxy publishes public ports; operator surfaces bind 127.0.0.1 (including 8444 mTLS)
+#   - networks are segmented (edge, app-net, data-net, garage-net, judge-net, llm-link, obs-net)
+#   - gateway sits only on edge + app-net; database sits strictly on data-net; generator has zero
+#     egress (LLM calls go through llm-egress-proxy); judge-runner runs network_mode: none
+#   - every service drops all capabilities, sets no-new-privileges, and declares CPU/memory/PID caps
+#   - no service mounts the container-runtime socket; rootless step-ca-issuer (10001:10001) mounts only root_ca.crt
+#   - data-plane stores speak native TLS 1.3; Garage S3 uses per-bucket least-privilege keys
+#   - obs-apm lives in deploy/docker-compose.apm.yml; COMPOSE_PROFILES is guarded by obs-guard
+#   - PostgreSQL archives WAL-G locally to wal-spool; backup mirrors WAL offsite every 1-5 min
 
 name: cms-learn
 
@@ -31,12 +32,21 @@ x-app-build: &app-build
   dockerfile: deploy/services/Dockerfile
 
 x-otel-env: &otel-env
-  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
-  CMS_MTLS_CERT_FILE: /var/lib/cms-learn/tls/tls.crt
-  CMS_MTLS_KEY_FILE: /var/lib/cms-learn/tls/tls.key
-  CMS_MTLS_CA_FILE: /var/lib/cms-learn/tls/ca.crt
-  CMS_NATS_URL: nats://nats:4222
-  CMS_VALKEY_URL: redis://valkey:6379
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  CMS_MTLS_CERT_FILE: /var/lib/cms-learn/tls/current/tls.crt
+  CMS_MTLS_KEY_FILE: /var/lib/cms-learn/tls/current/tls.key
+  CMS_MTLS_CA_FILE: /var/lib/cms-learn/tls/current/ca.crt
+  CMS_ASSERTION_ISSUER: cms-auth
+  CMS_NATS_URL: tls://nats:4222
+  CMS_NATS_CA_FILE: /var/lib/cms-learn/tls/current/ca.crt
+  CMS_NATS_CERT_FILE: /var/lib/cms-learn/tls/current/tls.crt
+  CMS_NATS_KEY_FILE: /var/lib/cms-learn/tls/current/tls.key
+  CMS_NATS_SERVER_NAME: nats
+  CMS_VALKEY_URL: rediss://valkey:6379
+  CMS_VALKEY_CA_FILE: /var/lib/cms-learn/tls/current/ca.crt
+  CMS_VALKEY_CERT_FILE: /var/lib/cms-learn/tls/current/tls.crt
+  CMS_VALKEY_KEY_FILE: /var/lib/cms-learn/tls/current/tls.key
+  CMS_VALKEY_SERVER_NAME: valkey
 
 x-guard-dep: &guard-dep
   obs-guard: { condition: service_completed_successfully }
@@ -49,18 +59,31 @@ secrets:
   submission_db_password: { file: ./secrets/submission.pgpass }
   generator_db_password: { file: ./secrets/generator.pgpass }
   owner_db_password: { file: ./secrets/owner.pgpass }
+  auth_seal_master_key: { file: ./secrets/auth_seal_master_key }
+  control_seal_master_key: { file: ./secrets/control_seal_master_key }
+  generator_seal_key: { file: ./secrets/generator_seal_key }
+  audit_checkpoint_signing_key: { file: ./secrets/audit_checkpoint_signing_key }
   walg_pg_public_key: { file: ./secrets/walg_pg_public_key.asc }
   restic_password: { file: ./secrets/restic.password }
   offsite_s3_access_key_id: { file: ./secrets/offsite.s3.access_key_id }
   offsite_s3_secret_access_key: { file: ./secrets/offsite.s3.secret_access_key }
+  walg_writer_s3_access_key_id: { file: ./secrets/s3_keys/walg-writer.access_key_id }
+  walg_writer_s3_secret_access_key: { file: ./secrets/s3_keys/walg-writer.secret_access_key }
+  bank_rw_s3_access_key_id: { file: ./secrets/s3_keys/bank-rw.access_key_id }
+  bank_rw_s3_secret_access_key: { file: ./secrets/s3_keys/bank-rw.secret_access_key }
+  submission_rw_s3_access_key_id: { file: ./secrets/s3_keys/submission-rw.access_key_id }
+  submission_rw_s3_secret_access_key: { file: ./secrets/s3_keys/submission-rw.secret_access_key }
+  judge_ro_s3_access_key_id: { file: ./secrets/s3_keys/judge-ro.access_key_id }
+  judge_ro_s3_secret_access_key: { file: ./secrets/s3_keys/judge-ro.secret_access_key }
+  generator_rw_s3_access_key_id: { file: ./secrets/s3_keys/generator-rw.access_key_id }
+  generator_rw_s3_secret_access_key: { file: ./secrets/s3_keys/generator-rw.secret_access_key }
   step_ca_password: { file: ./secrets/step_ca.password }
-  step_ca_provisioner_password: { file: ./secrets/step_ca_provisioner.password }
+  step_ca_provisioner_password: { file: ./secrets/step_ca_provisioner_password }
   valkey_password: { file: ./secrets/valkey.password }
   garage_rpc_secret: { file: ./secrets/garage.rpc }
   garage_admin_token: { file: ./secrets/garage.admin }
   valkey_acl: { file: ./secrets/valkey.acl }
   nats_auth_conf: { file: ./secrets/nats.auth.conf }
-  clickhouse_password: { file: ./secrets/clickhouse.password }
 
 services:
   proxy:
@@ -77,12 +100,16 @@ services:
       CROWDSEC_API_KEY: ${CROWDSEC_API_KEY:?set CROWDSEC_API_KEY in .env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./proxy/sites.d:/etc/caddy/sites.d:ro
       - caddy-data:/data
       - caddy-config:/config
       - caddy-logs:/var/log/caddy
     tmpfs:
       - /run:rw,noexec,nosuid,nodev,size=64m
-    networks: [edge]
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    networks:
+      edge:
+        ipv4_address: 192.0.2.10
     healthcheck:
       test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:2019/config/ || exit 1"]
       interval: 30s
@@ -97,6 +124,7 @@ services:
           pids: 256
     depends_on:
       crowdsec: { condition: service_healthy }
+      crowdsec-init: { condition: service_completed_successfully }
       gateway: { condition: service_healthy }
       step-ca: { condition: service_healthy }
       <<: *guard-dep
@@ -106,8 +134,10 @@ services:
     image: crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4
     environment:
       GIN_MODE: release
-      COLLECTIONS: crowdsecurity/caddy
-      APPSEC_RULES: crowdsecurity/appsec-virtual-patching
+      COLLECTIONS: crowdsecurity/caddy crowdsecurity/appsec-virtual-patching
+      APPSEC_RULES: ""
+      # Hub upgrade chtimes read-only /staging symlinks in the data volume; hub update still runs.
+      NO_HUB_UPGRADE: "true"
     volumes:
       - crowdsec-db:/var/lib/crowdsec/data
       - crowdsec-etc:/etc/crowdsec
@@ -118,6 +148,7 @@ services:
       - ./crowdsec/profiles.yaml:/etc/crowdsec/profiles.yaml:ro
     tmpfs:
       - /run:rw,noexec,nosuid,nodev,size=64m
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
     networks: [edge]
     healthcheck:
       test: ["CMD", "cscli", "lapi", "status"]
@@ -134,22 +165,63 @@ services:
     depends_on:
       <<: *guard-dep
 
+  crowdsec-init:
+    <<: *hardening
+    restart: "no"
+    image: crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        if cscli bouncers list -o raw 2>/dev/null | grep -q caddy-bouncer; then
+        echo "crowdsec-init: caddy-bouncer exists"; exit 0; fi;
+        for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        if cscli bouncers add caddy-bouncer -k "$$CROWDSEC_API_KEY" >/dev/null 2>&1; then
+        echo "crowdsec-init: registered caddy-bouncer"; exit 0; fi;
+        if cscli bouncers list -o raw 2>/dev/null | grep -q caddy-bouncer; then
+        echo "crowdsec-init: caddy-bouncer exists"; exit 0; fi;
+        sleep 1;
+        done;
+        echo "crowdsec-init FAILED: could not register caddy-bouncer" >&2; exit 1
+    environment:
+      CROWDSEC_API_KEY: ${CROWDSEC_API_KEY:?set CROWDSEC_API_KEY in .env}
+    volumes:
+      - crowdsec-etc:/etc/crowdsec
+      - crowdsec-db:/var/lib/crowdsec/data
+      - ./crowdsec/profiles.yaml:/etc/crowdsec/profiles.yaml:ro
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
+    networks: [edge]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.1"
+          memory: 64m
+          pids: 32
+    depends_on:
+      crowdsec: { condition: service_healthy }
+      <<: *guard-dep
+
   step-ca:
     <<: *hardening
     image: smallstep/step-ca:0.29.0@sha256:de5d0c3fa983b27a7ec09f1fa403b4fb90932f011840a191b1283b90d24edf11
+    # The image binary carries file cap NET_BIND_SERVICE; cap_drop ALL needs it in the bounding set.
+    cap_add: [NET_BIND_SERVICE]
     entrypoint: ["/bin/sh", "/usr/local/bin/step-ca-init.sh"]
     environment:
       STEPPATH: /home/step
       CA_PASSWORD_FILE: /run/secrets/step_ca_password
       PROVISIONER_PASSWORD_FILE: /run/secrets/step_ca_provisioner_password
+      ROOT_EXPORT_DIR: /certs-root
     volumes:
       - step-ca-data:/home/step
+      - step-ca-root:/certs-root
       - ./step-ca/init.sh:/usr/local/bin/step-ca-init.sh:ro
     secrets:
       - step_ca_password
       - step_ca_provisioner_password
     expose: ["9000"]
-    networks: [internal]
+    networks: [app-net]
     healthcheck:
       test: ["CMD", "step", "ca", "health", "--ca-url", "https://127.0.0.1:9000", "--root", "/home/step/certs/root_ca.crt"]
       interval: 15s
@@ -163,26 +235,23 @@ services:
           memory: 256m
           pids: 128
     depends_on:
+      pki-init: { condition: service_completed_successfully }
       <<: *guard-dep
 
   step-ca-issuer:
     <<: *hardening
     image: smallstep/step-ca:0.29.0@sha256:de5d0c3fa983b27a7ec09f1fa403b4fb90932f011840a191b1283b90d24edf11
-    user: "0:0"
+    user: "10001:10001"
     entrypoint: ["/bin/sh", "/cms/step-ca/issue-certs.sh"]
-    cap_add:
-      - CHOWN
     environment:
       STEP_CA_URL: https://step-ca:9000
-      STEP_CA_ROOT: /home/step/certs/root_ca.crt
+      STEP_CA_ROOT: /certs-root/root_ca.crt
       STEP_CA_PROVISIONER: cms-services
       PROVISIONER_PASSWORD_FILE: /run/secrets/step_ca_provisioner_password
       ISSUE_RENEW_INTERVAL_SECONDS: "43200"
-      SERVICE_UID: "10001"
-      SERVICE_GID: "10001"
     volumes:
       - ./step-ca/issue-certs.sh:/cms/step-ca/issue-certs.sh:ro
-      - step-ca-data:/home/step:ro
+      - step-ca-root:/certs-root:ro
       - step-ca-cert-gateway:/certs/gateway
       - step-ca-cert-auth:/certs/auth
       - step-ca-cert-control:/certs/control
@@ -191,13 +260,19 @@ services:
       - step-ca-cert-submission:/certs/submission
       - step-ca-cert-judge:/certs/judge
       - step-ca-cert-generator:/certs/generator
+      - step-ca-cert-database:/certs/database
+      - step-ca-cert-nats:/certs/nats
+      - step-ca-cert-valkey:/certs/valkey
+      - step-ca-cert-garage-tls:/certs/garage-tls
+      - step-ca-cert-backup:/certs/backup
+      - step-ca-cert-stack-init:/certs/stack-init
     secrets:
       - step_ca_provisioner_password
     tmpfs:
       - /run:rw,noexec,nosuid,nodev,size=32m,mode=1777
-    networks: [internal]
+    networks: [app-net]
     healthcheck:
-      test: ["CMD-SHELL", "test -s /certs/gateway/tls.crt && test -s /certs/generator/tls.crt"]
+      test: ["CMD-SHELL", "test -s /certs/gateway/current/tls.crt && test -s /certs/generator/current/tls.crt && test -s /certs/database/current/tls.crt && test -s /certs/nats/current/tls.crt && test -s /certs/valkey/current/tls.crt && test -s /certs/garage-tls/current/tls.crt"]
       interval: 15s
       timeout: 5s
       retries: 10
@@ -215,6 +290,10 @@ services:
   garage:
     <<: *hardening
     image: dxflrs/garage:v2.1.0@sha256:4c9b34c113e61358466e83fd6e7d66e6d18657ede14b776eb78a93ee8da7cf6a
+    # The image has no USER; run as its own uid so 0600 secret files owned by 1001 are readable.
+    user: "1001:1001"
+    environment:
+      GARAGE_ALLOW_WORLD_READABLE_SECRETS: "true"
     command: ["/garage", "-c", "/etc/garage/garage.toml", "server"]
     volumes:
       - ./garage/garage.toml:/etc/garage/garage.toml:ro
@@ -224,9 +303,9 @@ services:
       - garage-meta:/var/lib/garage/meta
       - garage-snapshots:/var/lib/garage/snapshots
     expose: ["3900", "3901", "3903"]
-    networks: [internal]
+    networks: [garage-net]
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:3903/health >/dev/null 2>&1 || exit 1"]
+      test: ["CMD", "/garage", "-c", "/etc/garage/garage.toml", "status"]
       interval: 15s
       timeout: 5s
       retries: 6
@@ -238,22 +317,69 @@ services:
           memory: 512m
           pids: 256
     depends_on:
+      pki-init: { condition: service_completed_successfully }
+      <<: *guard-dep
+
+  garage-tls:
+    <<: *hardening
+    build:
+      context: ./garage-tls
+    volumes:
+      - ./garage-tls/Caddyfile:/etc/caddy/Caddyfile:ro
+      - step-ca-cert-garage-tls:/var/lib/cms-learn/tls:ro
+    tmpfs:
+      - /data:rw,noexec,nosuid,nodev,size=16m,mode=1777
+      - /config:rw,noexec,nosuid,nodev,size=16m,mode=1777
+      - /run:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    expose: ["3900"]
+    networks: [data-net, garage-net]
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:2019/config/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.2"
+          memory: 96m
+          pids: 64
+    depends_on:
+      garage: { condition: service_healthy }
+      step-ca-issuer: { condition: service_healthy }
       <<: *guard-dep
 
   valkey:
     <<: *hardening
     image: valkey/valkey:9.0.3@sha256:3b55fbaa0cd93cf0d9d961f405e4dfcc70efe325e2d84da207a0a8e6d8fde4f9
+    # Runs as 10001 so the 0640 TLS key owned by the rootless issuer is readable.
+    user: "10001:10001"
     command: ["valkey-server", "/etc/valkey/valkey.conf"]
+    group_add: ["10001"]
+    cap_add:
+      - SETUID
+      - SETGID
+      - CHOWN
     volumes:
       - ./valkey/valkey.conf:/etc/valkey/valkey.conf:ro
       - valkey-data:/var/lib/valkey
+      - step-ca-cert-valkey:/var/lib/cms-learn/tls:ro
     secrets:
       - valkey_password
       - valkey_acl
     expose: ["6379"]
-    networks: [internal]
+    networks: [app-net, data-net]
     healthcheck:
-      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/valkey_password)\" valkey-cli ping | grep -q PONG"]
+      test:
+        - CMD-SHELL
+        - >-
+          REDISCLI_AUTH="$$(cat /run/secrets/valkey_password)"
+          valkey-cli --tls
+          --cert /var/lib/cms-learn/tls/current/tls.crt
+          --key /var/lib/cms-learn/tls/current/tls.key
+          --cacert /var/lib/cms-learn/tls/current/ca.crt
+          ping | grep -q PONG
       interval: 15s
       timeout: 5s
       retries: 5
@@ -264,19 +390,22 @@ services:
           memory: 512m
           pids: 128
     depends_on:
+      step-ca-issuer: { condition: service_healthy }
       <<: *guard-dep
 
   nats:
     <<: *hardening
     image: nats:2.12.2-alpine@sha256:2d5fce3229ae5741f4ef9225aff95dc4dc036455931eaf77a3eec33fddaa192d
     command: ["nats-server", "-c", "/etc/nats/nats.conf"]
+    group_add: ["10001"]
     volumes:
       - ./nats/nats.conf:/etc/nats/nats.conf:ro
       - nats-data:/data
+      - step-ca-cert-nats:/var/lib/cms-learn/tls:ro
     secrets:
       - nats_auth_conf
-    expose: ["4222", "8222"]
-    networks: [internal]
+    expose: ["4222"]
+    networks: [app-net, data-net]
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8222/healthz | grep -q ok"]
       interval: 15s
@@ -290,6 +419,69 @@ services:
           memory: 768m
           pids: 256
     depends_on:
+      step-ca-issuer: { condition: service_healthy }
+      <<: *guard-dep
+
+  stack-init-garage:
+    <<: *hardening
+    restart: "no"
+    build:
+      context: .
+      dockerfile: stack-init/Dockerfile
+    network_mode: "service:garage"
+    environment:
+      STACK_INIT_PHASE: garage
+      GARAGE_CONFIG: /etc/garage/garage.toml
+      GARAGE_BUCKET: ${GARAGE_BUCKET:-cms-learn}
+      GARAGE_KEYS_DIR: /run/secrets/s3_keys
+    volumes:
+      - ./garage/garage.toml:/etc/garage/garage.toml:ro
+      - ./secrets/s3_keys:/run/secrets/s3_keys:ro
+      - garage-meta:/var/lib/garage/meta:ro
+    secrets:
+      - garage_rpc_secret
+      - garage_admin_token
+    tmpfs:
+      - /run/garage-secrets:rw,noexec,nosuid,nodev,size=4m,mode=1777
+      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 192m
+          pids: 64
+    depends_on:
+      garage: { condition: service_healthy }
+      <<: *guard-dep
+
+  stack-init-nats:
+    <<: *hardening
+    restart: "no"
+    build:
+      context: .
+      dockerfile: stack-init/Dockerfile
+    environment:
+      STACK_INIT_PHASE: nats
+      STREAMS_FILE: /etc/cms-learn/nats/streams.json
+      CMS_NATS_URL: tls://nats:4222
+      CMS_MTLS_CERT_FILE: /var/lib/cms-learn/tls/current/tls.crt
+      CMS_MTLS_KEY_FILE: /var/lib/cms-learn/tls/current/tls.key
+      CMS_MTLS_CA_FILE: /var/lib/cms-learn/tls/current/ca.crt
+    volumes:
+      - ./nats/streams.json:/etc/cms-learn/nats/streams.json:ro
+      - step-ca-cert-stack-init:/var/lib/cms-learn/tls:ro
+    tmpfs:
+      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    networks: [data-net]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 192m
+          pids: 64
+    depends_on:
+      nats: { condition: service_healthy }
+      step-ca-issuer: { condition: service_healthy }
       <<: *guard-dep
 
   database:
@@ -297,43 +489,76 @@ services:
     build:
       context: .
       dockerfile: postgres/Dockerfile
-    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+    user: "0:0"
+    group_add: ["10001"]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
+    command:
+      - postgres
+      - -c
+      - config_file=/etc/postgresql/postgresql.conf
+      - -c
+      - ssl_cert_file=/run/cmslearn/tls/tls.crt
+      - -c
+      - ssl_key_file=/run/cmslearn/tls/tls.key
+      - -c
+      - ssl_ca_file=/run/cmslearn/tls/ca.crt
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - >-
+        install -d -o postgres -g postgres -m 0755 /run/cmslearn/tls &&
+        install -o postgres -g postgres -m 0600 /var/lib/cms-learn/tls/current/tls.key /run/cmslearn/tls/tls.key &&
+        install -o postgres -g postgres -m 0644 /var/lib/cms-learn/tls/current/tls.crt /run/cmslearn/tls/tls.crt &&
+        install -o postgres -g postgres -m 0644 /var/lib/cms-learn/tls/current/ca.crt /run/cmslearn/tls/ca.crt &&
+        ( while sleep 300; do
+        if ! cmp -s /run/cmslearn/tls/tls.key /var/lib/cms-learn/tls/current/tls.key ||
+        ! cmp -s /run/cmslearn/tls/tls.crt /var/lib/cms-learn/tls/current/tls.crt; then
+        install -o postgres -g postgres -m 0600 /var/lib/cms-learn/tls/current/tls.key /run/cmslearn/tls/tls.key.next &&
+        install -o postgres -g postgres -m 0644 /var/lib/cms-learn/tls/current/tls.crt /run/cmslearn/tls/tls.crt.next &&
+        install -o postgres -g postgres -m 0644 /var/lib/cms-learn/tls/current/ca.crt /run/cmslearn/tls/ca.crt.next &&
+        mv -f /run/cmslearn/tls/tls.key.next /run/cmslearn/tls/tls.key &&
+        mv -f /run/cmslearn/tls/tls.crt.next /run/cmslearn/tls/tls.crt &&
+        mv -f /run/cmslearn/tls/ca.crt.next /run/cmslearn/tls/ca.crt &&
+        kill -HUP 1;
+        fi; done ) &
+        exec /usr/local/bin/docker-entrypoint.sh "$$@"
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-cmslearn}
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
       PGDATA: /var/lib/postgresql/data/pgdata
-      WALG_S3_PREFIX: s3://${GARAGE_BUCKET:-cms-learn}/wal-g
-      WALG_MONTHLY_S3_PREFIX: s3://${GARAGE_BUCKET:-cms-learn}/wal-g-monthly
-      AWS_ENDPOINT: http://garage:3900
-      AWS_ACCESS_KEY_ID: ${GARAGE_ACCESS_KEY_ID:?set GARAGE_ACCESS_KEY_ID in .env}
-      AWS_SECRET_ACCESS_KEY: ${GARAGE_SECRET_ACCESS_KEY:?set GARAGE_SECRET_ACCESS_KEY in .env}
+      WALG_FILE_PREFIX: /var/lib/wal-spool/wal-g
       WALG_PGP_KEY_PATH: /run/secrets/walg_pg_public_key
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - wal-spool:/var/lib/wal-spool
       - ./postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - ./postgres/roles.sql:/opt/cms-learn/roles.sql:ro
+      - step-ca-cert-database:/var/lib/cms-learn/tls:ro
     secrets:
       - walg_pg_public_key
     tmpfs:
+      - /run/cmslearn:rw,noexec,nosuid,nodev,size=8m,mode=0755
       - /var/run/postgresql:rw,noexec,nosuid,nodev,size=32m,mode=1777
     ports:
       - "127.0.0.1:5432:5432"
-    networks: [internal]
+    networks: [data-net]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cmslearn} -d postgres"]
       interval: 10s
       timeout: 5s
-      retries: 6
-      start_period: 30s
+      retries: 12
+      start_period: 60s
     deploy:
       resources:
         limits:
           cpus: "1.0"
-          memory: 1536m
+          memory: 2048m
           pids: 300
     depends_on:
+      step-ca-issuer: { condition: service_healthy }
       <<: *guard-dep
 
   db-bootstrap:
@@ -352,6 +577,8 @@ services:
       PGPORT: "5432"
       PGUSER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
       PGPASSFILE: /run/cmslearn/db.pgpass
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /var/lib/cms-learn/tls/current/ca.crt
       ROLES_SQL: /bootstrap/roles.sql
       MIGRATIONS_ROOT: /migrations
       ROLE_PASSWORD_DIR: /run/secrets/roles
@@ -362,9 +589,11 @@ services:
       - ./postgres/roles.sql:/bootstrap/roles.sql:ro
       - ../services:/migrations:ro
       - ./secrets/roles:/run/secrets/roles:ro
+      - step-ca-cert-database:/var/lib/cms-learn/tls:ro
     tmpfs:
       - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777
-    networks: [internal]
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    networks: [data-net]
     deploy:
       resources:
         limits:
@@ -385,13 +614,54 @@ services:
       DEPLOYMENT_ENV: ${DEPLOYMENT_ENV:-production}
     volumes:
       - ./obs-guard.sh:/etc/cms-learn/obs-guard.sh:ro
-    networks: [internal]
+    networks: [obs-net]
     deploy:
       resources:
         limits:
           cpus: "0.05"
           memory: 32m
           pids: 16
+
+  pki-init:
+    <<: *hardening
+    restart: "no"
+    image: busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+    user: "0:0"
+    command:
+      - /bin/sh
+      - -c
+      - "chown -R 1000:1000 /pki/step-ca-data /pki/step-ca-root && chown -R 10001:10001 /pki/certs/* && chown -R 1001:1001 /pki/garage-data /pki/garage-meta /pki/garage-snapshots && mkdir -p /pki/wal-spool/wal-g && chown -R 999:999 /pki/wal-spool"
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    volumes:
+      - step-ca-data:/pki/step-ca-data
+      - step-ca-root:/pki/step-ca-root
+      - step-ca-cert-gateway:/pki/certs/gateway
+      - step-ca-cert-auth:/pki/certs/auth
+      - step-ca-cert-control:/pki/certs/control
+      - step-ca-cert-bank:/pki/certs/bank
+      - step-ca-cert-classroom:/pki/certs/classroom
+      - step-ca-cert-submission:/pki/certs/submission
+      - step-ca-cert-judge:/pki/certs/judge
+      - step-ca-cert-generator:/pki/certs/generator
+      - step-ca-cert-database:/pki/certs/database
+      - step-ca-cert-nats:/pki/certs/nats
+      - step-ca-cert-valkey:/pki/certs/valkey
+      - step-ca-cert-garage-tls:/pki/certs/garage-tls
+      - step-ca-cert-backup:/pki/certs/backup
+      - step-ca-cert-stack-init:/pki/certs/stack-init
+      - garage-data:/pki/garage-data
+      - garage-meta:/pki/garage-meta
+      - garage-snapshots:/pki/garage-snapshots
+      - wal-spool:/pki/wal-spool
+    networks: [app-net]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.05"
+          memory: 32m
+          pids: 16
+    depends_on:
+      <<: *guard-dep
 
   otel-collector-lean:
     <<: *hardening
@@ -401,33 +671,10 @@ services:
       - ./otel/collector-lean.yaml:/etc/otelcol-contrib/config.yaml:ro
     expose: ["4317", "4318", "13133"]
     networks:
-      internal:
+      app-net:
         aliases:
           - otel-collector
-    healthcheck:
-      test: ["CMD", "/otelcol-contrib", "validate", "--config", "/etc/otelcol-contrib/config.yaml"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 10s
-    deploy:
-      resources:
-        limits:
-          cpus: "0.25"
-          memory: 256m
-          pids: 128
-    depends_on:
-      <<: *guard-dep
-
-  otel-collector-apm:
-    <<: *hardening
-    profiles: ["obs-apm"]
-    image: otel/opentelemetry-collector-contrib:0.141.0@sha256:b14234c4bc1b7364629af272e564913bb57bdc9736d45b8b6db5ab3417dc75f9
-    volumes:
-      - ./otel/collector-apm.yaml:/etc/otelcol-contrib/config.yaml:ro
-    expose: ["4317", "4318", "13133"]
-    networks:
-      internal:
+      obs-net:
         aliases:
           - otel-collector
     healthcheck:
@@ -456,7 +703,7 @@ services:
     volumes:
       - vm-data:/victoria-metrics-data
     expose: ["8428"]
-    networks: [internal]
+    networks: [obs-net]
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8428/health | grep -q OK"]
       interval: 15s
@@ -482,7 +729,7 @@ services:
     volumes:
       - vlogs-data:/victoria-logs-data
     expose: ["9428"]
-    networks: [internal]
+    networks: [obs-net]
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:9428/health | grep -q OK"]
       interval: 15s
@@ -508,7 +755,7 @@ services:
     volumes:
       - vtraces-data:/victoria-traces-data
     expose: ["10428"]
-    networks: [internal]
+    networks: [obs-net]
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:10428/health | grep -q OK"]
       interval: 15s
@@ -535,7 +782,7 @@ services:
       - grafana-data:/var/lib/grafana
     ports:
       - "127.0.0.1:3001:3000"
-    networks: [internal]
+    networks: [obs-net]
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:3000/api/health | grep -q ok"]
       interval: 15s
@@ -551,171 +798,42 @@ services:
       victoriametrics: { condition: service_healthy }
       <<: *guard-dep
 
-  signoz:
-    <<: *hardening
-    profiles: ["obs-apm"]
-    image: signoz/signoz:v0.144.0@sha256:8890bd16bae9c6819fe5f15a6c4737da65f2aea514af40b1b27ca02232caa7fc
-    environment:
-      SIGNOZ_TELEMETRYSTORE_PROVIDER: clickhouse
-      SIGNOZ_TELEMETRYSTORE_CLICKHOUSE_DSN: tcp://signoz:${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in .env}@clickhouse:9000
-      SIGNOZ_LOCAL_DB_PATH: /var/lib/signoz/signoz.db
-    volumes:
-      - signoz-data:/var/lib/signoz
-    ports:
-      - "127.0.0.1:3301:8080"
-    networks: [internal]
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/api/v1/health | grep -qi ok"]
-      interval: 20s
-      timeout: 5s
-      retries: 6
-      start_period: 30s
-    deploy:
-      resources:
-        limits:
-          cpus: "1.0"
-          memory: 1536m
-          pids: 256
-    depends_on:
-      clickhouse: { condition: service_healthy }
-      signoz-schema-migrator: { condition: service_completed_successfully }
-      <<: *guard-dep
-
-  signoz-schema-migrator:
-    <<: *hardening
-    restart: "no"
-    profiles: ["obs-apm"]
-    image: signoz/signoz-schema-migrator:v0.144.0@sha256:136d9052c6ffd90f99d05f55695571fbaf1b3740eaf9cbad56191c5be1d90f42
-    entrypoint:
-      - /bin/sh
-      - -c
-      - exec /signoz-schema-migrator sync --dsn "tcp://signoz:$$(cat /run/secrets/clickhouse_password)@clickhouse:9000" --cluster-name cluster
-    secrets:
-      - clickhouse_password
-    networks: [internal]
-    deploy:
-      resources:
-        limits:
-          cpus: "0.25"
-          memory: 256m
-          pids: 64
-    depends_on:
-      clickhouse: { condition: service_healthy }
-      <<: *guard-dep
-
-  clickhouse:
-    <<: *hardening
-    profiles: ["obs-apm"]
-    image: clickhouse/clickhouse-server:25.8@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
-    environment:
-      CLICKHOUSE_DB: signoz
-      CLICKHOUSE_USER: signoz
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in .env}
-    volumes:
-      - clickhouse-data:/var/lib/clickhouse
-    secrets:
-      - clickhouse_password
-    expose: ["8123", "9000"]
-    networks: [internal]
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8123/ping | grep -q Ok"]
-      interval: 15s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
-    deploy:
-      resources:
-        limits:
-          cpus: "2.0"
-          memory: 4096m
-          pids: 512
-    depends_on:
-      <<: *guard-dep
-
-  signoz-otel-collector:
-    <<: *hardening
-    profiles: ["obs-apm"]
-    image: signoz/signoz-otel-collector:v0.144.0@sha256:047e3d02cf1c003d709140ea6db53e3251443f6eb319a7f1179bff178b62fa62
-    environment:
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in .env}
-    volumes:
-      - ./obs-apm/signoz-otel-collector.yaml:/etc/otel/config.yaml:ro
-    expose: ["4317", "4318", "13133"]
-    networks: [internal]
-    healthcheck:
-      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/13133'"]
-      interval: 15s
-      timeout: 5s
-      retries: 6
-      start_period: 20s
-    deploy:
-      resources:
-        limits:
-          cpus: "0.5"
-          memory: 512m
-          pids: 128
-    depends_on:
-      clickhouse: { condition: service_healthy }
-      signoz-schema-migrator: { condition: service_completed_successfully }
-      <<: *guard-dep
-
-  signoz-retention:
-    <<: *hardening
-    restart: "no"
-    profiles: ["obs-apm"]
-    image: clickhouse/clickhouse-server:25.8@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
-    entrypoint: ["/bin/bash", "/etc/cms-learn/apply-retention.sh"]
-    environment:
-      CLICKHOUSE_HOST: clickhouse
-      CLICKHOUSE_USER: signoz
-      CLICKHOUSE_PASSWORD_FILE: /run/secrets/clickhouse_password
-      RETENTION_SQL: /etc/cms-learn/retention.sql
-    volumes:
-      - ./obs-apm/apply-retention.sh:/etc/cms-learn/apply-retention.sh:ro
-      - ./obs-apm/retention.sql:/etc/cms-learn/retention.sql:ro
-    secrets:
-      - clickhouse_password
-    networks: [internal]
-    deploy:
-      resources:
-        limits:
-          cpus: "0.1"
-          memory: 128m
-          pids: 64
-    depends_on:
-      clickhouse: { condition: service_healthy }
-      signoz-schema-migrator: { condition: service_completed_successfully }
-      signoz: { condition: service_healthy }
-      <<: *guard-dep
-
   backup:
     <<: *hardening
     build:
       context: .
       dockerfile: backup/Dockerfile
+    group_add: ["10001"]
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-cmslearn}@database:5432/${POSTGRES_DB:-cmslearn}
+      DATABASE_URL: postgres://${POSTGRES_USER:-cmslearn}@database:5432/${POSTGRES_DB:-cmslearn}?sslmode=verify-full&sslrootcert=/var/lib/cms-learn/tls/current/ca.crt
       PGHOST: database
       PGUSER: ${POSTGRES_USER:-cmslearn}
       PGPASSFILE: /run/cmslearn/db.pgpass
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /var/lib/cms-learn/tls/current/ca.crt
       PGDATA: /var/lib/postgresql/data/pgdata
-      WALG_S3_PREFIX: s3://${GARAGE_BUCKET:-cms-learn}/wal-g
-      WALG_MONTHLY_S3_PREFIX: s3://${GARAGE_BUCKET:-cms-learn}/wal-g-monthly
-      AWS_ENDPOINT: http://garage:3900
-      AWS_ACCESS_KEY_ID: ${GARAGE_ACCESS_KEY_ID:?set GARAGE_ACCESS_KEY_ID in .env}
-      AWS_SECRET_ACCESS_KEY: ${GARAGE_SECRET_ACCESS_KEY:?set GARAGE_SECRET_ACCESS_KEY in .env}
+      WAL_SPOOL_DIR: /var/lib/wal-spool/wal-g
+      WALG_S3_PREFIX: s3://wal-g/wal-g
+      WALG_MONTHLY_S3_PREFIX: s3://wal-g/wal-g-monthly
+      WALG_OFFSITE_S3_PREFIX: ${WALG_OFFSITE_S3_PREFIX:?set WALG_OFFSITE_S3_PREFIX in .env}
+      OFFSITE_S3_ENDPOINT: ${OFFSITE_S3_ENDPOINT:-}
+      AWS_ENDPOINT: https://garage-tls:3900
+      AWS_CA_BUNDLE: /var/lib/cms-learn/tls/current/ca.crt
       WALG_PGP_KEY_PATH: /run/secrets/walg_pg_public_key
       RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:?set RESTIC_REPOSITORY in .env}
       RESTIC_PASSWORD_FILE: /run/secrets/restic_password
       OFFSITE_ACCESS_KEY_FILE: /run/secrets/offsite_s3_access_key_id
       OFFSITE_SECRET_KEY_FILE: /run/secrets/offsite_s3_secret_access_key
-      GARAGE_S3_ENDPOINT: http://garage:3900
+      GARAGE_S3_ENDPOINT: https://garage-tls:3900
       GARAGE_DATA_DIR: /var/lib/garage/data
       GARAGE_META_DIR: /var/lib/garage/meta
       GARAGE_SNAPSHOTS_DIR: /var/lib/garage/snapshots
       GARAGE_CONFIG: /etc/garage/garage.toml
       BACKUP_AT: ${BACKUP_AT:-02:30}
       BACKUP_RETRY_SECONDS: ${BACKUP_RETRY_SECONDS:-900}
+      WAL_MIRROR_INTERVAL_SECONDS: ${WAL_MIRROR_INTERVAL_SECONDS:-180}
+      GARAGE_RESTIC_INTERVAL_SECONDS: ${GARAGE_RESTIC_INTERVAL_SECONDS:-1200}
+      BACKUP_DEFERRED: ${BACKUP_DEFERRED:-0}
       PITR_RETENTION_DAYS: ${PITR_RETENTION_DAYS:-30}
       MONTHLY_RETENTION_DAYS: ${MONTHLY_RETENTION_DAYS:-90}
     entrypoint:
@@ -725,6 +843,9 @@ services:
         install -m 600 /run/secrets/owner_db_password /run/cmslearn/db.pgpass &&
         install -m 600 /run/secrets/garage_rpc_secret /run/garage-secrets/rpc_secret &&
         install -m 600 /run/secrets/garage_admin_token /run/garage-secrets/admin_token &&
+        AWS_ACCESS_KEY_ID="$$(cat /run/secrets/s3_access_key_id)"
+        AWS_SECRET_ACCESS_KEY="$$(cat /run/secrets/s3_secret_access_key)"
+        export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY &&
         exec /usr/local/bin/run.sh
     secrets:
       - owner_db_password
@@ -732,19 +853,24 @@ services:
       - restic_password
       - offsite_s3_access_key_id
       - offsite_s3_secret_access_key
+      - { source: walg_writer_s3_access_key_id, target: s3_access_key_id }
+      - { source: walg_writer_s3_secret_access_key, target: s3_secret_access_key }
       - garage_rpc_secret
       - garage_admin_token
     volumes:
       - pgdata:/var/lib/postgresql/data:ro
+      - wal-spool:/var/lib/wal-spool:ro
       - garage-data:/var/lib/garage/data:ro
       - garage-meta:/var/lib/garage/meta:ro
       - garage-snapshots:/var/lib/garage/snapshots:ro
       - ./garage/garage.toml:/etc/garage/garage.toml:ro
+      - step-ca-cert-backup:/var/lib/cms-learn/tls:ro
       - backup-data:/backups
     tmpfs:
       - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777
       - /run/garage-secrets:rw,noexec,nosuid,nodev,size=4m,mode=1777
-    networks: [internal, egress]
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    networks: [data-net, garage-net, egress]
     healthcheck:
       test: ["CMD", "/usr/local/bin/health.sh"]
       interval: 5m
@@ -760,6 +886,36 @@ services:
     depends_on:
       database: { condition: service_healthy }
       garage: { condition: service_healthy }
+      garage-tls: { condition: service_healthy }
+      step-ca-issuer: { condition: service_healthy }
+      stack-init-garage: { condition: service_completed_successfully }
+      stack-init-nats: { condition: service_completed_successfully }
+      <<: *guard-dep
+
+  llm-egress-proxy:
+    <<: *hardening
+    build:
+      context: ./llm-egress-proxy
+    environment:
+      LLM_PROXY_LISTEN_HOST: 0.0.0.0
+      LLM_PROXY_LISTEN_PORT: "3128"
+      LLM_ALLOWED_PORTS: "443"
+      LLM_ALLOWED_HOSTS: ${LLM_ALLOWED_HOSTS:-}
+    expose: ["3128"]
+    networks: [llm-link, egress]
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import socket; s=socket.create_connection(('127.0.0.1',3128),2); s.close()\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.15"
+          memory: 64m
+          pids: 64
+    depends_on:
       <<: *guard-dep
 
   gateway:
@@ -767,6 +923,7 @@ services:
     build:
       <<: *app-build
       args: { SERVICE: gateway }
+      target: runtime-slim
     environment:
       <<: *otel-env
       CMS_SERVICE: gateway
@@ -775,18 +932,25 @@ services:
       CMS_GATEWAY_LISTEN_PORT: "8080"
       CMS_GATEWAY_STATIC_ROOT: /usr/local/share/cms-learn/web/public
       CMS_GATEWAY_PUBLIC_ORIGIN: https://${DOMAIN:?set DOMAIN in .env}
+      CMS_GATEWAY_TRUSTED_PROXIES: 192.0.2.10/32
       CMS_GATEWAY_AUTH_ENDPOINT: https://auth:8443
       CMS_GATEWAY_BANK_ENDPOINT: https://bank:8443
       CMS_GATEWAY_CLASSROOM_ENDPOINT: https://classroom:8443
       CMS_GATEWAY_SUBMISSION_ENDPOINT: https://submission:8443
       CMS_GATEWAY_ADMIN_ENDPOINT: https://control:8443
-      CMS_GATEWAY_NATS_URL: nats://nats:4222
+      CMS_GATEWAY_IO_THREADS: "2"
+      CMS_GATEWAY_WORKERS: "8"
+      CMS_VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
+    secrets:
+      - valkey_password
     volumes:
       - step-ca-cert-gateway:/var/lib/cms-learn/tls:ro
     tmpfs:
       - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777
+      - /uploads:rw,noexec,nosuid,nodev,size=32m,mode=1777
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
     expose: ["8080"]
-    networks: [edge, internal]
+    networks: [edge, app-net]
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080'"]
       interval: 15s
@@ -801,26 +965,33 @@ services:
           pids: 512
     depends_on:
       step-ca-issuer: { condition: service_healthy }
-      nats: { condition: service_healthy }
       <<: *guard-dep
 
   auth:
     <<: *hardening
-    build: { <<: *app-build, args: { SERVICE: auth } }
+    build: { <<: *app-build, args: { SERVICE: auth }, target: runtime-slim }
     environment:
       <<: *otel-env
       CMS_SERVICE: auth
       CMS_MTLS_IDENTITY: cms-auth
-      DATABASE_URL: postgres://cms_auth_app@database:5432/cms_auth
+      DATABASE_URL: postgres://cms_auth_app@database:5432/cms_auth?sslmode=verify-full&sslrootcert=/var/lib/cms-learn/tls/current/ca.crt
       PGPASSFILE: /run/cmslearn/db.pgpass
       CMS_GRPC_LISTEN_ADDR: 0.0.0.0:8443
+      CMS_AUTH_SIGNING_KID: ${AUTH_SIGNING_KID:-cms-auth-k1}
+      CMS_AUTH_WEBAUTHN_ORIGIN: https://${DOMAIN:?set DOMAIN in .env}
+      CMS_AUTH_DB_MAX_CONNECTIONS: ${AUTH_DB_MAX_CONNECTIONS:-20}
+      CMS_AUTH_SEAL_MASTER_KEY: /run/secrets/auth_seal_master_key
+      CMS_SEAL_MASTER_KEY_ID: ${SEAL_MASTER_KEY_ID:-seal-mk-1}
+      CMS_VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
     secrets:
       - { source: auth_db_password, target: db_password }
+      - { source: auth_seal_master_key, target: auth_seal_master_key }
+      - valkey_password
     volumes:
       - step-ca-cert-auth:/var/lib/cms-learn/tls:ro
     tmpfs:
       - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777
-    networks: [internal]
+    networks: [app-net, data-net, obs-net]
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8443'"]
       interval: 15s
@@ -836,27 +1007,44 @@ services:
     depends_on:
       database: { condition: service_healthy }
       valkey: { condition: service_healthy }
+      nats: { condition: service_healthy }
       step-ca-issuer: { condition: service_healthy }
+      stack-init-garage: { condition: service_completed_successfully }
+      stack-init-nats: { condition: service_completed_successfully }
       <<: *guard-dep
 
   control:
     <<: *hardening
-    build: { <<: *app-build, args: { SERVICE: control } }
+    build: { <<: *app-build, args: { SERVICE: control }, target: runtime-slim }
     environment:
       <<: *otel-env
       CMS_SERVICE: control
       CMS_MTLS_IDENTITY: cms-control
-      DATABASE_URL: postgres://cms_control_app@database:5432/cms_control
+      DATABASE_URL: postgres://cms_control_app@database:5432/cms_control?sslmode=verify-full&sslrootcert=/var/lib/cms-learn/tls/current/ca.crt
+      CMS_CONTROL_AUDIT_DATABASE_URL: postgres://cms_control_audit_writer@database:5432/cms_control?sslmode=verify-full&sslrootcert=/var/lib/cms-learn/tls/current/ca.crt
       PGPASSFILE: /run/cmslearn/db.pgpass
       CMS_GRPC_LISTEN_ADDR: 0.0.0.0:8443
-      CMS_ADMIN_SOCKET: /run/cmslearn/admin.sock
+      CMS_ADMIN_MTLS_LISTEN_ADDR: 0.0.0.0:8444
+      CMS_ADMIN_MTLS_OPS_RO_SANS: ${CMS_ADMIN_MTLS_OPS_RO_SANS:-cms-ops-ro}
+      CMS_ADMIN_MTLS_OPS_ADMIN_SANS: ${CMS_ADMIN_MTLS_OPS_ADMIN_SANS:-cms-ops-admin}
+      CMS_AUTH_ENDPOINT: https://auth:8443
+      CMS_CONTROL_SEAL_MASTER_KEY: /run/secrets/control_seal_master_key
+      CMS_SEAL_MASTER_KEY_ID: ${SEAL_MASTER_KEY_ID:-seal-mk-1}
+      CMS_AUDIT_CHECKPOINT_SIGNING_KEY_FILE: /run/secrets/audit_checkpoint_signing_key
+      CMS_AUDIT_CHECKPOINT_SIGNING_KEY_ID: ${AUDIT_CHECKPOINT_SIGNING_KEY_ID:-audit-cp-k1}
+      CMS_VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
     secrets:
       - { source: control_db_password, target: db_password }
+      - { source: control_seal_master_key, target: control_seal_master_key }
+      - { source: audit_checkpoint_signing_key, target: audit_checkpoint_signing_key }
+      - valkey_password
     volumes:
       - step-ca-cert-control:/var/lib/cms-learn/tls:ro
     tmpfs:
-      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777
-    networks: [internal]
+      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,uid=10001,gid=10001,mode=0750
+    ports:
+      - "127.0.0.1:8444:8444"
+    networks: [app-net, data-net, obs-net]
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8443'"]
       interval: 15s
@@ -872,30 +1060,38 @@ services:
     depends_on:
       database: { condition: service_healthy }
       valkey: { condition: service_healthy }
+      nats: { condition: service_healthy }
       step-ca-issuer: { condition: service_healthy }
+      stack-init-garage: { condition: service_completed_successfully }
+      stack-init-nats: { condition: service_completed_successfully }
+      auth: { condition: service_healthy }
       <<: *guard-dep
 
   bank:
     <<: *hardening
-    build: { <<: *app-build, args: { SERVICE: bank } }
+    build: { <<: *app-build, args: { SERVICE: bank }, target: runtime-slim }
     environment:
       <<: *otel-env
       CMS_SERVICE: bank
       CMS_MTLS_IDENTITY: cms-bank
-      DATABASE_URL: postgres://cms_bank_app@database:5432/cms_bank
+      DATABASE_URL: postgres://cms_bank_app@database:5432/cms_bank?sslmode=verify-full&sslrootcert=/var/lib/cms-learn/tls/current/ca.crt
       PGPASSFILE: /run/cmslearn/db.pgpass
       CMS_GRPC_LISTEN_ADDR: 0.0.0.0:8443
-      CMS_S3_ENDPOINT: http://garage:3900
+      CMS_AUTH_ENDPOINT: https://auth:8443
+      CMS_S3_ENDPOINT: https://garage-tls:3900
+      CMS_S3_CA_FILE: /var/lib/cms-learn/tls/current/ca.crt
       CMS_S3_BUCKET: ${GARAGE_BUCKET:-cms-learn}
-      AWS_ACCESS_KEY_ID: ${GARAGE_ACCESS_KEY_ID:?set GARAGE_ACCESS_KEY_ID in .env}
-      AWS_SECRET_ACCESS_KEY: ${GARAGE_SECRET_ACCESS_KEY:?set GARAGE_SECRET_ACCESS_KEY in .env}
+      CMS_VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
     secrets:
       - { source: bank_db_password, target: db_password }
+      - { source: bank_rw_s3_access_key_id, target: s3_access_key_id }
+      - { source: bank_rw_s3_secret_access_key, target: s3_secret_access_key }
+      - valkey_password
     volumes:
       - step-ca-cert-bank:/var/lib/cms-learn/tls:ro
     tmpfs:
       - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777
-    networks: [internal]
+    networks: [app-net, data-net, obs-net]
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8443'"]
       interval: 15s
@@ -910,31 +1106,38 @@ services:
           pids: 256
     depends_on:
       database: { condition: service_healthy }
-      garage: { condition: service_healthy }
+      garage-tls: { condition: service_healthy }
+      nats: { condition: service_healthy }
       step-ca-issuer: { condition: service_healthy }
+      stack-init-garage: { condition: service_completed_successfully }
+      stack-init-nats: { condition: service_completed_successfully }
+      auth: { condition: service_healthy }
       <<: *guard-dep
 
   classroom:
     <<: *hardening
-    build: { <<: *app-build, args: { SERVICE: classroom } }
+    build: { <<: *app-build, args: { SERVICE: classroom }, target: runtime-slim }
     environment:
       <<: *otel-env
       CMS_SERVICE: classroom
       CMS_MTLS_IDENTITY: cms-classroom
-      DATABASE_URL: postgres://cms_classroom_app@database:5432/cms_classroom
+      DATABASE_URL: postgres://cms_classroom_app@database:5432/cms_classroom?sslmode=verify-full&sslrootcert=/var/lib/cms-learn/tls/current/ca.crt
       PGPASSFILE: /run/cmslearn/db.pgpass
       CMS_GRPC_LISTEN_ADDR: 0.0.0.0:8443
-      CMS_S3_ENDPOINT: http://garage:3900
+      CMS_AUTH_ENDPOINT: https://auth:8443
+      CMS_SUBMISSION_ENDPOINT: https://submission:8443
+      CMS_S3_ENDPOINT: https://garage-tls:3900
+      CMS_S3_CA_FILE: /var/lib/cms-learn/tls/current/ca.crt
       CMS_S3_BUCKET: ${GARAGE_BUCKET:-cms-learn}
-      AWS_ACCESS_KEY_ID: ${GARAGE_ACCESS_KEY_ID:?set GARAGE_ACCESS_KEY_ID in .env}
-      AWS_SECRET_ACCESS_KEY: ${GARAGE_SECRET_ACCESS_KEY:?set GARAGE_SECRET_ACCESS_KEY in .env}
     secrets:
       - { source: classroom_db_password, target: db_password }
+      - { source: bank_rw_s3_access_key_id, target: s3_access_key_id }
+      - { source: bank_rw_s3_secret_access_key, target: s3_secret_access_key }
     volumes:
       - step-ca-cert-classroom:/var/lib/cms-learn/tls:ro
     tmpfs:
       - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777
-    networks: [internal]
+    networks: [app-net, data-net, obs-net]
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8443'"]
       interval: 15s
@@ -949,32 +1152,41 @@ services:
           pids: 256
     depends_on:
       database: { condition: service_healthy }
-      garage: { condition: service_healthy }
+      garage-tls: { condition: service_healthy }
+      nats: { condition: service_healthy }
       submission: { condition: service_healthy }
       step-ca-issuer: { condition: service_healthy }
+      stack-init-garage: { condition: service_completed_successfully }
+      stack-init-nats: { condition: service_completed_successfully }
+      auth: { condition: service_healthy }
       <<: *guard-dep
 
   submission:
     <<: *hardening
-    build: { <<: *app-build, args: { SERVICE: submission } }
+    build: { <<: *app-build, args: { SERVICE: submission }, target: runtime-slim }
     environment:
       <<: *otel-env
       CMS_SERVICE: submission
       CMS_MTLS_IDENTITY: cms-submission
-      DATABASE_URL: postgres://cms_submission_app@database:5432/cms_submission
+      DATABASE_URL: postgres://cms_submission_app@database:5432/cms_submission?sslmode=verify-full&sslrootcert=/var/lib/cms-learn/tls/current/ca.crt
       PGPASSFILE: /run/cmslearn/db.pgpass
+      CMS_NATS_URL: tls://nats:4222
       CMS_GRPC_LISTEN_ADDR: 0.0.0.0:8443
-      CMS_S3_ENDPOINT: http://garage:3900
-      CMS_S3_BUCKET: ${GARAGE_BUCKET:-cms-learn}
-      AWS_ACCESS_KEY_ID: ${GARAGE_ACCESS_KEY_ID:?set GARAGE_ACCESS_KEY_ID in .env}
-      AWS_SECRET_ACCESS_KEY: ${GARAGE_SECRET_ACCESS_KEY:?set GARAGE_SECRET_ACCESS_KEY in .env}
+      CMS_AUTH_ENDPOINT: https://auth:8443
+      CMS_BANK_ENDPOINT: https://bank:8443
+      CMS_CLASSROOM_ENDPOINT: https://classroom:8443
+      CMS_S3_ENDPOINT: https://garage-tls:3900
+      CMS_S3_CA_FILE: /var/lib/cms-learn/tls/current/ca.crt
+      CMS_S3_BUCKET: submissions
     secrets:
       - { source: submission_db_password, target: db_password }
+      - { source: submission_rw_s3_access_key_id, target: s3_access_key_id }
+      - { source: submission_rw_s3_secret_access_key, target: s3_secret_access_key }
     volumes:
       - step-ca-cert-submission:/var/lib/cms-learn/tls:ro
     tmpfs:
       - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777
-    networks: [internal]
+    networks: [app-net, data-net, obs-net]
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8443'"]
       interval: 15s
@@ -990,25 +1202,92 @@ services:
     depends_on:
       database: { condition: service_healthy }
       nats: { condition: service_healthy }
+      garage-tls: { condition: service_healthy }
+      auth: { condition: service_healthy }
       step-ca-issuer: { condition: service_healthy }
+      stack-init-garage: { condition: service_completed_successfully }
+      stack-init-nats: { condition: service_completed_successfully }
       <<: *guard-dep
 
-  judge:
+  judge-broker:
     <<: *hardening
-    build: { <<: *app-build, args: { SERVICE: judge } }
+    build: { <<: *app-build, args: { SERVICE: judge }, target: runtime-slim }
+    user: "10001:10001"
+    command: ["--mode", "nats", "--role", "broker"]
     environment:
       <<: *otel-env
       CMS_SERVICE: judge
       CMS_MTLS_IDENTITY: cms-judge
-      CMS_S3_ENDPOINT: http://garage:3900
+      CMS_JUDGE_ROLE: broker
+      CMS_JUDGE_CONCURRENCY: ${JUDGE_CONCURRENCY:-1}
+      CMS_NATS_URL: tls://nats:4222
+      CMS_S3_ENDPOINT: https://garage-tls:3900
+      CMS_S3_CA_FILE: /var/lib/cms-learn/tls/current/ca.crt
+      CMS_S3_REGION: us-east-1
       CMS_S3_BUCKET: ${GARAGE_BUCKET:-cms-learn}
-      AWS_ACCESS_KEY_ID: ${GARAGE_ACCESS_KEY_ID:?set GARAGE_ACCESS_KEY_ID in .env}
-      AWS_SECRET_ACCESS_KEY: ${GARAGE_SECRET_ACCESS_KEY:?set GARAGE_SECRET_ACCESS_KEY in .env}
-      CMS_JUDGE_NSJAIL_CONFIG: /etc/cms-learn/nsjail
+      CMS_S3_DEADLINE_SECONDS: "30"
+      CMS_JUDGE_SCRATCH_ROOT: /var/lib/cms-learn/work
+      CMS_JUDGE_HANDOFF_DIR: /var/lib/cms-learn/work/handoff
+      CMS_JUDGE_ACK_WAIT_MS: "180000"
+      CMS_JUDGE_MAX_DELIVER: "3"
+      CMS_JUDGE_RETRY_DELAY_MS: "2000"
+      CMS_JUDGE_READY_FILE: /run/cmslearn/judge-ready
+    secrets:
+      - { source: judge_ro_s3_access_key_id, target: s3_access_key_id }
+      - { source: judge_ro_s3_secret_access_key, target: s3_secret_access_key }
+    volumes:
+      - step-ca-cert-judge:/var/lib/cms-learn/tls:ro
+      - judge-work:/var/lib/cms-learn/work
+    tmpfs:
+      - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    networks: [judge-net, data-net, obs-net]
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /run/cmslearn/judge-ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 384m
+          pids: 256
+    depends_on:
+      nats: { condition: service_healthy }
+      garage-tls: { condition: service_healthy }
+      step-ca-issuer: { condition: service_healthy }
+      stack-init-garage: { condition: service_completed_successfully }
+      stack-init-nats: { condition: service_completed_successfully }
+      <<: *guard-dep
+
+  judge-runner:
+    <<: *hardening
+    build: { <<: *app-build, args: { SERVICE: judge }, target: runtime-judge }
+    command: ["--mode", "nats", "--role", "runner"]
+    # cgroup: host lets the read-only rootfs bind the delegated subtree without an EROFS mountpoint.
     cgroup: host
+    # Executes nsjail strictly inside the delegated /sys/fs/cgroup/cms-judge subtree with zero network.
+    user: "0:0"
+    network_mode: none
+    environment:
+      CMS_SERVICE: judge
+      CMS_JUDGE_ROLE: runner
+      CMS_JUDGE_CONCURRENCY: ${JUDGE_CONCURRENCY:-1}
+      CMS_JUDGE_NSJAIL_CONFIG: /etc/cms-learn/nsjail
+      CMS_JUDGE_NSJAIL_PATH: /usr/sbin/nsjail
+      CMS_JUDGE_CGROUP_ROOT: /sys/fs/cgroup/cms-judge
+      CMS_JUDGE_SCRATCH_ROOT: /var/lib/cms-learn/work
+      CMS_JUDGE_HANDOFF_DIR: /var/lib/cms-learn/work/handoff
+      CMS_JUDGE_SANDBOX_UID: "65534"
+      CMS_JUDGE_SANDBOX_GID: "65534"
+      CMS_JUDGE_ACK_WAIT_MS: "180000"
+      CMS_JUDGE_READY_FILE: /run/cmslearn/judge-ready
     security_opt:
       - no-new-privileges:true
-      - seccomp:unconfined
+      - seccomp=./nsjail/judge-runner-seccomp.json
+      # AppArmor on Ubuntu 22.04 blocks mount(MS_REC|MS_PRIVATE) inside nsjail.
+      - apparmor=unconfined
     cap_add:
       - SYS_ADMIN
       - SYS_CHROOT
@@ -1017,19 +1296,16 @@ services:
       - CHOWN
       - DAC_OVERRIDE
       - FOWNER
-      - NET_ADMIN
+      - SETFCAP
     volumes:
-      - step-ca-cert-judge:/var/lib/cms-learn/tls:ro
-      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - /sys/fs/cgroup/cms-judge:/sys/fs/cgroup/cms-judge:rw
       - judge-work:/var/lib/cms-learn/work
       - ./nsjail:/etc/cms-learn/nsjail:ro
     tmpfs:
       - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777
-      - /var/lib/isolate:rw,exec,nosuid,nodev,size=512m
-      - /run/isolate:rw,noexec,nosuid,nodev,size=64m
-    networks: [internal]
+      - /tmp:rw,exec,nosuid,nodev,size=64m,mode=1777
     healthcheck:
-      test: ["CMD-SHELL", "pgrep -f /usr/local/bin/cms_judge >/dev/null"]
+      test: ["CMD-SHELL", "test -f /run/cmslearn/judge-ready"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -1041,33 +1317,50 @@ services:
           memory: 2048m
           pids: 512
     depends_on:
-      nats: { condition: service_healthy }
-      garage: { condition: service_healthy }
-      step-ca-issuer: { condition: service_healthy }
       <<: *guard-dep
 
   generator:
     <<: *hardening
-    build: { <<: *app-build, args: { SERVICE: generator } }
+    build: { <<: *app-build, args: { SERVICE: generator }, target: runtime-generator }
     environment:
       <<: *otel-env
       CMS_SERVICE: generator
       CMS_MTLS_IDENTITY: cms-generator
-      DATABASE_URL: postgres://cms_generator_app@database:5432/cms_generator
+      DATABASE_URL: postgres://cms_generator_app@database:5432/cms_generator?sslmode=verify-full&sslrootcert=/var/lib/cms-learn/tls/current/ca.crt
       PGPASSFILE: /run/cmslearn/db.pgpass
-      CMS_S3_ENDPOINT: http://garage:3900
+      CMS_GENERATOR_DB_MAX_CONNECTIONS: ${GENERATOR_DB_MAX_CONNECTIONS:-8}
+      CMS_S3_ENDPOINT: https://garage-tls:3900
+      CMS_S3_CA_FILE: /var/lib/cms-learn/tls/current/ca.crt
+      CMS_S3_REGION: us-east-1
       CMS_S3_BUCKET: ${GARAGE_BUCKET:-cms-learn}
-      AWS_ACCESS_KEY_ID: ${GARAGE_ACCESS_KEY_ID:?set GARAGE_ACCESS_KEY_ID in .env}
-      AWS_SECRET_ACCESS_KEY: ${GARAGE_SECRET_ACCESS_KEY:?set GARAGE_SECRET_ACCESS_KEY in .env}
+      CMS_CONTENT_ROOT: /usr/local/share/cms-learn/content
+      CMS_GENERATOR_COMMIT: ${GENERATOR_COMMIT:?set GENERATOR_COMMIT in .env}
+      CMS_GENERATOR_SEAL_KEY_FILE: /run/secrets/generator_seal_key
+      CMS_GENERATOR_EXECUTION_MODE: ${GENERATOR_EXECUTION_MODE:-delegate}
+      CMS_GENERATOR_WORKER: /usr/local/bin/cms_generate
+      CMS_GENERATOR_MAX_CONCURRENT_JOBS: ${GENERATOR_MAX_CONCURRENT_JOBS:-2}
+      CMS_GENERATOR_MAX_CONCURRENT_PER_ORG: ${GENERATOR_MAX_CONCURRENT_PER_ORG:-1}
+      CMS_GENERATOR_MAX_LLM_CALLS_PER_ORG: ${GENERATOR_MAX_LLM_CALLS_PER_ORG:-100}
+      CMS_NATS_URL: tls://nats:4222
+      CMS_BANK_ENDPOINT: https://bank:8443
+      CMS_CONTROL_ENDPOINT: https://control:8443
+      CMS_AUTH_ENDPOINT: https://auth:8443
+      CMS_GRPC_LISTEN_ADDR: 0.0.0.0:8443
+      CMS_GENERATOR_READY_FILE: /run/cmslearn/generator-ready
+      HTTPS_PROXY: http://llm-egress-proxy:3128
+      NO_PROXY: localhost,127.0.0.1,database,nats,valkey,garage-tls,auth,bank,control,otel-collector
     secrets:
       - { source: generator_db_password, target: db_password }
+      - { source: generator_seal_key, target: generator_seal_key }
+      - { source: generator_rw_s3_access_key_id, target: s3_access_key_id }
+      - { source: generator_rw_s3_secret_access_key, target: s3_secret_access_key }
     volumes:
       - step-ca-cert-generator:/var/lib/cms-learn/tls:ro
     tmpfs:
       - /run/cmslearn:rw,noexec,nosuid,nodev,size=16m,mode=1777
-    networks: [internal, egress]
+    networks: [app-net, data-net, llm-link, obs-net]
     healthcheck:
-      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8443'"]
+      test: ["CMD-SHELL", "test -f /run/cmslearn/generator-ready"]
       interval: 15s
       timeout: 5s
       retries: 6
@@ -1081,7 +1374,14 @@ services:
     depends_on:
       database: { condition: service_healthy }
       nats: { condition: service_healthy }
+      garage-tls: { condition: service_healthy }
+      llm-egress-proxy: { condition: service_healthy }
+      auth: { condition: service_healthy }
+      bank: { condition: service_healthy }
+      control: { condition: service_healthy }
       step-ca-issuer: { condition: service_healthy }
+      stack-init-garage: { condition: service_completed_successfully }
+      stack-init-nats: { condition: service_completed_successfully }
       <<: *guard-dep
 
 volumes:
@@ -1089,12 +1389,14 @@ volumes:
   caddy-config:
   caddy-logs:
   pgdata:
+  wal-spool:
   garage-data:
   garage-meta:
   garage-snapshots:
   valkey-data:
   nats-data:
   step-ca-data:
+  step-ca-root:
   step-ca-cert-gateway:
   step-ca-cert-auth:
   step-ca-cert-control:
@@ -1103,6 +1405,12 @@ volumes:
   step-ca-cert-submission:
   step-ca-cert-judge:
   step-ca-cert-generator:
+  step-ca-cert-database:
+  step-ca-cert-nats:
+  step-ca-cert-valkey:
+  step-ca-cert-garage-tls:
+  step-ca-cert-backup:
+  step-ca-cert-stack-init:
   judge-work:
   backup-data:
   crowdsec-db:
@@ -1111,11 +1419,43 @@ volumes:
   vlogs-data:
   vtraces-data:
   grafana-data:
-  signoz-data:
-  clickhouse-data:
 
 networks:
   edge:
-  internal:
+    ipam:
+      config:
+        - subnet: 192.0.2.0/28
+  app-net:
     internal: true
+    ipam:
+      config:
+        - subnet: 192.0.2.16/28
+  data-net:
+    internal: true
+    ipam:
+      config:
+        - subnet: 192.0.2.32/28
+  garage-net:
+    internal: true
+    ipam:
+      config:
+        - subnet: 192.0.2.48/28
+  judge-net:
+    internal: true
+    ipam:
+      config:
+        - subnet: 192.0.2.64/28
+  llm-link:
+    internal: true
+    ipam:
+      config:
+        - subnet: 192.0.2.80/28
+  obs-net:
+    internal: true
+    ipam:
+      config:
+        - subnet: 192.0.2.96/28
   egress:
+    ipam:
+      config:
+        - subnet: 192.0.2.112/28

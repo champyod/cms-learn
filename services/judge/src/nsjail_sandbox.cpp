@@ -26,6 +26,13 @@ auto ceil_seconds(std::int64_t milliseconds) noexcept -> std::int64_t {
   return (milliseconds + MILLIS_PER_SECOND - 1) / MILLIS_PER_SECOND;
 }
 
+auto ceil_mebibytes(std::int64_t bytes) noexcept -> std::int64_t {
+  if (bytes <= 0) {
+    return 0;
+  }
+  return (bytes + BYTES_PER_MIB - 1) / BYTES_PER_MIB;
+}
+
 auto quote_textproto(std::string_view text) -> std::string {
   auto out = std::string{"\""};
   for (const char ch : text) {
@@ -64,6 +71,18 @@ auto is_safe_path(std::string_view path) noexcept -> bool {
     }
   }
   return path.find("..") == std::string_view::npos;
+}
+
+auto is_safe_relative_token(std::string_view token) noexcept -> bool {
+  if (token.empty() || token.front() == '/') {
+    return false;
+  }
+  for (const char ch : token) {
+    if (ch == '\n' || ch == '\r' || ch == '"' || ch == '\\' || ch == '\0') {
+      return false;
+    }
+  }
+  return token.find("..") == std::string_view::npos;
 }
 
 }  // namespace
@@ -121,6 +140,9 @@ auto render_nsjail_config(const SandboxSpec& spec) -> Result<std::string> {
   if (!is_safe_path(spec.executable)) {
     problems.emplace_back("executable must be an absolute sandbox path");
   }
+  if (!spec.stdin_file.empty() && !is_safe_path(spec.stdin_file)) {
+    problems.emplace_back("stdin_file must be an absolute host path without traversal");
+  }
   if (!spec.network_isolated) {
     problems.emplace_back("network_isolated must stay true (clone_newnet)");
   }
@@ -143,6 +165,18 @@ auto render_nsjail_config(const SandboxSpec& spec) -> Result<std::string> {
   }
   if (spec.max_cpus == 0) {
     problems.emplace_back("max_cpus must be positive");
+  }
+  if (spec.outside_uid == 0 || spec.outside_gid == 0) {
+    problems.emplace_back("outside_uid and outside_gid must be non-zero");
+  }
+  if (spec.inside_uid == 0 || spec.inside_gid == 0) {
+    problems.emplace_back("inside_uid and inside_gid must be non-zero");
+  }
+  if (!spec.cgroupv2_mount.empty() && !is_safe_path(spec.cgroupv2_mount)) {
+    problems.emplace_back("cgroupv2_mount must be an absolute path without traversal");
+  }
+  if (!spec.cgroup_mem_parent.empty() && !is_safe_relative_token(spec.cgroup_mem_parent)) {
+    problems.emplace_back("cgroup_mem_parent must be a relative name without traversal");
   }
   auto kafel_name = validate_kafel_policy(spec.kafel_policy);
   if (!kafel_name.has_value()) {
@@ -183,14 +217,19 @@ auto render_nsjail_config(const SandboxSpec& spec) -> Result<std::string> {
   out += "cwd: " + quote_textproto(spec.workdir) + "\n";
   out += "clone_newnet: true\n";
   out += "clone_newuser: true\n";
-  out += "uidmap { inside_id: \"99999\" outside_id: \"\" count: 1 }\n";
-  out += "gidmap { inside_id: \"99999\" outside_id: \"\" count: 1 }\n";
+  out += "uidmap { inside_id: \"" + std::to_string(spec.inside_uid) + "\" outside_id: \"" +
+         std::to_string(spec.outside_uid) + "\" count: 1 }\n";
+  out += "gidmap { inside_id: \"" + std::to_string(spec.inside_gid) + "\" outside_id: \"" +
+         std::to_string(spec.outside_gid) + "\" count: 1 }\n";
   out += "clone_newns: true\n";
   out += "clone_newpid: true\n";
   out += "clone_newipc: true\n";
   out += "clone_newuts: true\n";
   out += "clone_newcgroup: true\n";
   out += "keep_env: false\n";
+  out += "envar: \"PATH=/usr/local/bin:/usr/bin:/bin\"\n";
+  out += "envar: " + quote_textproto("TMPDIR=" + spec.workdir) + "\n";
+  out += "envar: " + quote_textproto("HOME=" + spec.workdir) + "\n";
   out += "mount { src: " + quote_textproto(spec.rootfs_source) +
          " dst: " + quote_textproto(spec.rootfs_target) + " is_bind: true rw: false }\n";
   out += "mount { src: " + quote_textproto(spec.scratch_dir) + " dst: " +
@@ -199,17 +238,27 @@ auto render_nsjail_config(const SandboxSpec& spec) -> Result<std::string> {
     out += "mount { src: " + quote_textproto(mount.source) + " dst: " +
            quote_textproto(mount.target) + " is_bind: true rw: false }\n";
   }
-  out += "rlimit_as: " + std::to_string(spec.limits.address_space_bytes) + "\n";
+  // nsjail reads rlimit_as and rlimit_fsize in MiB, and applies rlimit_nproc only under the VALUE type.
+  out += "rlimit_as: " + std::to_string(ceil_mebibytes(spec.limits.address_space_bytes)) + "\n";
   out += "rlimit_nproc: " + std::to_string(spec.limits.processes) + "\n";
-  out += "rlimit_fsize: " + std::to_string(spec.limits.file_size_bytes) + "\n";
+  out += "rlimit_nproc_type: VALUE\n";
+  out += "rlimit_fsize: " + std::to_string(ceil_mebibytes(spec.limits.file_size_bytes)) + "\n";
   out += "rlimit_nofile: " + std::to_string(spec.limits.open_files) + "\n";
   out += "rlimit_cpu: " + std::to_string(spec.limits.cpu_time_seconds) + "\n";
   out += "time_limit: " + std::to_string(ceil_seconds(spec.time_limit_ms)) + "\n";
   out += "max_cpus: " + std::to_string(spec.max_cpus) + "\n";
-  out += "use_cgroupv2: true\n";
-  out += "cgroup_mem_max: " + std::to_string(spec.memory_limit_bytes) + "\n";
-  out += "cgroup_pids_max: " + std::to_string(spec.limits.processes) + "\n";
-  out += "cgroup_cpu_ms_per_sec: " + std::to_string(CGROUP_CPU_MS_PER_SECOND) + "\n";
+  if (spec.use_cgroupv2) {
+    out += "use_cgroupv2: true\n";
+    if (!spec.cgroupv2_mount.empty()) {
+      out += "cgroupv2_mount: " + quote_textproto(spec.cgroupv2_mount) + "\n";
+    }
+    if (!spec.cgroup_mem_parent.empty()) {
+      out += "cgroup_mem_parent: " + quote_textproto(spec.cgroup_mem_parent) + "\n";
+    }
+    out += "cgroup_mem_max: " + std::to_string(spec.memory_limit_bytes) + "\n";
+    out += "cgroup_pids_max: " + std::to_string(spec.limits.processes) + "\n";
+    out += "cgroup_cpu_ms_per_sec: " + std::to_string(CGROUP_CPU_MS_PER_SECOND) + "\n";
+  }
   out += "seccomp_string: " + quote_textproto(spec.kafel_policy) + "\n";
   return out;
 }

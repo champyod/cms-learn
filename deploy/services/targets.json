@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "description": "Executable CMake targets that exist today for the eight service definitions.",
+  "description": "Executable CMake targets for the eight service definitions.",
   "services": {
     "gateway": { "buildable": true, "target": "cms_gateway_server", "binary": "cms_gateway" },
     "judge": { "buildable": true, "target": "cms_judge_worker", "binary": "cms_judge" },
     "generator": { "buildable": true, "target": "cms_generate_daemon", "binary": "cms_generator" },
-    "auth": { "buildable": false, "reason": "no executable target in the CMake tree yet (library and tests only)" },
-    "control": { "buildable": false, "reason": "no executable target in the CMake tree yet (library and tests only)" },
-    "bank": { "buildable": false, "reason": "no executable target in the CMake tree yet (library and tests only)" },
-    "classroom": { "buildable": false, "reason": "no executable target in the CMake tree yet (library and tests only)" },
-    "submission": { "buildable": false, "reason": "no executable target in the CMake tree yet (library and tests only)" }
+    "auth": { "buildable": true, "target": "cms_auth_service", "binary": "cms_auth" },
+    "control": { "buildable": true, "target": "cms_control_service", "binary": "cms_control" },
+    "bank": { "buildable": true, "target": "cms_bank_service", "binary": "cms_bank" },
+    "classroom": { "buildable": true, "target": "cms_classroom_service", "binary": "cms_classroom" },
+    "submission": { "buildable": true, "target": "cms_submission_service", "binary": "cms_submission" }
   }
 }

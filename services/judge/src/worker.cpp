@@ -117,6 +117,50 @@ auto write_file(const std::filesystem::path& path, std::string_view data,
   return {};
 }
 
+auto set_scratch_owner(const std::filesystem::path& path, std::uint32_t uid,
+                       std::uint32_t gid) -> Result<void> {
+  if (::chown(path.c_str(), static_cast<uid_t>(uid), static_cast<gid_t>(gid)) != 0) {
+    return std::unexpected(Error::make(
+        ErrorCode::internal,
+        "cannot set scratch ownership: " + path.string() + ": " +
+            std::error_code(errno, std::generic_category()).message()));
+  }
+  return {};
+}
+
+auto set_scratch_owner_tree(const std::filesystem::path& root, std::uint32_t uid,
+                            std::uint32_t gid) -> Result<void> {
+  if (auto owned = set_scratch_owner(root, uid, gid); !owned.has_value()) {
+    return owned;
+  }
+  auto error = std::error_code{};
+  auto iterator = std::filesystem::recursive_directory_iterator(root, error);
+  if (error) {
+    return std::unexpected(Error::make(ErrorCode::internal,
+                                       "cannot walk scratch directory: " + error.message()));
+  }
+  const auto end = std::filesystem::recursive_directory_iterator{};
+  while (iterator != end) {
+    if (auto owned = set_scratch_owner(iterator->path(), uid, gid); !owned.has_value()) {
+      return owned;
+    }
+    iterator.increment(error);
+    if (error) {
+      return std::unexpected(Error::make(ErrorCode::internal,
+                                         "cannot walk scratch directory: " + error.message()));
+    }
+  }
+  return {};
+}
+
+auto write_scratch_file(const std::filesystem::path& path, std::string_view data,
+                        std::uint32_t uid, std::uint32_t gid) -> Result<void> {
+  if (auto written = write_file(path, data); !written.has_value()) {
+    return written;
+  }
+  return set_scratch_owner(path, uid, gid);
+}
+
 auto read_file(const std::filesystem::path& path) -> Result<std::string> {
   auto stream = std::ifstream{path, std::ios::binary};
   if (!stream) {
@@ -220,7 +264,7 @@ auto make_event_header(const wire::JudgeJob& job, const wire::JudgeEvent& event)
     request_id = "cms-judge-worker";
   }
   if (traceparent.empty()) {
-    traceparent = "00-00000000000000000000000000000000-0000000000000000-01";
+    traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
   }
   const auto headers = cms::bus::build_wire_headers(cms::bus::MessageHeaders{
       .msg_id = job.job_id + ":" + std::to_string(event.event_seq),
@@ -280,6 +324,21 @@ auto read_available(PipeCapture& capture) -> bool {
 auto redirect_to_pipe(int write_fd, int target_fd) -> void {
   while (::dup2(write_fd, target_fd) < 0 && errno == EINTR) {
   }
+}
+
+auto redirect_stdin(const std::string& path) -> bool {
+  const auto fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) {
+    return false;
+  }
+  while (::dup2(fd, STDIN_FILENO) < 0) {
+    if (errno != EINTR) {
+      ::close(fd);
+      return false;
+    }
+  }
+  ::close(fd);
+  return true;
 }
 
 auto current_steady_ms(const std::chrono::steady_clock::time_point& start) -> std::int64_t {
@@ -344,11 +403,34 @@ auto NsjailExecutor::create(NsjailExecutorConfig config) -> Result<NsjailExecuto
     return std::unexpected(
         Error::make(ErrorCode::invalid_argument, "cgroup_cpu_percent must be in 1..100"));
   }
+  if (config.outside_uid == 0 || config.outside_gid == 0) {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "outside_uid and outside_gid must be non-zero"));
+  }
   return NsjailExecutor{std::move(config)};
 }
 
 auto NsjailExecutor::execute(const SandboxSpec& spec, const Tick& tick) -> Result<ProcessOutcome> {
-  auto config_text = render_nsjail_config(spec);
+  const auto cgroup_name = spec.job_id + "-" + std::string{sandbox_role_token(spec.role)};
+  auto effective_spec = spec;
+  if (effective_spec.outside_uid == DEFAULT_SANDBOX_OUTSIDE_UID &&
+      config_.outside_uid != DEFAULT_SANDBOX_OUTSIDE_UID) {
+    effective_spec.outside_uid = config_.outside_uid;
+  }
+  if (effective_spec.outside_gid == DEFAULT_SANDBOX_OUTSIDE_GID &&
+      config_.outside_gid != DEFAULT_SANDBOX_OUTSIDE_GID) {
+    effective_spec.outside_gid = config_.outside_gid;
+  }
+  if (effective_spec.cgroupv2_mount.empty()) {
+    effective_spec.cgroupv2_mount = config_.cgroup_root;
+  }
+  if (effective_spec.cgroup_mem_parent.empty()) {
+    effective_spec.cgroup_mem_parent = cgroup_name;
+  }
+  // Parent creates the delegated CgroupV2 directory and attaches the child PID before execv, so
+  // disabling nsjail's own nested cgroup avoids detached accounting and cgroup v2 EBUSY conflicts.
+  effective_spec.use_cgroupv2 = false;
+  auto config_text = render_nsjail_config(effective_spec);
   if (!config_text.has_value()) {
     return std::unexpected(config_text.error());
   }
@@ -360,27 +442,47 @@ auto NsjailExecutor::execute(const SandboxSpec& spec, const Tick& tick) -> Resul
   }
   const auto config_path =
       std::filesystem::path{config_.config_directory} /
-      ("cms-" + std::string{sandbox_role_token(spec.role)} + "-" + spec.job_id + ".cfg");
+      ("cms-" + std::string{sandbox_role_token(effective_spec.role)} + "-" +
+       effective_spec.job_id + ".cfg");
   auto config_written = write_file(config_path, *config_text);
   if (!config_written.has_value()) {
     return std::unexpected(config_written.error());
   }
-  const auto cgroup_name = spec.job_id + "-" + std::string{sandbox_role_token(spec.role)};
   auto cgroup = CgroupV2::create(config_.cgroup_root, cgroup_name,
-                                 static_cast<std::uint64_t>(spec.memory_limit_bytes),
+                                 static_cast<std::uint64_t>(effective_spec.memory_limit_bytes),
                                  config_.cgroup_cpu_percent,
-                                 static_cast<std::uint32_t>(spec.limits.processes));
+                                 static_cast<std::uint32_t>(effective_spec.limits.processes));
   if (!cgroup.has_value()) {
+    auto cleanup_error = std::error_code{};
+    std::filesystem::remove(config_path, cleanup_error);
     return std::unexpected(cgroup.error());
   }
-  auto argv = build_nsjail_argv(config_path.string(), spec);
+  auto argv = build_nsjail_argv(config_path.string(), effective_spec);
   if (!argv.has_value()) {
+    auto cleanup_error = std::error_code{};
+    std::filesystem::remove(config_path, cleanup_error);
     return std::unexpected(argv.error());
   }
   (*argv)[0] = config_.nsjail_path;
   auto stdout_pipe = std::array<int, 2>{-1, -1};
   auto stderr_pipe = std::array<int, 2>{-1, -1};
-  if (::pipe(stdout_pipe.data()) != 0 || ::pipe(stderr_pipe.data()) != 0) {
+  auto sync_pipe = std::array<int, 2>{-1, -1};
+  if (::pipe(stdout_pipe.data()) != 0 || ::pipe(stderr_pipe.data()) != 0 ||
+      ::pipe(sync_pipe.data()) != 0) {
+    if (stdout_pipe[0] >= 0) {
+      ::close(stdout_pipe[0]);
+      ::close(stdout_pipe[1]);
+    }
+    if (stderr_pipe[0] >= 0) {
+      ::close(stderr_pipe[0]);
+      ::close(stderr_pipe[1]);
+    }
+    if (sync_pipe[0] >= 0) {
+      ::close(sync_pipe[0]);
+      ::close(sync_pipe[1]);
+    }
+    auto cleanup_error = std::error_code{};
+    std::filesystem::remove(config_path, cleanup_error);
     return std::unexpected(Error::make(ErrorCode::unavailable, "cannot create sandbox pipes"));
   }
   const auto child = ::fork();
@@ -389,16 +491,30 @@ auto NsjailExecutor::execute(const SandboxSpec& spec, const Tick& tick) -> Resul
     ::close(stdout_pipe[1]);
     ::close(stderr_pipe[0]);
     ::close(stderr_pipe[1]);
+    ::close(sync_pipe[0]);
+    ::close(sync_pipe[1]);
+    auto cleanup_error = std::error_code{};
+    std::filesystem::remove(config_path, cleanup_error);
     return std::unexpected(Error::make(ErrorCode::unavailable, "cannot fork nsjail"));
   }
   if (child == 0) {
     ::setpgid(0, 0);
+    ::close(sync_pipe[1]);
+    char go = 0;
+    const auto synced = ::read(sync_pipe[0], &go, 1);
+    ::close(sync_pipe[0]);
+    if (synced != 1 || go != '1') {
+      ::_exit(126);
+    }
     redirect_to_pipe(stdout_pipe[1], STDOUT_FILENO);
     redirect_to_pipe(stderr_pipe[1], STDERR_FILENO);
     ::close(stdout_pipe[0]);
     ::close(stdout_pipe[1]);
     ::close(stderr_pipe[0]);
     ::close(stderr_pipe[1]);
+    if (!effective_spec.stdin_file.empty() && !redirect_stdin(effective_spec.stdin_file)) {
+      ::_exit(124);
+    }
     auto pointers = std::vector<char*>{};
     pointers.reserve(argv->size() + 1);
     for (auto& argument : *argv) {
@@ -410,6 +526,30 @@ auto NsjailExecutor::execute(const SandboxSpec& spec, const Tick& tick) -> Resul
   }
   ::close(stdout_pipe[1]);
   ::close(stderr_pipe[1]);
+  ::close(sync_pipe[0]);
+  auto attached = cgroup->attach_process(static_cast<std::int32_t>(child));
+  if (!attached.has_value()) {
+    ::close(sync_pipe[1]);
+    ::close(stdout_pipe[0]);
+    ::close(stderr_pipe[0]);
+    ::kill(-child, SIGKILL);
+    ::waitpid(child, nullptr, 0);
+    auto cleanup_error = std::error_code{};
+    std::filesystem::remove(config_path, cleanup_error);
+    return std::unexpected(attached.error());
+  }
+  const char go = '1';
+  const auto released = ::write(sync_pipe[1], &go, 1);
+  ::close(sync_pipe[1]);
+  if (released != 1) {
+    ::close(stdout_pipe[0]);
+    ::close(stderr_pipe[0]);
+    ::kill(-child, SIGKILL);
+    ::waitpid(child, nullptr, 0);
+    auto cleanup_error = std::error_code{};
+    std::filesystem::remove(config_path, cleanup_error);
+    return std::unexpected(Error::make(ErrorCode::unavailable, "cannot release sandbox child"));
+  }
   const auto nonblocking = static_cast<unsigned int>(O_NONBLOCK);
   auto flags = ::fcntl(stdout_pipe[0], F_GETFL, 0);
   if (flags >= 0) {
@@ -524,6 +664,30 @@ auto load_worker_config(const std::string& scratch_root, const std::string& depl
   };
 }
 
+auto ensure_scratch_root_access(const std::string& scratch_root) -> Result<void> {
+  if (!is_safe_absolute_path(scratch_root)) {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "scratch_root must be an absolute path"));
+  }
+  auto error = std::error_code{};
+  if (!std::filesystem::is_directory(scratch_root, error) || error) {
+    return std::unexpected(Error::make(ErrorCode::unavailable,
+                                       "scratch_root is not a directory: " + scratch_root));
+  }
+  constexpr auto DIR_PERMS = std::filesystem::perms::owner_all |
+                             std::filesystem::perms::group_read |
+                             std::filesystem::perms::group_exec |
+                             std::filesystem::perms::others_read |
+                             std::filesystem::perms::others_exec;
+  std::filesystem::permissions(scratch_root, DIR_PERMS, std::filesystem::perm_options::replace,
+                               error);
+  if (error) {
+    return std::unexpected(Error::make(ErrorCode::unavailable,
+                                       "cannot make scratch_root traversable: " + error.message()));
+  }
+  return {};
+}
+
 JudgeWorker::JudgeWorker(WorkerConfig config, MessageStream& stream, BundleReader& bundles,
                          SandboxExecutor& executor, EventPublisher& publisher)
     : config_(std::move(config)),
@@ -618,6 +782,24 @@ auto JudgeWorker::process_message(const StreamMessage& message) -> Result<Worker
     summary.system_failed = true;
     return summary;
   };
+  const auto retry_or_fail = [&](const Error& err) -> Result<WorkerRunSummary> {
+    if (err.code == ErrorCode::unavailable && message.delivery_count < config_.max_deliver) {
+      const auto shift = static_cast<unsigned>(
+          std::clamp<std::int32_t>(message.delivery_count - 1, 0, 4));
+      const auto base =
+          config_.retry_delay_ms > 0 ? config_.retry_delay_ms : DEFAULT_RETRY_DELAY_MS;
+      const auto multiplier = static_cast<std::int64_t>(1ULL << shift);
+      const auto delay_ms = std::min<std::int64_t>(base * multiplier, MAX_RETRY_DELAY_MS);
+      auto nacked = stream_->negative_acknowledge(message.ack_token, delay_ms);
+      if (!nacked.has_value()) {
+        return std::unexpected(nacked.error());
+      }
+      summary.retried = true;
+      summary.retry_delay_ms = delay_ms;
+      return summary;
+    }
+    return fail_system(err.message);
+  };
 
   auto profile = find_profile(config_.manifest, job->language);
   if (!profile.has_value()) {
@@ -632,7 +814,8 @@ auto JudgeWorker::process_message(const StreamMessage& message) -> Result<Worker
       const auto directory = child[0] == '\0' ? scratch : scratch / child;
       std::filesystem::create_directories(directory, error);
       if (error) {
-        return fail_system("cannot prepare scratch directory: " + error.message());
+        return retry_or_fail(Error::make(ErrorCode::unavailable,
+                                         "cannot prepare scratch directory: " + error.message()));
       }
       std::filesystem::permissions(directory,
                                    std::filesystem::perms::owner_all |
@@ -641,20 +824,24 @@ auto JudgeWorker::process_message(const StreamMessage& message) -> Result<Worker
                                    std::filesystem::perm_options::replace, error);
       error.clear();
     }
+    if (auto owned = set_scratch_owner_tree(scratch, config_.outside_uid, config_.outside_gid);
+        !owned.has_value()) {
+      return fail_system(owned.error().message);
+    }
   }
   if (job->source_ref.bucket.empty() || job->source_ref.key.empty()) {
     return fail_system("job source_ref is missing");
   }
   auto source = read_verified_bundle(*bundles_, job->source_ref, MAX_SOURCE_BUNDLE_BYTES);
   if (!source.has_value()) {
-    return fail_system(source.error().message);
+    return retry_or_fail(source.error());
   }
   const auto task_directory = scratch / "task";
   if (!job->task_archive_ref.key.empty()) {
     auto archive = read_verified_bundle(*bundles_, job->task_archive_ref,
                                         static_cast<std::size_t>(MAX_ARCHIVE_BUNDLE_BYTES));
     if (!archive.has_value()) {
-      return fail_system(archive.error().message);
+      return retry_or_fail(archive.error());
     }
     const auto archive_bytes =
         std::span<const std::byte>{reinterpret_cast<const std::byte*>(archive->data()),
@@ -663,7 +850,7 @@ auto JudgeWorker::process_message(const StreamMessage& message) -> Result<Worker
                                     static_cast<std::size_t>(job->task_archive_ref.size_bytes),
                                     task_directory);
     if (!extracted.has_value()) {
-      return fail_system(extracted.error().message);
+      return retry_or_fail(extracted.error());
     }
     for (const auto& name : {WORKER_BUNDLE_CHECKER_FILE, WORKER_BUNDLE_INTERACTOR_FILE}) {
       const auto path = task_directory / std::string{name};
@@ -680,6 +867,10 @@ auto JudgeWorker::process_message(const StreamMessage& message) -> Result<Worker
     auto error = std::error_code{};
     std::filesystem::create_directories(task_directory, error);
   }
+  if (auto owned = set_scratch_owner_tree(task_directory, config_.outside_uid, config_.outside_gid);
+      !owned.has_value()) {
+    return fail_system(owned.error().message);
+  }
   if (!std::filesystem::is_regular_file(task_directory / std::string{WORKER_BUNDLE_INPUT_FILE}) ||
       !std::filesystem::is_regular_file(task_directory / std::string{WORKER_BUNDLE_ANSWER_FILE})) {
     return fail_system("task bundle must contain input.txt and answer.txt");
@@ -691,14 +882,16 @@ auto JudgeWorker::process_message(const StreamMessage& message) -> Result<Worker
   const auto student_source = scratch / "student" / (*profile)->source_filename;
   const auto student_output = scratch / "student" / "output.txt";
   if (is_output_only) {
-    auto written = write_file(student_output, *source);
+    auto written =
+        write_scratch_file(student_output, *source, config_.outside_uid, config_.outside_gid);
     if (!written.has_value()) {
-      return fail_system(written.error().message);
+      return retry_or_fail(written.error());
     }
   } else {
-    auto written = write_file(student_source, *source);
+    auto written =
+        write_scratch_file(student_source, *source, config_.outside_uid, config_.outside_gid);
     if (!written.has_value()) {
-      return fail_system(written.error().message);
+      return retry_or_fail(written.error());
     }
   }
   const auto request = JobPlanRequest{
@@ -711,7 +904,10 @@ auto JudgeWorker::process_message(const StreamMessage& message) -> Result<Worker
   auto job_plan = plan_job(*job, config_.manifest, std::filesystem::path{config_.deploy_dir},
                            request);
   if (!job_plan.has_value()) {
-    return fail_system(job_plan.error().message);
+    return retry_or_fail(job_plan.error());
+  }
+  if (job_plan->run.has_value() && job_plan->execution.stdin_source == "input_file") {
+    job_plan->run->stdin_file = request.input_file;
   }
   auto compiler_output = std::string{};
   if (job_plan->compile.has_value()) {
@@ -723,7 +919,7 @@ auto JudgeWorker::process_message(const StreamMessage& message) -> Result<Worker
     }
     auto compiled = executor_->execute(*job_plan->compile, tick);
     if (!compiled.has_value()) {
-      return fail_system(compiled.error().message);
+      return retry_or_fail(compiled.error());
     }
     compiler_output = compiled->stdout_text;
     if (!compiled->stderr_text.empty()) {
@@ -761,14 +957,16 @@ auto JudgeWorker::process_message(const StreamMessage& message) -> Result<Worker
       }
       return summary;
     }
-    const auto binary = scratch / "student" / (*profile)->binary_name;
-    auto error = std::error_code{};
-    if (!std::filesystem::is_regular_file(binary, error)) {
-      return fail_system("compilation produced no binary");
-    }
-    const auto binary_size = std::filesystem::file_size(binary, error);
-    if (error || binary_size > static_cast<std::uintmax_t>(job->max_binary_bytes)) {
-      return fail_system("binary exceeds max_binary_bytes");
+    if (!(*profile)->binary_name.empty()) {
+      const auto binary = scratch / "student" / (*profile)->binary_name;
+      auto error = std::error_code{};
+      if (!std::filesystem::is_regular_file(binary, error)) {
+        return fail_system("compilation produced no binary");
+      }
+      const auto binary_size = std::filesystem::file_size(binary, error);
+      if (error || binary_size > static_cast<std::uintmax_t>(job->max_binary_bytes)) {
+        return fail_system("binary exceeds max_binary_bytes");
+      }
     }
   }
   const auto max_score = read_score_file(task_directory / std::string{WORKER_BUNDLE_SCORE_FILE});
@@ -780,7 +978,7 @@ auto JudgeWorker::process_message(const StreamMessage& message) -> Result<Worker
   if (job_plan->run.has_value()) {
     auto executed = executor_->execute(*job_plan->run, tick);
     if (!executed.has_value()) {
-      return fail_system(executed.error().message);
+      return retry_or_fail(executed.error());
     }
     run_time_ms = executed->time_ms;
     run_memory_kb = executed->memory_kb;
@@ -798,9 +996,10 @@ auto JudgeWorker::process_message(const StreamMessage& message) -> Result<Worker
       run_verdict = wire::Verdict::runtime_error;
       run_message = wire::truncate_utf8(executed->stderr_text, wire::MAX_EVENT_MESSAGE_BYTES);
     }
-    auto written = write_file(student_output, executed->stdout_text);
+    auto written = write_scratch_file(student_output, executed->stdout_text,
+                                      config_.outside_uid, config_.outside_gid);
     if (!written.has_value()) {
-      return fail_system(written.error().message);
+      return retry_or_fail(written.error());
     }
   }
   auto test_verdict = run_verdict;
@@ -811,7 +1010,7 @@ auto JudgeWorker::process_message(const StreamMessage& message) -> Result<Worker
   if (test_verdict == wire::Verdict::ok && job_plan->checker.has_value()) {
     auto checked = executor_->execute(*job_plan->checker, tick);
     if (!checked.has_value()) {
-      return fail_system(checked.error().message);
+      return retry_or_fail(checked.error());
     }
     checker_time_ms = checked->time_ms;
     checker_memory_kb = checked->memory_kb;

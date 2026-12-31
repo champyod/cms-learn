@@ -1,13 +1,17 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { readPins, renderSbom, type PinArtifact } from "./generate-sbom.ts";
+import { COMPOSE_FILES, readPins, renderSbom, type PinArtifact } from "./generate-sbom.ts";
 
 const REQUIRED_ARTIFACTS = [
-  "gcc", "clang-tidy", "bun", "nsjail", "kafel", "pgschema", "trivy",
-  "tree-sitter", "tree-sitter-c", "wal-g", "restic", "dbmate", "squawk", "k6",
+  "gcc", "clang-tidy", "rust", "bun", "nsjail", "kafel", "pgschema", "trivy",
+  "tree-sitter", "tree-sitter-c", "trantor", "drogon", "simdjson", "sqlpp23", "aws-sdk-cpp",
+  "catch2", "inja", "nats.c", "grpc", "protobuf", "cmake",
+  "curl", "jsoncpp", "spdlog", "brotli", "c-ares", "libuuid", "zlib", "libsodium",
+  "libpq", "wal-g", "restic", "dbmate", "squawk", "k6",
 ];
 const DIGEST_PIN = /^sha256:[0-9a-f]{64}$/;
+const SHA512_PIN = /^sha512:[0-9a-f]{128}$/;
 const VERSION_PIN = /^version:[A-Za-z0-9._:+~-]+$/;
 const IMAGE_LINE = /^\s+image:\s+(\S+)\s*$/gm;
 
@@ -27,12 +31,24 @@ function artifactErrors(root: string, artifact: PinArtifact): string[] {
     if (typeof artifact[field] !== "string" || artifact[field].trim() === "") errors.push(`${label} has no ${field}`);
   }
   if (!PIN_STATUSES.has(artifact.status)) errors.push(`${label} status "${artifact.status}" is not one of pinned-in-tree, pinned-release, approved-release-not-in-tree`);
-  if (!DIGEST_PIN.test(artifact.pin) && !VERSION_PIN.test(artifact.pin)) errors.push(`${label} pin "${artifact.pin}" is neither sha256:<64 hex> nor version:<...>`);
+  if (!DIGEST_PIN.test(artifact.pin) && !SHA512_PIN.test(artifact.pin) && !VERSION_PIN.test(artifact.pin)) errors.push(`${label} pin "${artifact.pin}" is neither sha256:<64 hex>, sha512:<128 hex> nor version:<...>`);
   if (artifact.pin_kind === "digest" && !DIGEST_PIN.test(artifact.pin)) errors.push(`${label} is declared a digest pin but its pin is not sha256:<64 hex>`);
+  if (artifact.pin_kind === "sha512" && !SHA512_PIN.test(artifact.pin)) errors.push(`${label} is declared a sha512 pin but its pin is not sha512:<128 hex>`);
   if (artifact.pin_kind === "version" && !VERSION_PIN.test(artifact.pin)) errors.push(`${label} is declared a version pin but its pin is not version:<...>`);
-  const payload = artifact.pin.startsWith("sha256:") ? artifact.pin.slice("sha256:".length) : artifact.pin.slice("version:".length);
+  const payload = artifact.pin.slice(artifact.pin.indexOf(":") + 1);
   if (artifact.evidence.trim() === "") errors.push(`${label} carries no evidence string for its pin`);
   else if (!artifact.evidence.includes(payload)) errors.push(`${label} pin payload does not appear in its evidence`);
+  if (artifact.pin_kind === "sha512") {
+    for (const [file, description] of [
+      ["deploy/services/Dockerfile", "service Dockerfile"],
+      ["tools/bench/supply-chain/install-source-deps.sh", "CI source-dependency installer"],
+    ] as const) {
+      const path = join(root, file);
+      if (!existsSync(path) || !readFileSync(path, "utf8").includes(payload)) {
+        errors.push(`${label} sha512 payload does not appear in the ${description} (${file})`);
+      }
+    }
+  }
   if (artifact.status === "pinned-in-tree") {
     if (artifact.source.startsWith("https://")) {
       errors.push(`${label} is pinned-in-tree but its source is a URL`);
@@ -81,9 +97,6 @@ function pinsErrors(root: string): { errors: string[]; pins: ReturnType<typeof r
 }
 
 function imageErrors(root: string, pins: ReturnType<typeof readPins> | null): string[] {
-  const path = join(root, "deploy/docker-compose.yml");
-  if (!existsSync(path)) return ["deploy/docker-compose.yml is missing; the SBOM reads its digest-pinned images"];
-  const text = readFileSync(path, "utf8");
   const errors: string[] = [];
   let count = 0;
   const licenses = pins?.image_licenses ?? {};
@@ -91,12 +104,20 @@ function imageErrors(root: string, pins: ReturnType<typeof readPins> | null): st
     if ((licenses[repository] ?? "").trim() === "") errors.push(`pins.json image_license_notes names ${repository}, which has no licence in image_licenses`);
     if (note.trim() === "") errors.push(`pins.json image_license_notes for ${repository} is empty`);
   }
-  for (const match of text.matchAll(IMAGE_LINE)) {
-    count += 1;
-    const ref = match[1] ?? "";
-    if (!/@sha256:[0-9a-f]{64}$/.test(ref)) errors.push(`deploy/docker-compose.yml image ${ref} is not pinned by digest`);
-    const repository = ref.split("@")[0]?.split(":")[0] ?? ref;
-    if ((licenses[repository] ?? "").trim() === "") errors.push(`pins.json image_licenses has no licence for compose image ${repository}`);
+  for (const file of COMPOSE_FILES) {
+    const path = join(root, file);
+    if (!existsSync(path)) {
+      errors.push(`${file} is missing; the SBOM reads its digest-pinned images`);
+      continue;
+    }
+    const text = readFileSync(path, "utf8");
+    for (const match of text.matchAll(IMAGE_LINE)) {
+      count += 1;
+      const ref = match[1] ?? "";
+      if (!/@sha256:[0-9a-f]{64}$/.test(ref)) errors.push(`${file} image ${ref} is not pinned by digest`);
+      const repository = ref.split("@")[0]?.split(":")[0] ?? ref;
+      if ((licenses[repository] ?? "").trim() === "") errors.push(`pins.json image_licenses has no licence for compose image ${repository}`);
+    }
   }
   if (count === 0) errors.push("deploy/docker-compose.yml declares no image; the SBOM would be empty");
   return errors;

@@ -28,14 +28,14 @@ A competitive-programming learning platform: one shared task bank, two student-c
 | Seed tasks | **2 drafts**, bilingual, references reproduce their own examples | `content/tasks/` |
 | Design tokens | **shipped** — `judge mono`, contrast measured, Thai rules in the token layer | `web/tokens.css` |
 | Identity | **shipped** — the mark, its favicon, mono and tile builds | `design/logo.svg` |
-| Backend services | **partly built** — C++26 libraries and tests for all eight services, gateway routes, judge worker, generator daemon; auth/control/bank/classroom/submission have no executable target yet | `services/`, `core/`, `db/`, `generator/` |
+| Backend services | **built** — C++26 libraries and executable CMake targets for all eight services: gateway, auth, control, bank, classroom, submission, judge, and generator | `services/`, `core/`, `db/`, `generator/` |
 | `cmsctl` | **C++26** — CMake target; the Rust `Cargo.toml` tooling is retired (ADR 0075) | `cmsctl/` |
 | Deployment contract | **gated** — single-server compose, digest pins, per-service step-ca 24h mTLS, Caddy bouncer + separate AppSec, Garage v2, Valkey, NATS JetStream, PostgreSQL 18, per-profile OTel routing, WAL-G time-based PITR + restic data/meta backups + real PITR drill | `deploy/`, `tools/check-deploy.sh` |
-| Schema *tooling* | **legacy** — `deploy/schema/` and `deploy/plan/` serve the retired monolith tools; per-service `dbmate` migrations live under `services/*/migrations/` | `services/*/migrations/` |
+| Schema | **per-service migrations and reviewed plan** — every service owns `dbmate` migrations under `services/*/migrations/`; `deploy/plan/` is the reviewed deployment plan | `services/*/migrations/`, `deploy/plan/` |
 
 The data layer, the design foundation, the backend service libraries, and the deployment contract
-are real and gated. Service image buildability is tracked in `deploy/services/targets.json`: only
-gateway, judge, and generator have executable targets today. A document claiming more is wrong.
+are real and gated. Service image buildability is tracked in `deploy/services/targets.json`: all
+eight services have executable targets today. A document claiming more is wrong.
 
 ## Architecture
 
@@ -56,7 +56,7 @@ gateway, judge, and generator have executable targets today. A document claiming
      │  └──────────────────────┘
   ┌──▼──────────────────────┐  PostgreSQL 18.6 · Garage S3 (3900) · Valkey · NATS JetStream
   └─────────────────────────┘
-        │  /run/cmslearn/admin.sock  (SO_PEERCRED, never public)
+        │  127.0.0.1:8444 mTLS  (cms-ops operator certs, never public)
   cmsctl — C++26, no DATABASE_URL
 ```
 
@@ -69,8 +69,8 @@ retired (ADR 0075); the full language comparison is in `docs/decisions/0004`.
 
 ```
 core/       the shared C++ library: capabilities, settings, schema access, errors
-db/         sqlpp23/libpq access and migrations helpers
-services/   the eight C++26 services: gateway, auth, control, bank, classroom, submission, judge, generator
+db/         sqlpp23/libpq access and migration helpers
+services/   the eight C++26 services
 generator/  the preserved 7-step task generation pipeline
 references/ testlib checkers and reference solutions, built and run by check:cpp
 cmake/      compiler options and sanitizer configuration, declared once
@@ -90,8 +90,8 @@ hardcoded in a service.
 
 Requirements: **Bun 1.3.14** (the gates and their falsification harnesses are TypeScript), `python3`
 for the shell gates that read JSON — `check-deploy.sh` and the legacy shell gates — `docker` with
-Compose v2 for `check:deploy`, `g++` to build seed references, plus `cmake`, `ninja` and `vcpkg`
-for the C++ workspace.
+Compose v2 for `check:deploy`, `g++` 16 to build seed references, plus `cmake`, `ninja` and the
+source-pinned dependencies installed by `tools/bench/supply-chain/install-source-deps.sh`.
 
 ```bash
 git clone https://github.com/champyod/cms-learn.git
@@ -108,15 +108,12 @@ bun run check:references    # every reference builds under -Werror and reproduce
 bun run check:deploy        # compose topology, digest pins, profiles guard, WAF exemptions, PITR/backup contract
 bun run check:security      # secrets, fixable CVEs, deployment hardening
 bun run check:cpp           # every C++ unit in the preset under ASan + UBSan, warnings fatal, runnable ones executed
-bun run check:live          # every [live] case runs against a scratch PostgreSQL cluster
-bun run check:judge         # a claimed submission becomes one verdict: compile, run, checker, row
-bun run check:visibility    # the serving query hides a task visible to nobody and serves a granted one
+bun run check:live          # the [live] Catch2 cases and the 12 Wave 7 service suites run against a scratch PostgreSQL cluster
 bun run check:scaffold      # the C++ workspace and the pinned dependency set
 ```
 
-`check:cpp` has two lanes, chosen by `CMS_CPP_PRESET`: `safety-core` skips the api build and is the one
-CI runs on every pull request, while `safety` compiles the api too and is the one a push, the nightly
-schedule and a manual run take, followed there by `check:cpp:falsify`.
+`check:cpp` uses the unified `safety` preset (ASan + UBSan + `-Werror` over every target), with
+`release` and `tidy` as the other two presets; there is no separate api or vcpkg lane.
 
 The identity is `design/logo.svg` — a frame with one edge interrupted, and a unit already past it —
 with `logo-16`, `logo-mono` and `logo-tile` beside it for the favicon, single-colour and app-tile uses.
@@ -129,14 +126,12 @@ with `logo-16`, `logo-mono` and `logo-tile` beside it for the favicon, single-co
 | `bun run validate` | every reference resolves; no tag twice in a stage; every tag placed by a stage; no published task without machine evidence; every task reachable by a stage |
 | `bun run validate:falsify` | the gate exits non-zero on 14 real defects, including an empty bank |
 | `bun run check:references` | every reference compiles under `-Werror` and reproduces its own examples |
-| `bun run check:deploy` | single-server topology: digest pins, only proxy public, judge internal-only, zero docker.sock, per-service step-ca 24h mTLS + issuance/renewal, Caddy bouncer + separate AppSec on non-exempt routes, scoped exemptions with compensating controls, Garage/Valkey/NATS/PostgreSQL 18/OTLP 4317, obs-guard startup wiring + budgets + per-signal routing + retention, WAL-G time-based PITR + restic data/meta backups + isolated real-PITR drill, bootstrap roles/migrations |
+| `bun run check:deploy` | single-server topology: digest pins, only proxy public, judge internal-only, zero docker.sock, per-service step-ca 24h mTLS + issuance/renewal, Caddy bouncer + separate AppSec on non-exempt routes, scoped exemptions with compensating controls, Garage/Valkey/NATS/PostgreSQL 18/OTLP 4318, obs-guard startup wiring + budgets + per-signal routing + retention, WAL-G time-based PITR + restic data/meta backups + isolated real-PITR drill, bootstrap roles/migrations |
 | `bun run check:security` | no secret in the tree, no dependency with a fixed CVE, no deployment misconfiguration at MEDIUM+ |
-| `bun run check:cpp` | every unit in the chosen preset compiles under ASan + UBSan with `-Werror` and `_GLIBCXX_ASSERTIONS`, and every runnable one is executed — the `safety-core` lane, no api build, on a pull request; the `safety` lane, api built, on a push, the nightly run and a manual run |
+| `bun run check:cpp` | every unit in the unified `safety` preset compiles under ASan + UBSan with `-Werror` and `_GLIBCXX_ASSERTIONS`, and every runnable one is executed; `release` and `tidy` are the other presets |
 | `bun run check:cpp:falsify` | a use-after-free, a signed overflow, an out-of-bounds read and a warning each fail with the right reason; a clean file stays green |
-| `bun run check:live` | every `[live]` case runs against a scratch cluster; a run that selects nothing fails |
-| `bun run check:judge` | a claimed submission is compiled, run through the sandbox, checked and written back as one verdict |
-| `bun run check:visibility` | the real serving query hides a task with no visibility row and serves a task granted to the viewer; a session uuid binds to its serial id |
-| `bun run check:scaffold` | the C++ workspace configures, the overlay ports are present, the dependency manifest resolves, and the CLI crate is well formed |
+| `bun run check:live` | the `[live]` Catch2 cases (generator suites on `cms_generator`'s migrated schema) and the 12 Wave 7 service suites (auth, control, bank, classroom, submission, gRPC transport) run against a scratch cluster with the roles template applied; a skipped or empty selection fails |
+| `bun run check:scaffold` | the C++ workspace configures against the source-pinned dependencies and every header compiles standalone |
 
 A green run prints what it scanned, so an empty bank cannot pass as coverage. Every falsification
 harness works on a throwaway copy and never mutates the working tree.

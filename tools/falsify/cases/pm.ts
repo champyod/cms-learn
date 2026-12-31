@@ -22,7 +22,7 @@ export const PM_GATE: Gate = {
     {
       name: "lockfile-inside-a-dependency-tree",
       plant: [
-        { kind: "write", path: ".vcpkg-root/scripts/azure-pipelines/owners-db/package-lock.json", content: "{}\n" },
+        { kind: "write", path: "node_modules/probe/package-lock.json", content: "{}\n" },
       ],
       expect: { status: "zero" },
     },

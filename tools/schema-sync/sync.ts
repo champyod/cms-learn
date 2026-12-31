@@ -280,6 +280,19 @@ function applyAlterColumns(clean: string, tables: TableInfo[]): void {
     }
     for (const clause of splitTopLevelCommas(match[2])) {
       const trimmed = clause.trim();
+      const dropColumn =
+        /^DROP\s+(?:COLUMN\s+)?(?:IF\s+EXISTS\s+)?([A-Za-z_"][A-Za-z0-9_"]*)(?:\s+(?:CASCADE|RESTRICT))?$/i.exec(
+          trimmed,
+        );
+      if (dropColumn) {
+        const dropped = unquoteIdent(dropColumn[1]);
+        table.columns = table.columns.filter((entry) => entry.name !== dropped);
+        table.requiredInsertColumns = table.requiredInsertColumns.filter((name) => name !== dropped);
+        table.columns.forEach((entry, index) => {
+          entry.ordinal = index;
+        });
+        continue;
+      }
       const addColumn = /^ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?([\s\S]+)$/i.exec(trimmed);
       if (!addColumn) {
         continue;

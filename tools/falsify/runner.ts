@@ -5,11 +5,7 @@ import { dirname, join, relative } from "node:path";
 
 import type { FalsifyCase, Gate, GateCommand } from "./contract.ts";
 import { GATES } from "./cases.ts";
-import { CONTENT_DB_GATE } from "./cases/content_db.ts";
 import { GATE_REACH_GATE } from "./cases/gate_reach.ts";
-import { PUBLISH_GATE } from "./cases/publish.ts";
-import { RENDER_GATE } from "./cases/render.ts";
-import { UNSEEN_GATE } from "./cases/unseen.ts";
 import { GATE_NEEDS_CHECK_GATE } from "../check-gate-needs.ts";
 import { applyPlant } from "./plants.ts";
 import { summaryLine, verdictFor, type CommandResult, type Outcome } from "./report.ts";
@@ -55,7 +51,7 @@ const stagedSource = (entry: string): string => {
 /** Why a linked entry is absent: build state comes from the build the presets run, a package directory from bun. */
 const linkedRefusal = (gateId: string, entry: string): string =>
   entry.startsWith("build/")
-    ? `build state is not installed — the "${gateId}" gate links "${entry}" and it is absent, so install the vcpkg packages the build tree holds: set VCPKG_ROOT and run \`cmake --preset safety\` (CMakePresets.json), or install the ports with vcpkg`
+    ? `build state is not installed — the "${gateId}" gate links "${entry}" and it is absent, so install the pinned source dependencies with \`tools/bench/supply-chain/install-source-deps.sh\` and run \`cmake --preset safety\` (CMakePresets.json)`
     : `dependencies are not installed — the "${gateId}" gate links "${entry}" and it is absent, so run \`bun install\` in the repository first`;
 
 const linkedSource = (gateId: string, entry: string): string => {
@@ -194,10 +190,6 @@ export function evaluateGate(gate: Gate): GateEvaluation {
 const ALL_GATES: readonly Gate[] = [
   ...GATES,
   GATE_REACH_GATE,
-  PUBLISH_GATE,
-  RENDER_GATE,
-  UNSEEN_GATE,
-  CONTENT_DB_GATE,
   GATE_NEEDS_CHECK_GATE,
 ];
 

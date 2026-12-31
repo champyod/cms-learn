@@ -1,6 +1,6 @@
 # 0077 `sqlpp23`, `dbmate`, `squawk`, Garage S3, and Valkey data layer
 
-Status: accepted
+Status: accepted · partially superseded by 0088
 
 ## Context
 

@@ -3,6 +3,7 @@
 #include <memory>
 
 #include <cms/error.hpp>
+#include <cms/db/pg_pool.hpp>
 #include <cms/generate/bank.hpp>
 #include <cms/generate/config.hpp>
 #include <cms/generate/control_client.hpp>
@@ -22,7 +23,10 @@ namespace cms::generate {
     -> Result<std::unique_ptr<ControlClient>>;
 
 /// @brief Builds the NATS JetStream transport the daemon reads jobs and cancels from.
-[[nodiscard]] auto make_generator_transport(const ModelConfig& config)
+/// @param worker The worker name written beside a Postgres lease claim.
+/// @param shared_pool Optional shared pool; the transport owns one when null.
+[[nodiscard]] auto make_generator_transport(const ModelConfig& config, std::string worker = {},
+                                            const cms::db::PgPool* shared_pool = nullptr)
     -> Result<std::unique_ptr<GeneratorTransport>>;
 
 }  // namespace cms::generate

@@ -1,6 +1,6 @@
 # 0075 Eight-service C++26, gRPC, and NATS JetStream topology
 
-Status: accepted
+Status: accepted · partially superseded by 0088
 
 ## Context
 

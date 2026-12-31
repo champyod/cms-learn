@@ -1,8 +1,9 @@
 #!/bin/sh
-# Fail-loud guard for the mutually exclusive observability profiles (ADR 0084).
+# Fail-loud guard for the mutually exclusive observability profiles (ADR 0084, ADR 0092).
 #
 # Invocation: COMPOSE_PROFILES=... DEPLOYMENT_ENV=production sh deploy/obs-guard.sh
-# Allowed: exactly one of obs-lean or obs-apm. Empty is allowed only outside production.
+# Allowed: exactly one of obs-lean or obs-apm (the bootstrap token is ignored).
+# Empty (or bootstrap-only) is allowed only outside production.
 # Rejected: both profiles, an unknown profile entry, or empty in production.
 
 set -eu
@@ -25,6 +26,7 @@ for entry in $entries; do
   case "$entry" in
     obs-lean) has_lean=1 ;;
     obs-apm) has_apm=1 ;;
+    bootstrap) ;;
     *) unknown="${unknown}${unknown:+, }${entry}" ;;
   esac
 done

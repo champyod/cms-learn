@@ -4,8 +4,10 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <cms/db/connection.hpp>
+#include <cms/db/pg_pool.hpp>
 #include <cms/error.hpp>
 
 namespace cms::generate {
@@ -51,6 +53,32 @@ struct JobClaim {
                                  std::int64_t job_id, std::chrono::seconds lease = CLAIM_LEASE)
     -> Result<std::optional<JobClaim>>;
 
+/// @brief Leased libpq variants used by the Postgres job queue and the daemon's worker process.
+[[nodiscard]] auto claim_job(cms::db::PgConnection& database, std::string_view worker,
+                             std::chrono::seconds lease = CLAIM_LEASE)
+    -> Result<std::optional<JobClaim>>;
+[[nodiscard]] auto claim_job_for(cms::db::PgConnection& database, std::string_view worker,
+                                 std::int64_t job_id, std::chrono::seconds lease = CLAIM_LEASE)
+    -> Result<std::optional<JobClaim>>;
+[[nodiscard]] auto claim_job_excluding(cms::db::PgConnection& database, std::string_view worker,
+                                       std::chrono::seconds lease,
+                                       const std::vector<std::int64_t>& skip_ids)
+    -> Result<std::optional<JobClaim>>;
+
+/// @brief Reads a running claim already held by @p worker for @p job_id without counting another attempt.
+[[nodiscard]] auto resume_claim(cms::db::PgConnection& database, std::string_view worker,
+                                std::int64_t job_id) -> Result<std::optional<JobClaim>>;
+[[nodiscard]] auto resume_claim(cms::db::connection& database, std::string_view worker,
+                                std::int64_t job_id) -> Result<std::optional<JobClaim>>;
+
+/// @brief Releases a running claim back to `queued` for a clean SIGTERM resume (ADR 0091).
+[[nodiscard]] auto release_claim(cms::db::PgConnection& database, std::int64_t job_id,
+                                 std::string_view worker) -> Result<bool>;
+
+/// @brief Emits NOTIFY generator_wake so idle workers claim the new or cancelled row.
+[[nodiscard]] auto notify_generator_wake(cms::db::PgConnection& database,
+                                         std::string_view payload = "wake") -> Result<void>;
+
 /// @brief Ends an attempt by its holder: the claim is cleared and the job moves to @p outcome.
 ///
 /// @param job_id The row the claim was taken on.
@@ -65,9 +93,17 @@ struct JobClaim {
 /// @return True when the job moved to cancelled, false when it was already finished or missing.
 [[nodiscard]] auto cancel_job(cms::db::connection& database, std::int64_t job_id) -> Result<bool>;
 
+/// @brief Moves a queued or running job to `cancelled` over a leased libpq connection.
+/// @return True when the job moved to cancelled, false when it was already finished or missing.
+[[nodiscard]] auto cancel_job(cms::db::PgConnection& database, std::int64_t job_id) -> Result<bool>;
+
 /// @brief Moves a queued or running job to `failed` and releases any claim.
 /// @return True when the job moved to failed, false when it was already finished or missing.
 [[nodiscard]] auto fail_job(cms::db::connection& database, std::int64_t job_id) -> Result<bool>;
+
+/// @brief Moves a queued or running job to `failed` over a leased libpq connection.
+/// @return True when the job moved to failed, false when it was already finished or missing.
+[[nodiscard]] auto fail_job(cms::db::PgConnection& database, std::int64_t job_id) -> Result<bool>;
 
 /// @brief Extends the lease of a running claim held by @p worker.
 /// @return True when the claim was still held and its lease moved; false when the claim was lost.

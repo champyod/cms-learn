@@ -32,6 +32,8 @@ service ControlService {
   rpc ListAuditEntries(ListAuditEntriesRequest) returns (ListAuditEntriesResponse);
   rpc VerifyAuditChain(VerifyAuditChainRequest) returns (VerifyAuditChainResponse);
   rpc CreateAuditCheckpoint(CreateAuditCheckpointRequest) returns (CreateAuditCheckpointResponse);
+  // Network health of the East-West services as observed by control (SAN-bound mTLS probes).
+  rpc GetServiceHealth(GetServiceHealthRequest) returns (GetServiceHealthResponse);
 }
 
 enum SettingTier {
@@ -140,6 +142,7 @@ message PutSealedSecretResponse {
 message RotateSealKeyRequest {
   string idempotency_key = 1;
   string new_master_key_id = 2;
+  string reason = 3;
 }
 
 message RotateSealKeyResponse {
@@ -188,11 +191,14 @@ message ListAuditEntriesRequest {
   string actor_id = 3;
   string action = 4;
   PageRequest page = 5;
+  string source_service = 6;
+  AuditOutcome outcome = 7;
 }
 
 message ListAuditEntriesResponse {
   repeated AuditEntry entries = 1;
   PageInfo page_info = 2;
+  int64 total = 3;
 }
 
 message VerifyAuditChainRequest {

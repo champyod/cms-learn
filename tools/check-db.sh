@@ -46,8 +46,11 @@ pg_cluster_start "$work" "$port" "$work/server.log" >/dev/null 2>&1 \
 pg_cluster_create_owner "$repo" "$work" "$port" \
   || die "the deployment owner role the plan is rendered for cannot be created"
 
-psql -X -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$repo/deploy/postgres/roles.sql" >/dev/null \
+roles_script="$work/roles-bootstrap.sql"
+pg_cluster_roles_script "$repo/deploy/postgres/roles.sql" "$roles_script"
+psql -X -h "$work" -p "$port" -U postgres -q -v ON_ERROR_STOP=1 -f "$roles_script" >/dev/null \
   || die "deploy/postgres/roles.sql failed"
+rm -f "$roles_script"
 createdb -h "$work" -p "$port" -U postgres "$database" || die "could not create $database"
 
 PGHOST="$work" PGPORT="$port" PGDATABASE="$database" PGUSER=postgres \

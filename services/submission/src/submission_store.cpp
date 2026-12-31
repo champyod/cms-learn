@@ -19,6 +19,7 @@
 #include <cms/bus/nats_bus.hpp>
 #include <cms/db/outbox_store.hpp>
 #include <cms/judge/archive.hpp>
+#include <cms/submission/domain_events.hpp>
 
 namespace cms::submission {
 namespace {
@@ -206,13 +207,19 @@ auto require_capability(const cms::authz::ActorContext& actor, cms::authz::Capab
   return {};
 }
 
+// Only admin and the machine service identity are privileged; a teacher is a human staff actor
+// that must pass the same capability and ownership checks as a learner, never the service bypass.
 auto is_privileged_kind(cms::authz::ActorKind kind) noexcept -> bool {
   return kind == cms::authz::ActorKind::admin || kind == cms::authz::ActorKind::service;
 }
 
-auto require_kind(const cms::authz::ActorContext& actor, bool allow_learner,
+auto is_own_scoped_kind(cms::authz::ActorKind kind) noexcept -> bool {
+  return kind == cms::authz::ActorKind::learner || kind == cms::authz::ActorKind::teacher;
+}
+
+auto require_kind(const cms::authz::ActorContext& actor, bool allow_human,
                   std::string_view message) -> Result<void> {
-  if (is_privileged_kind(actor.kind) || (allow_learner && actor.kind == cms::authz::ActorKind::learner)) {
+  if (is_privileged_kind(actor.kind) || (allow_human && is_own_scoped_kind(actor.kind))) {
     return {};
   }
   return std::unexpected(Error::make(ErrorCode::permission_denied, message));
@@ -667,14 +674,20 @@ auto enqueue_judge_job(db::PgTransaction& tx, const cms::judge::wire::JudgeJob& 
 }
 
 auto enqueue_source_delete(db::PgTransaction& tx, std::string_view submission_id,
-                           const cms::judge::wire::ObjectRef& ref, std::string_view request_id,
-                           std::string_view traceparent) -> Result<std::string> {
+                           std::string_view principal_id, const cms::judge::wire::ObjectRef& ref,
+                           std::string_view request_id, std::string_view traceparent)
+    -> Result<std::string> {
+  auto payload = encode_submission_source_delete_event(submission_id, principal_id, ref,
+                                                       request_id);
+  if (!payload.has_value()) {
+    return std::unexpected(payload.error());
+  }
   db::OutboxRecord record;
   record.aggregate_type = "submission_source";
   record.aggregate_id = std::string{submission_id};
   record.subject = std::string{SOURCE_DELETE_SUBJECT};
-  record.payload_proto_type = std::string{OBJECT_REF_PROTO_TYPE};
-  record.payload_bytes = cms::judge::wire::encode_object_ref(ref);
+  record.payload_proto_type = "cms.v1.SubmissionSourceDeleteEvent";
+  record.payload_bytes = *payload;
   record.request_id = std::string{request_id};
   record.traceparent = std::string{traceparent};
   return db::OutboxStore::enqueue(tx, record);
@@ -1107,9 +1120,15 @@ SubmissionStore::SubmissionStore(db::PgPool& pool, SourceObjectStore& object_sto
 auto SubmissionStore::create_submission(const cms::authz::ActorContext& actor,
                                         const CreateSubmissionInput& input)
     -> Result<CreateSubmissionResult> {
+  const auto own_scoped = is_own_scoped_kind(actor.kind);
+  const auto required_capability = own_scoped
+                                       ? cms::authz::Capability::submission_read
+                                       : cms::authz::Capability::submission_grade;
   if (auto permitted = require_capability(
-          actor, cms::authz::Capability::submission_grade,
-          "submission:grade is required to create a submission");
+          actor, required_capability,
+          own_scoped
+              ? "submission:read is required to create a submission"
+              : "submission:grade is required to create a submission");
       !permitted.has_value()) {
     return std::unexpected(permitted.error());
   }
@@ -1118,9 +1137,9 @@ auto SubmissionStore::create_submission(const cms::authz::ActorContext& actor,
       !permitted.has_value()) {
     return std::unexpected(permitted.error());
   }
-  if (actor.kind == cms::authz::ActorKind::learner && actor.principal_id != input.principal_id) {
+  if (own_scoped && actor.principal_id != input.principal_id) {
     return std::unexpected(
-        Error::make(ErrorCode::permission_denied, "learner may create only their own submission"));
+        Error::make(ErrorCode::permission_denied, "actor may create only their own submission"));
   }
   if (auto valid = validate_create_input(input); !valid.has_value()) {
     return std::unexpected(valid.error());
@@ -1301,10 +1320,10 @@ auto SubmissionStore::get_submission(const cms::authz::ActorContext& actor,
   if (!detail.has_value()) {
     return std::unexpected(detail.error());
   }
-  if (actor.kind == cms::authz::ActorKind::learner &&
+  if (is_own_scoped_kind(actor.kind) &&
       detail->submission.principal_id != actor.principal_id) {
     return std::unexpected(
-        Error::make(ErrorCode::permission_denied, "learner may read only their own submission"));
+        Error::make(ErrorCode::permission_denied, "actor may read only their own submission"));
   }
   if (auto committed = tx->commit(); !committed.has_value()) {
     return std::unexpected(committed.error());
@@ -1325,10 +1344,10 @@ auto SubmissionStore::list_submissions(const cms::authz::ActorContext& actor,
     return std::unexpected(permitted.error());
   }
   auto effective_principal = filter.principal_id;
-  if (actor.kind == cms::authz::ActorKind::learner) {
+  if (is_own_scoped_kind(actor.kind)) {
     if (!effective_principal.empty() && effective_principal != actor.principal_id) {
       return std::unexpected(
-          Error::make(ErrorCode::permission_denied, "learner may list only their own submissions"));
+          Error::make(ErrorCode::permission_denied, "actor may list only their own submissions"));
     }
     effective_principal = actor.principal_id;
   }
@@ -1540,10 +1559,10 @@ auto SubmissionStore::trigger_rejudge(const cms::authz::ActorContext& actor,
   if (!submission.has_value()) {
     return std::unexpected(submission.error());
   }
-  if (actor.kind == cms::authz::ActorKind::learner &&
+  if (is_own_scoped_kind(actor.kind) &&
       submission->principal_id != actor.principal_id) {
     return std::unexpected(Error::make(ErrorCode::permission_denied,
-                                       "learner may rejudge only their own submission"));
+                                       "actor may rejudge only their own submission"));
   }
   const auto task_id = input.target_task_ref.task_id.empty()
                            ? submission->task_id
@@ -1806,6 +1825,10 @@ auto SubmissionStore::apply_judge_event(const cms::authz::ActorContext& actor,
   if (!tx.has_value()) {
     return std::unexpected(tx.error());
   }
+  auto run_lock = tx->acquire_advisory_xact_lock(fnv1a("submission:apply_judge_event:" + event.run_id));
+  if (!run_lock.has_value()) {
+    return std::unexpected(run_lock.error());
+  }
   auto context = load_run_context(*tx, event.run_id);
   if (!context.has_value()) {
     return std::unexpected(context.error());
@@ -2026,8 +2049,8 @@ auto SubmissionStore::erase_principal(const cms::authz::ActorContext& actor,
     return std::unexpected(detached.error());
   }
   for (const auto& [submission_id, ref] : refs) {
-    auto enqueued =
-        enqueue_source_delete(*tx, submission_id, ref, effective_request, effective_trace);
+    auto enqueued = enqueue_source_delete(*tx, submission_id, principal_id, ref, effective_request,
+                                          effective_trace);
     if (!enqueued.has_value()) {
       return std::unexpected(enqueued.error());
     }
@@ -2080,10 +2103,10 @@ auto SubmissionStore::load_run_diagnostics(const cms::authz::ActorContext& actor
   if (run_submission->row_count() == 0) {
     return std::unexpected(Error::make(ErrorCode::not_found, "submission run not found"));
   }
-  if (actor.kind == cms::authz::ActorKind::learner &&
+  if (is_own_scoped_kind(actor.kind) &&
       run_submission->text(0, 0) != actor.principal_id) {
     return std::unexpected(Error::make(ErrorCode::permission_denied,
-                                       "learner may read only their own run diagnostics"));
+                                       "actor may read only their own run diagnostics"));
   }
   auto policy = resolve_policy_in_tx(*tx, run_submission->text(0, 1), run_submission->text(0, 2),
                                      run_submission->text(0, 3));
@@ -2171,6 +2194,60 @@ auto SubmissionStore::load_run_diagnostics(const cms::authz::ActorContext& actor
     return std::unexpected(committed.error());
   }
   return result;
+}
+
+auto SubmissionStore::submission_owner(std::string_view submission_id) -> Result<std::string> {
+  if (!is_uuid_text(submission_id)) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument, "submission_id must be a UUID"));
+  }
+  auto conn = pool_->acquire();
+  if (!conn.has_value()) {
+    return std::unexpected(conn.error());
+  }
+  const std::array<db::PgParam, 1> params{db::PgParam::text(submission_id)};
+  auto result = conn->exec_params(
+      "SELECT principal_id::text FROM submissions WHERE id = $1::uuid", params);
+  if (!result.has_value()) {
+    return std::unexpected(result.error());
+  }
+  if (result->row_count() == 0) {
+    return std::unexpected(Error::make(ErrorCode::not_found, "submission not found"));
+  }
+  return std::string{result->text(0, 0)};
+}
+
+auto SubmissionStore::diagnostics_exposed(std::string_view submission_id) -> Result<bool> {
+  if (!is_uuid_text(submission_id)) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument, "submission_id must be a UUID"));
+  }
+  auto conn = pool_->acquire();
+  if (!conn.has_value()) {
+    return std::unexpected(conn.error());
+  }
+  auto tx = db::PgTransaction::begin(*conn);
+  if (!tx.has_value()) {
+    return std::unexpected(tx.error());
+  }
+  const std::array<db::PgParam, 1> params{db::PgParam::text(submission_id)};
+  auto result = tx->exec_params(
+      "SELECT task_id, COALESCE(classroom_id::text, ''), COALESCE(assignment_id::text, '')"
+      " FROM submissions WHERE id = $1::uuid",
+      params);
+  if (!result.has_value()) {
+    return std::unexpected(result.error());
+  }
+  if (result->row_count() == 0) {
+    return std::unexpected(Error::make(ErrorCode::not_found, "submission not found"));
+  }
+  auto policy = resolve_policy_in_tx(*tx, result->text(0, 0), result->text(0, 1),
+                                     result->text(0, 2));
+  if (!policy.has_value()) {
+    return std::unexpected(policy.error());
+  }
+  if (auto committed = tx->commit(); !committed.has_value()) {
+    return std::unexpected(committed.error());
+  }
+  return policy->expose_full_test_diagnostics;
 }
 
 }  // namespace cms::submission

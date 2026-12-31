@@ -1,4 +1,5 @@
-# cms-learn edge: TLS 1.3, strict CSP/HSTS, rate limits, CrowdSec LAPI and AppSec.
+# cms-learn edge: TLS 1.3, strict CSP/HSTS, rate limits, direct-edge XFF lock (ADR 0092),
+# CrowdSec LAPI decisions bouncer, and inline AppSec inspection.
 #
 # crowdsec is the decisions bouncer; appsec is the separate body-inspection handler (caddy-crowdsec
 # v0.14.1). Every non-exempt route runs both. The scoped exempt routes (source upload, roster CSV
@@ -24,10 +25,6 @@
 		enable_hard_fails
 		appsec_max_body_bytes 2097152
 		appsec_timeout 2s
-	}
-
-	servers {
-		trusted_proxies static private_ranges
 	}
 }
 
@@ -116,27 +113,41 @@
 		request_body {
 			max_size 1MiB
 		}
-		reverse_proxy gateway:8080
+		reverse_proxy gateway:8080 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Real-IP {remote_host}
+		}
 	}
 	handle @exempt_roster {
 		crowdsec
 		request_body {
 			max_size 2MiB
 		}
-		reverse_proxy gateway:8080
+		reverse_proxy gateway:8080 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Real-IP {remote_host}
+		}
 	}
 	handle @exempt_authoring {
 		crowdsec
 		request_body {
 			max_size 1MiB
 		}
-		reverse_proxy gateway:8080
+		reverse_proxy gateway:8080 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Real-IP {remote_host}
+		}
 	}
 
 	# Everything else runs the bouncer AND in-body AppSec inspection, then reaches the gateway.
 	handle {
 		crowdsec
 		appsec
-		reverse_proxy gateway:8080
+		reverse_proxy gateway:8080 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Real-IP {remote_host}
+		}
 	}
 }
+
+import sites.d/*.caddy

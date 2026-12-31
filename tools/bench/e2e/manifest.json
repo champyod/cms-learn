@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "Contract the live E2E harness checks: six logical databases with least-privilege roles, step-ca 24h mTLS, seven NATS JetStream streams, Valkey cache namespaces and TTLs, Garage S3 object store.",
+  "description": "Contract the live E2E harness checks: six logical databases with least-privilege roles, step-ca 24h mTLS, five NATS JetStream streams, Valkey cache namespaces and TTLs, Garage S3 object store.",
   "databases": [
     {"service": "auth", "database": "cms_auth", "migrator": "cms_auth_migrator", "app": "cms_auth_app", "connection_limit": 20, "statement_timeout": "5s"},
     {"service": "control", "database": "cms_control", "migrator": "cms_control_migrator", "app": "cms_control_app", "connection_limit": 10, "statement_timeout": "10s"},
@@ -12,7 +12,7 @@
   "audit_writer": {"role": "cms_control_audit_writer", "connection_limit": 4},
   "streams": [
     "CMS_JUDGE_JOBS", "CMS_JUDGE_EVENTS", "CMS_CONTROL_EVENTS", "CMS_DOMAIN_EVENTS",
-    "CMS_GENERATOR_JOBS", "CMS_GENERATOR_CANCEL", "CMS_DLQ"
+    "CMS_DLQ"
   ],
   "nats_headers": ["Nats-Msg-Id", "traceparent", "x-request-id", "x-cms-proto-type"],
   "mtls": {"cert_ttl_hours": 24, "reload": "grpc FileWatcherCertificateProvider", "docker_sock": false},

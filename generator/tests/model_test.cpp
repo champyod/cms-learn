@@ -10,9 +10,13 @@
 
 #include <map>
 #include <memory>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include <cms/testing/scratch_directory.hpp>
 
 namespace {
 
@@ -66,65 +70,108 @@ TEST_CASE("a recording that runs out is a refusal, not an empty completion", "[g
 }
 
 TEST_CASE("the worker's configuration names every missing key and no value", "[generate]") {
+  const auto scratch = cms::testing::scratch_directory("generator-config");
+  std::filesystem::create_directories(scratch);
+  const auto seal_file = scratch / "generator_seal_key";
+  {
+    auto file = std::ofstream{seal_file};
+    file << "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n";
+  }
+  const auto seal_path = seal_file.string();
   const auto nothing = cms::generate::read_model_config(lookup_from({}));
   REQUIRE(!nothing.has_value());
   const auto& message = nothing.error().message;
-  CHECK(message.find("CMSLEARN_MODEL_ENDPOINT") == std::string::npos);
-  CHECK(message.find("CMSLEARN_MODEL_ID") == std::string::npos);
-  CHECK(message.find("CMSLEARN_MODEL_KEY") == std::string::npos);
-  CHECK(message.find("CMSLEARN_MODEL_PROMPT_VERSION") == std::string::npos);
-  CHECK(message.find("CMSLEARN_DATABASE_URL") != std::string::npos);
-  CHECK(message.find("CMSLEARN_CERTIFIER_DATABASE_URL") == std::string::npos);
-  CHECK(message.find("CMSLEARN_CONTENT_ROOT") != std::string::npos);
-  CHECK(message.find("CMSLEARN_COMMIT") != std::string::npos);
-  CHECK(message.find("CMSLEARN_SEAL_KEY") != std::string::npos);
+  CHECK(message.find("CMS_MODEL_ENDPOINT") == std::string::npos);
+  CHECK(message.find("CMS_MODEL_ID") == std::string::npos);
+  CHECK(message.find("CMS_MODEL_KEY") == std::string::npos);
+  CHECK(message.find("DATABASE_URL") != std::string::npos);
+  CHECK(message.find("CMS_S3_ENDPOINT") != std::string::npos);
+  CHECK(message.find("AWS_ACCESS_KEY_ID") != std::string::npos);
+  CHECK(message.find("CMS_CONTENT_ROOT") != std::string::npos);
+  CHECK(message.find("CMS_GENERATOR_COMMIT") != std::string::npos);
+  CHECK(message.find("CMS_GENERATOR_SEAL_KEY_FILE") != std::string::npos);
 
   const auto partial = cms::generate::read_model_config(
-      lookup_from({{"CMSLEARN_DATABASE_URL", "postgres://x"},
-                   {"CMSLEARN_S3_SECRET_ACCESS_KEY", "secret-that-must-not-appear"}}));
+      lookup_from({{"DATABASE_URL", "postgres://x"},
+                   {"AWS_SECRET_ACCESS_KEY", "secret-that-must-not-appear"}}));
   REQUIRE(!partial.has_value());
-  CHECK(partial.error().message.find("CMSLEARN_S3_ENDPOINT") != std::string::npos);
+  CHECK(partial.error().message.find("CMS_S3_ENDPOINT") != std::string::npos);
   CHECK(partial.error().message.find("secret-that-must-not-appear") == std::string::npos);
 
   const auto complete = cms::generate::read_model_config(
-      lookup_from({{"CMSLEARN_DATABASE_URL", "postgres://x"},
-                   {"CMSLEARN_BANK_ENDPOINT", "https://bank.example.invalid"},
-                   {"CMSLEARN_CONTROL_ENDPOINT", "https://control.example.invalid"},
-                   {"CMSLEARN_S3_ENDPOINT", "https://store.example.invalid"},
-                   {"CMSLEARN_S3_REGION", "us-east-1"},
-                   {"CMSLEARN_S3_BUCKET", "b"},
-                   {"CMSLEARN_S3_ACCESS_KEY_ID", "a"},
-                   {"CMSLEARN_S3_SECRET_ACCESS_KEY", "s"},
-                   {"CMSLEARN_CONTENT_ROOT", "/content"},
-                   {"CMSLEARN_COMMIT", "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"},
-                   {"CMSLEARN_SEAL_KEY", "0123456789abcdef0123456789abcdef"},
-                   {"CMSLEARN_GENERATOR_MAX_LLM_CALLS_PER_ORG", "64"}}));
+      lookup_from({{"CMS_SERVICE", "generator"},
+                   {"DATABASE_URL", "postgres://x?sslmode=verify-full&sslrootcert=/var/lib/cms-learn/tls/current/ca.crt"},
+                   {"CMS_BANK_ENDPOINT", "https://bank.example.invalid"},
+                   {"CMS_CONTROL_ENDPOINT", "https://control.example.invalid"},
+                   {"CMS_AUTH_ENDPOINT", "https://auth.example.invalid"},
+                   {"CMS_S3_ENDPOINT", "https://store.example.invalid"},
+                   {"CMS_S3_CA_FILE", "/var/lib/cms-learn/tls/current/ca.crt"},
+                   {"CMS_S3_REGION", "us-east-1"},
+                   {"CMS_S3_BUCKET", "b"},
+                   {"AWS_ACCESS_KEY_ID", "a"},
+                   {"AWS_SECRET_ACCESS_KEY", "s"},
+                   {"CMS_CONTENT_ROOT", "/content"},
+                   {"CMS_GENERATOR_COMMIT", "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"},
+                   {"CMS_GENERATOR_SEAL_KEY_FILE", seal_path},
+                   {"CMS_NATS_URL", "tls://nats:4222"},
+                   {"CMS_NATS_CA_FILE", "/var/lib/cms-learn/tls/current/ca.crt"},
+                   {"CMS_GENERATOR_MAX_LLM_CALLS_PER_ORG", "64"}}));
   REQUIRE(complete.has_value());
   CHECK(complete->store_bucket == "b");
+  CHECK(complete->store_ca_file == "/var/lib/cms-learn/tls/current/ca.crt");
   CHECK(complete->content_root == "/content");
   CHECK(complete->bank_endpoint == "https://bank.example.invalid");
   CHECK(complete->control_endpoint == "https://control.example.invalid");
+  CHECK(complete->nats_url == "tls://nats:4222");
   CHECK(complete->commit_id == "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678");
+  CHECK(complete->seal_key.size() == 32);
   CHECK(complete->llm_budget_per_org == 64);
 
   auto missing_budget = std::map<std::string, std::string>{
-      {"CMSLEARN_DATABASE_URL", "postgres://x"},
-      {"CMSLEARN_S3_ENDPOINT", "https://store.example.invalid"},
-      {"CMSLEARN_S3_REGION", "us-east-1"},
-      {"CMSLEARN_S3_BUCKET", "b"},
-      {"CMSLEARN_S3_ACCESS_KEY_ID", "a"},
-      {"CMSLEARN_S3_SECRET_ACCESS_KEY", "s"},
-      {"CMSLEARN_CONTENT_ROOT", "/content"},
-      {"CMSLEARN_COMMIT", "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"},
-      {"CMSLEARN_SEAL_KEY", "0123456789abcdef0123456789abcdef"}};
+      {"CMS_SERVICE", "generator"},
+      {"DATABASE_URL", "postgres://x"},
+      {"CMS_S3_ENDPOINT", "https://store.example.invalid"},
+      {"CMS_S3_REGION", "us-east-1"},
+      {"CMS_S3_BUCKET", "b"},
+      {"AWS_ACCESS_KEY_ID", "a"},
+      {"AWS_SECRET_ACCESS_KEY", "s"},
+      {"CMS_CONTENT_ROOT", "/content"},
+      {"CMS_GENERATOR_COMMIT", "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"},
+      {"CMS_NATS_URL", "tls://nats:4222"},
+      {"CMS_GENERATOR_SEAL_KEY_FILE", seal_path}};
   const auto missing_cap = cms::generate::read_model_config(lookup_from(missing_budget));
   REQUIRE(!missing_cap.has_value());
-  CHECK(missing_cap.error().message.find("CMSLEARN_GENERATOR_MAX_LLM_CALLS_PER_ORG") != std::string::npos);
-  missing_budget["CMSLEARN_GENERATOR_MAX_LLM_CALLS_PER_ORG"] = "0";
+  CHECK(missing_cap.error().message.find("CMS_GENERATOR_MAX_LLM_CALLS_PER_ORG") != std::string::npos);
+  missing_budget["CMS_GENERATOR_MAX_LLM_CALLS_PER_ORG"] = "0";
   const auto zero_cap = cms::generate::read_model_config(lookup_from(missing_budget));
   REQUIRE(!zero_cap.has_value());
-  CHECK(zero_cap.error().message.find("CMSLEARN_GENERATOR_MAX_LLM_CALLS_PER_ORG") != std::string::npos);
+  CHECK(zero_cap.error().message.find("CMS_GENERATOR_MAX_LLM_CALLS_PER_ORG") != std::string::npos);
   CHECK(zero_cap.error().message.find("positive") != std::string::npos);
+
+  auto legacy = missing_budget;
+  legacy["CMSLEARN_DATABASE_URL"] = "postgres://legacy";
+  legacy["CMSLEARN_SEAL_KEY"] = "0123456789abcdef0123456789abcdef";
+  legacy["CMS_GENERATOR_MAX_LLM_CALLS_PER_ORG"] = "1";
+  const auto legacy_config = cms::generate::read_model_config(lookup_from(legacy));
+  REQUIRE(legacy_config.has_value());
+  CHECK(legacy_config->database_url == "postgres://x");
+  CHECK(legacy_config->execution_mode == cms::generate::ExecutionMode::delegate);
+  CHECK(legacy_config->seal_key.size() == 32);
+
+  auto local_mode = missing_budget;
+  local_mode["CMS_GENERATOR_EXECUTION_MODE"] = "local";
+  local_mode["CMS_GENERATOR_MAX_LLM_CALLS_PER_ORG"] = "1";
+  const auto configured_local = cms::generate::read_model_config(lookup_from(local_mode));
+  REQUIRE(configured_local.has_value());
+  CHECK(configured_local->execution_mode == cms::generate::ExecutionMode::local);
+
+  auto no_seal_file = missing_budget;
+  no_seal_file.erase("CMS_GENERATOR_SEAL_KEY_FILE");
+  no_seal_file["CMS_GENERATOR_MAX_LLM_CALLS_PER_ORG"] = "1";
+  no_seal_file["CMSLEARN_SEAL_KEY"] = "0123456789abcdef0123456789abcdef";
+  const auto missing_seal = cms::generate::read_model_config(lookup_from(no_seal_file));
+  REQUIRE(!missing_seal.has_value());
+  CHECK(missing_seal.error().message.find("CMS_GENERATOR_SEAL_KEY_FILE") != std::string::npos);
 }
 
 TEST_CASE("the effective model record comes through the control boundary", "[generate]") {

@@ -116,7 +116,8 @@ Html announcement_form(const SessionActor& actor, std::string_view classroom_id,
 Html classroom_index(const SessionActor& actor, std::string_view locale,
                      const std::vector<ClassroomSummary>& classrooms,
                      std::string_view raw_query) {
-  Html body = heading("Classrooms");
+  const auto& text = ui::strings(locale);
+  Html body = heading(text.classrooms);
   if (classrooms.empty()) {
     body += element("div", {attr("class", "mt-6")},
                     {ui::empty_state("No classrooms yet", "Join a classroom to see lessons here.")});
@@ -133,7 +134,7 @@ Html classroom_index(const SessionActor& actor, std::string_view locale,
     }
     body += element("div", {attr("class", "mt-6 grid gap-4")}, cards);
   }
-  return page_with_shell(actor, locale, "Classrooms", body, {}, raw_query);
+  return page_with_shell(actor, locale, text.classrooms, body, {}, raw_query);
 }
 
 Html classroom_stream(const SessionActor& actor, std::string_view locale,
@@ -189,6 +190,7 @@ Html classroom_assignments(const SessionActor& actor, std::string_view locale,
        {"Assignment", "Task", "Due", "Submitted", "Score"}) {
     header_cells.push_back(element("th", {attr("scope", "col")}, {Html(header)}));
   }
+  const auto& text = ui::strings(locale);
   std::vector<Html> rows;
   for (const Assignment& assignment : assignments) {
     const std::string score =
@@ -196,7 +198,7 @@ Html classroom_assignments(const SessionActor& actor, std::string_view locale,
             ? std::to_string(assignment.score) + " / " + std::to_string(assignment.max_score)
             : "Not graded";
     Html task_link = ui::link(
-        ui::localized_href("/tasks/" + url_encode(assignment.task_slug), locale), "Open task");
+        ui::localized_href("/tasks/" + url_encode(assignment.task_slug), locale), text.open_task);
     rows.push_back(element(
         "tr", {},
         {element("td", {}, {Html(assignment.title)}), element("td", {}, {task_link}),

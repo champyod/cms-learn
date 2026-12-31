@@ -42,6 +42,7 @@ Html method_link(std::string_view href, std::string_view label) {
 Html auth_sign_in(const SessionActor& actor, std::string_view locale, std::string_view error,
                   std::string_view next, std::string_view email_value,
                   std::string_view raw_query) {
+  const auto& text = ui::strings(locale);
   ui::InputModel email;
   email.id = "email";
   email.name = "email";
@@ -75,14 +76,15 @@ Html auth_sign_in(const SessionActor& actor, std::string_view locale, std::strin
        element("div", {attr("class", "mt-3 flex flex-wrap gap-3")},
                {method_link(passkey_href, "Sign in with a passkey"),
                 method_link(oidc_href, "School single sign-on")})});
-  Html body = heading("Sign in");
+  Html body = heading(text.sign_in_title);
   body += form;
   body += others;
-  return page_with_shell(actor, locale, "Sign in", "", body, {}, raw_query);
+  return page_with_shell(actor, locale, text.sign_in_title, "", body, {}, raw_query);
 }
 
 Html auth_passkey(const SessionActor& actor, std::string_view locale, std::string_view error,
                   std::string_view next, std::string_view raw_query) {
+  const auto& text = ui::strings(locale);
   ui::InputModel email;
   email.id = "passkey-email";
   email.name = "email";
@@ -105,7 +107,7 @@ Html auth_passkey(const SessionActor& actor, std::string_view locale, std::strin
                {}),
        element("p", {attr("class", "mt-3 text-sm")},
                {Html("A passkey uses your device screen lock. It never leaves your device.")})});
-  Html body = heading("Sign in with a passkey");
+  Html body = heading(text.passkey_title);
   body += form;
   body += element(
       "p", {attr("class", "mt-6")},
@@ -113,12 +115,13 @@ Html auth_passkey(const SessionActor& actor, std::string_view locale, std::strin
                {attr("href", ui::localized_href("/auth/sign-in", locale)),
                 attr("class", "link link-hover")},
                {Html("Use a password instead")})});
-  return page_with_shell(actor, locale, "Passkey sign-in", "", body, {"/static/auth.js"},
+  return page_with_shell(actor, locale, text.passkey_title, "", body, {"/static/auth.js"},
                          raw_query);
 }
 
 Html auth_totp(const SessionActor& actor, std::string_view locale, std::string_view error,
                std::string_view next, std::string_view raw_query) {
+  const auto& text = ui::strings(locale);
   ui::InputModel code;
   code.id = "code";
   code.name = "code";
@@ -136,14 +139,15 @@ Html auth_totp(const SessionActor& actor, std::string_view locale, std::string_v
       {attr("method", "post"), attr("action", ui::localized_href("/auth/totp", locale)),
        attr("class", "mt-6")},
       {hidden_input("next", safe_next(next)), ui::form_input(code), ui::button("Verify code")});
-  Html body = heading("Two-factor verification");
+  Html body = heading(text.two_factor_title);
   body += form;
-  return page_with_shell(actor, locale, "Two-factor verification", "", body, {}, raw_query);
+  return page_with_shell(actor, locale, text.two_factor_title, "", body, {}, raw_query);
 }
 
 Html auth_oidc(const SessionActor& actor, std::string_view locale, std::string_view error,
                std::string_view raw_query) {
-  Html body = heading("School single sign-on");
+  const auto& text = ui::strings(locale);
+  Html body = heading(text.school_sso_title);
   body += error_alert(error);
   body += ui::paragraph(
       "Sign in with your school identity provider. Only verified school accounts link automatically.");
@@ -159,11 +163,12 @@ Html auth_oidc(const SessionActor& actor, std::string_view locale, std::string_v
                {attr("href", ui::localized_href("/auth/sign-in", locale)),
                 attr("class", "link link-hover")},
                {Html("Use a password instead")})});
-  return page_with_shell(actor, locale, "School single sign-on", "", body, {}, raw_query);
+  return page_with_shell(actor, locale, text.school_sso_title, "", body, {}, raw_query);
 }
 
 Html auth_step_up(const SessionActor& actor, std::string_view locale, std::string_view error,
                   std::string_view next, std::string_view raw_query) {
+  const auto& text = ui::strings(locale);
   ui::InputModel code;
   code.id = "code";
   code.name = "code";
@@ -185,7 +190,7 @@ Html auth_step_up(const SessionActor& actor, std::string_view locale, std::strin
   Html body = heading("Confirm admin access");
   body += ui::paragraph("Admin actions need a fresh authenticator code for this session.");
   body += form;
-  return page_with_shell(actor, locale, "Admin step-up", "", body, {}, raw_query);
+  return page_with_shell(actor, locale, text.admin_step_up_title, "", body, {}, raw_query);
 }
 
 }  // namespace cms::gateway::pages

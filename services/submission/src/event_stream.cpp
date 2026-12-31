@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+
 namespace cms::submission {
 namespace {
 
@@ -35,22 +36,15 @@ auto event_kind_token(cms::judge::wire::JudgeEventKind kind) noexcept -> std::st
   return {};
 }
 
-auto append_json_string(std::string& out, std::string_view text) {
+void append_json_string(std::string& out, std::string_view text) {
   out.push_back('"');
   for (const char ch : text) {
-    const auto byte = static_cast<unsigned char>(ch);
     switch (ch) {
       case '"':
         out += "\\\"";
         break;
       case '\\':
         out += "\\\\";
-        break;
-      case '\b':
-        out += "\\b";
-        break;
-      case '\f':
-        out += "\\f";
         break;
       case '\n':
         out += "\\n";
@@ -62,13 +56,12 @@ auto append_json_string(std::string& out, std::string_view text) {
         out += "\\t";
         break;
       default:
-        if (byte < 0x20U) {
-          constexpr std::array<char, 16> HEX_DIGITS{'0', '1', '2', '3', '4', '5', '6', '7',
-                                                    '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'};
-          const auto value = static_cast<unsigned int>(byte);
+        if (static_cast<unsigned char>(ch) < 0x20U) {
+          constexpr std::string_view HEX = "0123456789abcdef";
+          const auto value = static_cast<unsigned>(static_cast<unsigned char>(ch));
           out += "\\u00";
-          out.push_back(HEX_DIGITS[(value >> 4U) & 0x0FU]);
-          out.push_back(HEX_DIGITS[value & 0x0FU]);
+          out.push_back(HEX[(value >> 4U) & 0x0FU]);
+          out.push_back(HEX[value & 0x0FU]);
         } else {
           out.push_back(ch);
         }
@@ -218,11 +211,11 @@ auto SseBroker::subscribe(const cms::authz::ActorContext& actor, std::string job
       .principal_id = {},
       .listener = std::move(listener),
   };
-  if (actor.kind == cms::authz::ActorKind::learner) {
+  if (actor.kind == cms::authz::ActorKind::learner || actor.kind == cms::authz::ActorKind::teacher) {
     auto owner = owners_->owner_of(subscription.submission_id);
     if (!owner.has_value() || *owner != actor.principal_id) {
       return std::unexpected(Error::make(ErrorCode::permission_denied,
-                                         "learner may subscribe only to their own submission"));
+                                         "actor may subscribe only to their own submission"));
     }
     subscription.principal_id = actor.principal_id;
   } else if (is_privileged_kind(actor.kind)) {
@@ -251,6 +244,12 @@ auto SseBroker::publish(const cms::judge::wire::JudgeEvent& event) -> Result<std
 
 auto SseBroker::publish_frame(const std::string& job_id, const std::string& submission_id,
                               const SseFrame& frame) -> std::size_t {
+  {
+    auto lock = std::lock_guard{mutex_};
+    if (subscriptions_.empty()) {
+      return 0;
+    }
+  }
   auto owner = owners_->owner_of(submission_id);
   auto listeners = std::vector<Listener>{};
   {
@@ -318,7 +317,7 @@ auto EventIngest::ingest(const cms::authz::ActorContext& actor, std::string_view
     return std::unexpected(parsed.error());
   }
   if (parsed->job_kind != cms::judge::wire::JudgeJobKind::submission) {
-    return IngestOutcome{.ignored = true, .frame = {}, .delivered = 0};
+    return IngestOutcome{.ignored = true, .frame = {}, .delivered = 0, .event = {}};
   }
   auto event = cms::judge::wire::decode_judge_event(payload);
   if (!event.has_value()) {
@@ -334,7 +333,7 @@ auto EventIngest::ingest(const cms::authz::ActorContext& actor, std::string_view
   if (event->event_seq > 0) {
     const auto found = last_sequence_.find(event->job_id);
     if (found != last_sequence_.end() && event->event_seq <= found->second) {
-      return IngestOutcome{.ignored = true, .frame = {}, .delivered = 0};
+      return IngestOutcome{.ignored = true, .frame = {}, .delivered = 0, .event = {}};
     }
   }
   const auto exposure = diagnostics_->expose_full_test_diagnostics(event->submission_id);
@@ -367,6 +366,7 @@ auto EventIngest::ingest(const cms::authz::ActorContext& actor, std::string_view
       .ignored = false,
       .frame = judge_event_to_sse_frame(*event),
       .delivered = *delivered,
+      .event = *event,
   };
 }
 

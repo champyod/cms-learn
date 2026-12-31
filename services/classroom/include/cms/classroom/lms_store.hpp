@@ -179,6 +179,8 @@ struct RosterRow {
   std::size_t record_number{0};
   std::string principal_id;
   ClassroomRole role{ClassroomRole::learner};
+  std::string display_name;
+  bool is_external{false};
 };
 
 /// @brief Result of validating a roster CSV before any database write.
@@ -208,6 +210,8 @@ struct NewClassroom {
   std::string slug;
   std::string title;
   std::string term_label;
+  std::string description{};
+  std::string content_locale{"en"};
 };
 
 struct ClassroomRecord {
@@ -217,6 +221,26 @@ struct ClassroomRecord {
   std::string title;
   std::string term_label;
   std::int32_t member_count{0};
+  std::optional<ClassroomRole> role{};
+  std::string description;
+  std::string content_locale{"en"};
+};
+
+struct ClassroomPage {
+  std::vector<ClassroomRecord> classrooms;
+  PageInfo page_info;
+};
+
+struct MemberRecord {
+  std::string principal_id;
+  std::string display_name;
+  ClassroomRole role{ClassroomRole::learner};
+  bool is_external{false};
+};
+
+struct MemberPage {
+  std::vector<MemberRecord> members;
+  PageInfo page_info;
 };
 
 struct MemberUpsertOutcome {
@@ -229,6 +253,7 @@ struct NewAnnouncement {
   std::string title;
   std::string body_markdown;
   bool pinned{false};
+  std::string body_html{};
 };
 
 struct AnnouncementRecord {
@@ -238,6 +263,7 @@ struct AnnouncementRecord {
   std::string body_html;
   bool pinned{false};
   std::int64_t posted_at_us{0};
+  std::string author_display_name;
 };
 
 struct AnnouncementPage {
@@ -271,6 +297,11 @@ struct AssignmentRecord {
   LatePolicy late_policy{LatePolicy::allow_full};
   double late_penalty_percent_per_day{0.0};
   std::optional<std::int32_t> olympiad_window_seconds;
+  std::string status;
+  bool is_submitted{false};
+  double score{0.0};
+  double max_score{100.0};
+  std::int64_t created_at_us{0};
 };
 
 struct AssignmentPage {
@@ -307,6 +338,7 @@ struct RosterImportOutcome {
 
 struct AccountErasureReport {
   std::int64_t accommodations_deleted{0};
+  std::int64_t organization_memberships_deleted{0};
   std::int64_t memberships_deleted{0};
   std::int64_t timer_sessions_deleted{0};
   std::int64_t gradebook_entries_deleted{0};
@@ -336,6 +368,13 @@ struct ClassroomScope {
 /// @return Scope, or `not_found` / `permission_denied`.
 [[nodiscard]] auto require_classroom_reader(db::PgTransaction& tx, const authz::ActorContext& actor,
                                             std::string_view classroom_id) -> Result<ClassroomScope>;
+
+/// @brief Populates classroom membership lists on @p actor from cms_classroom rows.
+/// @param tx Active transaction.
+/// @param actor Authenticated actor whose principal_id is looked up.
+/// @return Success or a database error.
+[[nodiscard]] auto hydrate_actor_memberships(db::PgTransaction& tx, authz::ActorContext& actor)
+    -> Result<void>;
 
 /// @brief Outcome of claiming an idempotency key inside a transaction.
 struct IdempotencyClaim {
@@ -391,6 +430,16 @@ struct IdempotencyClaim {
 [[nodiscard]] auto get_classroom(db::PgTransaction& tx, const authz::ActorContext& actor,
                                  std::string_view classroom_id) -> Result<ClassroomRecord>;
 
+/// @brief Lists classrooms visible to @p actor, optionally filtered by organization.
+/// @param tx Active transaction.
+/// @param actor Authenticated actor holding classroom:read.
+/// @param organization_id Optional organization UUID filter; empty lists all visible classrooms.
+/// @param page Pagination request.
+/// @return Classroom page with the actor's role per classroom.
+[[nodiscard]] auto list_classrooms(db::PgTransaction& tx, const authz::ActorContext& actor,
+                                   std::string_view organization_id, const PageRequest& page)
+    -> Result<ClassroomPage>;
+
 /// @brief Adds or re-roles a member; refuses to demote the last owner or to let a teacher change an owner.
 /// @param tx Active transaction (caller commits).
 /// @param actor Classroom manager; only an owner may grant `owner` or change an owner/teacher role.
@@ -399,7 +448,19 @@ struct IdempotencyClaim {
 /// @param role New role.
 [[nodiscard]] auto upsert_member(db::PgTransaction& tx, const authz::ActorContext& actor,
                                  std::string_view classroom_id, std::string_view principal_id,
-                                 ClassroomRole role) -> Result<MemberUpsertOutcome>;
+                                 ClassroomRole role, std::string_view display_name = "",
+                                 std::optional<bool> is_external = std::nullopt)
+    -> Result<MemberUpsertOutcome>;
+
+/// @brief Lists members of a classroom, ordered by role priority then display name.
+/// @param tx Active transaction.
+/// @param actor Reader of the classroom.
+/// @param classroom_id Classroom UUID text.
+/// @param page Pagination request.
+/// @return One page of members.
+[[nodiscard]] auto list_members(db::PgTransaction& tx, const authz::ActorContext& actor,
+                                std::string_view classroom_id, const PageRequest& page)
+    -> Result<MemberPage>;
 
 /// @brief Imports a roster CSV atomically: any row error applies nothing.
 /// @param tx Active transaction (caller commits; on error the caller must roll back).
@@ -447,6 +508,20 @@ struct IdempotencyClaim {
 /// @return One page.
 [[nodiscard]] auto list_assignments(db::PgTransaction& tx, const authz::ActorContext& actor,
                                     std::string_view classroom_id, const PageRequest& page)
+    -> Result<AssignmentPage>;
+
+/// @brief Lists assignments enriched with lifecycle status and one learner's latest scores.
+/// @param tx Active transaction.
+/// @param actor Reader of the classroom.
+/// @param classroom_id Classroom UUID text.
+/// @param page Pagination request.
+/// @param principal_id Optional learner principal UUID used to fill submission/score fields.
+/// @return One page of enriched assignments.
+[[nodiscard]] auto list_assignments_for_learner(db::PgTransaction& tx,
+                                                const authz::ActorContext& actor,
+                                                std::string_view classroom_id,
+                                                const PageRequest& page,
+                                                std::string_view principal_id)
     -> Result<AssignmentPage>;
 
 /// @brief Reads one assignment without an authorisation check, for sibling modules that already authorised.

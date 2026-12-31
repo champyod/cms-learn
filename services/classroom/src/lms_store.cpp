@@ -461,6 +461,20 @@ auto decode_assignment_row(const db::PgResult& res, int row) -> Result<Assignmen
     return std::unexpected(window.error());
   }
   out.olympiad_window_seconds = *window;
+  if (res.column_count() > 11) {
+    auto max_score = parse_db_double(res.text(row, 11));
+    if (!max_score.has_value()) {
+      return std::unexpected(max_score.error());
+    }
+    out.max_score = *max_score;
+  }
+  if (res.column_count() > 12) {
+    auto created = parse_db_int64(res.text(row, 12));
+    if (!created.has_value()) {
+      return std::unexpected(created.error());
+    }
+    out.created_at_us = *created;
+  }
   return out;
 }
 
@@ -1161,6 +1175,20 @@ auto parse_roster_csv(std::string_view csv_bytes) -> Result<ParsedRoster> {
     return std::unexpected(
         Error::make(ErrorCode::invalid_argument, "roster CSV second column must be role"));
   }
+  std::optional<std::size_t> display_name_column;
+  std::optional<std::size_t> is_external_column;
+  for (std::size_t column = 2; column < header.size(); ++column) {
+    const auto name = lower_ascii(trim_ascii(header[column]));
+    if (name == "display_name" && !display_name_column.has_value()) {
+      display_name_column = column;
+    } else if (name == "is_external" && !is_external_column.has_value()) {
+      is_external_column = column;
+    } else {
+      return std::unexpected(
+          Error::make(ErrorCode::invalid_argument, "roster CSV has an unknown header column"));
+    }
+  }
+  const std::size_t max_columns = header.size();
   if (records->size() - 1 > MAX_ROSTER_ROWS) {
     return std::unexpected(
         Error::make(ErrorCode::invalid_argument, "roster CSV exceeds 5,000 data rows"));
@@ -1176,7 +1204,7 @@ auto parse_roster_csv(std::string_view csv_bytes) -> Result<ParsedRoster> {
         out.row_errors.push_back("row " + std::to_string(rec.number) + ": " + std::string{reason});
       }
     };
-    if (rec.fields.empty() || rec.fields.size() > (has_role_column ? 2U : 1U)) {
+    if (rec.fields.empty() || rec.fields.size() > max_columns) {
       record_error("wrong column count");
       continue;
     }
@@ -1186,7 +1214,7 @@ auto parse_roster_csv(std::string_view csv_bytes) -> Result<ParsedRoster> {
       continue;
     }
     ClassroomRole role = ClassroomRole::learner;
-    if (has_role_column && rec.fields.size() == 2) {
+    if (has_role_column && rec.fields.size() >= 2) {
       const std::string_view role_text = trim_ascii(rec.fields[1]);
       if (!role_text.empty()) {
         auto parsed_role = parse_role(role_text);
@@ -1197,7 +1225,24 @@ auto parse_roster_csv(std::string_view csv_bytes) -> Result<ParsedRoster> {
         role = *parsed_role;
       }
     }
-    out.rows.push_back(RosterRow{rec.number, lower_ascii(pid), role});
+    RosterRow row{rec.number, lower_ascii(pid), role, "", false};
+    if (display_name_column.has_value() && rec.fields.size() > *display_name_column) {
+      row.display_name = std::string{trim_ascii(rec.fields[*display_name_column])};
+      if (row.display_name.size() > MAX_TITLE_BYTES || has_nul(row.display_name)) {
+        record_error("display_name too long or malformed");
+        continue;
+      }
+    }
+    if (is_external_column.has_value() && rec.fields.size() > *is_external_column) {
+      const auto flag = lower_ascii(trim_ascii(rec.fields[*is_external_column]));
+      if (flag == "true" || flag == "1" || flag == "yes") {
+        row.is_external = true;
+      } else if (!flag.empty() && flag != "false" && flag != "0" && flag != "no") {
+        record_error("is_external must be true or false");
+        continue;
+      }
+    }
+    out.rows.push_back(std::move(row));
   }
   return out;
 }
@@ -1253,7 +1298,7 @@ auto require_classroom_reader(db::PgTransaction& tx, const authz::ActorContext& 
     return std::unexpected(
         Error::make(ErrorCode::permission_denied, "actor may not read this classroom"));
   }
-  if (actor.kind != authz::ActorKind::admin && actor.kind != authz::ActorKind::service) {
+  if (actor.kind != authz::ActorKind::admin) {
     auto role = load_member_role(tx, scope->classroom_id, actor.principal_id);
     if (!role.has_value()) {
       return std::unexpected(role.error());
@@ -1264,6 +1309,40 @@ auto require_classroom_reader(db::PgTransaction& tx, const authz::ActorContext& 
     }
   }
   return scope;
+}
+
+auto hydrate_actor_memberships(db::PgTransaction& tx, authz::ActorContext& actor) -> Result<void> {
+  if (actor.kind == authz::ActorKind::unspecified || actor.principal_id.empty()) {
+    return {};
+  }
+  const std::array<db::PgParam, 1> params{db::PgParam::text(actor.principal_id)};
+  auto res = tx.exec_params(
+      "SELECT classroom_id::text, role FROM classroom_members WHERE principal_id::text = $1", params);
+  if (!res.has_value()) {
+    return std::unexpected(res.error());
+  }
+  actor.classroom_memberships.clear();
+  actor.managed_classrooms.clear();
+  actor.org_memberships.clear();
+  for (int row = 0; row < res->row_count(); ++row) {
+    const std::string classroom_id{res->text(row, 0)};
+    actor.classroom_memberships.push_back(classroom_id);
+    const std::string_view role = res->text(row, 1);
+    if (role == "owner" || role == "teacher") {
+      actor.managed_classrooms.push_back(classroom_id);
+    }
+  }
+  auto org_res = tx.exec_params(
+      "SELECT organization_id::text FROM organization_members"
+      " WHERE principal_id::text = $1 ORDER BY organization_id",
+      params);
+  if (!org_res.has_value()) {
+    return std::unexpected(org_res.error());
+  }
+  for (int row = 0; row < org_res->row_count(); ++row) {
+    actor.org_memberships.push_back(std::string{org_res->text(row, 0)});
+  }
+  return {};
 }
 
 auto claim_idempotency(db::PgTransaction& tx, const authz::ActorContext& actor,
@@ -1357,6 +1436,9 @@ auto create_organization(db::PgTransaction& tx, const authz::ActorContext& actor
     return std::unexpected(
         Error::make(ErrorCode::permission_denied, "admin holding classroom:manage required"));
   }
+  if (!is_uuid_text(actor.principal_id)) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument, "invalid actor principal_id"));
+  }
   if (!is_valid_slug(request.slug)) {
     return std::unexpected(Error::make(ErrorCode::invalid_argument, "invalid organization slug"));
   }
@@ -1395,6 +1477,17 @@ auto create_organization(db::PgTransaction& tx, const authz::ActorContext& actor
   if (!res.has_value()) {
     return std::unexpected(res.error());
   }
+  const std::array<db::PgParam, 2> owner_params{
+      db::PgParam::text(*id),
+      db::PgParam::text(actor.principal_id),
+  };
+  auto owner = tx.exec_params(
+      "INSERT INTO organization_members (organization_id, principal_id, role)"
+      " VALUES ($1::uuid, $2::uuid, 'owner')",
+      owner_params);
+  if (!owner.has_value()) {
+    return std::unexpected(owner.error());
+  }
   auto finished = finish_idempotency(tx, *claim, *id);
   if (!finished.has_value()) {
     return std::unexpected(finished.error());
@@ -1427,8 +1520,15 @@ auto create_classroom(db::PgTransaction& tx, const authz::ActorContext& actor,
   if (request.term_label.size() > MAX_TERM_LABEL_BYTES || has_nul(request.term_label)) {
     return std::unexpected(Error::make(ErrorCode::invalid_argument, "invalid term_label"));
   }
+  if (request.description.size() > MAX_ANNOUNCEMENT_BODY_BYTES || has_nul(request.description)) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument, "invalid description"));
+  }
+  if (request.content_locale != "en" && request.content_locale != "th") {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument, "content_locale must be en or th"));
+  }
   const std::string digest_input = request.organization_id + "\n" + request.slug + "\n" +
-                                   request.title + "\n" + request.term_label;
+                                   request.title + "\n" + request.term_label + "\n" +
+                                   request.description + "\n" + request.content_locale;
   auto claim =
       claim_idempotency(tx, actor, "CreateClassroom", request.idempotency_key, digest_input);
   if (!claim.has_value()) {
@@ -1441,16 +1541,18 @@ auto create_classroom(db::PgTransaction& tx, const authz::ActorContext& actor,
   if (!id.has_value()) {
     return std::unexpected(id.error());
   }
-  const std::array<db::PgParam, 5> params{
+  const std::array<db::PgParam, 7> params{
       db::PgParam::text(*id),
       db::PgParam::text(request.organization_id),
       db::PgParam::text(request.slug),
       db::PgParam::text(request.title),
       db::PgParam::text(request.term_label),
+      db::PgParam::text(request.description),
+      db::PgParam::text(request.content_locale),
   };
   auto res = tx.exec_params(
-      "INSERT INTO classrooms (id, organization_id, slug, title, term_label)"
-      " VALUES ($1::uuid, $2::uuid, $3, $4, $5)",
+      "INSERT INTO classrooms (id, organization_id, slug, title, term_label, description,"
+      " content_locale) VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7)",
       params);
   if (!res.has_value()) {
     return std::unexpected(res.error());
@@ -1479,10 +1581,14 @@ auto get_classroom(db::PgTransaction& tx, const authz::ActorContext& actor,
   if (!scope.has_value()) {
     return std::unexpected(scope.error());
   }
-  const std::array<db::PgParam, 1> params{db::PgParam::text(scope->classroom_id)};
+  const std::array<db::PgParam, 2> params{db::PgParam::text(scope->classroom_id),
+                                          db::PgParam::text(actor.principal_id)};
   auto res = tx.exec_params(
       "SELECT c.id::text, c.organization_id::text, c.slug, c.title, c.term_label,"
-      "       (SELECT count(*)::bigint FROM classroom_members m WHERE m.classroom_id = c.id)::text"
+      "       (SELECT count(*)::bigint FROM classroom_members m WHERE m.classroom_id = c.id)::text,"
+      "       c.description, c.content_locale,"
+      "       (SELECT m.role FROM classroom_members m"
+      "         WHERE m.classroom_id = c.id AND m.principal_id::text = $2)"
       "  FROM classrooms c"
       " WHERE c.id = $1::uuid",
       params);
@@ -1503,18 +1609,107 @@ auto get_classroom(db::PgTransaction& tx, const authz::ActorContext& actor,
   out.title = std::string{res->text(0, 3)};
   out.term_label = std::string{res->text(0, 4)};
   out.member_count = static_cast<std::int32_t>(*count);
+  out.description = std::string{res->text(0, 6)};
+  out.content_locale = std::string{res->text(0, 7)};
+  if (!res->is_null(0, 8)) {
+    auto role = parse_role(res->text(0, 8));
+    if (!role.has_value()) {
+      return std::unexpected(role.error());
+    }
+    out.role = *role;
+  }
+  return out;
+}
+
+auto list_classrooms(db::PgTransaction& tx, const authz::ActorContext& actor,
+                     std::string_view organization_id, const PageRequest& page)
+    -> Result<ClassroomPage> {
+  if (actor.kind == authz::ActorKind::unspecified || actor.principal_id.empty() ||
+      !actor.effective_caps.has(authz::Capability::classroom_read)) {
+    return std::unexpected(
+        Error::make(ErrorCode::permission_denied, "classroom:read capability required"));
+  }
+  if (!organization_id.empty() && !is_uuid_text(organization_id)) {
+    return std::unexpected(
+        Error::make(ErrorCode::invalid_argument, "invalid organization_id UUID"));
+  }
+  auto window = resolve_page(page);
+  if (!window.has_value()) {
+    return std::unexpected(window.error());
+  }
+  // Org admins see classrooms of organizations named by their trusted assertion; everyone else
+  // (including service actors) sees only classrooms where a membership row exists.
+  const bool is_org_admin_viewer = actor.kind == authz::ActorKind::admin;
+  const std::array<db::PgParam, 6> params{
+      db::PgParam::text(organization_id),
+      db::PgParam::text(actor.principal_id),
+      db::PgParam::text(is_org_admin_viewer ? "t" : "f"),
+      db::PgParam::text(format_pg_array(actor.org_memberships)),
+      db::PgParam::int64(static_cast<std::int64_t>(window->limit) + 1),
+      db::PgParam::int64(window->offset),
+  };
+  auto res = tx.exec_params(
+      "SELECT c.id::text, c.organization_id::text, c.slug, c.title, c.term_label,"
+      "       (SELECT count(*)::bigint FROM classroom_members cm"
+      "        WHERE cm.classroom_id = c.id)::text,"
+      "       c.description, c.content_locale, m.role"
+      "  FROM classrooms c"
+      "  LEFT JOIN classroom_members m"
+      "    ON m.classroom_id = c.id AND m.principal_id::text = $2"
+      " WHERE ($1 = '' OR c.organization_id::text = $1)"
+      "   AND (m.principal_id IS NOT NULL"
+      "        OR ($3 = 't' AND c.organization_id::text = ANY($4::text[])))"
+      " ORDER BY c.created_at ASC, c.id ASC"
+      " LIMIT $5::bigint OFFSET $6::bigint",
+      params);
+  if (!res.has_value()) {
+    return std::unexpected(res.error());
+  }
+  const std::size_t fetched = static_cast<std::size_t>(res->row_count());
+  const std::size_t keep = std::min(fetched, static_cast<std::size_t>(window->limit));
+  ClassroomPage out;
+  out.classrooms.reserve(keep);
+  for (std::size_t i = 0; i < keep; ++i) {
+    const int row = static_cast<int>(i);
+    auto count = parse_db_int64(res->text(row, 5));
+    if (!count.has_value()) {
+      return std::unexpected(count.error());
+    }
+    ClassroomRecord record;
+    record.classroom_id = std::string{res->text(row, 0)};
+    record.organization_id = std::string{res->text(row, 1)};
+    record.slug = std::string{res->text(row, 2)};
+    record.title = std::string{res->text(row, 3)};
+    record.term_label = std::string{res->text(row, 4)};
+    record.member_count = static_cast<std::int32_t>(*count);
+    record.description = std::string{res->text(row, 6)};
+    record.content_locale = std::string{res->text(row, 7)};
+    if (!res->is_null(row, 8)) {
+      auto role = parse_role(res->text(row, 8));
+      if (!role.has_value()) {
+        return std::unexpected(role.error());
+      }
+      record.role = *role;
+    }
+    out.classrooms.push_back(std::move(record));
+  }
+  out.page_info = make_page_info(*window, fetched);
   return out;
 }
 
 auto upsert_member(db::PgTransaction& tx, const authz::ActorContext& actor,
                    std::string_view classroom_id, std::string_view principal_id,
-                   ClassroomRole role) -> Result<MemberUpsertOutcome> {
+                   ClassroomRole role, std::string_view display_name,
+                   std::optional<bool> is_external) -> Result<MemberUpsertOutcome> {
   auto scope = require_classroom_manager(tx, actor, classroom_id);
   if (!scope.has_value()) {
     return std::unexpected(scope.error());
   }
   if (!is_uuid_text(principal_id)) {
     return std::unexpected(Error::make(ErrorCode::invalid_argument, "invalid principal_id UUID"));
+  }
+  if (display_name.size() > MAX_TITLE_BYTES || has_nul(display_name)) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument, "invalid display_name"));
   }
   auto account_lock = tx.acquire_advisory_xact_lock(
       advisory_key("account_closed:" + std::string{principal_id}));
@@ -1567,27 +1762,85 @@ auto upsert_member(db::PgTransaction& tx, const authz::ActorContext& actor,
     }
   }
   const bool was_member = existing->has_value();
-  const std::array<db::PgParam, 3> update_params{
+  const std::array<db::PgParam, 5> update_params{
       db::PgParam::text(scope->classroom_id),
       db::PgParam::text(principal_id),
       db::PgParam::text(role_to_string(role)),
+      db::PgParam::text(display_name),
+      is_external.has_value() ? db::PgParam::text(*is_external ? "true" : "false")
+                              : db::PgParam::null(),
   };
-  const std::array<db::PgParam, 3> insert_params{
+  const std::array<db::PgParam, 5> insert_params{
       db::PgParam::text(scope->classroom_id),
       db::PgParam::text(principal_id),
       db::PgParam::text(role_to_string(role)),
+      db::PgParam::text(display_name),
+      db::PgParam::text(is_external.value_or(false) ? "true" : "false"),
   };
   auto res = tx.exec_params(
-      was_member ? "UPDATE classroom_members SET role = $3"
-                   " WHERE classroom_id = $1::uuid AND principal_id = $2::uuid"
-                 : "INSERT INTO classroom_members (classroom_id, principal_id, role)"
-                   " VALUES ($1::uuid, $2::uuid, $3)",
+      was_member
+          ? "UPDATE classroom_members SET role = $3,"
+            "  display_name = CASE WHEN $4 = '' THEN display_name ELSE $4 END,"
+            "  is_external = COALESCE($5::boolean, is_external)"
+            " WHERE classroom_id = $1::uuid AND principal_id = $2::uuid"
+          : "INSERT INTO classroom_members (classroom_id, principal_id, role, display_name,"
+            "  is_external) VALUES ($1::uuid, $2::uuid, $3, $4, $5::boolean)",
       was_member ? update_params : insert_params);
   if (!res.has_value()) {
     return std::unexpected(res.error());
   }
   MemberUpsertOutcome out;
   out.created = !was_member;
+  return out;
+}
+
+auto list_members(db::PgTransaction& tx, const authz::ActorContext& actor,
+                  std::string_view classroom_id, const PageRequest& page) -> Result<MemberPage> {
+  auto scope = require_classroom_reader(tx, actor, classroom_id);
+  if (!scope.has_value()) {
+    return std::unexpected(scope.error());
+  }
+  auto window = resolve_page(page);
+  if (!window.has_value()) {
+    return std::unexpected(window.error());
+  }
+  const std::array<db::PgParam, 3> params{
+      db::PgParam::text(scope->classroom_id),
+      db::PgParam::int64(static_cast<std::int64_t>(window->limit) + 1),
+      db::PgParam::int64(window->offset),
+  };
+  auto res = tx.exec_params(
+      "SELECT principal_id::text, display_name, role, is_external::text"
+      "  FROM classroom_members"
+      " WHERE classroom_id = $1::uuid"
+      " ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'teacher' THEN 1 ELSE 2 END,"
+      "          display_name ASC, principal_id ASC"
+      " LIMIT $2::bigint OFFSET $3::bigint",
+      params);
+  if (!res.has_value()) {
+    return std::unexpected(res.error());
+  }
+  const std::size_t fetched = static_cast<std::size_t>(res->row_count());
+  const std::size_t keep = std::min(fetched, static_cast<std::size_t>(window->limit));
+  MemberPage out;
+  out.members.reserve(keep);
+  for (std::size_t i = 0; i < keep; ++i) {
+    const int row = static_cast<int>(i);
+    auto role = parse_role(res->text(row, 2));
+    if (!role.has_value()) {
+      return std::unexpected(role.error());
+    }
+    MemberRecord member;
+    member.principal_id = std::string{res->text(row, 0)};
+    member.display_name = std::string{res->text(row, 1)};
+    if (member.display_name.empty()) {
+      member.display_name = member.principal_id;
+    }
+    member.role = *role;
+    member.is_external = res->text(row, 3) == "true" || res->text(row, 3) == "t";
+    out.members.push_back(std::move(member));
+  }
+  out.page_info = make_page_info(*window, fetched);
   return out;
 }
 
@@ -1652,7 +1905,9 @@ auto bulk_import_roster_csv(db::PgTransaction& tx, const authz::ActorContext& ac
     return outcome;
   }
   for (const auto& row : parsed->rows) {
-    auto res = upsert_member(tx, actor, scope->classroom_id, row.principal_id, row.role);
+    auto res = upsert_member(tx, actor, scope->classroom_id, row.principal_id, row.role,
+                             row.display_name, row.is_external ? std::optional<bool>{true}
+                                                               : std::nullopt);
     if (!res.has_value()) {
       return std::unexpected(res.error());
     }
@@ -1680,11 +1935,14 @@ auto post_announcement(db::PgTransaction& tx, const authz::ActorContext& actor,
     return std::unexpected(Error::make(ErrorCode::invalid_argument, "invalid announcement title"));
   }
   if (request.body_markdown.size() > MAX_ANNOUNCEMENT_BODY_BYTES ||
-      has_nul(request.body_markdown)) {
+      has_nul(request.body_markdown) || request.body_html.size() > MAX_ANNOUNCEMENT_BODY_BYTES ||
+      has_nul(request.body_html)) {
     return std::unexpected(Error::make(ErrorCode::invalid_argument, "invalid announcement body"));
   }
+  const std::string& body_source =
+      request.body_html.empty() ? request.body_markdown : request.body_html;
   const std::string digest_input = scope->classroom_id + "\n" + request.title + "\n" +
-                                   request.body_markdown + "\n" + (request.pinned ? "1" : "0");
+                                   body_source + "\n" + (request.pinned ? "1" : "0");
   auto claim =
       claim_idempotency(tx, actor, "PostAnnouncement", request.idempotency_key, digest_input);
   if (!claim.has_value()) {
@@ -1697,13 +1955,16 @@ auto post_announcement(db::PgTransaction& tx, const authz::ActorContext& actor,
   if (!id.has_value()) {
     return std::unexpected(id.error());
   }
-  const std::string body_html = render_announcement_html(request.body_markdown);
+  const std::string body_markdown = request.body_html.empty() ? request.body_markdown : "";
+  const std::string body_html = request.body_html.empty()
+                                    ? render_announcement_html(request.body_markdown)
+                                    : sanitize_html(request.body_html);
   const std::array<db::PgParam, 6> params{
       db::PgParam::text(*id),
       db::PgParam::text(scope->classroom_id),
       db::PgParam::text(actor.principal_id),
       db::PgParam::text(request.title),
-      db::PgParam::text(request.body_markdown),
+      db::PgParam::text(body_markdown),
       db::PgParam::text(body_html),
   };
   const std::string_view sql =
@@ -1740,11 +2001,14 @@ auto list_announcements(db::PgTransaction& tx, const authz::ActorContext& actor,
       db::PgParam::int64(window->offset),
   };
   auto res = tx.exec_params(
-      "SELECT id::text, author_principal_id::text, title, body_html, pinned::text,"
-      "       trunc(extract(epoch from posted_at) * 1000000)::bigint::text"
-      "  FROM announcements"
-      " WHERE classroom_id = $1::uuid"
-      " ORDER BY pinned DESC, posted_at DESC, id DESC"
+      "SELECT a.id::text, a.author_principal_id::text, a.title, a.body_html, a.pinned::text,"
+      "       trunc(extract(epoch from a.posted_at) * 1000000)::bigint::text,"
+      "       COALESCE(NULLIF(m.display_name, ''), a.author_principal_id::text)"
+      "  FROM announcements a"
+      "  LEFT JOIN classroom_members m"
+      "    ON m.classroom_id = a.classroom_id AND m.principal_id = a.author_principal_id"
+      " WHERE a.classroom_id = $1::uuid"
+      " ORDER BY a.pinned DESC, a.posted_at DESC, a.id DESC"
       " LIMIT $2::bigint OFFSET $3::bigint",
       params);
   if (!res.has_value()) {
@@ -1767,6 +2031,7 @@ auto list_announcements(db::PgTransaction& tx, const authz::ActorContext& actor,
     item.body_html = std::string{res->text(row, 3)};
     item.pinned = res->text(row, 4) == "true" || res->text(row, 4) == "t";
     item.posted_at_us = *posted_us;
+    item.author_display_name = std::string{res->text(row, 6)};
     out.announcements.push_back(std::move(item));
   }
   out.page_info = make_page_info(*window, fetched);
@@ -1902,7 +2167,8 @@ auto list_assignments(db::PgTransaction& tx, const authz::ActorContext& actor,
       "SELECT id::text, classroom_id::text, title, task_id, task_version::text, scoring_mode,"
       "       CASE WHEN open_at IS NULL THEN NULL ELSE trunc(extract(epoch from open_at) * 1000000)::bigint::text END,"
       "       CASE WHEN due_at IS NULL THEN NULL ELSE trunc(extract(epoch from due_at) * 1000000)::bigint::text END,"
-      "       late_policy, late_penalty_percent_per_day::text, olympiad_window_seconds::text"
+      "       late_policy, late_penalty_percent_per_day::text, olympiad_window_seconds::text,"
+      "       max_score::text, trunc(extract(epoch from created_at) * 1000000)::bigint::text"
       "  FROM assignments"
       " WHERE classroom_id = $1::uuid"
       " ORDER BY created_at ASC, id ASC"
@@ -1926,6 +2192,77 @@ auto list_assignments(db::PgTransaction& tx, const authz::ActorContext& actor,
   return out;
 }
 
+auto list_assignments_for_learner(db::PgTransaction& tx, const authz::ActorContext& actor,
+                                  std::string_view classroom_id, const PageRequest& page,
+                                  std::string_view principal_id) -> Result<AssignmentPage> {
+  if (!principal_id.empty() && !is_uuid_text(principal_id)) {
+    return std::unexpected(Error::make(ErrorCode::invalid_argument, "invalid principal_id UUID"));
+  }
+  if (!principal_id.empty() && actor.principal_id != principal_id &&
+      !actor.effective_caps.has(authz::Capability::classroom_manage)) {
+    return std::unexpected(Error::make(
+        ErrorCode::permission_denied,
+        "classroom:manage is required to read another principal's scores"));
+  }
+  auto page_result = list_assignments(tx, actor, classroom_id, page);
+  if (!page_result.has_value()) {
+    return page_result;
+  }
+  auto now_res = tx.exec_params(
+      "SELECT trunc(extract(epoch from now()) * 1000000)::bigint::text",
+      std::span<const db::PgParam>{});
+  if (!now_res.has_value()) {
+    return std::unexpected(now_res.error());
+  }
+  auto now_us = parse_db_int64(now_res->text(0, 0));
+  if (!now_us.has_value()) {
+    return std::unexpected(now_us.error());
+  }
+  for (auto& assignment : page_result->assignments) {
+    if (assignment.open_at_us.has_value() && *now_us < *assignment.open_at_us) {
+      assignment.status = "scheduled";
+    } else if (assignment.due_at_us.has_value() && *now_us > *assignment.due_at_us) {
+      assignment.status = "closed";
+    } else {
+      assignment.status = "open";
+    }
+  }
+  if (principal_id.empty() || page_result->assignments.empty()) {
+    return page_result;
+  }
+  std::vector<std::string> assignment_ids;
+  assignment_ids.reserve(page_result->assignments.size());
+  for (const auto& assignment : page_result->assignments) {
+    assignment_ids.push_back(assignment.assignment_id);
+  }
+  const std::array<db::PgParam, 2> entry_params{
+      db::PgParam::text(principal_id),
+      db::PgParam::text(format_pg_array(assignment_ids)),
+  };
+  auto entries = tx.exec_params(
+      "SELECT assignment_id::text, final_score::text FROM gradebook_entries"
+      " WHERE principal_id = $1::uuid AND assignment_id = ANY($2::uuid[])",
+      entry_params);
+  if (!entries.has_value()) {
+    return std::unexpected(entries.error());
+  }
+  for (int row = 0; row < entries->row_count(); ++row) {
+    const std::string assignment_id{entries->text(row, 0)};
+    auto score = parse_db_double(entries->text(row, 1));
+    if (!score.has_value()) {
+      return std::unexpected(score.error());
+    }
+    for (auto& assignment : page_result->assignments) {
+      if (assignment.assignment_id == assignment_id) {
+        assignment.is_submitted = true;
+        assignment.score = *score;
+        break;
+      }
+    }
+  }
+  return page_result;
+}
+
 auto load_assignment(db::PgTransaction& tx, std::string_view assignment_id)
     -> Result<AssignmentRecord> {
   if (!is_uuid_text(assignment_id)) {
@@ -1936,7 +2273,8 @@ auto load_assignment(db::PgTransaction& tx, std::string_view assignment_id)
       "SELECT id::text, classroom_id::text, title, task_id, task_version::text, scoring_mode,"
       "       CASE WHEN open_at IS NULL THEN NULL ELSE trunc(extract(epoch from open_at) * 1000000)::bigint::text END,"
       "       CASE WHEN due_at IS NULL THEN NULL ELSE trunc(extract(epoch from due_at) * 1000000)::bigint::text END,"
-      "       late_policy, late_penalty_percent_per_day::text, olympiad_window_seconds::text"
+      "       late_policy, late_penalty_percent_per_day::text, olympiad_window_seconds::text,"
+      "       max_score::text, trunc(extract(epoch from created_at) * 1000000)::bigint::text"
       "  FROM assignments"
       " WHERE id = $1::uuid",
       params);
@@ -2127,6 +2465,13 @@ auto handle_account_closed(db::PgTransaction& tx, const authz::ActorContext& act
     return std::unexpected(acc.error());
   }
   report.accommodations_deleted = acc->affected_rows();
+
+  auto org_mem = tx.exec_params(
+      "DELETE FROM organization_members WHERE principal_id = $1::uuid", params);
+  if (!org_mem.has_value()) {
+    return std::unexpected(org_mem.error());
+  }
+  report.organization_memberships_deleted = org_mem->affected_rows();
 
   auto mem = tx.exec_params("DELETE FROM classroom_members WHERE principal_id = $1::uuid", params);
   if (!mem.has_value()) {
