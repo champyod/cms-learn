@@ -2274,3 +2274,103 @@ span.pixel-badge[is-="badge"]::after {
   gap: 0.5lh;
   margin-top: 0.5lh;
 }
+
+/* Tailored auth security cards (passkey, totp, oidc, step-up). */
+.auth-solo.is-canon.auth-passkey-wrap {
+  max-width: 64ch;
+}
+
+.auth-passkey-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: 2ch;
+}
+
+@media (max-width: 520px) {
+  .auth-passkey-hero {
+    flex-direction: column;
+  }
+}
+
+.auth-passkey-icon-frame {
+  flex: 0 0 auto;
+  width: 7ch;
+  height: 3lh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: var(--radius);
+}
+
+.auth-passkey-copy {
+  display: grid;
+  gap: 0.25lh;
+  min-width: 0;
+}
+
+.auth-passkey-copy h1 {
+  margin: 0;
+  font-size: 1.5em;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.auth-alert-line {
+  margin: 0;
+  padding: 0.5lh 1.5ch;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.6;
+}
+
+.auth-alert-line.is-danger {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.auth-alert-line.is-warn {
+  border-color: var(--warn);
+  color: var(--text);
+}
+
+.auth-optional-email {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.5lh 1.5ch;
+  background: var(--bg);
+}
+
+.auth-optional-email summary {
+  height: auto;
+  min-height: 1lh;
+  line-height: 1.5;
+}
+
+.auth-optional-body {
+  display: grid;
+  gap: 0.5lh;
+  margin-top: 0.75lh;
+  padding-top: 0.5lh;
+  border-top: 1px solid var(--border);
+}
+
+.auth-device-note {
+  color: var(--muted);
+  border-left: 2px solid var(--accent);
+  padding-left: 1.5ch;
+  line-height: 1.6;
+}
+
+.auth-method-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5lh 2ch;
+  margin-top: 0.5lh;
+}

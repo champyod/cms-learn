@@ -5,6 +5,7 @@ import { adminFixture, generateFixture, homeFixture, landingFixture, modelsFixtu
 import { progressFixture } from "./pages/progress.tsx";
 import { AdminHome } from "./pages/admin_home.tsx";
 import { AdminApproveTask, approveTaskFixture } from "./pages/admin_approve_task.tsx";
+import { AuthPasskey, authPasskeyFixture } from "./pages/auth_passkey.tsx";
 import { AdminCloseAccount, closeAccountFixture } from "./pages/admin_close_account.tsx";
 import { AdminComparisons, comparisonsFixture } from "./pages/admin_comparisons.tsx";
 import { AdminGenerate } from "./pages/admin_generate.tsx";
@@ -36,6 +37,7 @@ export type PageComponent = (mode: Mode, locale: Locale) => React.ReactElement;
 const dataOf = (locale: Locale) => ({
   admin: adminFixture[locale],
   approveTask: approveTaskFixture[locale],
+  authPasskey: authPasskeyFixture[locale],
   closeAccount: closeAccountFixture[locale],
   comparisons: comparisonsFixture[locale],
   generate: generateFixture[locale],
@@ -64,6 +66,8 @@ export const renderPage = (name: string, mode: Mode, locale: Locale, taskSlug?: 
       return <AdminHome mode={mode} data={data.admin} />;
     case "admin_approve_task":
       return <AdminApproveTask mode={mode} data={data.approveTask} />;
+    case "auth_passkey":
+      return <AuthPasskey mode={mode} data={data.authPasskey} />;
     case "admin_close_account":
       return <AdminCloseAccount mode={mode} data={data.closeAccount} />;
     case "admin_comparisons":
@@ -117,6 +121,7 @@ export const renderPage = (name: string, mode: Mode, locale: Locale, taskSlug?: 
 export const pages: Record<string, PageComponent> = {
   admin_home: (mode, locale) => renderPage("admin_home", mode, locale),
   admin_approve_task: (mode, locale) => renderPage("admin_approve_task", mode, locale),
+  auth_passkey: (mode, locale) => renderPage("auth_passkey", mode, locale),
   admin_close_account: (mode, locale) => renderPage("admin_close_account", mode, locale),
   admin_comparisons: (mode, locale) => renderPage("admin_comparisons", mode, locale),
   admin_generate: (mode, locale) => renderPage("admin_generate", mode, locale),

@@ -68,7 +68,20 @@ function resolvePageName(pathname: string): string {
 
   if (clean === "admin") return "admin_home";
   if (clean === "admin/tasks/new") return "admin_task_form";
+  if (clean === "auth" || clean === "auth/sign-in") return "signin";
+  if (clean === "auth/passkey") return "auth_passkey";
+  if (clean === "auth/totp") return "auth_totp";
+  if (clean === "auth/oidc") return "auth_oidc";
+  if (clean === "auth/step-up") return "auth_step_up";
+  if (clean === "classrooms") return "classroom_index";
+  if (/^classrooms\/[^/]+\/stream$/.test(clean)) return "classroom_stream";
+  if (/^classrooms\/[^/]+\/assignments$/.test(clean)) return "classroom_assignments";
+  if (/^classrooms\/[^/]+\/people$/.test(clean)) return "classroom_people";
+  if (/^classrooms\/[^/]+\/grades$/.test(clean)) return "classroom_grades";
+  if (/^classrooms\/[^/]+\/similarity$/.test(clean)) return "classroom_similarity";
+  if (clean.startsWith("submissions/")) return "submission_status";
   if (clean.startsWith("tasks/")) return "task";
+  if (clean === "error") return "error_page";
 
   const snake = clean.replace(/-/g, "_").replace(/\//g, "_");
   if (snake in pages) return snake;
