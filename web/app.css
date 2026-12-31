@@ -2374,3 +2374,159 @@ span.pixel-badge[is-="badge"]::after {
   gap: 0.5lh 2ch;
   margin-top: 0.5lh;
 }
+
+/* Six-slot monospace OTP input used by auth_totp and auth_step_up. */
+.auth-solo.is-canon.auth-totp-wrap {
+  max-width: 48ch;
+}
+
+.auth-totp-head {
+  text-align: center;
+  display: grid;
+  gap: 0.25lh;
+}
+
+.auth-totp-head h1 {
+  margin: 0;
+  font-size: 1.75em;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.otp-field {
+  display: grid;
+  gap: 0.5lh;
+}
+
+.otp-label {
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.5;
+}
+
+.otp-input-wrap {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+
+.otp-native-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: text;
+  z-index: 2;
+}
+
+.otp-cells {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1ch;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.otp-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.25ch;
+  height: 2.4em;
+  line-height: 1;
+  text-align: center;
+  font-size: 1.25em;
+  font-weight: 700;
+  background: var(--bg);
+  color: var(--faint);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+
+.otp-cell.is-filled {
+  color: var(--text);
+  border-color: var(--text);
+}
+
+.otp-input-wrap:focus-within .otp-cell.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  color: var(--accent);
+}
+
+.otp-input-wrap.is-danger .otp-cell {
+  border-color: var(--bad);
+}
+
+.otp-gap {
+  color: var(--muted);
+  user-select: none;
+}
+
+.otp-window-note {
+  text-align: center;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+/* OIDC school SSO handoff diagram and rules. */
+.auth-solo.is-canon.auth-oidc-wrap {
+  max-width: 66ch;
+}
+
+.auth-oidc-head {
+  display: grid;
+  gap: 0.25lh;
+}
+
+.auth-oidc-head h1 {
+  margin: 0;
+  font-size: 1.6em;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.oidc-handoff-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5lh 1ch;
+  padding: 0.75lh 1.5ch;
+  background: var(--bg);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+}
+
+.oidc-node {
+  padding: 0.25lh 1.25ch;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.oidc-node.is-accent {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.oidc-arrow {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.oidc-rule-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25lh;
+  color: var(--muted);
+  line-height: 1.6;
+}
