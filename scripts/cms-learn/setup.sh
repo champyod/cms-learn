@@ -151,13 +151,19 @@ setup_ports() {
         choice="$(prompt_value 'Choice' "$recommended")"
         case "$choice" in
           1|standalone) mode="standalone"; break ;;
-          2|reverse-proxy) mode="reverse-proxy"; break ;;
+          2|reverse-proxy|external-proxy|external-proxy-port) mode="reverse-proxy"; break ;;
           3|custom) mode="custom"; break ;;
           *) printf 'Choose 1, 2 or 3.\n' >&2 ;;
         esac
       done
     fi
   fi
+  case "$mode" in
+    standalone|standalone-edge) mode="standalone" ;;
+    reverse-proxy|external-proxy|external-proxy-port) mode="reverse-proxy" ;;
+    custom) ;;
+    *) die "unknown setup mode: $mode" ;;
+  esac
   case "$mode" in
     standalone) ;;
     reverse-proxy)
@@ -188,14 +194,13 @@ setup_ports() {
       env_set CMS_PROXY_HTTP_PUBLISH "$http_port"
       env_set CMS_PROXY_HTTPS_PUBLISH "$https_port"
       ;;
-    *) die "unknown setup mode: $mode" ;;
   esac
   write_atomic "$RUNTIME_DIR/proxy-mode" "$mode" 0644
   printf 'Selected networking mode: %s\n' "$mode"
 }
 
 write_env_file() {
-  local profile domain email owner_pw crowdsec_key grafana_pw clickhouse_pw commit deferred temp
+  local profile domain email owner_pw crowdsec_key grafana_pw clickhouse_pw commit deferred temp upstream
   profile="$(env_value COMPOSE_PROFILES)"; : "${profile:=${SETUP_PROFILE:-obs-lean}}"
   domain="${SETUP_DOMAIN:-$(env_value DOMAIN)}"
   email="${SETUP_EMAIL:-$(env_value ACME_EMAIL)}"
@@ -206,6 +211,7 @@ write_env_file() {
   clickhouse_pw="$(cat "$SECRETS_DIR/clickhouse.password")"
   commit="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo local)"
   deferred="$(env_value BACKUP_DEFERRED)"; : "${deferred:=1}"
+  upstream="${UPSTREAM_TRUSTED_PROXIES:-$(env_value UPSTREAM_TRUSTED_PROXIES)}"
   temp="$(mktemp "$RUNTIME_DIR/.env.new.XXXXXX")"
   umask 077
   sed \
@@ -220,6 +226,7 @@ write_env_file() {
     -e "s|^GENERATOR_COMMIT=.*|GENERATOR_COMMIT=${commit}|" \
     -e "s|^GENERATOR_EXECUTION_MODE=.*|GENERATOR_EXECUTION_MODE=delegate|" \
     -e "s|^BACKUP_DEFERRED=.*|BACKUP_DEFERRED=${deferred}|" \
+    -e "s|^UPSTREAM_TRUSTED_PROXIES=.*|UPSTREAM_TRUSTED_PROXIES=${upstream}|" \
     "$DEPLOY_DIR/.env.example" > "$temp"
   chmod 0600 "$temp"
   mv -f "$temp" "$ENV_FILE"
@@ -261,6 +268,9 @@ cmd_setup() {
   ensure_runtime_dir
   generate_secrets
   write_env_file
+  if [ -n "${UPSTREAM_TRUSTED_PROXIES:-}" ]; then
+    env_set UPSTREAM_TRUSTED_PROXIES "$(normalize_trusted_proxies)"
+  fi
   env_set COMPOSE_PROFILES "$profile"
   env_set DOMAIN "$domain"
   env_set ACME_EMAIL "$email"
@@ -275,7 +285,6 @@ cmd_setup() {
     done
   fi
   case "$exposure" in private|public) ;; *) die "exposure must be private or public" ;; esac
-  write_atomic "$RUNTIME_DIR/exposure" "$exposure" 0644
   backup_choice="${SETUP_BACKUP}"
   if [ -z "$backup_choice" ]; then
     if [ -t 0 ]; then
@@ -299,6 +308,7 @@ cmd_setup() {
   if [ "$backup_choice" = "configure" ]; then
     cmd_backup_setup
   fi
+  write_atomic "$RUNTIME_DIR/exposure" "$exposure" 0644
   print_mode_summary
   if [ "$mode" = "reverse-proxy" ]; then
     print_reverse_proxy_snippet

@@ -57,6 +57,7 @@ contains "$(cat "$fixture/deploy/.env")" "BACKUP_DEFERRED=1" || fail "deferred b
 contains "$(cat "$fixture/deploy/.runtime/Caddyfile")" "@private_maintenance" || fail "private exposure handler missing"
 contains "$(cat "$fixture/deploy/.runtime/compose.yml")" "./.runtime/Caddyfile" || fail "Caddyfile overlay missing"
 contains "$(cat "$fixture/deploy/.runtime/compose.yml")" "CMS_GATEWAY_TRUSTED_PROXIES" || fail "gateway trust overlay missing"
+contains "$(cat "$fixture/deploy/.runtime/Caddyfile")" "import sites.d/*.caddy" || fail "sites.d drop-in import missing"
 pass "setup writes 0600 env, 0644/0755 secrets, private Caddy overlay and no secret echo"
 
 set +e
@@ -84,17 +85,27 @@ contains "$(cat "$fixture/deploy/.env")" "BACKUP_DEFERRED=0" || fail "backup def
 if grep -q "@private_maintenance" "$fixture/deploy/.runtime/Caddyfile"; then fail "public Caddyfile still has maintenance"; fi
 pass "backup setup enables public exposure and removes the maintenance handler"
 
-export FAKE_SS="LISTEN 0 0 0.0.0.0:80 0.0.0.0:*"
+export FAKE_SS="LISTEN 0 0 0.0.0.0:80 0.0.0.0:*
+LISTEN 0 0 0.0.0.0:443 0.0.0.0:*"
 out="$(cd "$fixture" && ./cms-learn setup --domain learn.example.com --email admin@example.com \
   --profile obs-lean --port 19090 --exposure private --defer-backup --no-start --no-user 2>&1)" \
   || fail "reverse-proxy setup failed: $out"
 contains "$out" "80=busy" || fail "port detection did not report busy 80"
+contains "$out" "443=busy" || fail "port detection did not report busy 443"
 [ "$(cat "$fixture/deploy/.runtime/proxy-mode")" = "reverse-proxy" ] || fail "busy 80 did not choose reverse-proxy mode"
 contains "$(cat "$fixture/deploy/.runtime/compose.yml")" "127.0.0.1:19090:8080" || fail "reverse-proxy bind missing"
 contains "$(cat "$fixture/deploy/.runtime/Caddyfile")" "http://{\$DOMAIN}" || fail "reverse-proxy Caddyfile site missing"
 contains "$(cat "$fixture/deploy/.runtime/Caddyfile")" "http.request.header.X-Forwarded-For" || fail "reverse-proxy XFF handling missing"
-contains "$out" "proxy_pass http://127.0.0.1:19090" || fail "reverse-proxy snippet missing"
-pass "port detection selects reverse-proxy mode and emits bind, Caddy overlay and snippet"
+contains "$(cat "$fixture/deploy/.runtime/Caddyfile")" "http.request.header.X-Forwarded-Proto" || fail "reverse-proxy XFP handling missing"
+if grep -Eiq 'crowdsec|appsec' "$fixture/deploy/.runtime/Caddyfile"; then
+  fail "reverse-proxy Caddyfile still contains duplicate CrowdSec/AppSec directives"
+fi
+contains "$out" "Host: learn.example.com" || fail "reverse-proxy header contract Host missing"
+contains "$out" "X-Forwarded-For: client address" || fail "reverse-proxy header contract XFF missing"
+contains "$out" "X-Forwarded-Proto: https" || fail "reverse-proxy header contract proto missing"
+contains "$out" "X-Accel-Buffering: no" || fail "reverse-proxy header contract SSE buffering missing"
+contains "$out" "proxy_buffering off" || fail "reverse-proxy header contract proxy buffering missing"
+pass "port detection selects reverse-proxy mode and emits bind, Caddy overlay and header contract"
 
 export FAKE_SS=""
 out="$(cd "$fixture" && ./cms-learn setup --domain learn.example.com --email admin@example.com \
@@ -120,5 +131,22 @@ contains "$(cat "$work/user-add.out")" "018f0000-0000-7000-8000-000000000099" ||
 out="$(cd "$fixture" && ./cms-learn user list 2>&1)"
 contains "$out" "admin@example.com" || fail "user list did not show the account"
 pass "user add pipes a hidden password without echo or argv and user list formats accounts"
+
+out="$(cd "$fixture" && printf 'q\n' | ./cms-learn --no-tui 2>&1)"
+contains "$out" "cms-learn operator console" || fail "--no-tui non-TTY menu did not print"
+contains "$out" "Guided setup" || fail "--no-tui fallback menu missing actions"
+pass "--no-tui forces the plain Bash fallback menu"
+
+out="$(cd "$fixture" && UPSTREAM_TRUSTED_PROXIES=203.0.113.0/24 ./cms-learn setup \
+  --domain learn.example.com --email admin@example.com --profile obs-lean --mode standalone \
+  --exposure private --defer-backup --no-start --no-user 2>&1)" || fail "trusted-upstream setup failed: $out"
+contains "$(cat "$fixture/deploy/.runtime/Caddyfile")" "trusted_proxies static 203.0.113.0/24" \
+  || fail "UPSTREAM_TRUSTED_PROXIES was not written to the Caddyfile"
+contains "$(cat "$fixture/deploy/.runtime/Caddyfile")" "header_up X-Forwarded-For {client_ip}" \
+  || fail "trusted upstream did not switch XFF to client_ip"
+contains "$(cat "$fixture/deploy/.env")" "UPSTREAM_TRUSTED_PROXIES=203.0.113.0/24" \
+  || fail "UPSTREAM_TRUSTED_PROXIES was not persisted"
+if grep -Fq "private_ranges" "$fixture/deploy/.runtime/Caddyfile"; then fail "trusted upstream used blind private ranges"; fi
+pass "explicit upstream CIDR is persisted, trusted and switches XFF to client_ip"
 
 printf 'cms-learn tests: OK\n'

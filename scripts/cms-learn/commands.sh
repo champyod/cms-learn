@@ -17,6 +17,7 @@ Commands:
   logs [service]            show or follow container logs
 
 With no arguments in a terminal, ./cms-learn opens the interactive menu.
+Add --no-tui to force the native Bash menu and prompts.
 USAGE
 }
 
@@ -314,7 +315,7 @@ ensure_tui_binary() {
 
 run_default() {
   local binary
-  if [ -t 0 ] && [ -t 1 ]; then
+  if [ "${CMS_LEARN_NO_TUI:-0}" != "1" ] && [ -t 0 ] && [ -t 1 ]; then
     if binary="$(ensure_tui_binary 2>/dev/null)"; then
       export CMS_LEARN_HEADER
       CMS_LEARN_HEADER="$(status_header)"

@@ -104,7 +104,14 @@ prompt_value() {
     else
       printf '%s: ' "$prompt" >&2
     fi
-    IFS= read -r answer || answer=""
+    if ! IFS= read -r answer; then
+      if [ -n "$default" ]; then
+        printf '%s' "$default"
+        return 0
+      fi
+      printf '\n' >&2
+      die "input ended while reading: $prompt"
+    fi
     [ -n "$answer" ] || answer="$default"
     if [ -n "$answer" ]; then
       printf '%s' "$answer"

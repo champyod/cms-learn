@@ -17,8 +17,17 @@ must stay free of Rust manifests and database links (`tools/check-cli.sh`).
   only standard Linux server tools (`bash`, `docker`, `openssl`, `ss`, `awk`, `sed`, `find`, `stat`).
 - **Rust owns the interactive TUI.** `cli/` is a zero-dependency Rust crate whose binary is built by
   the digest-pinned `cli/Dockerfile` stage and cached under `build/cli/`, gitignored. The launcher
-  rebuilds it when any `cli/` source is newer, and falls back to the Bash menu if Docker or the binary
-  is unavailable. The binary is statically linked (`x86_64-unknown-linux-musl` on Alpine).
+  rebuilds it when any `cli/` source is newer, and falls back to the Bash menu when stdin/stdout is not
+  a terminal, when `--no-tui` is passed, or when Docker or the binary is unavailable. The binary is
+  statically linked (`x86_64-unknown-linux-musl` on Alpine).
+- **Three edge modes share one contract.** `standalone` keeps the hardened Caddy + CrowdSec + AppSec
+  edge on 80/443. An optional `UPSTREAM_TRUSTED_PROXIES` CIDR list makes Caddy trust only those
+  front-proxy addresses for the client IP, never RFC 1918 blind; an unset value keeps the direct-edge
+  overwrite. `reverse-proxy` removes the built-in TLS and CrowdSec/AppSec layers, binds Caddy's HTTP
+  listener on a free `127.0.0.1:<port>`, keeps the gateway trusting the Caddy address, and prints the
+  five-line reverse-proxy header contract (Host, X-Forwarded-For, X-Forwarded-Proto, X-Accel-Buffering,
+  proxy buffering). `custom` keeps TLS on two explicit host ports. `deploy/proxy/sites.d/*.caddy` is
+  a gitignored top-level Caddy import for operator-owned site drop-ins.
 - **`cmsctl/` stays C++26.** It is untouched: the operator TUI launches the Bash subcommands, while
   `cmsctl` continues to call the control admin mTLS RPCs.
 - **Account creation uses the running auth service.** `./cms-learn user add` pipes the hidden password

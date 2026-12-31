@@ -23,21 +23,97 @@ proxy_http_port() { env_value CMS_PROXY_HTTP_PUBLISH; }
 proxy_https_port() { env_value CMS_PROXY_HTTPS_PUBLISH; }
 proxy_local_port() { env_value CMS_PROXY_LOCAL_PUBLISH; }
 
+valid_cidr() {
+  local cidr="$1" address prefix octet
+  case "$cidr" in
+    */*) address="${cidr%/*}"; prefix="${cidr##*/}" ;;
+    *) return 1 ;;
+  esac
+  case "$prefix" in ''|*[!0-9]*) return 1 ;; esac
+  case "$address" in
+    *:*)
+      [ "$prefix" -ge 0 ] && [ "$prefix" -le 128 ] || return 1
+      [[ "$address" =~ ^[0-9A-Fa-f:]+$ ]] || return 1
+      ;;
+    *)
+      [ "$prefix" -ge 0 ] && [ "$prefix" -le 32 ] || return 1
+      [[ "$address" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+      local IFS=.
+      for octet in $address; do
+        [ "$octet" -ge 0 ] && [ "$octet" -le 255 ] || return 1
+      done
+      ;;
+  esac
+}
+
+upstream_trusted_proxies() {
+  local value="${UPSTREAM_TRUSTED_PROXIES:-}"
+  [ -n "$value" ] || value="$(env_value UPSTREAM_TRUSTED_PROXIES)"
+  printf '%s' "$value"
+}
+
+normalize_trusted_proxies() {
+  local raw token normalized=""
+  raw="$(upstream_trusted_proxies)"
+  [ -n "$raw" ] || return 0
+  for token in ${raw//,/ }; do
+    valid_cidr "$token" || die "UPSTREAM_TRUSTED_PROXIES must contain CIDR ranges: $token"
+    normalized="${normalized:+$normalized }$token"
+  done
+  printf '%s' "$normalized"
+}
+
 render_caddyfile() {
-  local mode exposure base source transform injection
+  local mode exposure base injection trusted
   mode="$(proxy_mode)"
   exposure="$(exposure_mode)"
   base="${DEPLOY_DIR}/Caddyfile"
   [ -f "$base" ] || die "deploy/Caddyfile is missing"
+  trusted="$(normalize_trusted_proxies)"
   injection=''
   if [ "$exposure" = "private" ]; then
     injection=$'\t@private_maintenance {\n\t\tnot path /admin* /auth/* /static/* /healthz /csp-report\n\t}\n\thandle @private_maintenance {\n\t\theader Retry-After 300\n\t\trespond "cms-learn is in private mode" 503\n\t}\n'
   fi
   ensure_runtime_dir
-  awk -v mode="$mode" -v injection="$injection" '
+  awk -v mode="$mode" -v injection="$injection" -v trusted="$trusted" '
     function emit_injection() { if (injection != "" && !injected) { printf "%s", injection; injected = 1 } }
+    BEGIN { in_crowdsec = 0; global_seen = 0 }
     mode == "reverse-proxy" && $0 == "{$DOMAIN} {" {
       print "http://{$DOMAIN} {"; next
+    }
+    !global_seen && $0 == "{" {
+      print; global_seen = 1
+      if (trusted != "") {
+        print "\tservers {"
+        print "\t\ttrusted_proxies static " trusted
+        print "\t}"
+      }
+      next
+    }
+    mode == "reverse-proxy" && $0 == "\torder crowdsec first" { next }
+    mode == "reverse-proxy" && $0 == "\torder appsec after crowdsec" { next }
+    mode == "reverse-proxy" && $0 == "\tcrowdsec {" { in_crowdsec = 1; next }
+    mode == "reverse-proxy" && in_crowdsec {
+      if ($0 == "\t}") in_crowdsec = 0
+      next
+    }
+    mode == "reverse-proxy" {
+      trimmed = $0
+      sub(/^[ \t]+/, "", trimmed)
+      sub(/[ \t]+$/, "", trimmed)
+      if (trimmed ~ /^#/) next
+      if (trimmed == "crowdsec" || trimmed == "appsec") next
+    }
+    mode == "reverse-proxy" && trimmed == "reverse_proxy gateway:8080 {" {
+      print
+      print "\t\t\theader_up X-Forwarded-Proto {http.request.header.X-Forwarded-Proto}"
+      next
+    }
+    trusted != "" && mode != "reverse-proxy" && $0 ~ /header_up X-Forwarded-For \{remote_host\}/ {
+      sub(/\{remote_host\}/, "{client_ip}")
+    }
+    trusted != "" && mode != "reverse-proxy" && $0 ~ /header_up X-Real-IP \{remote_host\}/ {
+      sub(/\{remote_host\}/, "{client_ip}")
     }
     mode == "reverse-proxy" && $0 ~ /header_up X-Forwarded-For \{remote_host\}/ {
       sub(/\{remote_host\}/, "{http.request.header.X-Forwarded-For}")
@@ -115,28 +191,12 @@ print_reverse_proxy_snippet() {
   local domain port
   domain="$(env_value DOMAIN)"
   port="$(proxy_local_port)"
-  printf '\nReverse-proxy snippets for %s -> 127.0.0.1:%s\n' "$domain" "$port"
-  printf '\nNginx:\n'
-  printf 'server {\n'
-  printf '  listen 80;\n'
-  printf '  listen 443 ssl http2;\n'
-  printf '  server_name %s;\n' "$domain"
-  printf '  # ssl_certificate /etc/letsencrypt/live/%s/fullchain.pem;\n' "$domain"
-  printf '  # ssl_certificate_key /etc/letsencrypt/live/%s/privkey.pem;\n' "$domain"
-  printf '  location / {\n'
-  printf '    proxy_pass http://127.0.0.1:%s;\n' "$port"
-  printf '    proxy_http_version 1.1;\n'
-  printf '    proxy_set_header Host $host;\n'
-  printf '    proxy_set_header X-Forwarded-Proto https;\n'
-  printf '    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n'
-  printf '  }\n'
-  printf '}\n'
-  printf '\nCaddy:\n'
-  printf '%s {\n' "$domain"
-  printf '  reverse_proxy 127.0.0.1:%s {\n' "$port"
-  printf '    header_up X-Forwarded-For {remote_host}\n'
-  printf '  }\n'
-  printf '}\n'
+  printf '\nReverse-proxy header contract for %s -> 127.0.0.1:%s:\n' "$domain" "$port"
+  printf '  Host: %s\n' "$domain"
+  printf '  X-Forwarded-For: client address\n'
+  printf '  X-Forwarded-Proto: https\n'
+  printf '  X-Accel-Buffering: no\n'
+  printf '  proxy_buffering off\n'
 }
 
 print_mode_summary() {

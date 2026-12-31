@@ -6,6 +6,18 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export CMS_LEARN_REPO_ROOT="${CMS_LEARN_ROOT:-$script_dir}"
 export CMS_LEARN_ROOT="$CMS_LEARN_REPO_ROOT"
 
+no_tui=0
+args=()
+for arg in "$@"; do
+  if [ "$arg" = "--no-tui" ]; then
+    no_tui=1
+  else
+    args+=("$arg")
+  fi
+done
+set -- ${args[@]+"${args[@]}"}
+export CMS_LEARN_NO_TUI="$no_tui"
+
 source "$CMS_LEARN_REPO_ROOT/scripts/cms-learn/common.sh"
 source "$CMS_LEARN_REPO_ROOT/scripts/cms-learn/networking.sh"
 source "$CMS_LEARN_REPO_ROOT/scripts/cms-learn/backup.sh"
